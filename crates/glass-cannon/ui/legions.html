@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon legions</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="legions.css">
+  <link rel="stylesheet" href="window.css">
+</head>
+<!-- A server's legions and who's in each, as kisk.app's census lists them, with the
+     inspect window's eye beside every member. It opens on your character's server; [all
+     servers] goes back to the census. The lists are read from kisk.app's pages by the
+     app when this window shows one, never by itself. -->
+<body data-panel="legions">
+  <main id="panel">
+    <header id="bar" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>legions</span>
+      <span class="lights">
+        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
+      </span>
+    </header>
+    <!-- Where you are: every server, or one of them. -->
+    <nav id="crumbs" class="lg-crumbs" aria-label="Where"></nav>
+    <div class="lg-tools">
+      <input id="filter" class="lg-filter" type="search" placeholder="filter" autocomplete="off" spellcheck="false" maxlength="48">
+      <span id="count" class="note"></span>
+      <button id="again" type="button" class="lg-again" title="Ask kisk.app again (a list is kept for 15 minutes)">↻</button>
+    </div>
+    <div id="cols" class="lg-cols" hidden></div>
+    <div class="scroll" id="view" hidden>
+      <ol id="list" class="list"></ol>
+    </div>
+    <p id="empty" class="empty"></p>
+    <div class="history-foot">
+      <p class="note">from kisk.app's census: the characters its users' addons saw in the last 30 days, so not every legion or member · read from its pages when this window shows a list</p>
+      <span class="foot-buttons"><button id="site" type="button" title="Open kisk.app's own page for this list in your browser">[open on kisk.app]</button></span>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="window.js"></script>
+  <script src="panel.js"></script>
+  <script src="legions.js"></script>
+</body>
+</html>

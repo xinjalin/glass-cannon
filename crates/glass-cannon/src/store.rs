@@ -218,7 +218,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub black_market_auto: bool,
     /// Characters can be looked up in the official character index (the inspect window,
-    /// the eye on the party view's rows): the one thing the app goes online for, and
+    /// the eye on the party view's rows): one of the two things the app goes online for, and
     /// only when asked. Off, it asks nothing.
     #[serde(default = "default_true")]
     pub inspect_lookups: bool,
@@ -226,6 +226,14 @@ pub struct Settings {
     /// [`crate::grades::MODES`] (top players' PvE gear, PvP gear, or all of it).
     #[serde(default = "default_inspect_grades")]
     pub inspect_grades: String,
+    /// Legion lists can be read from kisk.app's census pages (the legions window): the
+    /// second thing the app goes online for, and only when that window shows a list.
+    #[serde(default = "default_true")]
+    pub legion_lookups: bool,
+    /// Your character's server, as a party roster last said it (the legions window opens
+    /// on it, and the inspect window's search starts there).
+    #[serde(default)]
+    pub home_server: Option<u16>,
     /// The meter's height fits what it shows (its rows, boss lines, open skill lists); off,
     /// it's the height you give it while arranging.
     #[serde(default = "default_true")]

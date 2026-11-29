@@ -4,8 +4,9 @@ A DPS meter and overlay for **Aion 2** on Windows.
 
 Glass Cannon reads the game's network traffic passively through [Npcap](https://npcap.com).
 It never reads or writes the game's memory and needs no admin rights. It goes online for
-one thing only, and only when you ask: looking a character up in the official character
-index (**Inspect**, which settings can turn off).
+two things only, and only when you ask: looking a character up in the official character
+index (**Inspect**), and listing a server's legions from kisk.app's census (**Legions**).
+Settings can turn either off.
 
 ![The overlay in a boss fight: world timers, the target frame, the cast bar charging Hellfire in thin holy light, two action bars (buffs, and cooldowns with a gap), party cooldowns, the meter, party frames with their buffs and debuffs, and timer pins](docs/screenshots/overlay.png)
 
@@ -33,6 +34,9 @@ index (**Inspect**, which settings can turn off).
   pets, skins and wings you don't have yet marked, and Theostones' effects.
 - **Collection**: every skin, outfit, wing and Pantheon decoration (artworks, statues,
   colossi), which your characters have and which they're missing, slot by slot.
+- **Legions**: a server's legions and who's in each, from
+  [kisk.app](https://kisk.app/census)'s census, opening on your own server, with the
+  inspect eye beside every member.
 - **Inspect**: anyone's gear (each piece with its lines, stones and skills), stats, titles,
   Daevanion, Arcana, pet, wings and skills, looked up in the official character index: by
   name, or with the eye beside each member of your party or a party-finder group. Each

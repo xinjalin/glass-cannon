@@ -53,6 +53,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "history_keep",
     "inspect_lookups",
     "inspect_grades",
+    "legion_lookups",
     "meter_fit",
     "party_sort",
     "cooldowns_look",

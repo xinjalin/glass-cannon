@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The launcher, the settings, analysis, history, map, attempts, checklist, black market, collection, boss casts and inspect windows, and the overlay over the game: our own commands, events, and moving, closing, minimising, maximising, hiding and pinning windows. No network, file system or shell access from the pages (the inspect window's lookups are made by the app, and its pages may only show images from NC's image hosts).",
+  "description": "The launcher, the settings, analysis, history, map, attempts, checklist, black market, collection, boss casts, inspect and legions windows, and the overlay over the game: our own commands, events, and moving, closing, minimising, maximising, hiding and pinning windows. No network, file system or shell access from the pages (the inspect window's lookups and the legions window's lists are asked for by the app, and its pages may only show images from NC's image hosts).",
   "windows": [
     "launcher",
     "settings",
@@ -14,6 +14,7 @@
     "collection",
     "bosscasts",
     "inspect",
+    "legions",
     "hud"
   ],
   "permissions": [

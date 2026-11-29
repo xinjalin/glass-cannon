@@ -199,6 +199,25 @@
         "center": false
       },
       {
+        "label": "legions",
+        "title": "Glass Cannon legions",
+        "width": 520,
+        "height": 680,
+        "minWidth": 380,
+        "minHeight": 320,
+        "url": "legions.html",
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "shadow": true,
+        "resizable": true,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": false
+      },
+      {
         "label": "hud",
         "title": "Glass Cannon overlay",
         "url": "hud.html",

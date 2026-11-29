@@ -1,0 +1,67 @@
+/* The legions window (legions.html): where you are across the top (every server, or one),
+   a filter, then the list: servers by region, or a server's legions, each opening to its
+   members with the inspect window's eye. */
+
+.lg-crumbs { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.45em; margin-bottom: 0.4em; }
+.lg-crumb { color: var(--accent); }
+.lg-crumb:hover { background: var(--line-faint); }
+.lg-yours { margin-left: auto; }
+.lg-sep, .lg-where { color: var(--faint); }
+.lg-here { font-weight: 700; }
+.lg-side { color: var(--muted); font-size: 0.85em; }
+
+.lg-tools { display: flex; flex: none; align-items: center; gap: 0.5em; margin-bottom: 0.4em; }
+.lg-filter {
+  flex: 0 1 18ch;
+  min-width: 10ch;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.25em;
+  padding: 0.15em 0.45em;
+  outline: none;
+}
+.lg-filter::placeholder { color: var(--faint); }
+.lg-filter:focus { border-color: var(--accent); }
+.lg-tools .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-again { flex: none; color: var(--accent); padding: 0.1em 0.35em; }
+.lg-again:hover { background: var(--line-faint); }
+.lg-tools :disabled, .history-foot :disabled { opacity: 0.45; cursor: default; }
+
+/* A row: its place, its name, then its numbers at the right. The columns' heads sit over
+   the legions' (the scrollbar's width spared at their right). */
+.lg-cols, .lg-row { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 5em 8.5em; align-items: baseline; column-gap: 0.5em; }
+.lg-cols { flex: none; padding: 0 calc(0.4em + 0.75em) 0.2em 0.4em; border-bottom: 1px solid var(--line-faint); color: var(--faint); }
+.lg-cols > * { font-size: 0.85em; }
+.lg-col { justify-self: end; padding: 0; color: var(--muted); white-space: nowrap; }
+.lg-col:nth-child(2) { justify-self: start; }
+.lg-col:hover { color: var(--accent); }
+.lg-col.on { color: var(--accent); }
+.lg-row { width: 100%; padding: 0.22em 0.4em; text-align: left; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
+.lg-row:hover { background: var(--line-faint); }
+.lg-rank { color: var(--faint); font-variant-numeric: tabular-nums; }
+.lg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-num { justify-self: end; text-align: right; color: var(--muted); white-space: nowrap; }
+.lg-legion.open > .lg-row { background: var(--raised); }
+.lg-legion.open > .lg-row .lg-name { color: var(--accent); font-weight: 700; }
+
+/* The census: a region's line, then its servers (name and side, strongest legion,
+   characters seen). */
+.lg-group { display: flex; align-items: baseline; gap: 0.7em; padding: 0.55em 0.4em 0.15em; border-bottom: 1px solid var(--line-faint); }
+.lg-group:not(:first-child) { margin-top: 0.4em; }
+.lg-group-name { font-weight: 700; letter-spacing: 0.04em; }
+.lg-server { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 5.5em; }
+.lg-top { display: flex; align-items: baseline; gap: 0.5em; min-width: 0; }
+.lg-server.yours .lg-name { color: var(--accent); font-weight: 700; }
+.lg-strongest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A legion's members, under its row. */
+.lg-members { margin: 0.1em 0 0.5em 2.6em; padding: 0.2em 0 0.2em 0.6em; border-left: 1px solid var(--line); }
+.lg-member { display: grid; grid-template-columns: minmax(0, 1fr) 9em 6em 1.6em; align-items: center; column-gap: 0.5em; padding: 0.12em 0.4em 0.12em 0; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
+.lg-member:hover { background: var(--line-faint); }
+.lg-class { color: var(--muted); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-eye { display: grid; place-items: center; padding: 0; color: inherit; opacity: 0.55; cursor: pointer; }
+.lg-eye:hover { opacity: 1; color: var(--accent); }
+.lg-eye svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.lg-members > .note { margin: 0.25em 0 0; }

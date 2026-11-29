@@ -14,8 +14,8 @@ colours whatever the theme:
   running, the overlay, how the fight is going or how it ended, your DPS and share, the
   party's, and the history;
 - **the bar**: buttons for the analysis, the overlay's start/stop, the history, the pet
-  map, the boss casts (the warning sign), arranging the overlay (again to save and finish)
-  and the settings;
+  map, the boss casts (the warning sign), inspect (the eye), legions (the two people),
+  arranging the overlay (again to save and finish) and the settings;
 - **the lights** at the top right: minimise, keep on top, and close (which closes the
   app).
 
@@ -658,10 +658,30 @@ A character comes in a couple of seconds and the pieces' lines fill in after, to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
 minutes behind the game, and knows nothing of a character who has never been listed.
 
-This is the only thing Glass Cannon goes online for. A lookup asks the official index
+This is one of the two things Glass Cannon goes online for (legion lists are the
+other). A lookup asks the official index
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in the settings
 (general → **character lookups (online)**): the eyes go, and nothing is asked at all.
+
+**Legions** (the two people on the launcher): a server's legions and who's in each, as
+[kisk.app](https://kisk.app/census)'s census lists them. The window opens on your own
+character's server (the meter learns it the first time you're in a party, and remembers
+it; until then it opens on the server last shown, or on every server). Each legion has
+its members seen and their combat power together: click a column's head to sort by it,
+and type in the filter to find one by name. Click a legion and it opens to its members,
+each with their class and combat power and the **eye**, which opens the inspect window
+on them. **[all servers]** goes back to the census, every server by region with how
+many characters were seen there and its strongest legion; **[your server]** comes back.
+
+The lists are kisk.app's, and count only the characters its users' addons saw in the
+last 30 days, so a legion's members here can be fewer than it has, and a quiet legion
+may not be listed at all. Glass Cannon reads them from kisk.app's own pages: one page
+when the window shows a list (the census, a server, a legion), never by itself, kept
+for 15 minutes (**↻** asks again), and nothing of yours is sent. **[open on kisk.app]**
+opens its page in your browser for the rest of what it has. Turn the lists off in the
+settings (general → **legion lists (online, kisk.app)**) and nothing is asked. If kisk
+changes its pages, the window says it can't read them until Glass Cannon is updated.
 
 **Checklist** (the checklist icon on the launcher): each character's Odyle energy (basic
 and charged) and its weekly sources, with how much of each is done this week and when
@@ -724,7 +744,7 @@ capture. Reinstall Npcap with it unticked.
 
 ## Windows
 
-The launcher, settings, history, attempts, checklist, black market, collection, inspect, map and analysis are windows, with the same lights at
+The launcher, settings, history, attempts, checklist, black market, collection, inspect, legions, map and analysis are windows, with the same lights at
 the top right of their title bars (keep on top, and close; each with a small mark). The
 launcher also has minimise; the other windows don't, since they have no taskbar button to
 come back from: close one, and its button brings it back. Each opens where you last left it
