@@ -98,6 +98,18 @@ one, credited in the window, and removed on request. The largest roll of each li
 each slot, in the same file, is from the scraped item database the other item data
 comes from.
 
+## kisk.app's census (asked while running, never bundled)
+
+The legions window lists a server's legions and each legion's members as
+[kisk.app](https://kisk.app/census)'s census has them (the characters its users'
+addons saw in the last 30 days). The lists are kisk's: the app reads its public census
+and legion pages (the ones its `robots.txt` leaves open, not its API or its character
+pages) as a browser would, under its own name (`glass-cannon/<version>`), one page at a
+time and only when the window shows that list, keeps a page for 15 minutes, and takes
+from it only names, member counts, classes and combat power. Nothing of it is stored or
+shipped. The window says the data is kisk.app's and links to its page; the lists can be
+turned off in the settings, and the window will be removed on request.
+
 ## Npcap (installed separately)
 
 Packet capture uses [Npcap](https://npcap.com), loaded at runtime from its install folder.

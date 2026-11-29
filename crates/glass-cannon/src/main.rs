@@ -47,6 +47,7 @@ mod hotkeys;
 mod hud;
 mod inspect;
 mod launcher;
+mod legions;
 mod menus;
 mod layout;
 mod ping;
@@ -77,6 +78,7 @@ const BLACK_MARKET: &str = "blackmarket";
 const COLLECTION: &str = "collection";
 const BOSS_CASTS: &str = "bosscasts";
 const INSPECT: &str = "inspect";
+const LEGIONS: &str = "legions";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -232,6 +234,9 @@ pub struct AppState {
     collection_placed: AtomicBool,
     boss_casts_placed: AtomicBool,
     inspect_placed: AtomicBool,
+    legions_placed: AtomicBool,
+    /// kisk.app's legion lists, as last read (the legions window).
+    legions: legions::Legions,
     /// Characters looked up in the official index (the inspect window).
     inspect: inspect::Inspect,
     black_market_placed: AtomicBool,
@@ -1184,6 +1189,8 @@ fn main() {
         collection_placed: AtomicBool::new(false),
         boss_casts_placed: AtomicBool::new(false),
         inspect_placed: AtomicBool::new(false),
+        legions_placed: AtomicBool::new(false),
+        legions: legions::Legions::default(),
         inspect: inspect::Inspect::default(),
         black_market_placed: AtomicBool::new(false),
         black_market: Mutex::new(blackmarket::BlackMarket::load(&config_dir_for_pvp)),
@@ -1322,6 +1329,13 @@ fn main() {
             inspect::set_inspect_lookups,
             inspect::set_inspect_grades,
             inspect::inspect_against,
+            legions::open_legions,
+            legions::legions_setup,
+            legions::legions_servers,
+            legions::legions_list,
+            legions::legions_members,
+            legions::open_kisk,
+            legions::set_legion_lookups,
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,
@@ -1443,7 +1457,7 @@ fn restyle_windows(handle: &AppHandle, appearance: &Appearance) {
 /// Restyles every window but `skip` (its page still gets the new appearance).
 fn restyle_windows_but(handle: &AppHandle, appearance: &Appearance, skip: Option<&str>) {
     // The launcher keeps its own look (styled once, at start).
-    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT] {
+    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS] {
         if Some(label) == skip {
             continue;
         }

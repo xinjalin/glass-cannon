@@ -1,0 +1,423 @@
+//! The legions window: the legions of a server and who's in each, as kisk.app's census
+//! pages list them (what its users' addons saw in the last 30 days), with the inspect
+//! window's eye beside every member.
+//!
+//! The lists are kisk's, read from its own pages when you ask: the census (every server),
+//! a server's legions, a legion's members. One request each, only when the window shows
+//! that list, kept for a while so going back and forth asks nothing, and one at a time.
+//! Only what a legion list needs is taken from a page: names, counts, classes and combat
+//! power. The window says the data is kisk.app's, and opens its page for the rest.
+//!
+//! This is the second thing the app goes online for (after the inspect window's
+//! lookups), and has its own switch (settings → general): off, nothing is asked.
+//!
+//! The pages are read by the marks their lists are built with (a ranking's rows, each
+//! with its link). When kisk changes its pages and nothing can be read, the window says
+//! so rather than showing an empty list.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+
+use crate::inspect::{region, servers};
+use crate::{lock, AppState, LEGIONS};
+
+const SITE: &str = "https://kisk.app";
+/// How long a page read is kept (kisk counts a server again about once a day).
+const KEEP: Duration = Duration::from_secs(900);
+/// The largest page is a server's legions, about 140 KB for 400 of them.
+const PAGE_LIMIT: u64 = 2 << 20;
+/// The legions window's smallest size.
+const MIN_LEGIONS: (f64, f64) = (380.0, 320.0);
+
+/// A server in the census: where it is, how many characters kisk's users saw there, and
+/// its strongest legion.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ServerRow {
+    id: u16,
+    name: String,
+    region: String,
+    side: &'static str,
+    characters: u64,
+    strongest: String,
+}
+
+/// A legion in a server's list.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LegionRow {
+    name: String,
+    members: u64,
+    combat_power: u64,
+}
+
+/// A member of a legion.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MemberRow {
+    name: String,
+    class: String,
+    combat_power: u64,
+}
+
+// ---------------------------------------------------------------- reading kisk's pages
+
+/// The text between `start` and the next `end` after it.
+fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
+    let from = s.find(start)? + start.len();
+    let len = s[from..].find(end)?;
+    Some(&s[from..from + len])
+}
+
+/// The text just before `marker`, back to the tag before it ("…<span>142<span class…").
+fn before<'a>(s: &'a str, marker: &str) -> Option<&'a str> {
+    let head = &s[..s.find(marker)?];
+    Some(head.rsplit('>').next().unwrap_or(head).trim())
+}
+
+/// A count as the pages write them: "285,446", or a `<data value="30792749">31M</data>`
+/// just before the marker.
+fn count_before(s: &str, marker: &str) -> u64 {
+    let head = &s[..s.find(marker).unwrap_or(0)];
+    // The last number given exactly, if the short form ("31M") is what's shown.
+    let tail = head.rsplit("<span>").next().unwrap_or(head);
+    if let Some(exact) = between(tail, "<data value=\"", "\"").and_then(|v| v.parse().ok()) {
+        return exact;
+    }
+    before(s, marker).map(|t| t.chars().filter(char::is_ascii_digit).collect::<String>()).and_then(|d| d.parse().ok()).unwrap_or(0)
+}
+
+/// A name as it's meant: the pages write `&amp;` and the like.
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let named = [("&amp;", '&'), ("&lt;", '<'), ("&gt;", '>'), ("&quot;", '"'), ("&#39;", '\''), ("&#x27;", '\''), ("&apos;", '\'')];
+        if let Some((entity, c)) = named.iter().find(|(e, _)| rest.starts_with(e)) {
+            out.push(*c);
+            rest = &rest[entity.len()..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+/// A name off a page, if it could be one: not empty, not long, no markup.
+fn name_of(raw: &str) -> Option<String> {
+    if raw.contains(['<', '>']) {
+        return None;
+    }
+    let name = unescape(raw);
+    (!name.is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// The rows of a page's ranking: what's between each `<li>` and its `</li>`.
+fn rows(page: &str) -> impl Iterator<Item = &str> {
+    page.split("<li>").skip(1).filter_map(|chunk| chunk.split("</li>").next())
+}
+
+/// A server's legions, from its legions page.
+fn legions_from(page: &str) -> Vec<LegionRow> {
+    rows(page)
+        .filter_map(|row| {
+            let link = between(row, "<a href=\"/l/", "</a>")?;
+            let name = name_of(link.split("\">").nth(1)?)?;
+            Some(LegionRow { name, members: count_before(row, "<span class=\"hidden\"> members"), combat_power: count_before(row, "<span class=\"hidden\"> combat power") })
+        })
+        .collect()
+}
+
+/// A legion's members, from its page.
+fn members_from(page: &str) -> Vec<MemberRow> {
+    rows(page)
+        .filter_map(|row| {
+            let link = between(row, "<a href=\"/c/", "</a>")?;
+            let name = name_of(link.split("\">").nth(1)?)?;
+            let class = before(row, "<span class=\"hidden\"> class").and_then(name_of).unwrap_or_default();
+            Some(MemberRow { name, class, combat_power: count_before(row, "<span class=\"hidden\"> combat power") })
+        })
+        .collect()
+}
+
+/// Every server, from the census page: each is a link to its own census, with its side,
+/// its name, how many characters and its strongest legion.
+fn servers_from(page: &str) -> Vec<ServerRow> {
+    page.split("<a class=\"server ")
+        .skip(1)
+        .filter_map(|chunk| {
+            let chunk = chunk.split("</a>").next()?;
+            let mut path = between(chunk, "href=\"/census/", "\"")?.split('/');
+            let (code, key) = (path.next()?, path.next()?);
+            // Ours by the region's code and the server's name, as kisk's addresses have them.
+            let (id, name) = servers().iter().find(|(id, name)| region(*id).is_some_and(|(c, _)| c == code) && name.to_lowercase() == key)?;
+            let strongest = between(chunk, "<small>Strongest legion</small>", "</span>").and_then(name_of).unwrap_or_default();
+            Some(ServerRow {
+                id: *id,
+                name: name.clone(),
+                region: region(*id)?.1.to_string(),
+                side: if *id < 2000 { "Elyos" } else { "Asmodian" },
+                characters: between(chunk, "<data value=\"", "\"").and_then(|v| v.parse().ok()).unwrap_or(0),
+                strongest,
+            })
+        })
+        .collect()
+}
+
+/// A path's part as an address has it: everything but letters, digits and `-_.~` as %XX.
+fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A server's place in kisk's addresses: its region's code and its name in lowercase.
+fn place(server: u16) -> Option<String> {
+    let (code, _) = region(server)?;
+    let (_, name) = servers().iter().find(|(id, _)| *id == server)?;
+    Some(format!("{code}/{}", encode(&name.to_lowercase())))
+}
+
+/// The address of the census, of a server's legions, or of one legion.
+fn address(server: Option<u16>, legion: Option<&str>) -> Option<String> {
+    Some(match (server, legion) {
+        (None, _) => format!("{SITE}/census"),
+        (Some(s), None) => format!("{SITE}/l/{}", place(s)?),
+        (Some(s), Some(l)) => format!("{SITE}/l/{}/{}", place(s)?, encode(l)),
+    })
+}
+
+// ---------------------------------------------------------------- asking kisk
+
+/// The pages read: the connection, and each page's text for a while.
+pub struct Legions {
+    agent: ureq::Agent,
+    kept: Mutex<HashMap<String, (Instant, Arc<str>)>>,
+    /// One request at a time.
+    gate: Mutex<()>,
+}
+
+impl Default for Legions {
+    fn default() -> Self {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(6))
+            .timeout(Duration::from_secs(15))
+            .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Self { agent, kept: Mutex::new(HashMap::new()), gate: Mutex::new(()) }
+    }
+}
+
+impl Legions {
+    /// A page of kisk's: as last read, if that was a while ago at most, else asked for.
+    fn page(&self, url: &str, fresh: bool) -> Result<Arc<str>, String> {
+        if !fresh {
+            if let Some((at, text)) = lock(&self.kept).get(url) {
+                if at.elapsed() < KEEP {
+                    return Ok(Arc::clone(text));
+                }
+            }
+        }
+        let _one = lock(&self.gate);
+        let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
+            Ok(a) => a,
+            Err(ureq::Error::Status(404, _)) => return Err("kisk.app has no such list (nobody's addon has seen it lately)".into()),
+            Err(ureq::Error::Status(429, _)) => return Err("kisk.app is asking us to slow down: try again in a minute".into()),
+            Err(ureq::Error::Status(code, _)) => return Err(format!("kisk.app answered with an error ({code})")),
+            Err(_) => return Err("couldn't reach kisk.app".into()),
+        };
+        let mut body = String::new();
+        answer.into_reader().take(PAGE_LIMIT).read_to_string(&mut body).map_err(|_| "kisk.app's answer was cut short".to_string())?;
+        let text: Arc<str> = body.into();
+        let mut kept = lock(&self.kept);
+        kept.retain(|_, (at, _)| at.elapsed() < KEEP);
+        kept.insert(url.to_string(), (Instant::now(), Arc::clone(&text)));
+        Ok(text)
+    }
+
+    pub fn servers(&self, fresh: bool) -> Result<Vec<ServerRow>, String> {
+        let page = self.page(&address(None, None).ok_or("no census")?, fresh)?;
+        Some(servers_from(&page)).filter(|s| !s.is_empty()).ok_or_else(changed)
+    }
+
+    pub fn legions(&self, server: u16, fresh: bool) -> Result<Vec<LegionRow>, String> {
+        let page = self.page(&address(Some(server), None).ok_or("pick a server")?, fresh)?;
+        let legions = legions_from(&page);
+        // A server nobody's addon has seen has a page with no rows: that's none, not a change.
+        if legions.is_empty() && !page.contains("legions</h2>") {
+            return Err(changed());
+        }
+        Ok(legions)
+    }
+
+    pub fn members(&self, server: u16, legion: &str, fresh: bool) -> Result<Vec<MemberRow>, String> {
+        let page = self.page(&address(Some(server), Some(legion)).ok_or("pick a server")?, fresh)?;
+        Some(members_from(&page)).filter(|m| !m.is_empty()).ok_or_else(changed)
+    }
+}
+
+fn changed() -> String {
+    "kisk.app's page isn't laid out as it was: this window needs an update to read it".into()
+}
+
+// ---------------------------------------------------------------- the window's commands
+
+/// What the window starts from.
+#[derive(Serialize)]
+pub struct Setup {
+    /// Legion lists are on (settings → general).
+    enabled: bool,
+    /// Members can be looked up (the eye; the inspect window's own switch).
+    inspect: bool,
+    /// Your character's server, when the meter has seen it (now, or before).
+    your_server: Option<u16>,
+    /// Every server we know, to name a server with before the census has been read.
+    servers: Vec<Known>,
+}
+
+#[derive(Serialize)]
+struct Known {
+    id: u16,
+    name: &'static str,
+    region: &'static str,
+    side: &'static str,
+}
+
+#[tauri::command]
+pub fn legions_setup(app: State<'_, Arc<AppState>>) -> Setup {
+    let your_server = crate::inspect::your_server(&app);
+    let s = lock(&app.settings);
+    Setup {
+        enabled: s.legion_lookups,
+        inspect: s.inspect_lookups,
+        your_server,
+        servers: servers().iter().filter_map(|(id, name)| Some(Known { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
+    }
+}
+
+/// Shows the legions window, or hides it if it's showing (as the history).
+#[tauri::command]
+pub fn open_legions(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
+    crate::settings::toggle_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)
+}
+
+fn allowed(app: &AppState) -> Result<(), String> {
+    if lock(&app.settings).legion_lookups {
+        Ok(())
+    } else {
+        Err("legion lists are off (settings → general)".into())
+    }
+}
+
+/// Every server in kisk's census.
+#[tauri::command]
+pub async fn legions_servers(app: State<'_, Arc<AppState>>, fresh: bool) -> Result<Vec<ServerRow>, String> {
+    let app = Arc::clone(&app);
+    allowed(&app)?;
+    tauri::async_runtime::spawn_blocking(move || app.legions.servers(fresh)).await.map_err(|e| e.to_string())?
+}
+
+/// A server's legions.
+#[tauri::command]
+pub async fn legions_list(app: State<'_, Arc<AppState>>, server: u16, fresh: bool) -> Result<Vec<LegionRow>, String> {
+    let app = Arc::clone(&app);
+    allowed(&app)?;
+    tauri::async_runtime::spawn_blocking(move || app.legions.legions(server, fresh)).await.map_err(|e| e.to_string())?
+}
+
+/// A legion's members.
+#[tauri::command]
+pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion: String, fresh: bool) -> Result<Vec<MemberRow>, String> {
+    let app = Arc::clone(&app);
+    allowed(&app)?;
+    if legion.is_empty() || legion.chars().count() > 48 || legion.chars().any(char::is_control) {
+        return Err("that isn't a legion's name".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || app.legions.members(server, &legion, fresh)).await.map_err(|e| e.to_string())?
+}
+
+/// Opens kisk.app's own page for what the window shows (the census, a server's legions or
+/// a legion) in your browser: the address is made here, from a server we know.
+#[tauri::command]
+pub fn open_kisk(server: Option<u16>, legion: Option<String>) -> Result<(), String> {
+    let url = address(server, legion.as_deref().filter(|l| !l.is_empty() && l.chars().count() <= 48 && !l.chars().any(char::is_control))).ok_or("no such page")?;
+    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Whether legion lists can be asked for at all.
+#[tauri::command]
+pub fn set_legion_lookups(handle: AppHandle, app: State<'_, Arc<AppState>>, on: bool) {
+    {
+        let mut s = lock(&app.settings);
+        s.legion_lookups = on;
+        s.save(&app.config_dir);
+    }
+    if !on {
+        lock(&app.legions.kept).clear();
+    }
+    let _ = handle.emit("legions-changed", on);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server's legions page, cut to what its list is made of (made-up legions).
+    const LEGIONS_PAGE: &str = r#"<div class="heading" id="legions"><h2>3 legions</h2></div><ol class="ranking" style="--columns:2"><li class="cols" aria-hidden="true"><span></span><span></span><span>Members</span><span>Combat power</span></li><li><span class="rank">1</span><b><a href="/l/as/triniel/Pancake">Pancake</a></b><span>142<span class="hidden"> members</span></span><span><data value="30792749" title="30,792,749">31M</data><span class="hidden"> combat power</span></span><i style="width:calc((100% - 60px) * 1.000)"></i></li><li><span class="rank">2</span><b><a href="/l/as/triniel/Tom%20%26%20Co">Tom &amp; Co</a></b><span>1,204<span class="hidden"> members</span></span><span>989,120<span class="hidden"> combat power</span></span><i></i></li><li><span class="rank">3</span><b><a href="/l/as/triniel/%E6%9E%81%E9%81%93">极道</a></b><span>1<span class="hidden"> members</span></span><span><data value="36000" title="36,000">36k</data><span class="hidden"> combat power</span></span></li></ol>"#;
+
+    const MEMBERS_PAGE: &str = r#"<section class="tally"><div class="panel"><b>2</b><span class="note">members in 30 days</span></div></section><h2>Members</h2><ol class="ranking" style="--columns:2"><li class="cols" aria-hidden="true"><span></span><span></span><span>Class</span><span>Combat power</span></li><li><span class="rank">1</span><b><a href="/c/as/triniel/Testsorc">Testsorc</a></b><span>Sorcerer<span class="hidden"> class</span></span><span>285,446<span class="hidden"> combat power</span></span><i style="width:1px"></i></li><li><span class="rank">2</span><b><a href="/c/as/triniel/Testchanter">Testchanter</a></b><span>Chanter<span class="hidden"> class</span></span><span><data value="1266297" title="1,266,297">1.3M</data><span class="hidden"> combat power</span></span></li></ol>"#;
+
+    const CENSUS_PAGE: &str = r#"<div class="servers"><div><a class="server elyos" href="/census/naw/vaizel"><span class="what"><b>Vaizel</b><span class="facets"><span class="facet"><small>Most played</small> Chanter</span> <span class="facet"><small>Strongest legion</small> Pancake</span></span></span><b><data value="27165" title="27,165">27k</data><span class="hidden"> characters</span></b><i></i></a><a class="server asmodian" href="/census/as/triniel"><span class="what"><b>Triniel</b><span class="facets"><span class="facet"><small>Strongest legion</small> Tom &amp; Co</span></span></span><b><data value="8100" title="8,100">8.1k</data></b></a><a class="server elyos" href="/census/zz/nowhere"><b>Nowhere</b></a></div></div>"#;
+
+    #[test]
+    fn a_servers_legions_are_read_from_its_page() {
+        let legions = legions_from(LEGIONS_PAGE);
+        assert_eq!(legions.len(), 3, "the header row isn't one");
+        assert_eq!(legions[0], LegionRow { name: "Pancake".into(), members: 142, combat_power: 30_792_749 });
+        // A name with a mark the page writes another way; counts written out with commas.
+        assert_eq!(legions[1], LegionRow { name: "Tom & Co".into(), members: 1204, combat_power: 989_120 });
+        assert_eq!((legions[2].name.as_str(), legions[2].members, legions[2].combat_power), ("极道", 1, 36_000));
+        assert!(legions_from("<main>something else entirely</main>").is_empty());
+    }
+
+    #[test]
+    fn a_legions_members_are_read_from_its_page() {
+        let members = members_from(MEMBERS_PAGE);
+        assert_eq!(members, [MemberRow { name: "Testsorc".into(), class: "Sorcerer".into(), combat_power: 285_446 }, MemberRow { name: "Testchanter".into(), class: "Chanter".into(), combat_power: 1_266_297 }]);
+        // A legions page has no members, and the other way round.
+        assert!(members_from(LEGIONS_PAGE).is_empty() && legions_from(MEMBERS_PAGE).is_empty());
+    }
+
+    #[test]
+    fn the_census_names_the_servers_we_know() {
+        let found = servers_from(CENSUS_PAGE);
+        // A server we have no ID for is left out.
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].id, found[0].name.as_str(), found[0].region.as_str(), found[0].side, found[0].characters, found[0].strongest.as_str()), (1203, "Vaizel", "NA West", "Elyos", 27_165, "Pancake"));
+        assert_eq!((found[1].id, found[1].side, found[1].strongest.as_str()), (2503, "Asmodian", "Tom & Co"));
+    }
+
+    #[test]
+    fn addresses_are_made_from_servers_we_know() {
+        assert_eq!(address(None, None).as_deref(), Some("https://kisk.app/census"));
+        assert_eq!(address(Some(2503), None).as_deref(), Some("https://kisk.app/l/as/triniel"));
+        assert_eq!(address(Some(1203), Some("Tom & Co/..")).as_deref(), Some("https://kisk.app/l/naw/vaizel/Tom%20%26%20Co%2F.."));
+        assert_eq!(address(Some(2503), Some("极道")).as_deref(), Some("https://kisk.app/l/as/triniel/%E6%9E%81%E9%81%93"));
+        assert_eq!((address(Some(9999), None), address(Some(0), Some("x"))), (None, None));
+        // Names that couldn't be one aren't taken off a page.
+        assert_eq!((name_of("  A &lt;3 B "), name_of(""), name_of(&"x".repeat(60)), name_of("a<b>")), (Some("A <3 B".into()), None, None, None));
+        assert_eq!(unescape("Fish &amp; Chips &#39;n&#x27; &unknown; &"), "Fish & Chips 'n' &unknown; &");
+    }
+}

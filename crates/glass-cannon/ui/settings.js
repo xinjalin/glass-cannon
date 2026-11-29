@@ -202,6 +202,7 @@ async function refresh() {
     setToggle("meter-fit", state.meter_fit);
     setToggle("black-market-auto", state.black_market_auto);
     setToggle("inspect-lookups", state.inspect_lookups);
+    setToggle("legion-lookups", state.legion_lookups);
     for (const b of document.querySelectorAll("[data-inspect-grades]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.inspectGrades === state.inspect_grades));
@@ -683,6 +684,11 @@ for (const b of document.querySelectorAll("[data-inspect-grades]")) {
     refresh();
   });
 }
+
+$("legion-lookups").addEventListener("click", async () => {
+  await invoke("set_legion_lookups", { on: !(state && state.legion_lookups) });
+  refresh();
+});
 
 $("inspect-lookups").addEventListener("click", async () => {
   await invoke("set_inspect_lookups", { on: !(state && state.inspect_lookups) });
