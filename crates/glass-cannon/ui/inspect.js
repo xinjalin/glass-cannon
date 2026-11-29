@@ -287,7 +287,7 @@ function upgradesOf(p, d) {
     const e = el("span", "in-hope" + (h.skill ? " skill" : ""));
     e.append(el("span", "in-pair-name", h.name + (h.skill && p.group !== "arcana" ? " +1" : "")), " ", el("span", "in-share" + (h.share >= 0.75 ? " high" : h.share >= 0.25 ? " mid" : " low"), pct(h.share)));
     if (h.adds) e.append(" ", el("span", "in-pair-value", points(h.adds)));
-    e.title = `${pct(h.share)} of ${who} carry ${h.name}` + (p.group === "arcana" ? " on their gear" : ` on their ${p.label}`) + (h.adds ? `\nIt would add up to ${points(h.adds)} to this piece's score (at the best this piece rolls)` : "");
+    e.title = `${pct(h.share)} of ${who} carry ${h.name}` + (p.group === "arcana" ? " on their gear" : h.elsewhere ? ELSEWHERE : ` on their ${p.label}`) + (h.adds ? `\nIt would add up to ${points(h.adds)} to this piece's score (at the best this piece rolls)` : "");
     return e;
   };
   if (p.group === "arcana") {
@@ -474,6 +474,11 @@ function pair(name, value) {
   return s;
 }
 
+// A line the global game's gear rolls on this slot and Korea's doesn't (Move Speed on
+// earrings, Might and Precision on accessories…): nobody there can be counted carrying
+// it here, so its share is of the slot they do carry it on most, as kisk.app has it.
+const ELSEWHERE = ", on the slot that carries it most (Korea's gear doesn't roll it on this one)";
+
 // A line of a graded piece: after it, the share of the class's top players who carry it
 // on this slot (a dash under the eight most carried, which counts as nothing).
 function gradedPair(name, value, part, slotLabel, skill) {
@@ -489,7 +494,7 @@ function gradedPair(name, value, part, slotLabel, skill) {
   s.append(" ", share);
   s.title =
     part.share > 0
-      ? `${pct(part.share)} of ${who} carry ${name} on their ${slotLabel}` + (skill ? "" : `\nThis roll is ${pct(part.of_largest)} of the largest the slot has`) + `\nCounts ${(part.share * part.of_largest * 100).toFixed(0)} toward the piece`
+      ? `${pct(part.share)} of ${who} carry ${name}` + (part.elsewhere ? ELSEWHERE : ` on their ${slotLabel}`) + (skill ? "" : `\nThis roll is ${pct(part.of_largest)} of the largest the slot has`) + `\nCounts ${(part.share * part.of_largest * 100).toFixed(0)} toward the piece`
       : `${name} isn't among the eight ${skill ? "skills" : "lines"} ${who} carry most on their ${slotLabel}: it counts as nothing`;
   return s;
 }

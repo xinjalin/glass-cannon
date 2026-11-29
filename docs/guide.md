@@ -602,6 +602,13 @@ that class carry on that slot, the way [kisk.app](https://kisk.app/scoring) grad
   over the largest roll any item of that slot has of it (a skill line counts its share). The share is
   the small percentage after each line, green when most carry it, and a dash when it isn't
   among the eight they carry most, which counts as nothing. Hover a line for the sum;
+- the global game's gear rolls some lines where Korea's doesn't, so nobody there can be
+  counted carrying them on that slot: Move Speed on earrings, Combat Speed on necklaces,
+  Might and Precision on necklaces, earrings and rings, Perfect Chance and Weapon Damage
+  Tolerance on chest pieces (the tolerance on helmets too), Double Chance on shoulders.
+  Each counts the share the class carries it at on the slot that carries it most (Move
+  Speed as on boots, Might as on the weapon), which is how kisk's own table has them;
+  the line's hover says so;
 - the piece's score is its lines added up, over the best piece of the slot: the six
   lines they carry most (crafted gear holds five, and a Philosopher's Stone adds one),
   all at the largest roll. That piece is 100;
@@ -616,7 +623,9 @@ against**; it's remembered). Swapping asks the index nothing. The counts are
 armory, as of the day the window's last line says; they ship with the app and aren't
 fetched. Nothing is projected: a line that isn't fully bound counts at its size now.
 Belts, bracelets, amulets and runes aren't graded. Our scores come out as kisk's own do,
-to within a few points: its counts are of another day.
+to within a few points: its counts are of another day (October 2026, before an update
+gave Korea's chest pieces, shoulders, necklaces and earrings lines the global game
+doesn't have, which a third of its top players now carry in place of others).
 
 **[upgrades]** (beside **[character]**, over the gear) turns the grades around: the
 pieces with the most to gain first, and for each what to do.

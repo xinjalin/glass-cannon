@@ -17,6 +17,15 @@
 //! 47, a pair of boots with move speed and one skill at 33, in November 2026). The best
 //! piece of a slot is that many of the most carried lines at their largest rolls.
 //! Manastones, and the slots the global game doesn't have, aren't kept.
+//!
+//! - **The lines only the global game has on a slot** ([`GLOBAL`]): its accessories roll
+//!   Might and Precision (and earrings Move Speed, necklaces Combat Speed), its chest
+//!   pieces Perfect Chance, and so on, where Korea's gear of the slot doesn't, so
+//!   cielui counts nobody carrying them there and they'd count as nothing. kisk.app's
+//!   own table of shares (kisk.app/scoring) has each at the share the class carries it
+//!   on the slot Korea's gear does roll it; the table here is those lines, slot by
+//!   slot, and the app gives each the class's share on the slot that carries it most.
+//!   A line the counts do have on the slot keeps its count.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -45,6 +54,18 @@ const CLASSES: [(&str, &str); 9] = [
 const SLOTS: [&str; 13] = ["MainHand", "SubHand", "Helmet", "Shoulder", "Torso", "Pants", "Gloves", "Boots", "Cape", "Necklace", "Earring", "Ring", "Bracelet"];
 /// How many lines the best piece of a slot has (see the top of this file).
 const BEST_LINES: u64 = 6;
+/// The lines (by stat ID) the global game's gear rolls on a slot that Korea's doesn't:
+/// the ones kisk.app's table of shares has on a slot that cielui's counts never do, for
+/// any class or mode (November 2026). Perfect Chance, Weapon Damage Tolerance, Double
+/// Chance, Combat Speed, Might, Precision, Move Speed.
+const GLOBAL: [(&str, &[&str]); 6] = [
+    ("Torso", &["Perfect", "DecreaseWeaponDamage"]),
+    ("Helmet", &["DecreaseWeaponDamage"]),
+    ("Shoulder", &["HardHit"]),
+    ("Necklace", &["CombatSpeed", "STR", "AGI"]),
+    ("Earring", &["MoveSpeed", "STR", "AGI"]),
+    ("Ring", &["STR", "AGI"]),
+];
 /// The item database's kinds of gear, and the slot each is worn in.
 const KINDS: [(&str, &str); 20] = [
     ("Greatsword", "MainHand"),
@@ -194,6 +215,7 @@ fn largest_rolls(items: &Value) -> BTreeMap<&'static str, BTreeMap<&'static str,
 fn build(answers: &[(&str, &str, Value)], taken: &str, largest: &BTreeMap<&'static str, BTreeMap<&'static str, f64>>, scraped: &str) -> Result<(Value, Vec<String>)> {
     let mut modes: BTreeMap<&str, Value> = BTreeMap::new();
     let mut unknown: BTreeMap<String, f64> = BTreeMap::new();
+    let mut notes: Vec<String> = Vec::new();
     for mode in MODES {
         let mut classes: BTreeMap<&str, Value> = BTreeMap::new();
         for (_, class, answer) in answers.iter().filter(|(m, ..)| *m == mode) {
@@ -228,20 +250,32 @@ fn build(answers: &[(&str, &str, Value)], taken: &str, largest: &BTreeMap<&'stat
     }
     let lines: BTreeMap<&str, u64> = SLOTS.iter().map(|slot| (*slot, BEST_LINES)).collect();
     let names: BTreeMap<&str, &str> = STATS.iter().map(|(id, name, _)| (*id, *name)).collect();
+    let global: BTreeMap<&str, &[&str]> = GLOBAL.into_iter().collect();
+    // One of them the counts now have on its slot: Korea's gear rolls it there after all.
+    for (slot, lines) in GLOBAL {
+        for id in lines {
+            let carried = modes.values().flat_map(|m| m["classes"].as_object().into_iter().flat_map(|c| c.values())).any(|c| c["slots"][slot]["stats"].get(*id).is_some());
+            if carried {
+                notes.push(format!("{slot} {id} is counted on Korea's gear now: it no longer needs to be in GLOBAL"));
+            }
+        }
+    }
     let file = json!({
         "source": {
             "site": "https://cielui.com/stats/engrave",
             "taken": taken,
             "what": "How many of Korea's ranked players of each class carry each soul-binding line and skill on each slot (cielui's counts from NC's armory), for PvE gear, PvP gear and all of it. Used without a licence; removed on request.",
             "rolls": format!("The largest roll of each line on each slot: from a scraped item database ({scraped}), each item's random lines and their ranges. Used without a licence; removed on request."),
+            "global": "The lines the global game's gear rolls on a slot that Korea's doesn't, so that the counts have none of them there: each counts the share the class carries it at on the slot that carries it most, as kisk.app's own table (https://kisk.app/scoring) has them.",
             "method": "As kisk.app describes its grades: a line counts the share of the class's top players who carry it on that slot, times its roll over the slot's largest roll; a piece is the sum of its lines over the best piece of the slot (six of the most carried lines, at their largest rolls).",
         },
         "names": names,
         "lines": lines,
         "largest": largest,
+        "global": global,
         "modes": modes,
     });
-    let notes = unknown.into_iter().filter(|(_, share)| *share >= 0.05).map(|(what, share)| format!("no largest roll for {what} ({:.0}% carry it): it counts as nothing", share * 100.0)).collect();
+    notes.extend(unknown.into_iter().filter(|(_, share)| *share >= 0.05).map(|(what, share)| format!("no largest roll for {what} ({:.0}% carry it): it counts at its full share", share * 100.0)));
     Ok((file, notes))
 }
 
@@ -297,6 +331,9 @@ mod tests {
         // The item database's largest roll, not the value cielui shows; six lines to a best piece.
         assert_eq!((file["largest"]["Boots"]["MoveSpeed"].as_f64(), file["lines"]["Boots"].as_u64()), (Some(10.3), Some(6)));
         assert!(file["largest"].get("Seal").is_none());
+        // The lines only the global game has on a slot, for the app to fill in.
+        assert_eq!(file["global"]["Earring"], json!(["MoveSpeed", "STR", "AGI"]));
+        assert_eq!(file["global"].as_object().unwrap().len(), 6);
         let chanter = &file["modes"]["pve"]["classes"]["Chanter"]["slots"]["Boots"];
         assert_eq!((chanter["sample"].as_u64(), chanter["stats"]["Perfect"].as_u64(), chanter["skills"]["18750000"].as_u64()), (Some(100), Some(90), Some(80)));
         // A line nobody carries, an empty slot and the manastones aren't kept.

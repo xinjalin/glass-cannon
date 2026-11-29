@@ -18,7 +18,7 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `pets.json` (pets' names and genus, for the pet soul ticker) | the same bundle's pets | none: used without a licence |
 | `gear.json` (weapon, armour and accessory names, grades and item levels, for the gear players wear) | the same bundle's items | none: used without a licence |
 | `items.json` (names of materials, consumables and currencies by item ID, with their grade, for the farming widget) | the same bundle's items | none: used without a licence |
-| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; and the largest roll of each line on each slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges) | none: used without a licence |
+| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; the largest roll of each line on each slot; and the lines only the global game's gear rolls on a slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges); the global-only lines: the ones [kisk.app](https://kisk.app/scoring)'s table of shares has on a slot that the counts never do | none: used without a licence |
 | `wings.json` (wing names, grades and factions by wing ID, for your collection and the black market's wings) | the same bundle's wings | none: used without a licence |
 | `pantheon.json` (the Pantheon's artworks, statues and colossi by decoration ID: names, sides, stats and icon names, for your collection) | [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN (`Backend/src/data/aion2/pantheon.json`, from the game's text tables) | MIT (`LICENSE-MIT-AionDPSMeter.txt`) |
 | `npc-names.json` (NPCs' names: quest givers, merchants and the like, which the mob lists don't have) | the same bundle's NPCs | none: used without a licence |
@@ -73,7 +73,11 @@ sources aren't named; they're here on the same terms and will be removed on requ
   upper end of each item's random lines' ranges), and writes `line-shares.json`.
   `--taken` is the day cielui's page says its counts are of. It says which lines top
   players carry that no item in the database rolls on that slot (Korea's gear is
-  ahead): those count at their full share. Run it again now and then: what top players
+  ahead): those count at their full share. The other way round, the lines the global
+  game's gear rolls on a slot that Korea's doesn't are a table in the command (`GLOBAL`,
+  from kisk.app's scoring page), written to the file as `global`; the app gives each
+  the class's share on the slot that carries it most. The command says when the counts
+  come to have one of them on its slot. Run it again now and then: what top players
   carry moves with the game's patches.
 - Item names: `packet-lab item-names <items.json> --scraped <date>` from the same kind of
   scrape: its materials, consumables and currencies, by name and grade only.
