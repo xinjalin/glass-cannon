@@ -180,6 +180,25 @@
         "center": false
       },
       {
+        "label": "inspect",
+        "title": "Glass Cannon inspect",
+        "width": 880,
+        "height": 760,
+        "minWidth": 560,
+        "minHeight": 420,
+        "url": "inspect.html",
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "shadow": true,
+        "resizable": true,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": false
+      },
+      {
         "label": "hud",
         "title": "Glass Cannon overlay",
         "url": "hud.html",
@@ -198,7 +217,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; style-src 'self'; script-src 'self'; img-src 'self' data: https://assets.playnccdn.com https://profileimg.plaync.com https://fizz-download.playnccdn.com; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

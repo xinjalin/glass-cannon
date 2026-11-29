@@ -77,6 +77,25 @@ stay under their projects' GPL-3.0 licence; the release adds the licence text
 `scripts/gamedata-pins.json`). Their data is published in its preferred form (JSON and
 the original images) in those projects' repositories.
 
+## The official character index (asked while running, never bundled)
+
+The inspect window shows a character as NCSOFT's own character index
+(aion2.plaync.com) shows them to anyone: it asks the index's public pages' own JSON for
+one character at a time, when you look someone up, and shows the answer (with icons
+loaded from NCSOFT's image hosts). Nothing of it is stored or shipped. The index has no
+published terms for programs; lookups are made one request at a time, only on a click,
+and can be turned off in the settings.
+
+The list of servers and their IDs built into the program (`crates/glass-cannon/data/servers.json`)
+is the index's own list.
+
+The inspect window's gear grades follow the method [kisk.app](https://kisk.app/scoring)
+publishes for its own (none of kisk's code or data is used), on
+[cielui.com](https://cielui.com/stats/engrave)'s counts of which lines Korea's ranked
+players carry (`gamedata/line-shares.json`: the counts and largest rolls only, fetched
+once with `packet-lab line-shares`). cielui publishes no licence for them; they're used
+without one, credited in the window, and removed on request.
+
 ## Npcap (installed separately)
 
 Packet capture uses [Npcap](https://npcap.com), loaded at runtime from its install folder.

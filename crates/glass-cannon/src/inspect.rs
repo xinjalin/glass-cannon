@@ -1,0 +1,1023 @@
+//! Inspecting a character: their gear, stats, titles, Daevanion, Arcana, skills, pet and
+//! wings, as the official Aion 2 character index (aion2.plaync.com) shows them to anyone.
+//!
+//! This is the one part of the app that goes online, and only when you ask: a lookup (the
+//! eye on a party row, or a search in the inspect window) asks the index about that one
+//! character. Nothing is asked in the background, nothing is sent but the name and server
+//! looked up, and nothing is kept but in memory, for a few minutes, so a second look
+//! doesn't ask again. Turned off (settings → general), no request is made at all.
+//!
+//! Three kinds of request, all plain GETs answered in JSON:
+//! - the search, for the character ID a name has on a server;
+//! - the character, in two answers: profile, stats, titles and Daevanion, then gear,
+//!   skills, pet and wings;
+//! - a piece of gear's detail (its lines, stones and skills), asked piece by piece as the
+//!   window fills in, one at a time.
+//!
+//! The answers are read leniently (the index says `null` for what a character lacks, and
+//! may add fields) into our own shapes: the pages never see the index's JSON. Icons are
+//! addresses on NC's two image hosts (a portrait's sends the page on to a third, which
+//! the pages' image sources allow as well); any other address is dropped.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::{lock, AppState, INSPECT};
+
+const INDEX: &str = "https://aion2.plaync.com/api/character";
+const SEARCH: &str = "https://api-search.plaync.com/aion2global/search/v2/character";
+/// The only hosts an icon's address may be on (the pages' image sources allow these, and
+/// the download host a portrait's address redirects to).
+const ICON_HOSTS: [&str; 2] = ["https://assets.playnccdn.com/", "https://profileimg.plaync.com/"];
+/// How long a character looked up is kept, so looking again doesn't ask again.
+const KEEP: Duration = Duration::from_secs(300);
+/// How many characters are kept at most (the oldest goes first).
+const KEPT_MOST: usize = 40;
+/// No answer is anywhere near this long (a character's gear is about 16 KB).
+const ANSWER_LIMIT: u64 = 1 << 20;
+/// A name is 2 to 24 characters in game; anything longer isn't asked about.
+const NAME_MOST: usize = 32;
+/// A line of text from the index is shown as it is, but never longer than this.
+const TEXT_MOST: usize = 240;
+/// The inspect window's smallest size.
+const MIN_INSPECT: (f64, f64) = (560.0, 420.0);
+
+/// A server's region, as the index names it and as we show it. The game's server IDs say
+/// it: the thousands are the side (1 Elyos, 2 Asmodian), the hundreds the region.
+pub fn region(server: u16) -> Option<(&'static str, &'static str)> {
+    if !(1000..3000).contains(&server) {
+        return None;
+    }
+    match (server / 100) % 10 {
+        1 => Some(("nae", "NA East")),
+        2 => Some(("naw", "NA West")),
+        3 => Some(("eu", "Europe")),
+        4 => Some(("la", "Latin America")),
+        5 => Some(("as", "Asia")),
+        _ => None,
+    }
+}
+
+/// Every server by its ID (`data/servers.json`, from the index's own list).
+fn servers() -> &'static [(u16, String)] {
+    static SERVERS: OnceLock<Vec<(u16, String)>> = OnceLock::new();
+    SERVERS.get_or_init(|| {
+        let file: Value = serde_json::from_str(include_str!("../data/servers.json")).unwrap_or_default();
+        let mut all: Vec<(u16, String)> = file["servers"]
+            .as_object()
+            .map(|m| m.iter().filter_map(|(id, name)| Some((id.parse().ok()?, name.as_str()?.to_string()))).collect())
+            .unwrap_or_default();
+        all.sort();
+        all
+    })
+}
+
+fn server_name(server: u16) -> Option<&'static str> {
+    servers().iter().find(|(id, _)| *id == server).map(|(_, name)| name.as_str())
+}
+
+// ---------------------------------------------------------------- what the window shows
+
+/// A character, as the inspect window shows them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Character {
+    /// The index's own ID for them: what a piece's detail is asked by.
+    key: String,
+    server: u16,
+    server_name: String,
+    region: String,
+    name: String,
+    class: String,
+    level: u64,
+    race: String,
+    combat_power: u64,
+    /// Their gear score (the index calls it the item level).
+    gear_score: u64,
+    /// The title they show, and its grade.
+    title: String,
+    title_grade: String,
+    portrait: Option<String>,
+    stats: Vec<Stat>,
+    titles: Titles,
+    boards: Vec<Board>,
+    gear: Vec<Piece>,
+    pet: Option<Pet>,
+    wings: Option<Wings>,
+    skills: Vec<Skill>,
+    /// When the index was asked (Unix milliseconds).
+    fetched_ms: u64,
+}
+
+/// A stat: one of the six main ones, or one of the gods' (kind "main" or "divine"), with
+/// what it gives.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Stat {
+    name: String,
+    value: u64,
+    kind: &'static str,
+    effects: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Titles {
+    owned: u64,
+    total: u64,
+    /// The three worn: offensive, defensive and other.
+    worn: Vec<Title>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Title {
+    category: &'static str,
+    name: String,
+    grade: String,
+    owned: u64,
+    total: u64,
+    effects: Vec<String>,
+}
+
+/// A Daevanion board and how much of it is open.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Board {
+    name: String,
+    open: u64,
+    total: u64,
+}
+
+/// A piece worn: where, what, how far enchanted and exceeded. Its lines come separately
+/// (see [`PieceDetail`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Piece {
+    slot: u64,
+    /// What the slot's called ("helmet", "ring").
+    label: String,
+    /// "weapons", "armour", "accessories", "arcana", or "other" for a slot we don't know.
+    group: &'static str,
+    id: u64,
+    name: String,
+    grade: String,
+    enchant: u64,
+    exceed: u64,
+    icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Pet {
+    name: String,
+    level: u64,
+    icon: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Wings {
+    name: String,
+    grade: String,
+    enchant: u64,
+    icon: Option<String>,
+}
+
+/// A skill they have: "active", "passive" or "stigma", its level, and whether it's
+/// equipped.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Skill {
+    id: u64,
+    name: String,
+    level: u64,
+    group: &'static str,
+    equipped: bool,
+    icon: Option<String>,
+}
+
+/// What a piece has on it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PieceDetail {
+    slot: u64,
+    /// The item's level, and what kind of thing it is ("Staff", "Shoes").
+    level: u64,
+    category: String,
+    /// How far its lines are soul-bound, in percent as the index writes it ("90.9").
+    soul_bind: String,
+    max_enchant: u64,
+    max_exceed: u64,
+    /// How many lines of its own it can have (none: nothing to reroll, so no grade).
+    rerolls: u64,
+    /// How its lines compare with what top players of the class carry on the slot (see
+    /// `grades.rs`), in the mode chosen. None for a piece that isn't graded.
+    grade: Option<crate::grades::Grade>,
+    /// What every such piece has: the stat, its value, and what enchanting added.
+    main: Vec<MainLine>,
+    /// Its own lines (the ones rerolled and soul-bound).
+    lines: Vec<Line>,
+    /// The skills it raises, and by how much.
+    skills: Vec<PieceSkill>,
+    /// Manastones (or an accessory's soul stones), in slot order.
+    stones: Vec<Stone>,
+    theostones: Vec<Theostone>,
+    set: Option<Set>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct MainLine {
+    name: String,
+    value: String,
+    /// What enchanting adds on top ("" when nothing).
+    extra: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Line {
+    /// The stat's ID, as the index (and the counts graded by) name it.
+    id: String,
+    name: String,
+    value: String,
+    /// Its part in the grade (none on a piece that isn't graded).
+    part: Option<crate::grades::LineGrade>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct PieceSkill {
+    id: u64,
+    name: String,
+    level: u64,
+    icon: Option<String>,
+    part: Option<crate::grades::LineGrade>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Stone {
+    name: String,
+    value: String,
+    grade: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Theostone {
+    name: String,
+    text: String,
+    grade: String,
+}
+
+/// The set a piece belongs to: how many of it are worn, and what each count gives.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Set {
+    name: String,
+    worn: u64,
+    bonuses: Vec<Bonus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Bonus {
+    pieces: u64,
+    text: String,
+}
+
+// ---------------------------------------------------------------- reading the answers
+
+/// A field as text: a string as it is (trimmed, and no longer than a line), a number
+/// written out, anything else nothing.
+fn text(v: &Value, key: &str) -> String {
+    match &v[key] {
+        Value::String(s) => clip(s),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn clip(s: &str) -> String {
+    let s = s.trim();
+    match s.char_indices().nth(TEXT_MOST) {
+        Some((end, _)) => format!("{}…", &s[..end]),
+        None => s.to_string(),
+    }
+}
+
+/// A field as a count: a number, or one written as text ("86"); anything else 0.
+fn number(v: &Value, key: &str) -> u64 {
+    match &v[key] {
+        Value::Number(n) => n.as_u64().or_else(|| n.as_f64().filter(|f| *f > 0.0).map(|f| f as u64)).unwrap_or(0),
+        Value::String(s) => s.trim().parse().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// A field's list, or none (the index writes `null` for an empty one).
+fn list<'a>(v: &'a Value, key: &str) -> &'a [Value] {
+    v[key].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// A field's lines of text.
+fn lines_of(v: &Value, key: &str, field: Option<&str>) -> Vec<String> {
+    list(v, key)
+        .iter()
+        .map(|l| match field {
+            Some(f) => text(l, f),
+            None => l.as_str().map(clip).unwrap_or_default(),
+        })
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// An icon's address, if it's on one of NC's image hosts.
+fn icon(v: &Value, key: &str) -> Option<String> {
+    let url = v[key].as_str()?;
+    (ICON_HOSTS.iter().any(|host| url.starts_with(host)) && url.len() < 400 && !url.contains(['"', '\'', ' ', '<', '\\'])).then(|| url.to_string())
+}
+
+/// The slots in the order they're shown: the index's number, our name, the group.
+const SLOTS: [(u64, &str, &str); 25] = [
+    (1, "weapon", "weapons"),
+    (2, "guard", "weapons"),
+    (3, "helmet", "armour"),
+    (4, "shoulders", "armour"),
+    (5, "torso", "armour"),
+    (6, "pants", "armour"),
+    (7, "gloves", "armour"),
+    (8, "boots", "armour"),
+    (19, "cape", "armour"),
+    (17, "belt", "armour"),
+    (10, "necklace", "accessories"),
+    (11, "earring", "accessories"),
+    (12, "earring", "accessories"),
+    (13, "ring", "accessories"),
+    (14, "ring", "accessories"),
+    (15, "bracelet", "accessories"),
+    (16, "bracelet", "accessories"),
+    (22, "amulet", "accessories"),
+    (23, "rune", "accessories"),
+    (24, "rune", "accessories"),
+    (41, "arcana", "arcana"),
+    (42, "arcana", "arcana"),
+    (43, "arcana", "arcana"),
+    (44, "arcana", "arcana"),
+    (45, "arcana", "arcana"),
+];
+
+/// The character in the index's two answers, or none when the first names nobody.
+fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Character> {
+    let profile = &info["profile"];
+    let name = text(profile, "characterName");
+    let key = profile["characterId"].as_str().filter(|k| !k.is_empty())?.to_string();
+    if name.is_empty() {
+        return None;
+    }
+    let server = u16::try_from(number(profile, "serverId")).unwrap_or(0);
+
+    let mut gear_score = 0;
+    let mut stats = Vec::new();
+    for (i, s) in list(&info["stat"], "statList").iter().enumerate() {
+        // The last of the list is the gear score ("ItemLevel"), under a name the index
+        // doesn't translate.
+        if s["type"].as_str() == Some("ItemLevel") {
+            gear_score = number(s, "value");
+            continue;
+        }
+        stats.push(Stat { name: text(s, "name"), value: number(s, "value"), kind: if i < 6 { "main" } else { "divine" }, effects: lines_of(s, "statSecondList", None) });
+    }
+
+    let titles = &info["title"];
+    let worn = list(titles, "titleList")
+        .iter()
+        .map(|t| Title {
+            category: match t["equipCategory"].as_str() {
+                Some("Attack") => "offensive",
+                Some("Defense") => "defensive",
+                _ => "other",
+            },
+            name: text(t, "name"),
+            grade: text(t, "grade"),
+            owned: number(t, "ownedCount"),
+            total: number(t, "totalCount"),
+            effects: lines_of(t, "equipStatList", Some("desc")),
+        })
+        .collect::<Vec<_>>();
+    let order = |c: &str| ["offensive", "defensive", "other"].iter().position(|o| *o == c);
+    let mut worn = worn;
+    worn.sort_by_key(|t| order(t.category));
+
+    let boards = list(&info["daevanion"], "boardList").iter().map(|b| Board { name: text(b, "name"), open: number(b, "openNodeCount"), total: number(b, "totalNodeCount") }).collect();
+
+    let mut gear: Vec<Piece> = list(&equipment["equipment"], "equipmentList")
+        .iter()
+        .map(|e| {
+            let slot = number(e, "slotPos");
+            let known = SLOTS.iter().find(|(n, ..)| *n == slot);
+            Piece {
+                slot,
+                label: known.map_or_else(|| text(e, "slotPosName").to_lowercase(), |(_, label, _)| (*label).to_string()),
+                group: known.map_or("other", |(.., group)| group),
+                id: number(e, "id"),
+                name: text(e, "name"),
+                grade: text(e, "grade"),
+                enchant: number(e, "enchantLevel"),
+                exceed: number(e, "exceedLevel"),
+                icon: icon(e, "icon"),
+            }
+        })
+        .filter(|p| !p.name.is_empty())
+        .collect();
+    gear.sort_by_key(|p| SLOTS.iter().position(|(n, ..)| *n == p.slot).unwrap_or(SLOTS.len()));
+
+    let petwing = &equipment["petwing"];
+    let pet = &petwing["pet"];
+    let wing = &petwing["wing"];
+    let skills = list(&equipment["skill"], "skillList")
+        .iter()
+        .filter(|s| number(s, "acquired") == 1 && number(s, "skillLevel") > 0)
+        .map(|s| Skill {
+            id: number(s, "id"),
+            name: text(s, "name"),
+            level: number(s, "skillLevel"),
+            group: match s["category"].as_str() {
+                Some("Passive") => "passive",
+                Some("Dp") => "stigma",
+                _ => "active",
+            },
+            equipped: number(s, "equip") == 1,
+            icon: icon(s, "icon"),
+        })
+        .collect();
+
+    Some(Character {
+        key,
+        server,
+        server_name: Some(text(profile, "serverName")).filter(|n| !n.is_empty()).or_else(|| server_name(server).map(str::to_string)).unwrap_or_default(),
+        region: region(server).map_or("", |(_, label)| label).to_string(),
+        name,
+        class: text(profile, "className"),
+        level: number(profile, "characterLevel"),
+        race: text(profile, "raceName"),
+        combat_power: number(profile, "combatPower"),
+        gear_score,
+        title: text(profile, "titleName"),
+        title_grade: text(profile, "titleGrade"),
+        portrait: icon(profile, "profileImage"),
+        stats,
+        titles: Titles { owned: number(titles, "ownedCount"), total: number(titles, "totalCount"), worn },
+        boards,
+        gear,
+        pet: Some(Pet { name: text(pet, "name"), level: number(pet, "level"), icon: icon(pet, "icon") }).filter(|p| !p.name.is_empty()),
+        wings: Some(Wings { name: text(wing, "name"), grade: text(wing, "grade"), enchant: number(wing, "enchantLevel"), icon: icon(wing, "icon") }).filter(|w| !w.name.is_empty()),
+        skills,
+        fetched_ms,
+    })
+}
+
+/// A piece's detail in the index's answer.
+fn piece_from(v: &Value, slot: u64) -> PieceDetail {
+    let set = &v["set"];
+    PieceDetail {
+        slot,
+        level: number(v, "level"),
+        category: text(v, "categoryName"),
+        soul_bind: text(v, "soulBindRate"),
+        max_enchant: number(v, "maxEnchantLevel"),
+        max_exceed: number(v, "maxExceedEnchantLevel"),
+        rerolls: number(v, "subStatCount"),
+        grade: None,
+        main: list(v, "mainStats")
+            .iter()
+            .map(|s| MainLine { name: text(s, "name"), value: text(s, "value"), extra: Some(text(s, "extra")).filter(|e| !matches!(e.as_str(), "0" | "0%")).unwrap_or_default() })
+            .filter(|s| !s.name.is_empty())
+            .collect(),
+        lines: list(v, "subStats").iter().map(|s| Line { id: text(s, "id"), name: text(s, "name"), value: text(s, "value"), part: None }).filter(|s| !s.name.is_empty()).collect(),
+        skills: list(v, "subSkills").iter().map(|s| PieceSkill { id: number(s, "id"), name: text(s, "name"), level: number(s, "level"), icon: icon(s, "icon"), part: None }).filter(|s| !s.name.is_empty()).collect(),
+        stones: list(v, "magicStoneStat").iter().map(|s| Stone { name: text(s, "name"), value: text(s, "value"), grade: text(s, "grade") }).filter(|s| !s.name.is_empty()).collect(),
+        theostones: list(v, "godStoneStat").iter().map(|s| Theostone { name: text(s, "name"), text: text(s, "desc"), grade: text(s, "grade") }).filter(|s| !s.name.is_empty()).collect(),
+        set: Some(Set {
+            name: text(set, "name"),
+            worn: number(set, "equippedCount"),
+            bonuses: list(set, "bonuses").iter().map(|b| Bonus { pieces: number(b, "degree"), text: lines_of(b, "descriptions", None).join(" · ") }).filter(|b| !b.text.is_empty()).collect(),
+        })
+        .filter(|s| !s.name.is_empty()),
+    }
+}
+
+/// The piece with its grade, and each line's part in it: for a piece with lines of its
+/// own to reroll, or an Arcana, of a class and slot there are counts for (else as it
+/// came).
+fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str, class: &str) -> PieceDetail {
+    // An Arcana: by its skills and their levels (our own stand-in, see `grades.rs`).
+    if crate::grades::is_arcana(piece.slot) {
+        let skills: Vec<(u64, u64)> = piece.skills.iter().map(|s| (s.id, s.level)).collect();
+        if let Some((grade, parts)) = shares.grade_arcana(mode, class, &skills, piece.max_enchant) {
+            for (skill, part) in piece.skills.iter_mut().zip(parts) {
+                skill.part = Some(part);
+            }
+            piece.grade = Some(grade);
+        }
+        return piece;
+    }
+    if piece.rerolls == 0 || (piece.lines.is_empty() && piece.skills.is_empty()) {
+        return piece;
+    }
+    let stats: Vec<(&str, &str)> = piece.lines.iter().map(|l| (l.id.as_str(), l.value.as_str())).collect();
+    let skills: Vec<u64> = piece.skills.iter().map(|s| s.id).collect();
+    let Some((grade, parts)) = shares.grade(mode, class, piece.slot, &stats, &skills) else {
+        return piece;
+    };
+    let mut parts = parts.into_iter();
+    for line in &mut piece.lines {
+        line.part = parts.next();
+    }
+    for skill in &mut piece.skills {
+        skill.part = parts.next();
+    }
+    piece.grade = Some(grade);
+    piece
+}
+
+/// Of a search's answer, the ID of the character with exactly this name on this server
+/// (the search also finds names that only begin alike, and marks the match in tags).
+fn pick(found: &Value, name: &str, server: u16) -> Option<String> {
+    let want = name.to_lowercase();
+    list(found, "list").iter().find(|c| number(c, "serverId") == u64::from(server) && untagged(c["name"].as_str().unwrap_or_default()).to_lowercase() == want).and_then(|c| c["characterId"].as_str()).map(decode).filter(|id| !id.is_empty())
+}
+
+/// A name without the search's markup (`<strong>Na</strong>me`).
+fn untagged(s: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            c if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// For a query's value: everything but letters, digits and `-_.~` as %XX.
+fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The search gives a character's ID already encoded (`…%3D`): back to what it is.
+fn decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%').then(|| bytes.get(i + 1..i + 3)).flatten().and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(b) => {
+                out.push(b);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// The name as it's asked about: trimmed, or why it can't be one.
+fn asked_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("type a character's name".into());
+    }
+    if name.chars().count() > NAME_MOST || name.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("that isn't a character's name".into());
+    }
+    Ok(name)
+}
+
+fn search_url(name: &str, server: u16, region: &str) -> String {
+    format!("{SEARCH}?keyword={}&serverId={server}&page=1&size=30&region={region}&localeInfo=en-US", encode(name))
+}
+
+fn character_url(part: &str, key: &str, server: u16, region: &str) -> String {
+    format!("{INDEX}/{part}?region={region}&lang=en-US&characterId={}&serverId={server}", encode(key))
+}
+
+fn piece_url(key: &str, server: u16, region: &str, piece: &Piece) -> String {
+    format!("{INDEX}/equipment/item?id={}&enchantLevel={}&characterId={}&serverId={server}&slotPos={}&lang=en-US&region={region}", piece.id, piece.enchant, encode(key), piece.slot)
+}
+
+// ---------------------------------------------------------------- asking the index
+
+/// Why an answer didn't come.
+enum Failed {
+    /// The index knows no such thing (a 404).
+    Missing,
+    Other(String),
+}
+
+struct Kept {
+    at: Instant,
+    character: Character,
+    pieces: HashMap<u64, PieceDetail>,
+}
+
+/// The lookups: the connection to the index and what it last said of each character.
+pub struct Inspect {
+    agent: ureq::Agent,
+    kept: Mutex<Vec<Kept>>,
+    /// One request at a time: a party looked through piece by piece is a trickle, not a
+    /// burst.
+    gate: Mutex<()>,
+    /// Who the window was last opened on (a party row's eye), for a page that loads late.
+    target: Mutex<Option<Target>>,
+}
+
+/// A character to look up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Target {
+    name: String,
+    server: u16,
+}
+
+impl Default for Inspect {
+    fn default() -> Self {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(6))
+            .timeout(Duration::from_secs(12))
+            .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
+            .build();
+        Self { agent, kept: Mutex::new(Vec::new()), gate: Mutex::new(()), target: Mutex::new(None) }
+    }
+}
+
+impl Inspect {
+    fn get(&self, url: &str) -> Result<Value, Failed> {
+        let _one = lock(&self.gate);
+        // Uncompressed (the answers are a few kilobytes): a compressed one's connection
+        // wasn't kept for the next request, and each piece then cost a new handshake.
+        let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
+            Ok(a) => a,
+            Err(ureq::Error::Status(404, _)) => return Err(Failed::Missing),
+            Err(ureq::Error::Status(429, _)) => return Err(Failed::Other("the character index is asking us to slow down: try again in a minute".into())),
+            Err(ureq::Error::Status(code, _)) => return Err(Failed::Other(format!("the character index answered with an error ({code})"))),
+            Err(_) => return Err(Failed::Other("couldn't reach the character index (aion2.plaync.com)".into())),
+        };
+        let mut body = Vec::new();
+        answer.into_reader().take(ANSWER_LIMIT).read_to_end(&mut body).map_err(|_| Failed::Other("the character index's answer was cut short".into()))?;
+        serde_json::from_slice(&body).map_err(|_| Failed::Other("the character index's answer wasn't what we expected".into()))
+    }
+
+    /// The character of this name on this server: as last asked, if that was a moment ago
+    /// (and `fresh` isn't wanted), else from the index.
+    pub fn lookup(&self, name: &str, server: u16, fresh: bool) -> Result<Character, String> {
+        let name = asked_name(name)?;
+        let Some((code, _)) = region(server) else {
+            return Err("pick a server".into());
+        };
+        if !fresh {
+            let kept = lock(&self.kept);
+            if let Some(k) = kept.iter().find(|k| k.character.server == server && k.character.name.to_lowercase() == name.to_lowercase() && k.at.elapsed() < KEEP) {
+                return Ok(k.character.clone());
+            }
+        }
+        let nobody = || format!("no character named {name} on {}", server_name(server).unwrap_or("that server"));
+        let say = |f: Failed| match f {
+            Failed::Missing => nobody(),
+            Failed::Other(why) => why,
+        };
+        let found = self.get(&search_url(name, server, code)).map_err(say)?;
+        let key = pick(&found, name, server).ok_or_else(nobody)?;
+        let info = self.get(&character_url("info", &key, server, code)).map_err(say)?;
+        let equipment = self.get(&character_url("equipment", &key, server, code)).map_err(say)?;
+        let character = character_from(&info, &equipment, crate::hotkeys::now_ms()).ok_or_else(nobody)?;
+        let mut kept = lock(&self.kept);
+        kept.retain(|k| k.at.elapsed() < KEEP && !(k.character.server == character.server && k.character.key == character.key));
+        if kept.len() >= KEPT_MOST {
+            kept.remove(0);
+        }
+        kept.push(Kept { at: Instant::now(), character: character.clone(), pieces: HashMap::new() });
+        Ok(character)
+    }
+
+    /// What's on a piece a character looked up is wearing (the page only names the
+    /// character and the slot: what's asked of the index comes from what it said).
+    pub fn piece(&self, key: &str, server: u16, slot: u64) -> Result<(String, PieceDetail), String> {
+        let (url, code_slot, class) = {
+            let kept = lock(&self.kept);
+            let k = kept.iter().find(|k| k.character.server == server && k.character.key == key).ok_or("look the character up again")?;
+            if let Some(detail) = k.pieces.get(&slot) {
+                return Ok((k.character.class.clone(), detail.clone()));
+            }
+            let piece = k.character.gear.iter().find(|p| p.slot == slot).ok_or("they wear nothing there")?;
+            let (code, _) = region(server).ok_or("pick a server")?;
+            (piece_url(key, server, code, piece), slot, k.character.class.clone())
+        };
+        let detail = piece_from(
+            &self.get(&url).map_err(|f| match f {
+                Failed::Missing => "the index has no detail for this piece".to_string(),
+                Failed::Other(why) => why,
+            })?,
+            code_slot,
+        );
+        if let Some(k) = lock(&self.kept).iter_mut().find(|k| k.character.server == server && k.character.key == key) {
+            k.pieces.insert(slot, detail.clone());
+        }
+        Ok((class, detail))
+    }
+}
+
+// ---------------------------------------------------------------- the window's commands
+
+/// What the window needs before anyone's looked up.
+#[derive(Serialize)]
+pub struct Setup {
+    /// Lookups are on (settings → general).
+    enabled: bool,
+    /// Who the window was opened on, if anyone.
+    target: Option<Target>,
+    /// Your own server, when you're in a party (the search starts there).
+    your_server: Option<u16>,
+    /// Your party or group, to look up with a click.
+    party: Vec<Target>,
+    servers: Vec<ServerRow>,
+    grades: GradeSetup,
+}
+
+/// The gear grades: whose gear a piece is held against now, the choices, the day the
+/// counts are of, and the letters by the least score that earns each.
+#[derive(Serialize)]
+struct GradeSetup {
+    /// There are counts to grade by (the data file is there).
+    available: bool,
+    mode: String,
+    modes: [&'static str; 3],
+    taken: String,
+    letters: [(f64, &'static str); 7],
+}
+
+#[derive(Serialize)]
+struct ServerRow {
+    id: u16,
+    name: &'static str,
+    region: &'static str,
+    side: &'static str,
+}
+
+#[tauri::command]
+pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
+    let (party, your_server) = {
+        let meter = app.engine.meter();
+        let registry = meter.registry();
+        let me = registry.self_name();
+        let party: Vec<Target> = registry.party().iter().filter(|m| region(m.server).is_some()).map(|m| Target { name: m.name.clone(), server: m.server }).collect();
+        let mine = me.and_then(|me| party.iter().find(|m| m.name == me)).map(|m| m.server);
+        (party, mine)
+    };
+    let grades = {
+        let mode = lock(&app.settings).inspect_grades.clone();
+        let data = lock(&app.data);
+        let shares = data.line_shares();
+        GradeSetup { available: shares.any(), mode, modes: crate::grades::MODES, taken: shares.taken().to_string(), letters: crate::grades::LETTERS }
+    };
+    Setup {
+        grades,
+        enabled: lock(&app.settings).inspect_lookups,
+        target: lock(&app.inspect.target).clone(),
+        your_server,
+        party,
+        servers: servers().iter().filter_map(|(id, name)| Some(ServerRow { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
+    }
+}
+
+/// Shows the inspect window on a character (a party row's eye), or with nobody named
+/// shows it, or hides it if it's already showing (as the history).
+#[tauri::command]
+pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Option<String>, server: Option<u16>) -> Result<(), String> {
+    let (Some(name), Some(server)) = (name, server) else {
+        return crate::settings::toggle_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT);
+    };
+    let target = Target { name: asked_name(&name)?.to_string(), server };
+    *lock(&app.inspect.target) = Some(target.clone());
+    crate::settings::show_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
+    if let Some(w) = handle.get_webview_window(INSPECT) {
+        let _ = w.emit("inspect-select", target);
+    }
+    Ok(())
+}
+
+/// Looks a character up. `fresh` asks the index even if it was asked a moment ago.
+#[tauri::command]
+pub async fn inspect_lookup(app: State<'_, Arc<AppState>>, name: String, server: u16, fresh: bool) -> Result<Character, String> {
+    let app = Arc::clone(&app);
+    if !lock(&app.settings).inspect_lookups {
+        return Err("character lookups are off (settings → general)".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || app.inspect.lookup(&name, server, fresh)).await.map_err(|e| e.to_string())?
+}
+
+/// What's on one piece of a character already looked up.
+#[tauri::command]
+pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u16, slot: u64) -> Result<PieceDetail, String> {
+    let app = Arc::clone(&app);
+    if !lock(&app.settings).inspect_lookups {
+        return Err("character lookups are off (settings → general)".into());
+    }
+    let asked = Arc::clone(&app);
+    let (class, piece) = tauri::async_runtime::spawn_blocking(move || asked.inspect.piece(&key, server, slot)).await.map_err(|e| e.to_string())??;
+    let mode = lock(&app.settings).inspect_grades.clone();
+    let data = lock(&app.data);
+    Ok(graded(piece, data.line_shares(), &mode, &class))
+}
+
+/// Whose gear the grades hold pieces against: top players' PvE gear, PvP gear, or all.
+#[tauri::command]
+pub fn set_inspect_grades(handle: AppHandle, app: State<'_, Arc<AppState>>, mode: String) -> Result<(), String> {
+    if !crate::grades::MODES.contains(&mode.as_str()) {
+        return Err(format!("no such grades: {mode}"));
+    }
+    {
+        let mut s = lock(&app.settings);
+        s.inspect_grades.clone_from(&mode);
+        s.save(&app.config_dir);
+    }
+    // The inspect window grades again (set from the settings, or from its own switch).
+    let _ = handle.emit("inspect-grades", mode);
+    Ok(())
+}
+
+/// How many of a class's top players the grades are counted over, in the mode chosen
+/// (none: no counts for the class).
+#[tauri::command]
+pub fn inspect_against(app: State<'_, Arc<AppState>>, class: String) -> Option<crate::grades::Against> {
+    let mode = lock(&app.settings).inspect_grades.clone();
+    lock(&app.data).line_shares().against(&mode, &class)
+}
+
+/// Whether characters can be looked up at all: off, the app asks nothing of anyone.
+#[tauri::command]
+pub fn set_inspect_lookups(handle: AppHandle, app: State<'_, Arc<AppState>>, on: bool) {
+    {
+        let mut s = lock(&app.settings);
+        s.inspect_lookups = on;
+        s.save(&app.config_dir);
+    }
+    if !on {
+        lock(&app.inspect.kept).clear();
+        *lock(&app.inspect.target) = None;
+    }
+    let _ = handle.emit("inspect-changed", on);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The index's two answers for a made-up character, shaped as it writes them: nulls
+    /// for what's missing, numbers as numbers, the gear score last among the stats.
+    fn answers() -> (Value, Value) {
+        let info = json!({
+            "profile": {
+                "characterId": "AbC_dEf-123=", "characterName": "Testchanter", "characterLevel": 45, "className": "Chanter",
+                "combatPower": 186_815, "raceName": "Asmodians", "serverId": 2503, "serverName": "Triniel",
+                "titleName": "Vanguard of Atreia", "titleGrade": "Special",
+                "profileImage": "https://profileimg.plaync.com/game_profile_images/aion2global/images?gameServerKey=2503&charKey=1"
+            },
+            "stat": { "statList": [
+                { "name": "Might", "type": "STR", "value": 97, "statSecondList": ["Attack increase +9.7%"] },
+                { "name": "Dexterity", "type": "DEX", "value": 40, "statSecondList": ["Evasion increase +4%", "Block increase +4%"] },
+                { "name": "Intelligence", "type": "INT", "value": 0, "statSecondList": null },
+                { "name": "Constitution", "type": "CON", "value": 32, "statSecondList": ["HP increase +3.2%"] },
+                { "name": "Precision", "type": "AGI", "value": 51, "statSecondList": [] },
+                { "name": "Willpower", "type": "WIS", "value": 16, "statSecondList": [] },
+                { "name": "Time [Siel]", "type": "Time", "value": 76, "statSecondList": ["Combat Speed +7.6%"] },
+                { "name": "아이템레벨", "type": "ItemLevel", "value": 2896, "statSecondList": null }
+            ] },
+            "title": { "ownedCount": 228, "totalCount": 307, "titleList": [
+                { "equipCategory": "Etc", "name": "Through Hell and Back", "grade": "Unique", "ownedCount": 70, "totalCount": 102, "equipStatList": [{ "desc": "Cooldown Reduction +3%" }], "statList": [{ "desc": "Block +10" }] },
+                { "equipCategory": "Attack", "name": "Unbound by Genus", "grade": "Unique", "ownedCount": 75, "totalCount": 106, "equipStatList": [{ "desc": "PvE Damage Boost +4.5%" }, { "desc": "Attack Bonus +34" }] },
+                { "equipCategory": "Defense", "name": "Rule All Creation", "grade": "Unique", "ownedCount": 83, "totalCount": 99, "equipStatList": null }
+            ] },
+            "ranking": { "rankingList": null },
+            "daevanion": { "boardList": [{ "id": 81, "name": "Nezekan", "openNodeCount": 63, "totalNodeCount": 88, "icon": "https://assets.playnccdn.com/x.png" }] }
+        });
+        let equipment = json!({
+            "equipment": { "equipmentList": [
+                { "id": 210_630_053, "name": "Nuakum Boots", "grade": "Unique", "enchantLevel": 12, "exceedLevel": 0, "slotPos": 8, "slotPosName": "Boots", "icon": "https://assets.playnccdn.com/static-aion2-gamedata/resources/b.png" },
+                { "id": 110_830_051, "name": "Enraged Kromede Rod", "grade": "Unique", "enchantLevel": 15, "exceedLevel": 3, "slotPos": 1, "slotPosName": "MainHand", "icon": "https://evil.example/x.png" },
+                { "id": 810_130_001, "name": "Chalice of Vigor", "grade": "Unique", "enchantLevel": 5, "exceedLevel": 0, "slotPos": 41, "slotPosName": "Arcana1", "icon": null },
+                { "id": 1, "name": "Something New", "grade": "Rare", "enchantLevel": 0, "exceedLevel": 0, "slotPos": 77, "slotPosName": "NewSlot" }
+            ], "skinList": [] },
+            "petwing": { "pet": { "id": 1245, "level": 3, "name": "Azure Flame Kumiho", "icon": "https://assets.playnccdn.com/p.png" }, "wing": null },
+            "skill": { "skillList": [
+                { "id": 18_010_000, "name": "Onslaught", "category": "Active", "acquired": 1, "equip": 1, "skillLevel": 16, "icon": "https://assets.playnccdn.com/s.png" },
+                { "id": 18_730_000, "name": "Protection Circle", "category": "Passive", "acquired": 1, "equip": 0, "skillLevel": 12 },
+                { "id": 18_420_000, "name": "Guardian Blessing", "category": "Dp", "acquired": 1, "equip": 1, "skillLevel": 15 },
+                { "id": 18_440_000, "name": "Barrier Spell", "category": "Dp", "acquired": 0, "equip": 0, "skillLevel": 0 }
+            ] }
+        });
+        (info, equipment)
+    }
+
+    #[test]
+    fn a_character_is_read_from_the_indexs_two_answers() {
+        let (info, equipment) = answers();
+        let c = character_from(&info, &equipment, 7).unwrap();
+        assert_eq!((c.name.as_str(), c.class.as_str(), c.level, c.server, c.region.as_str()), ("Testchanter", "Chanter", 45, 2503, "Asia"));
+        assert_eq!((c.combat_power, c.gear_score, c.key.as_str(), c.fetched_ms), (186_815, 2896, "AbC_dEf-123=", 7));
+        // The gear score isn't a stat; the first six are the main ones; a null list is none.
+        assert_eq!(c.stats.len(), 7);
+        assert_eq!((c.stats[2].name.as_str(), c.stats[2].kind, c.stats[2].effects.len()), ("Intelligence", "main", 0));
+        assert_eq!((c.stats[6].kind, c.stats[6].effects[0].as_str()), ("divine", "Combat Speed +7.6%"));
+        // Titles in our order, with what wearing them gives.
+        assert_eq!(c.titles.worn.iter().map(|t| t.category).collect::<Vec<_>>(), ["offensive", "defensive", "other"]);
+        assert_eq!((c.titles.owned, c.titles.total, c.titles.worn[0].effects.len(), c.titles.worn[1].effects.len()), (228, 307, 2, 0));
+        assert_eq!((c.boards[0].name.as_str(), c.boards[0].open, c.boards[0].total), ("Nezekan", 63, 88));
+        // Gear in our order, a slot we don't know last; an icon from elsewhere is dropped.
+        assert_eq!(c.gear.iter().map(|p| (p.label.as_str(), p.group)).collect::<Vec<_>>(), [("weapon", "weapons"), ("boots", "armour"), ("arcana", "arcana"), ("newslot", "other")]);
+        assert_eq!((c.gear[0].enchant, c.gear[0].exceed, c.gear[0].icon.as_deref()), (15, 3, None));
+        assert!(c.gear[1].icon.as_deref().is_some_and(|i| i.ends_with("/b.png")));
+        assert_eq!((c.pet.as_ref().map(|p| p.level), c.wings.is_none()), (Some(3), true));
+        // Only skills they have: a stigma never learned isn't listed.
+        assert_eq!(c.skills.iter().map(|s| (s.group, s.level, s.equipped)).collect::<Vec<_>>(), [("active", 16, true), ("passive", 12, false), ("stigma", 15, true)]);
+        assert!(c.portrait.is_some());
+    }
+
+    #[test]
+    fn an_answer_that_names_nobody_is_no_character() {
+        assert_eq!(character_from(&json!({}), &json!({}), 0), None);
+        assert_eq!(character_from(&json!({ "profile": { "characterId": "x" } }), &json!(null), 0), None);
+        assert_eq!(character_from(&json!({ "detail": "Resource not found", "status": 404 }), &json!([]), 0), None);
+    }
+
+    #[test]
+    fn a_pieces_lines_stones_and_set_are_read() {
+        let v = json!({
+            "level": 86, "categoryName": "Shoes", "soulBindRate": "90.9", "subStatCount": 4, "subSkillCountMax": 4, "maxEnchantLevel": 15, "maxExceedEnchantLevel": 5,
+            "mainStats": [{ "name": "Defense", "value": "424", "extra": "300" }, { "name": "Combat Speed", "value": "1%", "extra": "0%" }, { "name": "HP", "value": "172", "extra": "0" }],
+            "subStats": [{ "id": "MoveSpeed", "name": "Move Speed", "value": "9.7%" }, { "id": "Block", "name": "Block", "value": "26" }],
+            "subSkills": [{ "id": 18_730_000, "level": 1, "name": "Protection Circle", "icon": "https://assets.playnccdn.com/k.png" }],
+            "magicStoneStat": [{ "name": "Critical Hit", "value": "+10", "grade": "Legend", "slotPos": 0 }],
+            "godStoneStat": [{ "name": "Theostone: Rathman's Greed", "desc": "Has a 20% chance to deal 125 AoE Wind damage", "grade": "Rare" }],
+            "set": { "name": "Primal Vigor", "equippedCount": 2, "bonuses": [{ "degree": 2, "descriptions": ["+60 PvE Attack when HP is 70% or more"] }, { "degree": 4, "descriptions": [] }] }
+        });
+        let d = piece_from(&v, 8);
+        assert_eq!((d.slot, d.level, d.category.as_str(), d.soul_bind.as_str(), d.max_enchant, d.max_exceed), (8, 86, "Shoes", "90.9", 15, 5));
+        assert_eq!(d.main.iter().map(|m| m.extra.as_str()).collect::<Vec<_>>(), ["300", "", ""]);
+        assert_eq!((d.lines[0].id.as_str(), d.skills[0].id, d.rerolls, d.grade.is_none()), ("MoveSpeed", 18_730_000, 4, true));
+        assert_eq!((d.lines.len(), d.lines[0].value.as_str(), d.skills[0].level, d.stones[0].grade.as_str(), d.theostones.len()), (2, "9.7%", 1, "Legend", 1));
+        let set = d.set.unwrap();
+        assert_eq!((set.name.as_str(), set.worn, set.bonuses.len(), set.bonuses[0].pieces), ("Primal Vigor", 2, 1, 2));
+        // A rune has none of it, and says `null` or nothing.
+        let bare = piece_from(&json!({ "level": 40, "subStats": null }), 23);
+        assert!(bare.lines.is_empty() && bare.set.is_none() && bare.soul_bind.is_empty());
+    }
+
+    #[test]
+    fn the_search_picks_the_exact_name_on_the_server() {
+        let found = json!({ "list": [
+            { "characterId": "aaa%3D", "name": "<strong>Nene</strong>mori", "serverId": 2503 },
+            { "characterId": "bbb%3D", "name": "<strong>Nene</strong>", "serverId": 2504 },
+            { "characterId": "ccc_-%3D", "name": "<strong>Nene</strong>", "serverId": 2503 }
+        ], "pagination": { "total": 3 } });
+        assert_eq!(pick(&found, "nene", 2503).as_deref(), Some("ccc_-="));
+        assert_eq!(pick(&found, "Nenemori", 2503).as_deref(), Some("aaa="));
+        assert_eq!(pick(&found, "Nen", 2503), None);
+        assert_eq!(pick(&json!({ "list": null }), "Nene", 2503), None);
+    }
+
+    #[test]
+    fn regions_come_from_the_servers_id() {
+        assert_eq!(region(2503), Some(("as", "Asia")));
+        assert_eq!(region(1101), Some(("nae", "NA East")));
+        assert_eq!(region(1203).map(|r| r.0), Some("naw"));
+        assert_eq!(region(2301).map(|r| r.0), Some("eu"));
+        assert_eq!(region(1402).map(|r| r.0), Some("la"));
+        assert_eq!((region(0), region(1903), region(3101)), (None, None, None));
+        // Every server in the list has a region and a name.
+        assert!(servers().len() > 50);
+        assert!(servers().iter().all(|(id, name)| region(*id).is_some() && !name.is_empty()));
+        assert_eq!(server_name(2503), Some("Triniel"));
+    }
+
+    #[test]
+    fn what_is_asked_is_encoded_and_nothing_odd_is_asked() {
+        assert_eq!(asked_name("  Nene "), Ok("Nene"));
+        assert!(asked_name("").is_err() && asked_name("two words").is_err() && asked_name(&"x".repeat(40)).is_err() && asked_name("a\u{7}b").is_err());
+        assert_eq!(search_url("Né&ne", 2503, "as"), "https://api-search.plaync.com/aion2global/search/v2/character?keyword=N%C3%A9%26ne&serverId=2503&page=1&size=30&region=as&localeInfo=en-US");
+        assert_eq!(character_url("info", "a/b+c=", 1203, "naw"), "https://aion2.plaync.com/api/character/info?region=naw&lang=en-US&characterId=a%2Fb%2Bc%3D&serverId=1203");
+        let piece = Piece { slot: 8, label: "boots".into(), group: "armour", id: 210_630_053, name: "Boots".into(), grade: "Unique".into(), enchant: 12, exceed: 0, icon: None };
+        assert_eq!(piece_url("k=", 2503, "as", &piece), "https://aion2.plaync.com/api/character/equipment/item?id=210630053&enchantLevel=12&characterId=k%3D&serverId=2503&slotPos=8&lang=en-US&region=as");
+        assert_eq!(decode("a%2Fb%3D%zz%"), "a/b=%zz%");
+        // Text is clipped to a line; icons only from NC's hosts.
+        assert_eq!(clip(&"x".repeat(300)).chars().count(), TEXT_MOST + 1);
+        assert_eq!(icon(&json!({ "icon": "https://assets.playnccdn.com.evil.example/x.png" }), "icon"), None);
+        assert_eq!(icon(&json!({ "icon": "https://assets.playnccdn.com/a b.png" }), "icon"), None);
+    }
+}

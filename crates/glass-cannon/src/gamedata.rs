@@ -55,6 +55,8 @@ const NPC_NAMES_FILE: &str = "npc-names.json";
 /// Materials, consumables and currencies by item ID (`packet-lab item-names`).
 const ITEMS_FILE: &str = "items.json";
 const ITEM_ICONS_FILE: &str = "item-icons.json";
+/// Who of Korea's top players carries which line on which slot (`packet-lab line-shares`).
+const LINE_SHARES_FILE: &str = "line-shares.json";
 /// The official skill icons, by base skill (`packet-lab skill-icons`).
 const SKILL_ICONS_FILE: &str = "skill-icons.json";
 /// What a mob or NPC the data has no name for is called on screen. The meter's core labels
@@ -489,6 +491,7 @@ pub struct GameData {
     pet_spawns: PetSpawnFile,
     gear: GearFile,
     items: ItemFile,
+    line_shares: crate::grades::LineShares,
     shop_items: ShopItemFile,
     wings: WingFile,
     pantheon: PantheonFile,
@@ -525,6 +528,7 @@ impl GameData {
             pet_spawns: PetSpawnFile::default(),
             gear: GearFile::default(),
             items: ItemFile::default(),
+            line_shares: crate::grades::LineShares::default(),
             shop_items: ShopItemFile::default(),
             wings: WingFile::default(),
             pantheon: PantheonFile::default(),
@@ -570,6 +574,7 @@ impl GameData {
                     self.pet_spawns = read_json::<PetSpawnFile>(&dir.join(PET_SPAWNS_FILE)).unwrap_or_default();
                     self.gear = read_json::<GearFile>(&dir.join(GEAR_FILE)).unwrap_or_default();
                     self.items = read_json::<ItemFile>(&dir.join(ITEMS_FILE)).unwrap_or_default();
+                    self.line_shares = read_json::<crate::grades::LineShares>(&dir.join(LINE_SHARES_FILE)).unwrap_or_default();
                     self.shop_items = read_json::<ShopItemFile>(&dir.join(SHOP_ITEMS_FILE)).unwrap_or_default();
                     self.wings = read_json::<WingFile>(&dir.join(WINGS_FILE)).unwrap_or_default();
                     self.pantheon = read_json::<PantheonFile>(&dir.join(PANTHEON_FILE)).unwrap_or_default();
@@ -1089,6 +1094,11 @@ impl GameData {
     /// A piece of gear's name, grade and item level.
     pub fn gear(&self, item: u32) -> Option<&GearEntry> {
         self.gear.gear.get(&item)
+    }
+
+    /// What the inspect window grades gear by (empty without the file: no grades).
+    pub fn line_shares(&self) -> &crate::grades::LineShares {
+        &self.line_shares
     }
 
     /// An item's name and grade (None for Common, or not known): a material, consumable

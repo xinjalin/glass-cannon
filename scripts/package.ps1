@@ -81,6 +81,8 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   '  community guides (Legaeon, aion2data.com, ExpCarry) and matched by name to the bosses in npcs.json.'
   "- items.json (names of materials, consumables and currencies), from the same kind of scraped"
   "  item database ($((Get-Content -Raw (Join-Path $data 'items.json') | ConvertFrom-Json).source.scraped)); removed on request."
+  "- line-shares.json (which soul-binding lines Korea's ranked players carry, for the inspect"
+  "  window's gear grades), from cielui.com's counts ($((Get-Content -Raw (Join-Path $data 'line-shares.json') | ConvertFrom-Json).source.taken)); removed on request."
   "- pets.json (pets' names and genus) and npc-names.json (NPCs' names), from the same kind"
   "  of scraped pet and NPC databases ($($pets.source.scraped), $($npcNames.source.scraped)); removed on request."
   '- Icon_Item_Usable_*.png (scroll, potion and food icons), NCSOFT artwork from its game asset'

@@ -1,0 +1,150 @@
+/* The inspect window (inspect.html): a search across the top, the character under it, then
+   two columns: what they wear (a card a piece) and the rest (stats, titles, Daevanion,
+   pet and wings, skills, and their Arcana, to keep the columns near a length). One
+   column when the window's narrow. */
+
+/* Grades as the character index colours them (a name in its grade's colour, an icon
+   framed in it). The index says Legend where our item data says Epic. */
+[data-panel="inspect"] .grade-common { --grade: #b9bcc2; }
+[data-panel="inspect"] .grade-rare { --grade: #6cc35a; }
+[data-panel="inspect"] .grade-legend { --grade: #4aa8e8; }
+[data-panel="inspect"] .grade-unique { --grade: #e9a43a; }
+[data-panel="inspect"] .grade-epic { --grade: #f0704a; }
+[data-panel="inspect"] .grade-special { --grade: #34b798; }
+
+.in-search { display: flex; flex: none; align-items: center; gap: 0.4em; margin-bottom: 0.4em; }
+.in-search .side-search {
+  flex: 1 1 16ch;
+  min-width: 10ch;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 0.25em;
+  padding: 0.15em 0.45em;
+  outline: none;
+}
+.in-search .side-search::placeholder { color: var(--faint); }
+.in-search .side-search:focus, .in-server:focus { border-color: var(--accent); }
+.in-server {
+  flex: none;
+  max-width: 16ch;
+  font: inherit;
+  color: var(--text);
+  background: var(--tint-strong);
+  border: 1px solid var(--line);
+  border-radius: 0.25em;
+  padding: 0.15em 0.3em;
+  outline: none;
+}
+.in-server option, .in-server optgroup { color: var(--text); background: rgb(var(--win-rgb)); }
+.in-go { flex: none; color: var(--accent); padding: 0.1em 0.3em; border-radius: 0.25em; }
+.in-go:hover { background: var(--line-faint); }
+.in-search :disabled { opacity: 0.45; }
+
+.in-party { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.3em; margin-bottom: 0.4em; }
+.in-chip { color: var(--accent); padding: 0 0.4em; border: 1px solid var(--line-faint); border-radius: 0.9em; font-size: 0.9em; }
+.in-chip:hover { background: var(--line-faint); border-color: var(--line); }
+
+/* Who they are. */
+.in-who { display: flex; align-items: center; gap: 0.8em; padding: 0.5em 0.6em; margin-bottom: 0.6em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
+.in-portrait { flex: none; width: 3.6em; height: 3.6em; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
+.in-portrait.blank { background: var(--line-faint); }
+.in-who-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.in-title { color: color-mix(in srgb, var(--grade, var(--muted)) 85%, var(--text)); font-size: 0.85em; }
+.in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-sub { color: var(--muted); font-size: 0.9em; }
+.in-nums { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.1em; font-variant-numeric: tabular-nums; }
+.in-num { font-size: 1.1em; font-weight: 700; color: var(--accent-2, var(--accent)); }
+.in-num .stat-tag { margin-right: 0.45em; color: var(--faint); font-size: 0.75em; font-weight: 400; }
+
+.in-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1em; align-items: start; }
+@media (max-width: 700px) { .in-cols { grid-template-columns: minmax(0, 1fr); } }
+.in-col { display: flex; flex-direction: column; gap: 0.8em; min-width: 0; }
+.in-head { display: flex; align-items: baseline; gap: 0.5em; margin: 0 0 0.3em; padding-bottom: 0.15em; border-bottom: 1px solid var(--line-faint); color: var(--accent); font-size: 0.85em; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.in-head .note { font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+/* A piece worn. */
+.in-cards { display: flex; flex-direction: column; gap: 0.3em; }
+.in-card { padding: 0.35em 0.45em; border: 1px solid var(--line-faint); border-left: 2px solid var(--grade, var(--line)); border-radius: 0.3em; background: color-mix(in srgb, var(--grade, transparent) 5%, transparent); }
+.in-card-head { display: flex; align-items: center; gap: 0.5em; }
+.in-icon { flex: none; width: 2.4em; height: 2.4em; border-radius: 0.25em; object-fit: cover; background: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 1px var(--grade, var(--line-faint)); }
+.in-icon.small { width: 1.5em; height: 1.5em; box-shadow: 0 0 0 1px var(--line-faint); }
+.in-icon.blank { display: inline-block; }
+.in-card-words { min-width: 0; flex: 1; }
+.in-card-title { display: flex; align-items: baseline; gap: 0.4em; min-width: 0; }
+.in-card-name { color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-plus { color: var(--text); }
+.in-exceed { flex: none; color: #5fd0e6; font-size: 0.85em; font-weight: 700; }
+.in-card-sub { color: var(--faint); font-size: 0.8em; }
+.in-card-body { margin-top: 0.25em; display: flex; flex-direction: column; gap: 0.1em; font-size: 0.9em; }
+.in-row { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: 0.4em; align-items: baseline; }
+.in-row-label { color: var(--faint); font-size: 0.85em; }
+/* Two to a line, on the same two columns in every card: a name that doesn't fit is cut
+   short (its tooltip has it whole), its number never. */
+.in-row-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.9em; min-width: 0; }
+.in-pair { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; white-space: nowrap; }
+.in-pair-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.in-pair-value, .in-share { flex: none; }
+/* A Theostone or a set: one, across both columns. */
+.in-row-values > .in-pair:only-child { grid-column: 1 / -1; }
+.in-pair-value { color: var(--accent-2, var(--accent)); font-variant-numeric: tabular-nums; }
+.in-row.faint .in-row-values { font-size: 0.9em; }
+.in-row.faint .in-pair-name, .in-row.faint .in-pair { color: var(--muted); }
+.in-row.faint .in-pair-value { color: var(--muted); }
+.in-stone { padding-left: 0.75em; position: relative; }
+.in-stone::before { content: ""; position: absolute; left: 0; top: 50%; width: 0.42em; height: 0.42em; margin-top: -0.21em; border-radius: 50%; background: var(--grade, var(--faint)); }
+
+/* The rest. */
+.in-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3em; margin-bottom: 0.4em; }
+.in-stat { display: flex; flex-direction: column; align-items: center; padding: 0.3em 0.2em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
+.in-stat-value { font-size: 1.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.in-stat-name { color: var(--muted); font-size: 0.8em; }
+.in-divine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1em; }
+.in-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5em; min-width: 0; }
+.in-kv-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-kv-value { flex: none; font-variant-numeric: tabular-nums; }
+
+.in-title-row + .in-title-row { margin-top: 0.3em; }
+.in-title-head { display: flex; align-items: baseline; gap: 0.5em; }
+.in-title-head .in-row-label { flex: none; width: 5.2em; }
+.in-title-name { flex: 1; min-width: 0; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What a title gives: a cell an effect, on the same columns for all three. */
+.in-title-effects { display: grid; grid-template-columns: repeat(auto-fill, minmax(12em, 1fr)); gap: 0 0.9em; margin-left: 5.7em; color: var(--muted); font-size: 0.85em; }
+.in-effect { min-width: 0; overflow-wrap: anywhere; }
+
+.in-boards { display: flex; flex-direction: column; gap: 0.15em; }
+.in-board { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 4.2em; gap: 0.5em; align-items: center; }
+.in-board .in-kv-value { text-align: right; }
+.in-board-bar { height: 0.4em; border-radius: 0.2em; background: linear-gradient(to right, var(--accent-fill) var(--pct), var(--line-faint) var(--pct)); }
+
+.in-comp { display: flex; align-items: center; gap: 0.5em; }
+.in-comp + .in-comp { margin-top: 0.25em; }
+.in-comp-name { flex: 1; min-width: 0; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.in-skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2em 0.8em; }
+.in-skill { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
+.in-skill-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.in-skill-level { flex: none; color: var(--accent-2, var(--accent)); font-weight: 700; font-variant-numeric: tabular-nums; }
+.in-skill.off { opacity: 0.55; }
+
+[data-panel="inspect"] .empty { flex: 1; }
+
+/* Gear grades: a letter and a score on a piece, the share after each of its lines, and
+   the line over the columns that says whose gear they're against (with the switch). */
+.in-grading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3em 0.8em; margin-bottom: 0.6em; }
+.in-grading .tabs { margin: 0; }
+.in-grade { display: inline-flex; flex: none; align-items: baseline; gap: 0.3em; margin-left: auto; padding: 0 0.4em; border-radius: 0.3em; color: var(--g); background: color-mix(in srgb, var(--g) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g) 55%, transparent); font-weight: 700; white-space: nowrap; }
+.in-grade-score { font-size: 0.8em; font-weight: 400; font-variant-numeric: tabular-nums; opacity: 0.85; }
+.in-num .in-grade { margin-left: 0; font-size: 0.9em; }
+.g-bis { --g: #ffd76a; }
+.g-splus { --g: #ff9f6b; }
+.g-s { --g: #e9a43a; }
+.g-a { --g: #b79cf2; }
+.g-b { --g: #6fb0f0; }
+.g-c { --g: #5fc7b0; }
+.g-d { --g: #9aa0a8; }
+.in-share { font-size: 0.8em; font-variant-numeric: tabular-nums; }
+.in-share.high { color: var(--ok); }
+.in-share.mid { color: var(--warn); }
+.in-share.low { color: var(--faint); }

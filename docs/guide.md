@@ -391,6 +391,8 @@ background, Windows lightly blurs the game behind each widget.
   so everyone's combat power and gear score can be checked from the lobby screen. The
   party's order: as the game lists it, or by combat power or gear score, highest or lowest
   first (settings → meter → party order, or click the cp or gs column to go through them).
+  The eye at the end of a member's row opens them in the inspect window: their gear,
+  stats, titles and skills, looked up in the official character index (see **Inspect**).
   A Sanctuary's room (Abyssal Forge: Ludra, ten players) shows as its two parties, as the
   game's room list has them: each with how full it is, its average combat power and who's
   ready, sorted within itself. Everyone's class comes from the room's list, before they fight.
@@ -542,8 +544,8 @@ outfits and wings say whether one of your characters has them (**have**, in the 
 colour) or not (**missing**, in red), as the game last sent your collection (see
 **Collection**); **[hide what you have]** leaves out what there's nothing more to get from.
 Hover a Theostone for what it does. Each offer says how often you've seen it on offer: each page of each of
-your characters counts once an hour, so it's only what you've seen (the app never goes
-online). **[worth a look]** shows just the pets, skins and wings you don't have, and what
+your characters counts once an hour, so it's only what you've seen (nothing is looked
+up anywhere). **[worth a look]** shows just the pets, skins and wings you don't have, and what
 you've rarely seen. The offers change on the hour, and differ per character: a page from before the
 hour turned is dimmed until you open it again. When you open the merchant in game, this
 window opens by itself (without taking the focus from the game), once a visit (closed while
@@ -564,6 +566,65 @@ accessory skin we've seen matches (and eyewear); a few looks with named art can'
 and the odd skin the game lists that no item in the data looks like isn't shown. The
 **pantheon** tab has the Pantheon's artworks, statues and colossi, each with its side
 (Light, Dark or all) and stats, marked **placed** when it's in your Pantheon.
+
+**Inspect** (the eye on the launcher): a character as the official Aion 2 character index
+(aion2.plaync.com) shows them to anyone. Type a name, pick the server and **[look up]**;
+or click one of **your group** under the search; or click the eye at the end of a row of
+the meter's party view, which opens the window on that member (your party, an expedition
+or Sanctuary group, or a party-finder post you're looking at before you join). It shows
+who they are (title, class, level, server, combat power and gear score), then:
+
+- **what they wear**, a card a piece (its lines, skills and stones two to a line): enchant and name in the grade's colour, how many
+  times it's exceeded (◆), its level, and how far its lines are soul-bound when not
+  fully; then its own **lines**, the **skills** it raises, its **stones** (a dot in each
+  one's grade) and Theostone, and its set. Hover a card for its base stats and how far it
+  can still be enchanted; a Theostone or a set for what it does.
+- **stats** (the six main ones and the gods', each saying what it gives on hover), the
+  three **titles** worn with what they give and how many of each kind are owned, the
+  **Daevanion** boards and how far each is open, **pet & wings**, their **Arcana**, and
+  their **skills**, passives and stigma with levels (dimmed when not on their bars).
+
+**Gear grades.** A piece with lines of its own to reroll (weapons, armour, necklace,
+earrings and rings) gets a letter and a score out of 100 at the right of its name, and
+the character a **gear** grade under their gear score: the graded pieces' scores,
+averaged. A grade says how close the piece's lines come to what Korea's top players of
+that class carry on that slot, the way [kisk.app](https://kisk.app/scoring) grades:
+
+- each line counts the share of those players who carry it on that slot, times its roll
+  over the largest roll the slot has of it (a skill line counts its share). The share is
+  the small percentage after each line, green when most carry it, and a dash when it isn't
+  among the eight they carry most, which counts as nothing. Hover a line for the sum;
+- the piece's score is its lines added up, over the best piece of the slot: the lines
+  they carry most, as many as their pieces have, all at the largest roll. That piece is
+  100;
+- the letters are kisk's bands: **BiS** from 90, **S+** from 55, **S** from 35, **A** from
+  22, **B** from 12, **C** from 5, **D** under that. Korea's gear is ahead of the global
+  servers', so a B or an A is ordinary and an S is good.
+
+**[pve] [pvp] [all]** over the gear swaps what pieces are graded against: top players'
+PvE gear, their PvP gear, or all of it (also settings → general → **gear grades
+against**; it's remembered). Swapping asks the index nothing. The counts are
+[cielui.com](https://cielui.com/stats/engrave)'s, of Korea's ranked players' gear in NC's
+armory, as of the day the window's last line says; they ship with the app and aren't
+fetched. Nothing is projected: a line that isn't fully bound counts at its size now.
+Belts, bracelets, amulets and runes aren't graded, and our scores can differ a little from
+kisk's own (its counts are of another day, and how many lines its best piece has isn't
+published).
+
+**Arcana** get a grade too, but it's an estimate of our own, not kisk's: nobody publishes
+which skills top players' Arcana carry. Each skill counts how widely the class's top
+players carry it on their gear (the share after it), times its level; 100 is their four
+most carried skills with every enchant on the first of them. The Arcana aren't counted in
+the character's **gear** grade.
+
+A character comes in a couple of seconds and the pieces' lines fill in after, top to
+bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
+minutes behind the game, and knows nothing of a character who has never been listed.
+
+This is the only thing Glass Cannon goes online for. A lookup asks the official index
+about that one character (their name and server, nothing of yours), when you click and
+never by itself, and what comes back is kept in memory only. Turn it off in the settings
+(general → **character lookups (online)**): the eyes go, and nothing is asked at all.
 
 **Checklist** (the checklist icon on the launcher): each character's Odyle energy (basic
 and charged) and its weekly sources, with how much of each is done this week and when
@@ -626,7 +687,7 @@ capture. Reinstall Npcap with it unticked.
 
 ## Windows
 
-The launcher, settings, history, attempts, checklist, black market, collection, map and analysis are windows, with the same lights at
+The launcher, settings, history, attempts, checklist, black market, collection, inspect, map and analysis are windows, with the same lights at
 the top right of their title bars (keep on top, and close; each with a small mark). The
 launcher also has minimise; the other windows don't, since they have no taskbar button to
 come back from: close one, and its button brings it back. Each opens where you last left it

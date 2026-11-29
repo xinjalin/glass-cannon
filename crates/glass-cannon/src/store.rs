@@ -200,6 +200,15 @@ pub struct Settings {
     /// The black market window opens by itself when the merchant is opened in game.
     #[serde(default = "default_true")]
     pub black_market_auto: bool,
+    /// Characters can be looked up in the official character index (the inspect window,
+    /// the eye on the party view's rows): the one thing the app goes online for, and
+    /// only when asked. Off, it asks nothing.
+    #[serde(default = "default_true")]
+    pub inspect_lookups: bool,
+    /// Whose gear the inspect window grades a piece against: one of
+    /// [`crate::grades::MODES`] (top players' PvE gear, PvP gear, or all of it).
+    #[serde(default = "default_inspect_grades")]
+    pub inspect_grades: String,
     /// The meter's height fits what it shows (its rows, boss lines, open skill lists); off,
     /// it's the height you give it while arranging.
     #[serde(default = "default_true")]
@@ -376,6 +385,9 @@ fn default_true() -> bool {
 }
 fn default_farm_items() -> Vec<u32> {
     crate::farm::DEFAULT_ITEMS.to_vec()
+}
+fn default_inspect_grades() -> String {
+    crate::grades::MODES[0].into()
 }
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()
@@ -805,6 +817,9 @@ impl Settings {
         s.widgets.retain(|w| crate::widgets::WIDGETS.contains(&w.as_str()));
         if !crate::farm::WINDOWS_MIN.contains(&s.farm_window_min) {
             s.farm_window_min = 0;
+        }
+        if !crate::grades::MODES.contains(&s.inspect_grades.as_str()) {
+            s.inspect_grades = default_inspect_grades();
         }
         if !crate::farm::PER.contains(&s.farm_per.as_str()) {
             s.farm_per = default_farm_per();
