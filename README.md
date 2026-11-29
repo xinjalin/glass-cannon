@@ -37,7 +37,9 @@ index (**Inspect**, which settings can turn off).
   Daevanion, Arcana, pet, wings and skills, looked up in the official character index: by
   name, or with the eye beside each member of your party or a party-finder group. Each
   piece is graded (BiS to D) by how its lines compare with what Korea's top players of
-  the class carry: on their PvE gear, their PvP gear, or all of it.
+  the class carry: on their PvE gear, their PvP gear, or all of it. An **upgrades** tab
+  lists the pieces with the most to gain and what to do to each: lines to reroll and
+  what to hope for, room for another line, binding, empty stone slots.
 - **Boss casts**: every boss by content, with the casts the meter has seen it make: rename
   them, and choose which show in the boss warnings and timers.
 - **Weekly checklist**: each character's Odyle energy and its weekly sources.

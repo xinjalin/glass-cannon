@@ -88,6 +88,7 @@
 .in-pair-value, .in-share { flex: none; }
 /* A Theostone or a set: one, across both columns. */
 .in-row-values > .in-pair:only-child { grid-column: 1 / -1; }
+.in-row-values > .in-step { grid-column: 1 / -1; }
 .in-pair-value { color: var(--accent-2, var(--accent)); font-variant-numeric: tabular-nums; }
 .in-row.faint .in-row-values { font-size: 0.9em; }
 .in-row.faint .in-pair-name, .in-row.faint .in-pair { color: var(--muted); }
@@ -148,3 +149,19 @@
 .in-share.high { color: var(--ok); }
 .in-share.mid { color: var(--warn); }
 .in-share.low { color: var(--faint); }
+
+/* The two views' switch, and the upgrades view: a card a piece with something to do, the
+   most to gain first. */
+#tabs { margin-bottom: 0.6em; }
+.in-upgrades { display: flex; flex-direction: column; gap: 0.35em; max-width: 60em; }
+.in-upgrades .in-sec { margin-top: 0.5em; }
+.in-up .in-card-title { flex-wrap: wrap; }
+.in-up .in-grade { margin-left: 0; }
+.in-up .in-card-name + .in-grade, .in-up .in-next + .in-grade { margin-left: auto; }
+.in-arrow { flex: none; color: var(--faint); }
+.in-next { flex: none; padding: 0 0.45em; border-radius: 0.8em; color: var(--ink); background: var(--accent-fill); font-size: 0.75em; font-weight: 700; }
+/* Where the piece is of 100 (solid), and where it could be (faint). */
+.in-gain { height: 0.3em; margin: 0.35em 0 0.1em; border-radius: 0.15em; background: linear-gradient(to right, var(--accent-fill) var(--now), color-mix(in srgb, var(--accent-fill) 35%, transparent) var(--now), color-mix(in srgb, var(--accent-fill) 35%, transparent) var(--then), var(--line-faint) var(--then)); }
+.in-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1em 0.9em; min-width: 0; }
+.in-hope { white-space: nowrap; }
+.in-hope.skill .in-pair-name { color: var(--muted); }

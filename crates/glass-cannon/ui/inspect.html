@@ -37,10 +37,16 @@
         <span id="against" class="note"></span>
         <nav id="modes" class="tabs" role="tablist" aria-label="Grade against"></nav>
       </div>
-      <div class="in-cols">
+      <!-- The character as they are, or what would raise their gear's grades. -->
+      <nav id="tabs" class="tabs" role="tablist" aria-label="View">
+        <button type="button" role="tab" data-tab="sheet">[character]</button>
+        <button type="button" role="tab" data-tab="upgrades" title="The pieces with the most to gain, and what to do to each: lines to reroll and what to hope for, binding, room for more lines, empty stone slots">[upgrades]</button>
+      </nav>
+      <div id="sheet" class="in-cols">
         <div id="gear" class="in-col"></div>
         <div id="rest" class="in-col"></div>
       </div>
+      <div id="upgrades" class="in-upgrades" hidden></div>
     </div>
     <p id="empty" class="empty"></p>
     <div class="history-foot">
