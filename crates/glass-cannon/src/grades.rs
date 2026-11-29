@@ -10,6 +10,9 @@
 //! - a piece's score is its lines' sum over the best piece of its slot: six of the most
 //!   carried lines, at their largest rolls. 100 is that piece; a line under the eight
 //!   most carried counts as nothing;
+//! - a line the global game's gear rolls on a slot where Korea's doesn't (Move Speed on
+//!   earrings, Might and Precision on accessories: the file's `global`) counts the share
+//!   the class carries it at on the slot that carries it most, as kisk's table has it;
 //! - the letters are kisk's bands.
 //!
 //! Six lines and the game's own largest rolls are what bring kisk's grades out: a +15
@@ -59,6 +62,11 @@ pub struct LineShares {
     /// The largest roll of each line (by stat ID) on each slot.
     #[serde(default)]
     largest: BTreeMap<String, BTreeMap<String, f64>>,
+    /// The lines (by stat ID) the global game's gear rolls on a slot that Korea's
+    /// doesn't, so the counts have none of them there (see
+    /// [`LineShares::stat_shares`]).
+    #[serde(default)]
+    global: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     modes: BTreeMap<String, Mode>,
 }
@@ -96,6 +104,10 @@ struct Slot {
     skills: BTreeMap<String, u64>,
 }
 
+/// Each stat line of a slot, by its ID: the share of the class's top players carrying it,
+/// and whether that share is of another slot (see [`LineShares::stat_shares`]).
+type StatShares<'a> = BTreeMap<&'a str, (f64, bool)>;
+
 /// A line's part in a grade.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct LineGrade {
@@ -104,6 +116,9 @@ pub struct LineGrade {
     pub share: f64,
     /// Its roll over the slot's largest (0 to 1; 1 for a skill).
     pub of_largest: f64,
+    /// The share is of another slot: Korea's gear doesn't roll this line here, so it
+    /// counts as on the slot the class carries it most.
+    pub elsewhere: bool,
 }
 
 /// A piece's grade.
@@ -130,6 +145,8 @@ pub struct Hope {
     pub skill: bool,
     pub share: f64,
     pub adds: f64,
+    /// As [`LineGrade::elsewhere`].
+    pub elsewhere: bool,
 }
 
 /// What would raise a piece's grade.
@@ -221,9 +238,9 @@ impl LineShares {
     pub fn plan(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64], holds: usize) -> Option<Plan> {
         let (_, parts) = self.grade(mode, class, slot, stats, skills)?;
         let key = slot_key(slot)?;
-        let counted = self.class(mode, class)?.slots.get(key).filter(|s| s.sample > 0)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
         let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
-        let mut shares: Vec<f64> = counted.stats.values().chain(counted.skills.values()).map(|c| share(*c)).collect();
+        let mut shares: Vec<f64> = lines.values().map(|(s, _)| *s).chain(counted.skills.values().map(|c| share(*c))).collect();
         shares.sort_by(|a, b| b.total_cmp(a));
         let best: f64 = shares.iter().take(self.lines.get(key).copied().unwrap_or(shares.len()).max(1)).sum();
         let point = 100.0 / best;
@@ -233,12 +250,11 @@ impl LineShares {
         let item_roll = parts.iter().take(stats.len()).zip(stats).filter(|(_, (id, _))| self.largest.get(key).is_some_and(|l| l.contains_key(*id))).map(|(p, _)| p.of_largest).fold(0.0, f64::max);
         let item_roll = if item_roll > 0.0 { item_roll } else { USUAL_ROLL };
         // What it could have instead, the most valuable first.
-        let mut hopes: Vec<Hope> = counted
-            .stats
+        let mut hopes: Vec<Hope> = lines
             .iter()
-            .filter(|(id, _)| !stats.iter().any(|(have, _)| have == id))
-            .map(|(id, c)| Hope { id: id.clone(), skill: false, share: share(*c), adds: share(*c) * item_roll * point })
-            .chain(counted.skills.iter().filter(|(id, _)| !skills.iter().any(|have| have.to_string() == **id)).map(|(id, c)| Hope { id: id.clone(), skill: true, share: share(*c), adds: share(*c) * point }))
+            .filter(|(id, _)| !stats.iter().any(|(have, _)| *have == **id))
+            .map(|(id, (s, elsewhere))| Hope { id: id.to_string(), skill: false, share: *s, adds: s * item_roll * point, elsewhere: *elsewhere })
+            .chain(counted.skills.iter().filter(|(id, _)| !skills.iter().any(|have| have.to_string() == **id)).map(|(id, c)| Hope { id: id.clone(), skill: true, share: share(*c), adds: share(*c) * point, elsewhere: false }))
             .collect();
         hopes.sort_by(|a, b| b.adds.total_cmp(&a.adds));
         let mut order: Vec<usize> = (0..full.len()).collect();
@@ -276,6 +292,29 @@ impl LineShares {
     /// There are counts to grade by.
     pub fn any(&self) -> bool {
         self.modes.values().any(|m| !m.classes.is_empty())
+    }
+
+    /// The share of a class's top players carrying each stat line on a slot, and the
+    /// slot's counts. Beside the lines counted there come the ones only the global
+    /// game's gear rolls on the slot (`global`): Korea's gear can't have them there, so
+    /// nobody is counted carrying them. Each takes the share the class carries it at on
+    /// the slot that carries it most, which is how kisk.app's own table has them (Move
+    /// Speed on earrings as on boots, Might and Precision on accessories as on the
+    /// weapon), flagged as from elsewhere. A line counted on the slot keeps its count.
+    fn stat_shares<'a>(&'a self, c: &'a Class, key: &str) -> Option<(&'a Slot, StatShares<'a>)> {
+        let counted = c.slots.get(key).filter(|s| s.sample > 0)?;
+        let share_in = |s: &Slot, id: &str| s.stats.get(id).map(|n| (*n as f64 / s.sample as f64).min(1.0));
+        let mut shares: StatShares = counted.stats.keys().filter_map(|id| Some((id.as_str(), (share_in(counted, id)?, false)))).collect();
+        for id in self.global.get(key).into_iter().flatten() {
+            if shares.contains_key(id.as_str()) {
+                continue;
+            }
+            let most = c.slots.iter().filter(|(k, s)| k.as_str() != key && s.sample > 0).filter_map(|(_, s)| share_in(s, id)).fold(0.0, f64::max);
+            if most > 0.0 {
+                shares.insert(id.as_str(), (most, true));
+            }
+        }
+        Some((counted, shares))
     }
 
     fn class(&self, mode: &str, class: &str) -> Option<&Class> {
@@ -322,7 +361,7 @@ impl LineShares {
         if best <= 0.0 || skills.is_empty() {
             return None;
         }
-        let parts: Vec<LineGrade> = skills.iter().map(|(id, level)| LineGrade { share: shares.get(id.to_string().as_str()).copied().unwrap_or(0.0), of_largest: (*level as f64 / top).min(1.0) }).collect();
+        let parts: Vec<LineGrade> = skills.iter().map(|(id, level)| LineGrade { share: shares.get(id.to_string().as_str()).copied().unwrap_or(0.0), of_largest: (*level as f64 / top).min(1.0), elsewhere: false }).collect();
         let score = (100.0 * parts.iter().map(|p| p.share * p.of_largest).sum::<f64>() / best).clamp(0.0, 100.0);
         Some((Grade { score, letter: letter(score) }, parts))
     }
@@ -333,11 +372,11 @@ impl LineShares {
     pub fn grade(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<(Grade, Vec<LineGrade>)> {
         let key = slot_key(slot)?;
         let c = self.class(mode, class)?;
-        let counted = c.slots.get(key).filter(|s| s.sample > 0)?;
+        let (counted, lines) = self.stat_shares(c, key)?;
         let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
         // The best piece: the most carried lines, stats and skills alike, as many as top
         // players' pieces carry, each at its largest roll.
-        let mut shares: Vec<f64> = counted.stats.values().chain(counted.skills.values()).map(|c| share(*c)).collect();
+        let mut shares: Vec<f64> = lines.values().map(|(s, _)| *s).chain(counted.skills.values().map(|c| share(*c))).collect();
         shares.sort_by(|a, b| b.total_cmp(a));
         let best: f64 = shares.iter().take(self.lines.get(key).copied().unwrap_or(shares.len()).max(1)).sum();
         if best <= 0.0 {
@@ -354,10 +393,11 @@ impl LineShares {
                 (Some(_), None) => 1.0,
                 _ => 0.0,
             };
-            parts.push(LineGrade { share: counted.stats.get(*id).map_or(0.0, |c| share(*c)), of_largest });
+            let (share, elsewhere) = lines.get(*id).copied().unwrap_or((0.0, false));
+            parts.push(LineGrade { share, of_largest, elsewhere });
         }
         for id in skills {
-            parts.push(LineGrade { share: counted.skills.get(&id.to_string()).map_or(0.0, |c| share(*c)), of_largest: 1.0 });
+            parts.push(LineGrade { share: counted.skills.get(&id.to_string()).map_or(0.0, |c| share(*c)), of_largest: 1.0, elsewhere: false });
         }
         let score = (100.0 * parts.iter().map(|p| p.share * p.of_largest).sum::<f64>() / best).clamp(0.0, 100.0);
         Some((Grade { score, letter: letter(score) }, parts))
@@ -521,6 +561,58 @@ mod tests {
         assert!(plan.room == 1 && (10.0..=18.0).contains(&plan.room_adds));
         assert!((12.0..=18.0).contains(&plan.hopes[0].adds) && (58.0..=68.0).contains(&plan.potential.score), "{} {}", plan.hopes[0].adds, plan.potential.score);
         assert!(!plan.hopes[0].skill && ["Weapon Damage Boost", "Damage Boost", "Multi-hit Chance"].contains(&s.name(&plan.hopes[0].id).as_str()));
+        // The lines only the global game's gear rolls on a slot count for every class, as
+        // kisk.app's table has them: Move Speed on earrings as on boots, Might and Precision
+        // on accessories as on the weapon, Combat Speed on a necklace, Perfect Chance on a
+        // chest piece, Double Chance on shoulders.
+        for class in ["Gladiator", "Templar", "Assassin", "Ranger", "Sorcerer", "Spiritmaster", "Cleric", "Chanter", "Fighter"] {
+            for (slot, lines) in [(11, ["MoveSpeed", "STR", "AGI"]), (10, ["CombatSpeed", "STR", "AGI"]), (13, ["STR", "AGI", "STR"]), (5, ["Perfect", "Perfect", "Perfect"]), (4, ["HardHit", "HardHit", "HardHit"])] {
+                let stats: Vec<(&str, &str)> = lines.iter().map(|id| (*id, "1")).collect();
+                let (_, parts) = s.grade("pve", class, slot, &stats, &[]).unwrap();
+                assert!(parts.iter().all(|p| p.share > 0.85 && p.elsewhere && p.of_largest > 0.0), "{class} {slot} {parts:?}");
+            }
+        }
+        // An earring with Move Speed, Might and Attack at their best is half a best piece
+        // and more; with Attack alone it was all the counts knew of the three.
+        let (earring, parts) = s.grade("pve", "Gladiator", 11, &[("MoveSpeed", "6.5%"), ("STR", "16"), ("WeaponFixingDamage", "33")], &[]).unwrap();
+        assert!((50.0..=60.0).contains(&earring.score) && !parts[2].elsewhere, "{}", earring.score);
+        // And its upgrades say Precision is the line to hope for, not one Korea's earrings have.
+        let plan = s.plan("pve", "Gladiator", 11, &[("MoveSpeed", "6.5%"), ("STR", "16"), ("WeaponFixingDamage", "33")], &[], 5).unwrap();
+        assert!(plan.hopes[0].id == "AGI" && plan.hopes[0].elsewhere);
+    }
+
+    #[test]
+    fn a_line_only_global_gear_rolls_counts_as_where_korea_carries_it() {
+        let s: LineShares = serde_json::from_value(serde_json::json!({
+            "lines": { "Earring": 3 },
+            "largest": { "Earring": { "MoveSpeed": 6.5, "STR": 16.0, "WeaponFixingDamage": 33.0, "Critical": 47.0 } },
+            "global": { "Earring": ["MoveSpeed", "STR", "Critical", "FPMax"], "Ring": ["STR"] },
+            "modes": { "pve": { "classes": { "Gladiator": { "players": 900, "slots": {
+                "Boots": { "sample": 900, "stats": { "MoveSpeed": 900, "STR": 90, "Critical": 810 } },
+                "MainHand": { "sample": 800, "stats": { "STR": 760 } },
+                "Empty": { "sample": 0, "stats": { "MoveSpeed": 5 } },
+                "Earring": { "sample": 1000, "stats": { "WeaponFixingDamage": 1000, "Critical": 300 }, "skills": { "1": 500 } }
+            } } } } }
+        }))
+        .unwrap();
+        let (grade, parts) = s.grade("pve", "Gladiator", 11, &[("MoveSpeed", "6.5%"), ("STR", "8"), ("Critical", "47"), ("FPMax", "1"), ("WeaponFixingDamage", "33")], &[]).unwrap();
+        // Move Speed as on boots (everyone); Might as on the weapon, the slot that carries
+        // it most (95%), at half its largest roll here.
+        assert_eq!((parts[0].share, parts[0].elsewhere, parts[0].of_largest), (1.0, true, 1.0));
+        assert_eq!((parts[1].share, parts[1].elsewhere, parts[1].of_largest), (0.95, true, 0.5));
+        // A line the counts have on the slot keeps its own count, whatever it is elsewhere;
+        // one nobody carries anywhere counts as nothing; a counted line is as it was.
+        assert_eq!((parts[2].share, parts[2].elsewhere), (0.3, false));
+        assert_eq!((parts[3].share, parts[3].elsewhere), (0.0, false));
+        assert_eq!((parts[4].share, parts[4].elsewhere), (1.0, false));
+        // The best piece counts them: Move Speed, Attack and Might, not the skill half carry.
+        let best = 1.0 + 1.0 + 0.95;
+        assert!((grade.score - 100.0 * (1.0 + 0.95 * 0.5 + 0.3 + 1.0) / best).abs() < 1e-9);
+        // What an earring with Attack alone should hope for: Move Speed, then Might.
+        let plan = s.plan("pve", "Gladiator", 11, &[("WeaponFixingDamage", "33")], &[], 4).unwrap();
+        assert_eq!(plan.hopes.iter().map(|h| (h.id.as_str(), h.elsewhere)).collect::<Vec<_>>(), [("MoveSpeed", true), ("STR", true), ("1", false), ("Critical", false)]);
+        // A slot with no counts isn't graded for having lines of its own.
+        assert!(s.grade("pve", "Gladiator", 13, &[("STR", "16")], &[]).is_none());
     }
 
     #[test]

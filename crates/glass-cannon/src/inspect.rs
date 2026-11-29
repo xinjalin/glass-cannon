@@ -259,6 +259,9 @@ struct Hope {
     skill: bool,
     share: f64,
     adds: f64,
+    /// The share is of the slot the class carries it most: Korea's gear doesn't roll it
+    /// on this one.
+    elsewhere: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -554,7 +557,7 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str
             piece.grade = Some(grade);
             // What a better one would carry: the class's most carried skills it lacks.
             let have: Vec<u64> = skills.iter().map(|(id, _)| *id).collect();
-            let hopes = shares.arcana_hopes(mode, class, &have).into_iter().map(|(id, share)| Hope { name: skill_name(id), skill: true, share, adds: 0.0 }).collect();
+            let hopes = shares.arcana_hopes(mode, class, &have).into_iter().map(|(id, share)| Hope { name: skill_name(id), skill: true, share, adds: 0.0, elsewhere: false }).collect();
             piece.plan = Some(Plan { rerolls: Vec::new(), reset_all: false, hopes, potential: None, room: 0, room_adds: 0.0 });
         }
         return piece;
@@ -586,7 +589,7 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str
         let plan = Plan {
             rerolls: plan.rerolls.iter().map(|r| Worth { name: line_name(r.line), now: r.now }).collect(),
             reset_all: plan.reset_all,
-            hopes: plan.hopes.iter().map(|h| Hope { name: if h.skill { h.id.parse().map_or_else(|_| h.id.clone(), skill_name) } else { shares.name(&h.id) }, skill: h.skill, share: h.share, adds: h.adds }).collect(),
+            hopes: plan.hopes.iter().map(|h| Hope { name: if h.skill { h.id.parse().map_or_else(|_| h.id.clone(), skill_name) } else { shares.name(&h.id) }, skill: h.skill, share: h.share, adds: h.adds, elsewhere: h.elsewhere }).collect(),
             potential: Some(plan.potential),
             room: plan.room,
             room_adds: plan.room_adds,
