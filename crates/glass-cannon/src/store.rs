@@ -1196,6 +1196,11 @@ pub struct FightDetails {
     dir: PathBuf,
     /// How many are kept, boss fights and the rest each: as many as the history keeps.
     keep: std::sync::atomic::AtomicUsize,
+    /// The fights saved (when each ended, and whether it was a boss fight), read from the
+    /// folder once and kept up from then on. The history's list asks of every fight
+    /// whether it has one, every couple of seconds: with thousands of fights that was
+    /// thousands of looks at the disk, and each fight saved read the whole folder.
+    saved: std::sync::Mutex<Option<std::collections::BTreeSet<(u64, bool)>>>,
 }
 
 /// A saved analysis's file name, taken apart: when the fight ended and whether it was a
@@ -1211,7 +1216,18 @@ impl FightDetails {
         Self {
             dir: config_dir.join("fights"),
             keep: std::sync::atomic::AtomicUsize::new(DETAILS_LIMIT),
+            saved: std::sync::Mutex::new(None),
         }
+    }
+
+    /// The fights saved, read from the folder the first time.
+    fn saved(&self) -> std::sync::MutexGuard<'_, Option<std::collections::BTreeSet<(u64, bool)>>> {
+        let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        if saved.is_none() {
+            let listed = fs::read_dir(&self.dir).map(|entries| entries.flatten().filter_map(|e| saved_fight(e.file_name().to_str()?)).collect()).unwrap_or_default();
+            *saved = Some(listed);
+        }
+        saved
     }
 
     /// Keeps this many from now on (and drops what's beyond them now).
@@ -1247,8 +1263,10 @@ impl FightDetails {
             if let Ok(bytes) = gz.finish() {
                 // Not a name `clear` or `prune` take for a fight, should it be left behind.
                 let tmp = self.dir.join(format!("{ended_ms}.tmp"));
-                if fs::write(&tmp, bytes).is_ok() {
-                    let _ = fs::rename(&tmp, self.file(ended_ms, boss));
+                if fs::write(&tmp, bytes).is_ok() && fs::rename(&tmp, self.file(ended_ms, boss)).is_ok() {
+                    if let Some(saved) = self.saved().as_mut() {
+                        saved.insert((ended_ms, boss));
+                    }
                 }
             }
         }
@@ -1267,7 +1285,7 @@ impl FightDetails {
     }
 
     pub fn has(&self, ended_ms: u64) -> bool {
-        self.path(ended_ms).is_some()
+        self.saved().as_ref().is_some_and(|s| s.contains(&(ended_ms, false)) || s.contains(&(ended_ms, true)))
     }
 
     /// Deletes every saved analysis.
@@ -1278,22 +1296,29 @@ impl FightDetails {
                 let _ = fs::remove_file(e.path());
             }
         }
+        // Read again when next asked (nothing, unless a file couldn't be deleted).
+        *self.saved.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Keeps the newest boss fights and as many others, as many as the history keeps.
+    /// From the list kept of them: the folder is only read when there's one to delete.
     fn prune(&self) {
-        let Ok(entries) = fs::read_dir(&self.dir) else { return };
-        let mut saved: Vec<(u64, bool, PathBuf)> = entries
-            .filter_map(|e| {
-                let e = e.ok()?;
-                let (ended_ms, boss) = saved_fight(e.file_name().to_str()?)?;
-                Some((ended_ms, boss, e.path()))
-            })
-            .collect();
-        saved.sort_unstable();
-        let drop = beyond_limit(&saved, self.keep.load(std::sync::atomic::Ordering::Relaxed), |(_, boss, _)| *boss);
-        for ((_, _, path), _) in saved.iter().zip(drop).filter(|(_, d)| *d) {
-            let _ = fs::remove_file(path);
+        let gone: Vec<(u64, bool)> = {
+            let mut guard = self.saved();
+            let Some(saved) = guard.as_mut() else { return };
+            let listed: Vec<(u64, bool)> = saved.iter().copied().collect();
+            let drop = beyond_limit(&listed, self.keep.load(std::sync::atomic::Ordering::Relaxed), |(_, boss)| *boss);
+            let gone: Vec<(u64, bool)> = listed.into_iter().zip(drop).filter(|(_, d)| *d).map(|(f, _)| f).collect();
+            for f in &gone {
+                saved.remove(f);
+            }
+            gone
+        };
+        // Whichever way each was saved (compressed or, by an older version, plain).
+        for (ended_ms, boss) in gone {
+            let gz = self.file(ended_ms, boss);
+            let _ = fs::remove_file(gz.with_extension(""));
+            let _ = fs::remove_file(gz);
         }
     }
 }
@@ -1918,7 +1943,9 @@ impl History {
     /// Fills in how low each boss got, for boss fights saved before that was kept, from
     /// their saved analysis (the newest fights have one).
     pub fn fill_low_hp(&mut self, details: &FightDetails) {
-        for f in self.fights.iter_mut().filter(|f| f.view.target_boss && f.view.target_low_hp.is_none()) {
+        // Only the fights kept whole: an older one had its turn, and reading thousands of
+        // analyses at every start for the ones whose HP was never seen would be slow.
+        for f in self.fights.iter_mut().filter(|f| !f.slim && f.view.target_boss && f.view.target_low_hp.is_none()) {
             let Some(a) = details.load(f.ended_ms) else { continue };
             let Some(hp) = a.target_hp.iter().find(|h| Some(h.target) == f.view.target_id && h.max > 0) else { continue };
             let Some(low) = hp.samples.iter().map(|p| p.hp).min() else { continue };
