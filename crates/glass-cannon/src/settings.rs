@@ -87,6 +87,7 @@ pub struct SettingsStatus {
     history_keep: usize,
     inspect_lookups: bool,
     inspect_grades: String,
+    legion_lookups: bool,
     party_sort: String,
     /// The menu check's last results (how X-like and arrow-like the corner was) and their bars.
     menu_checks: Vec<(u8, u8)>,
@@ -205,6 +206,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         history_keep: s.history_keep,
         inspect_lookups: s.inspect_lookups,
         inspect_grades: s.inspect_grades.clone(),
+        legion_lookups: s.legion_lookups,
         party_sort: s.party_sort.clone(),
         menu_checks: lock(&app.menu_checks).iter().copied().collect(),
         menu_share: (crate::menus::X_SCORE as u8, crate::menus::ARROW_SCORE as u8),
@@ -365,12 +367,27 @@ pub(crate) fn toggle_window(handle: &AppHandle, app: &AppState, label: &str, pla
     show_window(handle, app, label, placed, min)
 }
 
-/// Shows a window (placed as a toggled one is), whether or not it's showing already.
+/// Whether a window about to be shown is put beside the launcher. One coming up is, the
+/// first time unless it went back where it was last left, and whenever part of it is off
+/// the screens. One that's up already stays where you put it (across two screens, or over
+/// an edge), unless none of it is on any screen.
+fn moves_when_shown(up: bool, first: bool, restored: bool, fully_on: bool, on_any: bool) -> bool {
+    if up {
+        !on_any
+    } else {
+        (first && !restored) || !fully_on
+    }
+}
+
+/// Shows a window (placed as a toggled one is), whether or not it's showing already: one
+/// that is stays where it is (the inspect window, as you look at one character after
+/// another).
 pub(crate) fn show_window(handle: &AppHandle, app: &AppState, label: &str, placed: &AtomicBool, min: (f64, f64)) -> Result<(), String> {
     let w = handle.get_webview_window(label).ok_or_else(|| format!("no {label} window"))?;
+    let up = showing(&w);
     let first = !placed.swap(true, Ordering::SeqCst);
-    let restored = first && lock(&app.placements).get(label).is_some_and(|p| crate::placement::restore(&w, p, true));
-    if (first && !restored) || !fully_on_screen(&w) {
+    let restored = !up && first && lock(&app.placements).get(label).is_some_and(|p| crate::placement::restore(&w, p, true));
+    if moves_when_shown(up, first, restored, fully_on_screen(&w), on_a_screen(&w)) {
         if let Ok(size) = w.outer_size() {
             place_beside(handle, &w, (size.width as i32, size.height as i32), min, &SIDES);
         }
@@ -575,6 +592,11 @@ pub(crate) fn fully_on_screen<R: Runtime>(w: &WebviewWindow<R>) -> bool {
     outer_rect(w).is_some_and(|now| w.available_monitors().unwrap_or_default().iter().any(|m| now.inside(&work_area(m))))
 }
 
+/// Whether any of `w` is on one of the screens.
+fn on_a_screen<R: Runtime>(w: &WebviewWindow<R>) -> bool {
+    outer_rect(w).is_some_and(|now| w.available_monitors().unwrap_or_default().iter().any(|m| now.overlap(&work_area(m)) > 0))
+}
+
 /// Puts `w` (wanting `size` physical pixels, shrinkable to `min` logical ones) beside the
 /// launcher on its monitor, in the order of `sides`; in game, or while the launcher is
 /// minimised or hidden, in the middle of the screen. Returns false when there's none.
@@ -653,5 +675,22 @@ mod tests {
         assert_eq!(super::thousands(7105), "7,105");
         assert_eq!(super::thousands(923), "923");
         assert_eq!(super::thousands(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn a_window_thats_up_stays_where_it_is() {
+        use super::moves_when_shown;
+        // Up, and across two screens or over an edge (not wholly on one): it stays.
+        assert!(!moves_when_shown(true, false, false, false, true));
+        assert!(!moves_when_shown(true, false, false, true, true));
+        // Up, but with none of it on any screen: brought back.
+        assert!(moves_when_shown(true, false, false, false, false));
+        // Coming up: beside the launcher the first time, unless it went back where it was
+        // left; and whenever part of it is off the screens.
+        assert!(moves_when_shown(false, true, false, true, true));
+        assert!(!moves_when_shown(false, true, true, true, true));
+        assert!(!moves_when_shown(false, false, false, true, true));
+        assert!(moves_when_shown(false, false, false, false, true));
+        assert!(moves_when_shown(false, true, true, false, true));
     }
 }

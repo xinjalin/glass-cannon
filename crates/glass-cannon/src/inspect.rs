@@ -1,7 +1,7 @@
 //! Inspecting a character: their gear, stats, titles, Daevanion, Arcana, skills, pet and
 //! wings, as the official Aion 2 character index (aion2.plaync.com) shows them to anyone.
 //!
-//! This is the one part of the app that goes online, and only when you ask: a lookup (the
+//! This is one of the two parts of the app that go online (legions.rs is the other), and only when you ask: a lookup (the
 //! eye on a party row, or a search in the inspect window) asks the index about that one
 //! character. Nothing is asked in the background, nothing is sent but the name and server
 //! looked up, and nothing is kept but in memory, for a few minutes, so a second look
@@ -65,7 +65,7 @@ pub fn region(server: u16) -> Option<(&'static str, &'static str)> {
 }
 
 /// Every server by its ID (`data/servers.json`, from the index's own list).
-fn servers() -> &'static [(u16, String)] {
+pub(crate) fn servers() -> &'static [(u16, String)] {
     static SERVERS: OnceLock<Vec<(u16, String)>> = OnceLock::new();
     SERVERS.get_or_init(|| {
         let file: Value = serde_json::from_str(include_str!("../data/servers.json")).unwrap_or_default();
@@ -833,15 +833,33 @@ struct ServerRow {
     side: &'static str,
 }
 
-#[tauri::command]
-pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
-    let (party, your_server) = {
+/// Your character's server: as your party's roster says it now, else as it last did (kept
+/// in the settings, since nothing else the meter reads says it while you're alone).
+pub(crate) fn your_server(app: &AppState) -> Option<u16> {
+    let now = {
         let meter = app.engine.meter();
         let registry = meter.registry();
-        let me = registry.self_name();
-        let party: Vec<Target> = registry.party().iter().filter(|m| region(m.server).is_some()).map(|m| Target { name: m.name.clone(), server: m.server }).collect();
-        let mine = me.and_then(|me| party.iter().find(|m| m.name == me)).map(|m| m.server);
-        (party, mine)
+        registry.self_name().and_then(|me| registry.party().iter().find(|m| m.name == me)).map(|m| m.server).filter(|s| region(*s).is_some())
+    };
+    let mut s = lock(&app.settings);
+    match now {
+        Some(server) => {
+            if s.home_server != Some(server) {
+                s.home_server = Some(server);
+                s.save(&app.config_dir);
+            }
+            Some(server)
+        }
+        None => s.home_server.filter(|s| region(*s).is_some()),
+    }
+}
+
+#[tauri::command]
+pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
+    let your_server = your_server(&app);
+    let party: Vec<Target> = {
+        let meter = app.engine.meter();
+        meter.registry().party().iter().filter(|m| region(m.server).is_some()).map(|m| Target { name: m.name.clone(), server: m.server }).collect()
     };
     let grades = {
         let mode = lock(&app.settings).inspect_grades.clone();

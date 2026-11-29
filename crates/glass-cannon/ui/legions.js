@@ -1,0 +1,343 @@
+// The legions window: a server's legions and who's in each, as kisk.app's census lists
+// them (the characters its users' addons saw in the last 30 days), with the inspect
+// window's eye beside every member.
+//
+// It opens on your character's server (as the meter last saw it in a party), else on the
+// server last shown here, else on the census: every server, by region. [all servers]
+// goes back to that. A legion's row opens to its members; the eye on a member opens the
+// inspect window on them (a lookup in the official character index, as from anywhere).
+//
+// The lists are asked for here and read by the app (legions.rs) from kisk.app's pages:
+// one page for the census, one for a server's legions, one for a legion's members, each
+// only when this window shows it, and kept for 15 minutes. ↻ asks again.
+//
+// Everything off a page is set with textContent, never innerHTML.
+
+let setup = null;
+// The server shown, or null for the census.
+let server = null;
+let census = null;
+let legions = null;
+// Why the list shown couldn't be read.
+let failed = "";
+let busy = false;
+// The list in flight: a later one makes an earlier one's answer stale.
+let asked = 0;
+// The legions open, by name: { busy }, { members } or { error }.
+const open = new Map();
+const SORTS = ["power", "members", "name"];
+let sort = SORTS.includes(stored("legions-sort")) ? stored("legions-sort") : "power";
+
+function stored(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function store(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Not remembered, then.
+  }
+}
+
+const known = (id) => (setup && id ? setup.servers.find((s) => s.id === id) : null) || null;
+const whole = (n) => Math.round(n).toLocaleString("en-US");
+const button = (className, text, title, click) => {
+  const b = el("button", className, text);
+  b.type = "button";
+  if (title) b.title = title;
+  b.addEventListener("click", click);
+  return b;
+};
+
+function eyeIcon() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const lid = document.createElementNS(NS, "path");
+  lid.setAttribute("d", "M1.5 8c1.6-2.8 3.8-4.2 6.5-4.2s4.9 1.4 6.5 4.2c-1.6 2.8-3.8 4.2-6.5 4.2S3.1 10.8 1.5 8z");
+  const pupil = document.createElementNS(NS, "circle");
+  pupil.setAttribute("cx", "8");
+  pupil.setAttribute("cy", "8");
+  pupil.setAttribute("r", "1.9");
+  svg.append(lid, pupil);
+  return svg;
+}
+
+// ---------------------------------------------------------------- asking
+
+async function load(first) {
+  setup = await invoke("legions_setup").catch(() => null);
+  if (!setup) return;
+  if (!setup.enabled) {
+    asked++;
+    busy = false;
+    census = legions = null;
+    open.clear();
+    draw();
+    return;
+  }
+  if (first) {
+    const last = Number(stored("legions-server"));
+    server = known(setup.your_server) ? setup.your_server : known(last) ? last : null;
+  }
+  show(server, false);
+}
+
+// Shows the census (no server) or a server's legions.
+async function show(id, fresh) {
+  const mine = ++asked;
+  if (id !== server || fresh) open.clear();
+  if (id !== server) {
+    legions = null;
+    $("filter").value = "";
+    $("view").scrollTop = 0;
+  }
+  server = id;
+  if (id) store("legions-server", String(id));
+  failed = "";
+  busy = true;
+  draw();
+  let answer = null;
+  let error = "";
+  try {
+    answer = id ? await invoke("legions_list", { server: id, fresh }) : await invoke("legions_servers", { fresh });
+  } catch (e) {
+    error = String(e);
+  }
+  if (mine !== asked) return;
+  busy = false;
+  failed = error;
+  if (!error) {
+    if (id) legions = answer;
+    else census = answer;
+  }
+  draw();
+}
+
+// Opens a legion to its members, or closes it.
+async function toggle(name, fresh) {
+  if (open.has(name) && !fresh) {
+    open.delete(name);
+    drawList();
+    return;
+  }
+  const mine = asked;
+  open.set(name, { busy: true });
+  drawList();
+  let state;
+  try {
+    state = { members: await invoke("legions_members", { server, legion: name, fresh: !!fresh }) };
+  } catch (e) {
+    state = { error: String(e) };
+  }
+  // Another list since, or closed while it was asked for.
+  if (mine !== asked || !open.has(name)) return;
+  open.set(name, state);
+  drawList();
+}
+
+// ---------------------------------------------------------------- drawing
+
+function say(text) {
+  const empty = $("empty");
+  empty.hidden = !text;
+  empty.textContent = text || "";
+  $("view").hidden = !!text;
+  if (text) $("cols").hidden = true;
+}
+
+function draw() {
+  drawCrumbs();
+  const on = !!(setup && setup.enabled);
+  $("filter").disabled = !on;
+  $("again").disabled = !on || busy;
+  $("site").disabled = !on;
+  $("filter").placeholder = server ? "filter legions" : "filter servers";
+  drawList();
+}
+
+function drawCrumbs() {
+  const crumbs = $("crumbs");
+  crumbs.replaceChildren();
+  if (!setup) return;
+  const here = known(server);
+  const yours = known(setup.your_server);
+  if (here) {
+    crumbs.append(
+      button("lg-crumb", "[all servers]", "Every server in kisk.app's census", () => show(null, false)),
+      el("span", "lg-sep", "›"),
+      el("span", "lg-where", here.region),
+      el("span", "lg-sep", "›"),
+      el("span", "lg-here", here.name),
+      el("span", `lg-side ${here.side.toLowerCase()}`, here.side),
+    );
+    if (yours && yours.id === here.id) crumbs.append(el("span", "note", "your server"));
+  } else {
+    crumbs.append(el("span", "lg-here", "all servers"));
+  }
+  if (yours && (!here || yours.id !== here.id) && setup.enabled) {
+    crumbs.append(button("lg-crumb lg-yours", `[your server: ${yours.name}]`, `${yours.name} · ${yours.region} · ${yours.side}`, () => show(yours.id, false)));
+  }
+}
+
+function drawList() {
+  const list = $("list");
+  $("count").textContent = "";
+  if (!setup) return;
+  if (!setup.enabled) return say("legion lists are off · settings → general → legion lists");
+  const rows = server ? legions : census;
+  if (failed && !rows) return say(`${failed} · ↻ asks again`);
+  if (!rows) return say(busy ? "asking kisk.app…" : "");
+  if (!rows.length) return say("kisk.app's census has no legions for this server: none of its users' addons has seen one there lately");
+  const kids = server ? legionRows(rows) : serverRows(rows);
+  if (!kids.length) return say(`nothing matching “${$("filter").value.trim()}”`);
+  say("");
+  drawCols();
+  list.replaceChildren(...kids);
+  if (failed) $("count").textContent = `${failed} · showing the list as last read`;
+}
+
+// The legions' columns: a click sorts by one.
+function drawCols() {
+  const cols = $("cols");
+  cols.hidden = !server;
+  if (!server) return;
+  const head = (key, text, title) => {
+    const b = button("lg-col" + (sort === key ? " on" : ""), text + (sort === key ? " ▾" : ""), title, () => {
+      sort = key;
+      store("legions-sort", key);
+      drawList();
+    });
+    b.setAttribute("aria-pressed", String(sort === key));
+    return b;
+  };
+  cols.replaceChildren(
+    el("span", "lg-rank", "#"),
+    head("name", "legion", "Sort by name"),
+    head("members", "members", "Sort by members seen in the last 30 days"),
+    head("power", "combat power", "Sort by its members' combat power together"),
+  );
+}
+
+function serverRows(rows) {
+  const want = $("filter").value.trim().toLowerCase();
+  const shown = rows.filter((s) => !want || s.name.toLowerCase().includes(want) || s.region.toLowerCase().includes(want));
+  $("count").textContent = `${whole(shown.length)} server${shown.length === 1 ? "" : "s"}`;
+  const yours = known(setup.your_server);
+  const groups = new Map();
+  for (const s of shown) {
+    if (!groups.has(s.region)) groups.set(s.region, []);
+    groups.get(s.region).push(s);
+  }
+  const seen = (list) => list.reduce((n, s) => n + s.characters, 0);
+  // Your region first, then the busiest.
+  const ordered = [...groups.entries()].sort((a, b) => (yours ? (b[0] === yours.region) - (a[0] === yours.region) : 0) || seen(b[1]) - seen(a[1]));
+  const kids = [];
+  for (const [region, list] of ordered) {
+    const head = el("li", "lg-group");
+    head.append(el("span", "lg-group-name", region), el("span", "note", `${whole(seen(list))} characters seen`));
+    kids.push(head);
+    list.sort((a, b) => b.characters - a.characters || a.name.localeCompare(b.name));
+    for (const s of list) {
+      const li = el("li");
+      const row = button("lg-row lg-server" + (yours && yours.id === s.id ? " yours" : ""), undefined, `${s.name} · ${s.region} · ${s.side}: its legions`, () => show(s.id, false));
+      const top = el("span", "lg-top");
+      top.append(el("span", "lg-name", s.name), el("span", `lg-side ${s.side.toLowerCase()}`, s.side));
+      if (yours && yours.id === s.id) top.append(el("span", "note", "yours"));
+      const strongest = el("span", "lg-strongest note", s.strongest ? `strongest: ${s.strongest}` : "");
+      const n = el("span", "lg-num", whole(s.characters));
+      n.title = `${whole(s.characters)} characters seen in the last 30 days`;
+      row.append(top, strongest, n);
+      li.append(row);
+      kids.push(li);
+    }
+  }
+  return kids;
+}
+
+function legionRows(rows) {
+  const want = $("filter").value.trim().toLowerCase();
+  const by = {
+    power: (a, b) => b.combat_power - a.combat_power || b.members - a.members,
+    members: (a, b) => b.members - a.members || b.combat_power - a.combat_power,
+    name: (a, b) => a.name.localeCompare(b.name),
+  }[sort];
+  // Ranked among them all, so a filter doesn't make everyone first.
+  const ranked = [...rows].sort(by).map((l, i) => ({ ...l, rank: i + 1 }));
+  const shown = ranked.filter((l) => !want || l.name.toLowerCase().includes(want));
+  const people = shown.reduce((n, l) => n + l.members, 0);
+  $("count").textContent = `${whole(shown.length)} legion${shown.length === 1 ? "" : "s"} · ${whole(people)} members`;
+  const kids = [];
+  for (const l of shown) {
+    const state = open.get(l.name);
+    const li = el("li", "lg-legion" + (state ? " open" : ""));
+    const row = button("lg-row", undefined, state ? "Close" : `${l.name}: its members`, () => toggle(l.name));
+    row.setAttribute("aria-expanded", String(!!state));
+    const power = el("span", "lg-num", l.combat_power ? fmt(l.combat_power) : "");
+    if (l.combat_power) power.title = `${whole(l.combat_power)} combat power, its members' together`;
+    row.append(el("span", "lg-rank", String(l.rank)), el("span", "lg-name", l.name), el("span", "lg-num", whole(l.members)), power);
+    li.append(row);
+    if (state) li.append(memberList(l, state));
+    kids.push(li);
+  }
+  return kids;
+}
+
+function memberList(legion, state) {
+  const box = el("div", "lg-members");
+  if (state.busy) {
+    box.append(el("p", "note", "asking kisk.app…"));
+    return box;
+  }
+  if (state.error) {
+    const p = el("p", "note", `${state.error} · `);
+    p.append(button("lg-crumb", "[try again]", "", () => toggle(legion.name, true)));
+    box.append(p);
+    return box;
+  }
+  for (const m of state.members) {
+    const row = el("div", "lg-member");
+    const power = el("span", "lg-num", m.combat_power ? whole(m.combat_power) : "");
+    if (m.combat_power) power.title = "combat power";
+    row.append(el("span", "lg-name", m.name), el("span", "lg-class", m.class), power);
+    if (setup.inspect) {
+      const eye = button("lg-eye", undefined, `Inspect ${m.name}: looks them up in the official character index`, () => invoke("open_inspect", { name: m.name, server }).catch(() => {}));
+      eye.setAttribute("aria-label", `Inspect ${m.name}`);
+      eye.append(eyeIcon());
+      row.append(eye);
+    }
+    box.append(row);
+  }
+  const foot = el("p", "note lg-members-foot", `${whole(state.members.length)} seen in the last 30 days`);
+  if (!setup.inspect) foot.append(" · character lookups are off (settings → general), so no eye");
+  foot.append(" · ", button("lg-crumb", "[on kisk.app]", "Open this legion's page on kisk.app in your browser", () => invoke("open_kisk", { server, legion: legion.name }).catch(() => {})));
+  box.append(foot);
+  return box;
+}
+
+// ---------------------------------------------------------------- wiring
+
+$("filter").addEventListener("input", drawList);
+$("again").addEventListener("click", () => show(server, true));
+$("site").addEventListener("click", () => invoke("open_kisk", { server, legion: null }).catch(() => {}));
+tauri.event.listen("legions-changed", () => load(false));
+// The eye goes with character lookups (the inspect window's own switch).
+tauri.event.listen("inspect-changed", () => refresh());
+// Your server may have become known since the window was last up.
+window.addEventListener("focus", () => refresh());
+
+async function refresh() {
+  const s = await invoke("legions_setup").catch(() => null);
+  if (!s) return;
+  const was = setup;
+  setup = s;
+  if (was && was.enabled !== s.enabled) return load(false);
+  draw();
+}
+
+load(true);
