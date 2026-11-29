@@ -15,8 +15,15 @@ use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use meter_core::meter::{Analysis, EncounterView, FightEnd, Scope, Snapshot};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-/// Fights kept in memory and shown in the history list, boss fights and the rest each.
+/// The newest fights kept whole in the history, boss fights and the rest each: with every
+/// player's skills, as the meter showed them. Older ones are kept slim (see
+/// [`Fight::slim`]).
 const HISTORY_LIMIT: usize = 200;
+/// How many fights the history can keep, boss fights and the rest each (settings →
+/// general → history keeps): the first is the 400 it kept before this was a setting.
+pub const HISTORY_KEEPS: [usize; 4] = [200, 1000, 2500, 5000];
+/// How many fights the history window asks for at a time.
+pub const HISTORY_PAGE: usize = 400;
 
 /// Which of `items` (oldest first) fall outside the newest `limit` boss fights and the
 /// newest `limit` other fights, so a run of short fights can't push the boss fights out.
@@ -217,6 +224,10 @@ pub struct Settings {
     /// lowest first (one of [`PARTY_SORTS`]).
     #[serde(default = "default_party_sort")]
     pub party_sort: String,
+    /// How many fights the history keeps, boss fights and the rest each: one of
+    /// [`HISTORY_KEEPS`].
+    #[serde(default = "default_history_keep")]
+    pub history_keep: usize,
     /// The widgets that fade outside combat (settings → fade outside combat; the arrange
     /// menu's fade column picks them). The others always show.
     #[serde(default = "default_fading")]
@@ -379,6 +390,9 @@ fn default_dummy_run_s() -> u32 {
 
 fn default_alert_lead() -> u32 {
     5
+}
+fn default_history_keep() -> usize {
+    HISTORY_KEEPS[1]
 }
 fn default_true() -> bool {
     true
@@ -821,6 +835,9 @@ impl Settings {
         if !crate::grades::MODES.contains(&s.inspect_grades.as_str()) {
             s.inspect_grades = default_inspect_grades();
         }
+        if !HISTORY_KEEPS.contains(&s.history_keep) {
+            s.history_keep = default_history_keep();
+        }
         if !crate::farm::PER.contains(&s.farm_per.as_str()) {
             s.farm_per = default_farm_per();
         }
@@ -944,7 +961,7 @@ impl Profile {
 /// compressed now, about a ninth of the size, so all 200 take less room than 50 did.
 const DETAILS_LIMIT: usize = HISTORY_LIMIT;
 
-const INSTANCES_LIMIT: usize = 500;
+const INSTANCES_LIMIT: usize = 5000;
 /// PvP sessions kept.
 const PVP_LIMIT: usize = 300;
 
@@ -1177,6 +1194,8 @@ impl Instances {
 /// JSON). Ones saved before 0.42.0 are plain `.json`, and still read.
 pub struct FightDetails {
     dir: PathBuf,
+    /// How many are kept, boss fights and the rest each: as many as the history keeps.
+    keep: std::sync::atomic::AtomicUsize,
 }
 
 /// A saved analysis's file name, taken apart: when the fight ended and whether it was a
@@ -1191,7 +1210,14 @@ impl FightDetails {
     pub fn new(config_dir: &Path) -> Self {
         Self {
             dir: config_dir.join("fights"),
+            keep: std::sync::atomic::AtomicUsize::new(DETAILS_LIMIT),
         }
+    }
+
+    /// Keeps this many from now on (and drops what's beyond them now).
+    pub fn set_keep(&self, keep: usize) {
+        self.keep.store(keep.max(1), std::sync::atomic::Ordering::Relaxed);
+        self.prune();
     }
 
     fn file(&self, ended_ms: u64, boss: bool) -> PathBuf {
@@ -1254,7 +1280,7 @@ impl FightDetails {
         }
     }
 
-    /// Keeps the newest [`DETAILS_LIMIT`] boss fights and as many others.
+    /// Keeps the newest boss fights and as many others, as many as the history keeps.
     fn prune(&self) {
         let Ok(entries) = fs::read_dir(&self.dir) else { return };
         let mut saved: Vec<(u64, bool, PathBuf)> = entries
@@ -1265,7 +1291,7 @@ impl FightDetails {
             })
             .collect();
         saved.sort_unstable();
-        let drop = beyond_limit(&saved, DETAILS_LIMIT, |(_, boss, _)| *boss);
+        let drop = beyond_limit(&saved, self.keep.load(std::sync::atomic::Ordering::Relaxed), |(_, boss, _)| *boss);
         for ((_, _, path), _) in saved.iter().zip(drop).filter(|(_, d)| *d) {
             let _ = fs::remove_file(path);
         }
@@ -1279,6 +1305,20 @@ pub struct Fight {
     pub ended_ms: u64,
     pub self_name: Option<String>,
     pub view: EncounterView,
+    /// An older fight, kept without each player's skills (most of a fight's size): the
+    /// history's line for it, its deaths and its boss's casts are all there, and its
+    /// saved analysis has the rest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub slim: bool,
+}
+
+impl Fight {
+    fn make_slim(&mut self) {
+        for row in self.view.players.iter_mut().chain(&mut self.view.healing).chain(&mut self.view.taken) {
+            row.skills = Vec::new();
+        }
+        self.slim = true;
+    }
 }
 
 /// Your best against one boss.
@@ -1754,21 +1794,43 @@ pub struct History {
     /// Lines in the file, and whether some couldn't be read (by this version).
     on_disk: usize,
     unread: bool,
+    /// How many fights are kept, boss fights and the rest each.
+    keep: usize,
+    /// Fights made slim since the file was last rewritten (it still has them whole).
+    stale: usize,
 }
 
 impl History {
+    /// The history as it was before how much it keeps was a setting: the newest
+    /// [`HISTORY_LIMIT`] of each kind, all whole.
+    #[cfg(test)]
     pub fn load(dir: &Path) -> Self {
+        Self::load_keeping(dir, HISTORY_LIMIT)
+    }
+
+    /// Loads the history, keeping the newest `keep` boss fights and as many others.
+    pub fn load_keeping(dir: &Path, keep: usize) -> Self {
         let path = dir.join("history.jsonl");
-        let (mut fights, lines): (Vec<Fight>, usize) = read_lines(&path);
+        let (fights, lines): (Vec<Fight>, usize) = read_lines(&path);
         let read = fights.len();
-        let mut numbers: Vec<usize> = (0..read).collect();
-        Self::trim(&mut fights, &mut numbers);
-        let mut history = Self { path, fights, numbers, next_number: read, on_disk: lines, unread: lines > read };
-        // Fights older than are kept: off the file too.
-        if read > history.fights.len() {
+        let mut history = Self { path, fights, numbers: (0..read).collect(), next_number: read, on_disk: lines, unread: lines > read, keep: keep.max(1), stale: 0 };
+        history.trim();
+        // Fights older than are kept, and ones kept slim now: off the file too.
+        if read > history.fights.len() || history.stale > 0 {
             history.compact();
         }
         history
+    }
+
+    /// Keeps this many from now on, boss fights and the rest each: fewer drops the
+    /// oldest now, from the file too.
+    pub fn set_keep(&mut self, keep: usize) {
+        self.keep = keep.max(1);
+        let before = self.fights.len();
+        self.trim();
+        if self.fights.len() < before {
+            self.compact();
+        }
     }
 
     /// Rewrites the file with the fights kept (see [`rewrite_lines`]).
@@ -1776,16 +1838,22 @@ impl History {
         rewrite_lines(&self.path, &self.fights, self.unread);
         self.on_disk = self.fights.len();
         self.unread = false;
+        self.stale = 0;
     }
 
-    /// Keeps the newest [`HISTORY_LIMIT`] boss fights and as many others (their numbers with
-    /// them).
-    fn trim(fights: &mut Vec<Fight>, numbers: &mut Vec<usize>) {
-        let drop = beyond_limit(fights, HISTORY_LIMIT, |f| f.view.target_boss);
+    /// Keeps the newest boss fights and as many others, as many as it's set to (their
+    /// numbers with them), the newest [`HISTORY_LIMIT`] of each whole and the rest slim.
+    fn trim(&mut self) {
+        let drop = beyond_limit(&self.fights, self.keep, |f| f.view.target_boss);
         let mut d = drop.iter();
-        fights.retain(|_| !d.next().copied().unwrap_or(false));
+        self.fights.retain(|_| !d.next().copied().unwrap_or(false));
         let mut d = drop.iter();
-        numbers.retain(|_| !d.next().copied().unwrap_or(false));
+        self.numbers.retain(|_| !d.next().copied().unwrap_or(false));
+        let old = beyond_limit(&self.fights, HISTORY_LIMIT, |f| f.view.target_boss);
+        for (f, _) in self.fights.iter_mut().zip(old).filter(|(f, old)| *old && !f.slim) {
+            f.make_slim();
+            self.stale += 1;
+        }
     }
 
     pub fn push(&mut self, fight: Fight) {
@@ -1801,8 +1869,10 @@ impl History {
         self.fights.push(fight);
         self.numbers.push(self.next_number);
         self.next_number += 1;
-        Self::trim(&mut self.fights, &mut self.numbers);
-        if self.on_disk > self.fights.len() + HISTORY_LIMIT {
+        self.trim();
+        // Rewritten now and then: without the fights dropped, and with the ones that
+        // have grown old slim.
+        if self.on_disk > self.fights.len() + HISTORY_LIMIT || self.stale >= HISTORY_LIMIT {
             self.compact();
         }
     }
@@ -1811,12 +1881,13 @@ impl History {
         self.fights.len()
     }
 
-    /// Newest first. `details` says which fights have a saved analysis.
-    pub fn summaries(&self, details: &FightDetails) -> Vec<FightSummary> {
+    /// The newest `most` fights, newest first. `details` says which have a saved analysis.
+    pub fn summaries(&self, details: &FightDetails, most: usize) -> Vec<FightSummary> {
         self.fights
             .iter()
             .zip(&self.numbers)
             .rev()
+            .take(most)
             .map(|(f, &index)| FightSummary {
                 index,
                 started_ms: f.view.start_us / 1000,
@@ -2018,11 +2089,11 @@ mod tests {
         for i in 0..3u64 {
             let mut view = snap(None, Some(18)).encounter.unwrap();
             view.total_dps = i as f64;
-            h.push(Fight { ended_ms: i, self_name: None, view });
+            h.push(Fight { ended_ms: i, self_name: None, view, slim: false });
         }
         let again = History::load(&dir);
         assert_eq!(again.len(), 3);
-        let list = again.summaries(&FightDetails::new(&dir));
+        let list = again.summaries(&FightDetails::new(&dir), usize::MAX);
         assert_eq!(list[0].ended_ms, 2);
         assert_eq!(list[0].index, 2);
         assert_eq!(list[0].my_dps, Some(10.0));
@@ -2139,7 +2210,7 @@ mod tests {
     fn clearing_the_history_forgets_the_fights_and_their_analyses() {
         let dir = temp_dir("clear");
         let mut h = History::load(&dir);
-        h.push(Fight { ended_ms: 7, self_name: None, view: snap(None, Some(18)).encounter.unwrap() });
+        h.push(Fight { ended_ms: 7, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false });
         let details = FightDetails::new(&dir);
         fs::create_dir_all(dir.join("fights")).unwrap();
         fs::write(dir.join("fights/7.json"), "{}").unwrap();
@@ -2305,9 +2376,9 @@ mod tests {
         let mut h = History::load(&dir);
         let mut boss = snap(None, Some(18)).encounter.unwrap();
         boss.target_boss = true;
-        h.push(Fight { ended_ms: 0, self_name: None, view: boss });
+        h.push(Fight { ended_ms: 0, self_name: None, view: boss, slim: false });
         for i in 1..=(HISTORY_LIMIT as u64 + 1) {
-            h.push(Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap() });
+            h.push(Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false });
         }
         assert_eq!(h.len(), HISTORY_LIMIT + 1);
         assert_eq!(h.fight(0).map(|f| f.ended_ms), Some(0), "the boss fight stays");
@@ -2317,18 +2388,18 @@ mod tests {
         assert_eq!(h.fight(2).map(|f| f.ended_ms), Some(2));
         let newest = HISTORY_LIMIT + 1;
         assert_eq!(h.fight(newest).map(|f| f.ended_ms), Some(newest as u64));
-        let list = h.summaries(&FightDetails::new(&dir));
+        let list = h.summaries(&FightDetails::new(&dir), usize::MAX);
         assert_eq!((list[0].index, list[0].ended_ms), (newest, newest as u64), "newest first, by its number");
         assert_eq!(list.last().map(|s| s.index), Some(0));
         // One more: another goes, and no number's used twice.
-        h.push(Fight { ended_ms: 999, self_name: None, view: snap(None, Some(18)).encounter.unwrap() });
+        h.push(Fight { ended_ms: 999, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false });
         assert!(h.fight(2).is_none());
         assert_eq!(h.fight(3).map(|f| f.ended_ms), Some(3));
         assert_eq!(h.fight(newest + 1).map(|f| f.ended_ms), Some(999));
         // Cleared: old numbers name nothing, and the next fight gets a new one.
         h.clear();
         assert!(h.fight(3).is_none());
-        h.push(Fight { ended_ms: 5, self_name: None, view: snap(None, Some(18)).encounter.unwrap() });
+        h.push(Fight { ended_ms: 5, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false });
         assert!(h.fight(0).is_none());
         assert_eq!(h.fight(newest + 2).map(|f| f.ended_ms), Some(5));
         fs::remove_dir_all(dir).ok();
@@ -2340,9 +2411,9 @@ mod tests {
         let mut h = History::load(&dir);
         let mut boss = snap(None, Some(18)).encounter.unwrap();
         boss.target_boss = true;
-        h.push(Fight { ended_ms: 0, self_name: None, view: boss });
+        h.push(Fight { ended_ms: 0, self_name: None, view: boss, slim: false });
         for i in 1..=(HISTORY_LIMIT as u64 + 1) {
-            h.push(Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap() });
+            h.push(Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false });
         }
         let again = History::load(&dir);
         assert_eq!((again.len(), again.fight(0).map(|f| f.ended_ms)), (HISTORY_LIMIT + 1, Some(0)));
@@ -2353,11 +2424,79 @@ mod tests {
         fs::read_to_string(path).unwrap_or_default().lines().count()
     }
 
+    /// A fight with a player who used a skill (most of a saved fight's size).
+    fn with_skills(ended_ms: u64, boss: bool) -> Fight {
+        let mut view = snap(None, Some(18)).encounter.unwrap();
+        view.target_boss = boss;
+        view.players[0].skills = serde_json::from_value(serde_json::json!([{ "skill": 18_010_000, "name": "Onslaught", "icon_key": null, "damage": 100, "hits": 1, "max": 100, "share": 1.0 }])).unwrap();
+        Fight { ended_ms, self_name: None, view, slim: false }
+    }
+
+    /// With more kept than are kept whole, the older fights stay, slim: without their
+    /// players' skills, in memory and (once the file's rewritten) on disk.
+    #[test]
+    fn a_longer_history_keeps_its_older_fights_slim() {
+        let dir = temp_dir("history-longer");
+        let file = dir.join("history.jsonl");
+        let keep = HISTORY_LIMIT + 50;
+        let mut h = History::load_keeping(&dir, keep);
+        h.push(with_skills(0, true));
+        for i in 1..=(HISTORY_LIMIT as u64 + 20) {
+            h.push(with_skills(i, false));
+        }
+        // Nothing dropped: the boss fight (one of its kind) whole, the 20 oldest others slim.
+        assert_eq!(h.len(), HISTORY_LIMIT + 21);
+        let slim = |h: &History| h.newest_first().filter(|f| f.slim).map(|f| f.ended_ms).collect::<Vec<_>>();
+        assert_eq!(slim(&h), (1..=20).rev().collect::<Vec<u64>>());
+        let old = h.fight(1).unwrap();
+        assert!(old.view.players.len() == 1 && old.view.players[0].skills.is_empty() && old.view.players[0].damage == 100);
+        assert!(!h.fight(0).unwrap().slim && !h.fight(21).unwrap().slim);
+        // The list asks for its newest only.
+        let details = FightDetails::new(&dir);
+        assert_eq!(h.summaries(&details, 5).iter().map(|f| f.ended_ms).collect::<Vec<_>>(), [220, 219, 218, 217, 216]);
+        assert_eq!(h.summaries(&details, usize::MAX).len(), HISTORY_LIMIT + 21);
+        // Loaded again: the same fights, and the file now has the old ones slim.
+        let again = History::load_keeping(&dir, keep);
+        assert_eq!((again.len(), slim(&again).len(), lines(&file)), (HISTORY_LIMIT + 21, 20, HISTORY_LIMIT + 21));
+        let text = fs::read_to_string(&file).unwrap();
+        let line = |ended: u64| text.lines().find(|l| l.starts_with(&format!("{{\"ended_ms\":{ended},"))).unwrap().to_string();
+        assert!(line(5).contains("\"slim\":true") && !line(100).contains("slim") && line(5).len() < line(100).len());
+        // More than it keeps: the oldest of that kind goes, the boss fight stays.
+        let mut h = again;
+        for i in 300..340 {
+            h.push(with_skills(i, false));
+        }
+        assert_eq!((h.len(), h.fight(0).map(|f| f.ended_ms), h.newest_first().last().map(|f| f.ended_ms)), (keep + 1, Some(0), Some(0)));
+        assert!(h.newest_first().all(|f| f.ended_ms == 0 || f.ended_ms > 10));
+        // Set to keep fewer: the oldest go at once, from the file too, and what's left of
+        // the newest is whole.
+        h.set_keep(HISTORY_LIMIT);
+        assert_eq!((h.len(), lines(&file), slim(&h).len()), (HISTORY_LIMIT + 1, HISTORY_LIMIT + 1, 0));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn saved_analyses_follow_how_much_the_history_keeps() {
+        let dir = temp_dir("details-keep");
+        let details = FightDetails::new(&dir);
+        details.set_keep(3);
+        let view: EncounterView = snap(None, Some(18)).encounter.unwrap();
+        let analysis = Analysis { view, hits: Vec::new(), effects: Vec::new(), names: Default::default(), mob_types: Default::default(), target_hp: Vec::new(), heals: Vec::new(), taken: Vec::new() };
+        for ended_ms in 1..=6 {
+            details.save(ended_ms, &analysis, ended_ms == 1);
+        }
+        // The newest three of the others, and the one boss fight.
+        assert_eq!([1, 2, 3, 4, 5, 6].map(|i| details.has(i)), [true, false, false, true, true, true]);
+        details.set_keep(1);
+        assert_eq!([1, 4, 5, 6].map(|i| details.has(i)), [true, false, false, true]);
+        fs::remove_dir_all(dir).ok();
+    }
+
     #[test]
     fn the_history_file_is_trimmed_too() {
         let dir = temp_dir("history-file");
         let file = dir.join("history.jsonl");
-        let plain = |i: u64| Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap() };
+        let plain = |i: u64| Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false };
         // A file from before it was trimmed: three times what's kept.
         let old: String = (0..3 * HISTORY_LIMIT as u64).map(|i| serde_json::to_string(&plain(i)).unwrap() + "\n").collect();
         fs::write(&file, old).unwrap();
@@ -2379,7 +2518,7 @@ mod tests {
     fn lines_this_version_cannot_read_are_kept_in_a_copy_before_a_trim() {
         let dir = temp_dir("history-bak");
         let file = dir.join("history.jsonl");
-        let plain = |i: u64| serde_json::to_string(&Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap() }).unwrap();
+        let plain = |i: u64| serde_json::to_string(&Fight { ended_ms: i, self_name: None, view: snap(None, Some(18)).encounter.unwrap(), slim: false }).unwrap();
         let mut old: String = (0..HISTORY_LIMIT as u64 + 5).map(|i| plain(i) + "\n").collect();
         old.push_str("{\"from\":\"a newer version\"}\n");
         fs::write(&file, &old).unwrap();
@@ -2479,12 +2618,12 @@ mod tests {
     fn attempts_start_from_the_history() {
         let dir = temp_dir("attempts-seed");
         let mut h = History::load(&dir);
-        h.push(Fight { ended_ms: 10, self_name: Some("Nene".into()), view: boss_try(FightEnd::Wipe, Some(0.5), 60.0) });
-        h.push(Fight { ended_ms: 20, self_name: Some("Nene".into()), view: boss_try(FightEnd::Kill, Some(0.0), 60.0) });
+        h.push(Fight { ended_ms: 10, self_name: Some("Nene".into()), view: boss_try(FightEnd::Wipe, Some(0.5), 60.0), slim: false });
+        h.push(Fight { ended_ms: 20, self_name: Some("Nene".into()), view: boss_try(FightEnd::Kill, Some(0.0), 60.0), slim: false });
         let a = Attempts::load(&dir, &h);
         assert_eq!(a.get(Some("Nene"), 7).map(|t| (t.kills, t.wipes)), Some((1, 1)));
         // Only the first time: the next start reads the file, not the history again.
-        h.push(Fight { ended_ms: 30, self_name: Some("Nene".into()), view: boss_try(FightEnd::Wipe, Some(0.4), 60.0) });
+        h.push(Fight { ended_ms: 30, self_name: Some("Nene".into()), view: boss_try(FightEnd::Wipe, Some(0.4), 60.0), slim: false });
         assert_eq!(Attempts::load(&dir, &h).get(Some("Nene"), 7).map(|t| t.wipes), Some(1));
         fs::remove_dir_all(dir).ok();
     }

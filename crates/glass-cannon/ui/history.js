@@ -290,10 +290,14 @@ function drawDummy(list) {
   return d.runs.length;
 }
 
+// How many of the history's fights are asked for: its newest, and more with [older].
+const PAGE = 400;
+let limit = PAGE;
+
 async function load() {
   try {
-    const [h, p, d] = await Promise.all([invoke("history_list"), invoke("pvp_list"), invoke("dummy_runs")]);
-    data = { fights: h.fights, runs: h.runs, pvp: p, dummy: d };
+    const [h, p, d] = await Promise.all([invoke("history_list", { limit }), invoke("pvp_list"), invoke("dummy_runs")]);
+    data = { fights: h.fights, runs: h.runs, total: h.total || h.fights.length, pvp: p, dummy: d };
   } catch {
     return;
   }
@@ -302,7 +306,7 @@ async function load() {
 
 function draw(force) {
   if (!data) return;
-  const key = JSON.stringify([tab, data.fights.length, data.runs.length, data.pvp.sessions.length, data.pvp.current, selected, [...openRuns], [...openPvp], data.dummy, picked]);
+  const key = JSON.stringify([tab, data.fights.length, data.total, data.runs.length, data.pvp.sessions.length, data.pvp.current, selected, [...openRuns], [...openPvp], data.dummy, picked]);
   if (!force && key === lastKey) return;
   lastKey = key;
   for (const b of document.querySelectorAll("#tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
@@ -352,7 +356,28 @@ function draw(force) {
         shown++;
       }
     });
-    $("count").textContent = fights.length ? `[${fights.length}]` : "";
+    // The history has older fights than the ones asked for: a line to ask for more.
+    const older = data.total - fights.length;
+    if (older > 0) {
+      const more = el("li", "history-older");
+      const b = el("button", "", `[${Math.min(PAGE, older).toLocaleString("en-US")} older]`);
+      b.type = "button";
+      b.title = `Show ${Math.min(PAGE, older)} more of the ${older.toLocaleString("en-US")} older fights`;
+      b.addEventListener("click", () => {
+        limit += PAGE;
+        load();
+      });
+      const all = el("button", "", "[all]");
+      all.type = "button";
+      all.title = `Show all ${data.total.toLocaleString("en-US")} fights`;
+      all.addEventListener("click", () => {
+        limit = data.total + PAGE;
+        load();
+      });
+      more.append(el("span", "note", `${older.toLocaleString("en-US")} older fights`), b, all);
+      list.append(more);
+    }
+    $("count").textContent = fights.length ? (older > 0 ? `[${fights.length} of ${data.total.toLocaleString("en-US")}]` : `[${fights.length}]`) : "";
   }
   const empty = {
     all: "no finished fights yet",

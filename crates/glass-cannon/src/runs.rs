@@ -182,6 +182,8 @@ pub struct Run {
 pub struct HistoryList {
     pub fights: Vec<FightSummary>,
     pub runs: Vec<Run>,
+    /// How many fights the history has in all (the list may be its newest only).
+    pub total: usize,
 }
 
 /// Marks each fight on a dungeon mob with where it was, and groups the fights into runs.
@@ -234,7 +236,7 @@ pub fn history_list(mut fights: Vec<FightSummary>, data: &GameData, instances: &
         runs.push(run);
     }
     mark_bests(&mut runs);
-    HistoryList { fights, runs }
+    HistoryList { total: fights.len(), fights, runs }
 }
 
 /// Each stage's length: from its start to the next one's, the last to "complete".
