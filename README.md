@@ -56,13 +56,13 @@ Settings can turn either off.
 
 | Fight history | Pet tracker |
 | --- | --- |
-| ![A raid night grouped into one run, with each attempt and where it wiped](docs/screenshots/history.png) | ![The pets you track, with their level and souls](docs/screenshots/pets.png) |
+| ![A dungeon run grouped into one, with its stage times, each fight and the personal bests](docs/screenshots/history.png) | ![The pets you track, with their level and souls](docs/screenshots/pets.png) |
 
 ![Inspect: a character from the official index, each piece with its lines, the share of top players carrying each, and its grade; stats and titles beside](docs/screenshots/inspect.png)
 
 | Upgrades | Legions |
 | --- | --- |
-| ![The inspect window's upgrades tab: the pieces with the most to gain, which lines to reroll, what to hope for and what each would add](docs/screenshots/upgrades.png) | ![The legions window: a server's legions by combat power, one opened to its members, each with the inspect eye](docs/screenshots/legions.png) |
+| ![The inspect window's upgrades tab: the pieces with the most to gain, which lines to reroll, what to hope for and what each would add](docs/screenshots/upgrades.png) | ![The legions window: Triniel's legions by combat power, one opened to its members, each with the inspect eye](docs/screenshots/legions.png) |
 
 ![The map: Altgard with its zones, and where each pet's mobs spawn](docs/screenshots/petmap.png)
 
@@ -72,14 +72,15 @@ Settings can turn either off.
 | --- | --- |
 | ![The collection: your greatswords, with the looks each skin shares](docs/screenshots/collection.png) | ![The black market: this hour's offers, with the skins and wings you're missing marked](docs/screenshots/blackmarket.png) |
 
-![Boss casts: Eternal Ludra's casts, a few renamed and set to warn or not](docs/screenshots/bosscasts.png)
+![Boss casts: the raids' bosses, with Eternal Ludra's casts unfolded, each with its warning, timer and sound](docs/screenshots/bosscasts.png)
 
 ![Action bars: a buffs bar and a cooldowns bar, and bar 1's settings beside it on the overlay (what it tracks, its skills laid out with a gap, your class's active and stigma skills)](docs/screenshots/actionbars.png)
 
 ![Vitals arcs in the thin look, one with vines and leaves (nature) and one with motes pulled into it (void), HP and stamina on the left, MP and flight power on the right, each with the cast bar under it charging Hellfire in holy light, and the vitals arcs' effect settings beside them on the overlay](docs/screenshots/vitals.png)
 
-<sub>Fights from a real raid night over a painted backdrop, the widgets on frosted glass.
-Other players' names are made up, and so are the legions.</sub>
+<sub>Fights from a real dungeon run and a real raid night over a painted backdrop, the
+widgets on frosted glass. Other players' names in the fights are made up; the legions
+window shows a server's census as kisk.app lists it.</sub>
 
 ## Install
 
