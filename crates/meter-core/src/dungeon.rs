@@ -16,6 +16,17 @@ pub const OPCODE_MAP_ENTERED: u16 = 0x4002;
 /// A dungeon's state (Questlog's DungeonState): u32 map ID, u8 state (1 entered, 2 started,
 /// 3 complete, 4 over), u64 start and u64 end of its time limit (ms since 1970).
 pub const OPCODE_DUNGEON_STEP: u16 = 0x6100;
+/// Dungeons' map IDs have six digits (503003, 600022, 620011); the open maps have fewer
+/// (21, 24, 901, 1110). Some open maps send a state of their own as you arrive, as a
+/// dungeon does: started days ago, with no end (maps 21, 24 and 901, in the captures of
+/// 2026-11-21 to 2026-11-29). That isn't a run you're in.
+pub const FIRST_DUNGEON_MAP: u32 = 100_000;
+
+/// This dungeon state (`0x6100`) is a dungeon's, not an open map's own.
+pub fn is_dungeon_state(p: &[u8]) -> bool {
+    u32_at(p, 0).is_some_and(|map| map >= FIRST_DUNGEON_MAP)
+}
+
 /// A dungeon's result (Questlog's DungeonCompleteResult): u8 flags, u32 map ID, u8 1 when
 /// cleared, then its rewards. Only a clear counts, as in Questlog: it came with every
 /// state 3 in our captures.

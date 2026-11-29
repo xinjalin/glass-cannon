@@ -436,9 +436,12 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                 plates.update(&handle, &w, &wanted);
                 if shown {
                     // The map takes every click while it's open; so does the game with
-                    // click-through on (settings), but while arranging.
+                    // click-through on (settings), but while arranging. Over a lobby's menu
+                    // the meter is there to be used (its rows' eyes, its tabs): it takes the
+                    // mouse where the pointer's on it, the menu everywhere else.
                     let through = lock(&app.settings).click_through;
-                    let ignore = !editing && (map || through || !pointer_on_widget(&handle, &w, &app));
+                    let on_meter = lobby && pointer_in(&handle, &w, lock(&app.hud_meter).iter());
+                    let ignore = lets_through(editing, map, on_meter, through, || pointer_on_widget(&handle, &w, &app));
                     if ignoring != Some(ignore) && w.set_ignore_cursor_events(ignore).is_ok() {
                         ignoring = Some(ignore);
                     }
@@ -550,16 +553,51 @@ fn below<R: Runtime>(plate: &WebviewWindow<R>, hud: &WebviewWindow<R>) {
 }
 
 fn pointer_on_widget<R: Runtime>(handle: &AppHandle<R>, w: &tauri::WebviewWindow<R>, app: &AppState) -> bool {
+    pointer_in(handle, w, lock(&app.hud_rects).iter())
+}
+
+/// The pointer is in one of these boxes (in device pixels from the overlay's top left).
+fn pointer_in<'a, R: Runtime>(handle: &AppHandle<R>, w: &tauri::WebviewWindow<R>, mut rects: impl Iterator<Item = &'a HitRect>) -> bool {
     let (Ok(cursor), Ok(origin)) = (handle.cursor_position(), w.inner_position()) else {
         return false;
     };
     let (x, y) = (cursor.x - f64::from(origin.x), cursor.y - f64::from(origin.y));
-    lock(&app.hud_rects).iter().any(|r| r.contains(x, y))
+    rects.any(|r| r.contains(x, y))
+}
+
+/// Whether the overlay lets the mouse through to the game: not while arranging; always
+/// with click-through on; over a menu or the map, everywhere but on the meter kept over a
+/// lobby (`on_meter`); otherwise wherever no widget that takes the mouse is.
+fn lets_through(editing: bool, map: bool, on_meter: bool, through: bool, on_widget: impl FnOnce() -> bool) -> bool {
+    if editing {
+        return false;
+    }
+    if through {
+        return true;
+    }
+    if map {
+        return !on_meter;
+    }
+    !on_widget()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_meter_over_a_lobby_takes_the_mouse() {
+        // In play: a widget takes the mouse, the rest of the screen doesn't.
+        assert!(!lets_through(false, false, false, false, || true));
+        assert!(lets_through(false, false, false, false, || false));
+        // A menu or the map takes every click, though a widget's box is under the pointer...
+        assert!(lets_through(false, true, false, false, || true));
+        // ...but for the meter kept over a party-finder lobby (its rows' eyes).
+        assert!(!lets_through(false, true, true, false, || false));
+        // Click-through lets everything through, there too; arranging, nothing.
+        assert!(lets_through(false, true, true, true, || true) && lets_through(false, false, false, true, || true));
+        assert!(!lets_through(true, true, false, true, || false));
+    }
 
     #[test]
     fn a_layout_keeps_only_places_that_are_numbers() {
