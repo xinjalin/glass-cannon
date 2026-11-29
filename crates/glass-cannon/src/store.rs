@@ -20,8 +20,18 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 /// [`Fight::slim`]).
 const HISTORY_LIMIT: usize = 200;
 /// How many fights the history can keep, boss fights and the rest each (settings →
-/// general → history keeps): the first is the 400 it kept before this was a setting.
-pub const HISTORY_KEEPS: [usize; 4] = [200, 1000, 2500, 5000];
+/// general → history keeps): the first is the 400 it kept before this was a setting,
+/// and 0 is every fight, with no limit (see [`limit_of`]).
+pub const HISTORY_KEEPS: [usize; 5] = [200, 1000, 2500, 5000, 0];
+
+/// The setting as a count to keep: 0 (everything) is no limit at all.
+fn limit_of(keep: usize) -> usize {
+    if keep == 0 {
+        usize::MAX
+    } else {
+        keep
+    }
+}
 /// How many fights the history window asks for at a time.
 pub const HISTORY_PAGE: usize = 400;
 
@@ -1230,9 +1240,9 @@ impl FightDetails {
         saved
     }
 
-    /// Keeps this many from now on (and drops what's beyond them now).
+    /// Keeps this many from now on (and drops what's beyond them now); 0 keeps them all.
     pub fn set_keep(&self, keep: usize) {
-        self.keep.store(keep.max(1), std::sync::atomic::Ordering::Relaxed);
+        self.keep.store(limit_of(keep), std::sync::atomic::Ordering::Relaxed);
         self.prune();
     }
 
@@ -1833,12 +1843,13 @@ impl History {
         Self::load_keeping(dir, HISTORY_LIMIT)
     }
 
-    /// Loads the history, keeping the newest `keep` boss fights and as many others.
+    /// Loads the history, keeping the newest `keep` boss fights and as many others (0:
+    /// every fight).
     pub fn load_keeping(dir: &Path, keep: usize) -> Self {
         let path = dir.join("history.jsonl");
         let (fights, lines): (Vec<Fight>, usize) = read_lines(&path);
         let read = fights.len();
-        let mut history = Self { path, fights, numbers: (0..read).collect(), next_number: read, on_disk: lines, unread: lines > read, keep: keep.max(1), stale: 0 };
+        let mut history = Self { path, fights, numbers: (0..read).collect(), next_number: read, on_disk: lines, unread: lines > read, keep: limit_of(keep), stale: 0 };
         history.trim();
         // Fights older than are kept, and ones kept slim now: off the file too.
         if read > history.fights.len() || history.stale > 0 {
@@ -1847,10 +1858,10 @@ impl History {
         history
     }
 
-    /// Keeps this many from now on, boss fights and the rest each: fewer drops the
-    /// oldest now, from the file too.
+    /// Keeps this many from now on, boss fights and the rest each (0: every fight): fewer
+    /// drops the oldest now, from the file too.
     pub fn set_keep(&mut self, keep: usize) {
-        self.keep = keep.max(1);
+        self.keep = limit_of(keep);
         let before = self.fights.len();
         self.trim();
         if self.fights.len() < before {
@@ -1906,14 +1917,30 @@ impl History {
         self.fights.len()
     }
 
-    /// The newest `most` fights, newest first. `details` says which have a saved analysis.
+    /// How many boss fights and how many other fights it has, and how many of each it
+    /// keeps (0: every one, so it's never full): at that many, the oldest of the kind
+    /// goes with each new one.
+    pub fn filled(&self) -> (usize, usize, usize) {
+        let bosses = self.fights.iter().filter(|f| f.view.target_boss).count();
+        (bosses, self.fights.len() - bosses, if self.keep == usize::MAX { 0 } else { self.keep })
+    }
+
+    /// The newest `most` fights, newest first, and the rest of the dungeon run the last
+    /// of them is in (a page that ended inside a run showed the run short of its older
+    /// fights). `details` says which have a saved analysis.
     pub fn summaries(&self, details: &FightDetails, most: usize) -> Vec<FightSummary> {
+        let mut run: Option<u64> = None;
         self.fights
             .iter()
             .zip(&self.numbers)
             .rev()
-            .take(most)
-            .map(|(f, &index)| FightSummary {
+            .enumerate()
+            .take_while(|(i, (f, _))| {
+                let same_run = f.view.instance_us.is_some() && f.view.instance_us == run;
+                run = f.view.instance_us;
+                *i < most || same_run
+            })
+            .map(|(_, (f, &index))| FightSummary {
                 index,
                 started_ms: f.view.start_us / 1000,
                 ended_ms: f.ended_ms,
@@ -2481,6 +2508,8 @@ mod tests {
         // The list asks for its newest only.
         let details = FightDetails::new(&dir);
         assert_eq!(h.summaries(&details, 5).iter().map(|f| f.ended_ms).collect::<Vec<_>>(), [220, 219, 218, 217, 216]);
+        // One boss fight of the 250 of a kind it keeps, 220 others: neither kind is full.
+        assert_eq!(h.filled(), (1, HISTORY_LIMIT + 20, keep));
         assert_eq!(h.summaries(&details, usize::MAX).len(), HISTORY_LIMIT + 21);
         // Loaded again: the same fights, and the file now has the old ones slim.
         let again = History::load_keeping(&dir, keep);
@@ -2499,6 +2528,57 @@ mod tests {
         // the newest is whole.
         h.set_keep(HISTORY_LIMIT);
         assert_eq!((h.len(), lines(&file), slim(&h).len()), (HISTORY_LIMIT + 1, HISTORY_LIMIT + 1, 0));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    /// Set to keep everything, nothing is ever dropped: not a fight, not its analysis.
+    #[test]
+    fn a_history_set_to_keep_everything_drops_nothing() {
+        let dir = temp_dir("history-everything");
+        let mut h = History::load_keeping(&dir, 0);
+        let details = FightDetails::new(&dir);
+        details.set_keep(0);
+        let analysis = Analysis { view: snap(None, Some(18)).encounter.unwrap(), hits: Vec::new(), effects: Vec::new(), names: Default::default(), mob_types: Default::default(), target_hp: Vec::new(), heals: Vec::new(), taken: Vec::new() };
+        let many = 2 * HISTORY_LIMIT as u64 + 30;
+        for i in 1..=many {
+            h.push(with_skills(i, false));
+            if i <= 5 || i > many - 5 {
+                details.save(i, &analysis, false);
+            }
+        }
+        // All there, the oldest slim, and it never reads as full.
+        assert_eq!((h.len(), h.filled()), (many as usize, (0, many as usize, 0)));
+        assert!(h.fight(0).is_some_and(|f| f.slim && f.ended_ms == 1));
+        assert!((1..=5).chain(many - 4..=many).all(|i| details.has(i)));
+        // Loaded again the same way: still all of them.
+        assert_eq!(History::load_keeping(&dir, 0).len(), many as usize);
+        // Set to a size after all, the oldest go.
+        h.set_keep(HISTORY_LIMIT);
+        details.set_keep(3);
+        assert_eq!((h.len(), details.has(1), details.has(many)), (HISTORY_LIMIT, false, true));
+        assert!(HISTORY_KEEPS.contains(&0) && limit_of(0) == usize::MAX && limit_of(200) == 200);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    /// A page of the list doesn't end inside a dungeon run: the run's older fights come
+    /// with it (the run showed 5 of its 8 fights until the older ones were asked for).
+    #[test]
+    fn a_page_of_the_list_takes_the_whole_of_its_last_run() {
+        let dir = temp_dir("history-page");
+        let mut h = History::load_keeping(&dir, 1000);
+        // Oldest first: a fight on its own, a run of four (entered at 7), two more on their own.
+        for (ended_ms, instance) in [(1, None), (2, Some(7)), (3, Some(7)), (4, Some(7)), (5, Some(7)), (6, None), (7, Some(9))] {
+            let mut f = with_skills(ended_ms, false);
+            f.view.instance_us = instance;
+            h.push(f);
+        }
+        let details = FightDetails::new(&dir);
+        let page = |most: usize| h.summaries(&details, most).iter().map(|f| f.ended_ms).collect::<Vec<_>>();
+        // Ending on a fight outside a run, or on a run's oldest fight: just that many.
+        assert_eq!((page(1), page(2), page(6)), (vec![7], vec![7, 6], vec![7, 6, 5, 4, 3, 2]));
+        // Ending inside the run: the rest of it too, and nothing past it.
+        assert_eq!((page(3), page(4)), (vec![7, 6, 5, 4, 3, 2], vec![7, 6, 5, 4, 3, 2]));
+        assert_eq!(page(usize::MAX).len(), 7);
         fs::remove_dir_all(dir).ok();
     }
 

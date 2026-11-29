@@ -845,6 +845,7 @@ fn party_size(meter: &Meter) -> usize {
 fn history_list(app: State<'_, Arc<AppState>>, limit: Option<usize>) -> runs::HistoryList {
     let history = lock(&app.history);
     let total = history.len();
+    let (bosses, others, keep) = history.filled();
     let mut fights = history.summaries(&app.details, limit.unwrap_or(store::HISTORY_PAGE).max(1));
     let bests = lock(&app.bests);
     for f in &mut fights {
@@ -864,11 +865,12 @@ fn history_list(app: State<'_, Arc<AppState>>, limit: Option<usize>) -> runs::Hi
     drop(history);
     let mut list = runs::history_list(fights, &lock(&app.data), &lock(&app.instances));
     list.total = total;
+    (list.bosses, list.others, list.keep) = (bosses, others, keep);
     list
 }
 
 /// How many fights the history keeps, boss fights and the rest each (one of the set
-/// sizes). Fewer drops the oldest fights and their analyses now.
+/// sizes; 0 is every fight). Fewer drops the oldest fights and their analyses now.
 #[tauri::command]
 fn set_history_keep(app: State<'_, Arc<AppState>>, keep: usize) -> Result<(), String> {
     if !store::HISTORY_KEEPS.contains(&keep) {

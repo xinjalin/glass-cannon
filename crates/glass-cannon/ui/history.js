@@ -297,7 +297,7 @@ let limit = PAGE;
 async function load() {
   try {
     const [h, p, d] = await Promise.all([invoke("history_list", { limit }), invoke("pvp_list"), invoke("dummy_runs")]);
-    data = { fights: h.fights, runs: h.runs, total: h.total || h.fights.length, pvp: p, dummy: d };
+    data = { fights: h.fights, runs: h.runs, total: h.total || h.fights.length, bosses: h.bosses || 0, others: h.others || 0, keep: h.keep || 0, pvp: p, dummy: d };
   } catch {
     return;
   }
@@ -306,7 +306,7 @@ async function load() {
 
 function draw(force) {
   if (!data) return;
-  const key = JSON.stringify([tab, data.fights.length, data.total, data.runs.length, data.pvp.sessions.length, data.pvp.current, selected, [...openRuns], [...openPvp], data.dummy, picked]);
+  const key = JSON.stringify([tab, data.fights.length, data.total, data.keep, data.bosses >= data.keep, data.others >= data.keep, data.runs.length, data.pvp.sessions.length, data.pvp.current, selected, [...openRuns], [...openPvp], data.dummy, picked]);
   if (!force && key === lastKey) return;
   lastKey = key;
   for (const b of document.querySelectorAll("#tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
@@ -356,8 +356,22 @@ function draw(force) {
         shown++;
       }
     });
-    // The history has older fights than the ones asked for: a line to ask for more.
+    // Under the list, always: how much of the history it shows, with a way to more of it
+    // (older fights than the ones asked for) or back to its newest.
     const older = data.total - fights.length;
+    const count = (n) => n.toLocaleString("en-US");
+    if (older <= 0 && fights.length > PAGE) {
+      const back = el("li", "history-older");
+      const b = el("button", "", `[newest ${PAGE} only]`);
+      b.type = "button";
+      b.title = "Back to the newest fights (the older ones stay in the history)";
+      b.addEventListener("click", () => {
+        limit = PAGE;
+        load();
+      });
+      back.append(el("span", "note", `all ${count(data.total)} fights`), b);
+      list.append(back);
+    }
     if (older > 0) {
       const more = el("li", "history-older");
       const b = el("button", "", `[${Math.min(PAGE, older).toLocaleString("en-US")} older]`);
@@ -376,6 +390,16 @@ function draw(force) {
       });
       more.append(el("span", "note", `${older.toLocaleString("en-US")} older fights`), b, all);
       list.append(more);
+    }
+    // Full: boss fights and the rest are kept apart, so each kind fills up by itself.
+    const full = [];
+    if (data.keep && data.bosses >= data.keep) full.push("boss fights");
+    if (data.keep && data.others >= data.keep) full.push("other fights");
+    if (full.length) {
+      const most = data.keep >= 5000;
+      const note = el("li", "history-full", `the history is full for ${full.join(" and ")}: it keeps ${count(data.keep)} of each, and the oldest is deleted with each new one` + (most ? "" : " · keep more: settings → general → history keeps"));
+      note.title = `${count(data.bosses)} boss fights and ${count(data.others)} other fights kept, of ${count(data.keep)} each`;
+      list.append(note);
     }
     $("count").textContent = fights.length ? (older > 0 ? `[${fights.length} of ${data.total.toLocaleString("en-US")}]` : `[${fights.length}]`) : "";
   }
