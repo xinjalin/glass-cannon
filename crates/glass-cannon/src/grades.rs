@@ -5,11 +5,21 @@
 //! (cielui.com's, of Korea's ranked players' gear from NC's armory; `line-shares.json`):
 //!
 //! - a line counts the share of the class's top players who carry it on that slot, times
-//!   its roll over the largest roll the slot has of it (a skill line: its share);
-//! - a piece's score is its lines' sum over the best piece of its slot: as many of the
-//!   most carried lines as top players' pieces carry, at their largest rolls. 100 is that
-//!   piece; a line under the eight most carried counts as nothing;
+//!   its roll over the largest roll any item of the slot has of it (from the game's
+//!   item data; a skill line: its share);
+//! - a piece's score is its lines' sum over the best piece of its slot: six of the most
+//!   carried lines, at their largest rolls. 100 is that piece; a line under the eight
+//!   most carried counts as nothing;
 //! - the letters are kisk's bands.
+//!
+//! Six lines and the game's own largest rolls are what bring kisk's grades out: a +15
+//! guard with Might, Precision and Combat Speed at their best is 47 there and here, a
+//! pair of boots with Move Speed and one carried skill 33 (November 2026).
+//!
+//! From the same sums comes what would raise a piece ([`LineShares::plan`]): which of
+//! its lines to reroll, what to hope for in their place and what each would add at
+//! most, and whether it has room for another line (crafted gear holds five, and a
+//! Philosopher's Stone adds one more to a piece: six, the best piece's count).
 //!
 //! An Arcana has no lines, only skills with levels, and cielui doesn't count the skills
 //! top players' Arcana carry. So an Arcana is graded by a stand-in of our own (see
@@ -19,7 +29,7 @@
 //! Nothing is projected: a line that isn't fully bound counts at its size now. The counts
 //! come three ways, and the window swaps between them: top players' PvE gear, their PvP
 //! gear, or all of it. Our scores can differ a little from kisk's own (its counts are of
-//! another day, and how many lines its best piece has isn't published).
+//! another day).
 
 use std::collections::BTreeMap;
 
@@ -40,6 +50,9 @@ pub fn letter(score: f64) -> &'static str {
 pub struct LineShares {
     #[serde(default)]
     source: Source,
+    /// Each stat's name, by its ID.
+    #[serde(default)]
+    names: BTreeMap<String, String>,
     /// How many lines the best piece of each slot has.
     #[serde(default)]
     lines: BTreeMap<String, usize>,
@@ -101,6 +114,50 @@ pub struct Grade {
     pub letter: &'static str,
 }
 
+/// A line worth rerolling, and what it counts toward the piece's score now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reroll {
+    /// Its place among the lines given (stats, then skills).
+    pub line: usize,
+    pub now: f64,
+}
+
+/// A line to hope for in a reroll: a stat (by ID) or a skill, the share of top players
+/// carrying it on the slot, and what it would add to the piece's score.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hope {
+    pub id: String,
+    pub skill: bool,
+    pub share: f64,
+    pub adds: f64,
+}
+
+/// What would raise a piece's grade.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Plan {
+    /// The lines worth rerolling, the one that counts least first.
+    pub rerolls: Vec<Reroll>,
+    /// Every line is: starting the piece's lines over is the way.
+    pub reset_all: bool,
+    /// What to hope for, the most valuable first (lines the piece doesn't have).
+    pub hopes: Vec<Hope>,
+    /// Where the piece ends with each reroll landed on the best line it could, at the
+    /// best this piece rolls.
+    pub potential: Grade,
+    /// How many more lines it could hold (see [`LineShares::plan`]), and what the best
+    /// ones the rerolls leave would add together.
+    pub room: usize,
+    pub room_adds: f64,
+}
+
+/// A reroll has to add this much to the score to be worth saying.
+const WORTH_A_REROLL: f64 = 2.0;
+/// How many lines to hope for are listed.
+const HOPES: usize = 6;
+/// A new line's best roll over the slot's largest, for a piece whose own lines don't say
+/// (gear of the levels worn at the level cap rolls nine tenths of it and more).
+const USUAL_ROLL: f64 = 0.9;
+
 /// What a piece was held against, for the window to say.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Against {
@@ -144,6 +201,76 @@ pub fn roll(value: &str) -> Option<f64> {
 impl LineShares {
     pub fn taken(&self) -> &str {
         &self.source.taken
+    }
+
+    /// A stat's name by its ID (the ID when it has none).
+    pub fn name(&self, id: &str) -> String {
+        self.names.get(id).cloned().unwrap_or_else(|| id.to_string())
+    }
+
+    /// What would raise a piece's grade: its stat lines (ID and roll) and skills as
+    /// [`LineShares::grade`] takes them, and how many lines it can hold (its own count
+    /// and the one a Philosopher's Stone adds).
+    ///
+    /// The piece's lines, least valuable first, are set against the most valuable lines
+    /// it doesn't have: a line is worth rerolling while the best one left would add
+    /// [`WORTH_A_REROLL`] points over it. A new stat line is taken at the best this
+    /// piece rolls: as its best line stands against the slot's largest (a line's roll is
+    /// somewhere in its range, so what a reroll adds is "up to"). None when the piece
+    /// can't be graded.
+    pub fn plan(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64], holds: usize) -> Option<Plan> {
+        let (_, parts) = self.grade(mode, class, slot, stats, skills)?;
+        let key = slot_key(slot)?;
+        let counted = self.class(mode, class)?.slots.get(key).filter(|s| s.sample > 0)?;
+        let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
+        let mut shares: Vec<f64> = counted.stats.values().chain(counted.skills.values()).map(|c| share(*c)).collect();
+        shares.sort_by(|a, b| b.total_cmp(a));
+        let best: f64 = shares.iter().take(self.lines.get(key).copied().unwrap_or(shares.len()).max(1)).sum();
+        let point = 100.0 / best;
+        // What each line counts now.
+        let full: Vec<f64> = parts.iter().map(|p| p.share * p.of_largest * point).collect();
+        // The best this piece rolls against the slot's largest: its best line's.
+        let item_roll = parts.iter().take(stats.len()).zip(stats).filter(|(_, (id, _))| self.largest.get(key).is_some_and(|l| l.contains_key(*id))).map(|(p, _)| p.of_largest).fold(0.0, f64::max);
+        let item_roll = if item_roll > 0.0 { item_roll } else { USUAL_ROLL };
+        // What it could have instead, the most valuable first.
+        let mut hopes: Vec<Hope> = counted
+            .stats
+            .iter()
+            .filter(|(id, _)| !stats.iter().any(|(have, _)| have == id))
+            .map(|(id, c)| Hope { id: id.clone(), skill: false, share: share(*c), adds: share(*c) * item_roll * point })
+            .chain(counted.skills.iter().filter(|(id, _)| !skills.iter().any(|have| have.to_string() == **id)).map(|(id, c)| Hope { id: id.clone(), skill: true, share: share(*c), adds: share(*c) * point }))
+            .collect();
+        hopes.sort_by(|a, b| b.adds.total_cmp(&a.adds));
+        let mut order: Vec<usize> = (0..full.len()).collect();
+        order.sort_by(|a, b| full[*a].total_cmp(&full[*b]));
+        let mut rerolls = Vec::new();
+        let mut potential: f64 = full.iter().sum();
+        for (line, hope) in order.iter().zip(&hopes) {
+            if hope.adds - full[*line] < WORTH_A_REROLL {
+                break;
+            }
+            potential += hope.adds - full[*line];
+            rerolls.push(Reroll { line: *line, now: full[*line] });
+        }
+        let potential = potential.clamp(0.0, 100.0);
+        // Lines it could still be given (never more than the best piece has): the best of
+        // what the rerolls don't take.
+        let room = holds.min(self.lines.get(key).copied().unwrap_or(0)).saturating_sub(full.len());
+        let room_adds = hopes.iter().skip(rerolls.len()).take(room).map(|h| h.adds).sum();
+        hopes.truncate(HOPES);
+        Some(Plan { reset_all: full.len() > 1 && rerolls.len() == full.len(), rerolls, hopes, potential: Grade { score: potential, letter: letter(potential) }, room, room_adds })
+    }
+
+    /// The skills a class's top players carry most on their gear that an Arcana doesn't
+    /// have (by ID, with the share), the most carried first: what a better one would.
+    pub fn arcana_hopes(&self, mode: &str, class: &str, skills: &[u64]) -> Vec<(u64, f64)> {
+        let Some(shares) = self.skill_shares(mode, class) else {
+            return Vec::new();
+        };
+        let mut most: Vec<(u64, f64)> = shares.iter().filter_map(|(id, s)| Some((id.parse().ok()?, *s))).filter(|(id, _)| !skills.contains(id)).collect();
+        most.sort_by(|a, b| b.1.total_cmp(&a.1));
+        most.truncate(4);
+        most
     }
 
     /// There are counts to grade by.
@@ -219,9 +346,12 @@ impl LineShares {
         let largest = self.largest.get(key);
         let mut parts = Vec::with_capacity(stats.len() + skills.len());
         for (id, value) in stats {
+            // A line no item we know of rolls on this slot (Korea's gear is ahead): at
+            // its full share, having nothing to measure its roll against.
             let most = largest.and_then(|l| l.get(*id)).copied().filter(|v| *v > 0.0);
             let of_largest = match (roll(value), most) {
                 (Some(v), Some(most)) => (v / most).clamp(0.0, 1.0),
+                (Some(_), None) => 1.0,
                 _ => 0.0,
             };
             parts.push(LineGrade { share: counted.stats.get(*id).map_or(0.0, |c| share(*c)), of_largest });
@@ -242,6 +372,7 @@ mod tests {
     fn shares() -> LineShares {
         serde_json::from_value(serde_json::json!({
             "source": { "taken": "2026-11-27" },
+            "names": { "MoveSpeed": "Move Speed" },
             "lines": { "Boots": 3 },
             "largest": { "Boots": { "MoveSpeed": 29.4, "Perfect": 6.4, "WeaponFixingDamage": 23.0, "Critical": 25.0 } },
             "modes": {
@@ -263,7 +394,8 @@ mod tests {
         let (grade, parts) = s.grade("pve", "Chanter", 8, &[("MoveSpeed", "9.8%"), ("Block", "26")], &[18_760_000, 18_730_000]).unwrap();
         assert_eq!(parts.len(), 4);
         assert!((parts[0].share - 1.0).abs() < 1e-9 && (parts[0].of_largest - 9.8 / 29.4).abs() < 1e-9);
-        assert_eq!((parts[1].share, parts[1].of_largest), (0.0, 0.0));
+        // (No item's range has Block on boots here: nothing to measure it against.)
+        assert_eq!((parts[1].share, parts[1].of_largest), (0.0, 1.0));
         assert_eq!((parts[2].share, parts[2].of_largest, parts[3].share), (0.8, 1.0, 0.0));
         let want = 100.0 * (9.8 / 29.4 + 0.8) / best;
         assert!((grade.score - want).abs() < 1e-9, "{} vs {want}", grade.score);
@@ -274,6 +406,41 @@ mod tests {
         // Nothing anyone carries: 0, a D.
         let (none, _) = s.grade("pve", "Chanter", 8, &[("Block", "26")], &[]).unwrap();
         assert_eq!((none.score, none.letter), (0.0, "D"));
+    }
+
+    #[test]
+    fn a_plan_rerolls_the_lines_that_count_least() {
+        let s = shares();
+        // Boots with move speed at nine tenths of the largest, a line nobody carries, and a
+        // skill nobody carries. A point is 100 over the best three (2.7).
+        let point = 100.0 / 2.7;
+        let p = s.plan("pve", "Chanter", 8, &[("MoveSpeed", "26.46%"), ("Block", "26")], &[18_730_000], 3).unwrap();
+        // The two worthless lines are the ones to reroll; move speed is kept.
+        assert_eq!(p.rerolls.iter().map(|r| (r.line, r.now)).collect::<Vec<_>>(), [(1, 0.0), (2, 0.0)]);
+        assert!(!p.reset_all);
+        // Hoped for: what's carried most and isn't on it. A new stat line is taken to roll
+        // as this piece's best does, nine tenths of the largest: perfect (90%), then the
+        // skill four in five carry (a skill counts whole), then attack.
+        assert_eq!(p.hopes.iter().map(|h| (h.id.as_str(), h.skill)).collect::<Vec<_>>(), [("Perfect", false), ("18760000", true), ("WeaponFixingDamage", false), ("18750000", true), ("Critical", false)]);
+        assert!((p.hopes[0].adds - 0.9 * 0.9 * point).abs() < 1e-9 && (p.hopes[1].adds - 0.8 * point).abs() < 1e-9);
+        // Move speed kept, the two rerolls landed on the best two.
+        assert!((p.potential.score - (0.9 + 0.81 + 0.8) * point).abs() < 1e-9 && p.potential.letter == "BiS", "{}", p.potential.score);
+        // It has as many lines as the best piece: no room for more, whatever it holds.
+        assert_eq!(s.plan("pve", "Chanter", 8, &[("MoveSpeed", "26.46%"), ("Block", "26")], &[18_730_000], 6).unwrap().room, 0);
+        assert_eq!((p.room, p.room_adds), (0, 0.0));
+        // Nothing worth carrying on it: start over.
+        let p = s.plan("pve", "Chanter", 8, &[("Block", "26"), ("CON", "9")], &[], 3).unwrap();
+        assert!(p.reset_all && p.rerolls.len() == 2);
+        // Two lines, and it holds three: room for one more, the best the rerolls leave. A
+        // piece that holds only its two has none.
+        assert_eq!(s.plan("pve", "Chanter", 8, &[("Block", "26"), ("CON", "9")], &[], 2).unwrap().room, 0);
+        assert!(p.room == 1 && (p.room_adds - p.hopes[2].adds).abs() < 1e-9 && p.room_adds > 0.0);
+        // The best piece has nothing to reroll.
+        let p = s.plan("pve", "Chanter", 8, &[("MoveSpeed", "29.4%"), ("Perfect", "6.4"), ("WeaponFixingDamage", "23")], &[], 3).unwrap();
+        assert!(p.rerolls.is_empty() && !p.reset_all && p.potential.score == 100.0);
+        assert!(s.plan("pve", "Templar", 8, &[], &[], 3).is_none());
+        assert_eq!((s.name("MoveSpeed"), s.name("Nope")), ("Move Speed".to_string(), "Nope".to_string()));
+        assert_eq!(s.arcana_hopes("pve", "Chanter", &[18_760_000]), [(18_750_000, 0.5)]);
     }
 
     #[test]
@@ -331,7 +498,7 @@ mod tests {
                 assert!(s.against(mode, class).is_some_and(|a| a.players > 100), "{mode} {class}");
                 for slot in [1, 2, 3, 4, 5, 6, 7, 8, 19, 10, 11, 13] {
                     let key = slot_key(slot).unwrap();
-                    assert!(s.lines.get(key).is_some_and(|n| (5..=8).contains(n)) && s.largest.contains_key(key), "{key}");
+                    assert!(s.lines.get(key) == Some(&6) && s.largest.contains_key(key), "{key}");
                     let (grade, _) = s.grade(mode, class, slot, &[("WeaponFixingDamage", "10")], &[]).unwrap_or_else(|| panic!("{mode} {class} {key}"));
                     assert!((0.0..=100.0).contains(&grade.score));
                 }
@@ -340,6 +507,20 @@ mod tests {
         // Every top Chanter has move speed on their PvE boots.
         let (_, parts) = s.grade("pve", "Chanter", 8, &[("MoveSpeed", "29.4%")], &[]).unwrap();
         assert!(parts[0].share > 0.95 && parts[0].of_largest == 1.0);
+        // Two pieces kisk.app grades 47 and 33 (November 2026): a +15 guard with Might,
+        // Precision and Combat Speed at its best and a skill nobody carries there, and boots
+        // with Move Speed, Block and two skills, one of them carried. Within a few points,
+        // as the counts move from day to day.
+        let (guard, _) = s.grade("pve", "Chanter", 2, &[("STR", "25"), ("AGI", "25"), ("CombatSpeed", "9.6%")], &[18_100_000]).unwrap();
+        let (boots, _) = s.grade("pve", "Chanter", 8, &[("MoveSpeed", "9.7%"), ("Block", "26")], &[18_730_000, 18_760_000]).unwrap();
+        assert!((guard.score - 47.0).abs() < 4.0 && (boots.score - 33.0).abs() < 4.0, "{} {}", guard.score, boots.score);
+        // The guard's plan: its one worthless line, for one of the lines everyone carries.
+        let plan = s.plan("pve", "Chanter", 2, &[("STR", "25"), ("AGI", "25"), ("CombatSpeed", "9.6%")], &[18_100_000], 5).unwrap();
+        assert_eq!(plan.rerolls.iter().map(|r| r.line).collect::<Vec<_>>(), [3]);
+        // (kisk has it at 60 to 63 after that reroll.) It holds its four and a stone's one.
+        assert!(plan.room == 1 && (10.0..=18.0).contains(&plan.room_adds));
+        assert!((12.0..=18.0).contains(&plan.hopes[0].adds) && (58.0..=68.0).contains(&plan.potential.score), "{} {}", plan.hopes[0].adds, plan.potential.score);
+        assert!(!plan.hopes[0].skill && ["Weapon Damage Boost", "Damage Boost", "Multi-hit Chance"].contains(&s.name(&plan.hopes[0].id).as_str()));
     }
 
     #[test]

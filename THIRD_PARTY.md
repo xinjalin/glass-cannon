@@ -92,9 +92,11 @@ is the index's own list.
 The inspect window's gear grades follow the method [kisk.app](https://kisk.app/scoring)
 publishes for its own (none of kisk's code or data is used), on
 [cielui.com](https://cielui.com/stats/engrave)'s counts of which lines Korea's ranked
-players carry (`gamedata/line-shares.json`: the counts and largest rolls only, fetched
-once with `packet-lab line-shares`). cielui publishes no licence for them; they're used
-without one, credited in the window, and removed on request.
+players carry (`gamedata/line-shares.json`: the counts only, fetched once with
+`packet-lab line-shares`). cielui publishes no licence for them; they're used without
+one, credited in the window, and removed on request. The largest roll of each line on
+each slot, in the same file, is from the scraped item database the other item data
+comes from.
 
 ## Npcap (installed separately)
 

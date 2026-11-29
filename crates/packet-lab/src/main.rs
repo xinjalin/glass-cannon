@@ -263,13 +263,19 @@ enum Cmd {
     },
     /// Build gamedata/line-shares.json (how many of Korea's top players of each class
     /// carry each soul-binding line and skill on each slot, for the inspect window's gear
-    /// grades) from cielui.com's counts: 27 requests, a second apart
+    /// grades) from cielui.com's counts (27 requests, a second apart) and the largest roll
+    /// of each line from a scraped item database
     LineShares {
+        /// The scrape's items: a JSON object by item ID
+        items: PathBuf,
         #[arg(long, default_value = "gamedata/line-shares.json")]
         out: PathBuf,
         /// The day cielui's counts are of (its page says; recorded in the file)
         #[arg(long)]
         taken: String,
+        /// When the scrape was made (recorded in the file)
+        #[arg(long)]
+        scraped: String,
     },
     /// Build gamedata/npc-names.json (NPCs' names by type ID: quest givers, merchants and
     /// the like, which the mob lists don't have) from a scraped NPC database
@@ -625,7 +631,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Wings { wings, out, scraped } => wings::run(&wings, &out, &scraped),
         Cmd::Pantheon { pantheon, out, commit } => pantheon::run(&pantheon, &out, &commit),
         Cmd::ItemNames { items, out, scraped } => item_names::run(&items, &out, &scraped),
-        Cmd::LineShares { out, taken } => line_shares::run(&out, &taken),
+        Cmd::LineShares { items, out, taken, scraped } => line_shares::run(&out, &taken, &items, &scraped),
         Cmd::NpcNames { npcs, out, scraped } => npc_names::run(&npcs, &out, &scraped),
         Cmd::ShopItems { items, pets, gear, theostones, out, scraped } => shop_items::run(&items, &pets, &gear, &theostones, &out, &scraped),
         Cmd::Theostones { items, skills, out, scraped } => theostones::run(&items, &skills, &out, &scraped),
