@@ -495,10 +495,14 @@ fight; right-click again to close it. Tabs:
 
 ## History and dungeon runs
 
-The **clock icon** (on the meter or the launcher) opens the history window with the last
-200 boss fights and the last 200 other fights (kept apart, so short fights don't push out
-a raid's pulls), dungeon runs, bosses and PvP sessions; click a fight to show it on the
-meter. Each keeps its full analysis; a fight marked *summary only* was saved by a version
+The **clock icon** (on the meter or the launcher) opens the history window with your
+fights, dungeon runs, bosses and PvP sessions; click a fight to show it on the meter. The
+history keeps the last 1,000 boss fights and the last 1,000 other fights (kept apart, so
+short fights don't push out a raid's pulls); settings → general → **history keeps**
+makes that 400, 2,000, 5,000 or 10,000 fights in all (fewer deletes the oldest at once).
+The window lists the newest 400, and **[older]** or **[all]** under them brings the
+rest. The newest 400 are kept whole; an older fight is kept without each player's
+skills, which its analysis still has, so it shows on the meter as it did. Each keeps its full analysis; a fight marked *summary only* was saved by a version
 before 0.42.0, which kept the analysis of the newest 50 only.
 Fights in a dungeon are grouped into **runs** with the dungeon, mode, fight time, bosses,
 damage and, when the game says it was completed, the clear time (✓) and each stage's

@@ -517,7 +517,7 @@ fn pump(app: &AppState) {
         lock(&app.bests).record(&view, ended_ms, self_name.as_deref());
         lock(&app.attempts).record(&view, ended_ms, self_name.as_deref());
         lock(&app.boss_casts).record(&view, ended_ms);
-        history.push(Fight { ended_ms, self_name, view });
+        history.push(Fight { ended_ms, self_name, view, slim: false });
     }
 }
 
@@ -839,10 +839,13 @@ fn party_size(meter: &Meter) -> usize {
     meter.registry().party().len().max(meter.shown_party_size()).max(force)
 }
 
+/// The history's newest fights (`limit` of them, a page when not said) and the dungeon
+/// runs they make up, with how many fights there are in all.
 #[tauri::command]
-fn history_list(app: State<'_, Arc<AppState>>) -> runs::HistoryList {
+fn history_list(app: State<'_, Arc<AppState>>, limit: Option<usize>) -> runs::HistoryList {
     let history = lock(&app.history);
-    let mut fights = history.summaries(&app.details);
+    let total = history.len();
+    let mut fights = history.summaries(&app.details, limit.unwrap_or(store::HISTORY_PAGE).max(1));
     let bests = lock(&app.bests);
     for f in &mut fights {
         let character = history.fight(f.index).and_then(|x| x.self_name.as_deref());
@@ -859,7 +862,26 @@ fn history_list(app: State<'_, Arc<AppState>>) -> runs::HistoryList {
     }
     drop(attempts);
     drop(history);
-    runs::history_list(fights, &lock(&app.data), &lock(&app.instances))
+    let mut list = runs::history_list(fights, &lock(&app.data), &lock(&app.instances));
+    list.total = total;
+    list
+}
+
+/// How many fights the history keeps, boss fights and the rest each (one of the set
+/// sizes). Fewer drops the oldest fights and their analyses now.
+#[tauri::command]
+fn set_history_keep(app: State<'_, Arc<AppState>>, keep: usize) -> Result<(), String> {
+    if !store::HISTORY_KEEPS.contains(&keep) {
+        return Err(format!("no such history size: {keep}"));
+    }
+    {
+        let mut s = lock(&app.settings);
+        s.history_keep = keep;
+        s.save(&app.config_dir);
+    }
+    lock(&app.history).set_keep(keep);
+    app.details.set_keep(keep);
+    Ok(())
 }
 
 /// Forgets every finished fight, dungeon run and PvP session: the history, the fights'
@@ -890,7 +912,27 @@ fn clear_history(handle: AppHandle, app: State<'_, Arc<AppState>>) {
 
 #[tauri::command]
 fn history_fight(app: State<'_, Arc<AppState>>, index: usize) -> Option<EncounterView> {
-    lock(&app.history).fight(index).map(|f| f.view.clone())
+    let (ended_ms, self_name, view, slim) = {
+        let history = lock(&app.history);
+        let f = history.fight(index)?;
+        (f.ended_ms, f.self_name.clone(), f.view.clone(), f.slim)
+    };
+    if !slim {
+        return Some(view);
+    }
+    // An older fight is kept without its players' skills: its saved analysis has the
+    // view whole (named and marked as fights are when they're saved). Without one, the
+    // rows show without skills.
+    let Some(analysis) = app.details.load(ended_ms) else {
+        return Some(view);
+    };
+    let mut whole = analysis.view;
+    lock(&app.data).annotate_view(&mut whole);
+    if let Some(name) = self_name.or_else(|| lock(&app.profile).name.clone()) {
+        lock(&app.profile).name_self_row(&mut whole, &name);
+    }
+    whole.target_low_hp = view.target_low_hp;
+    Some(whole)
 }
 
 #[derive(Clone)]
@@ -1068,7 +1110,8 @@ fn main() {
     let config_dir_for_pvp = config_dir.clone();
     // Boss fights from before their lowest HP was kept get it from their saved analysis,
     // before their tries are first counted.
-    let mut history = History::load(&config_dir);
+    let history_keep = Settings::load(&config_dir).history_keep;
+    let mut history = History::load_keeping(&config_dir, history_keep);
     history.fill_low_hp(&FightDetails::new(&config_dir));
     let attempts = store::Attempts::load(&config_dir, &history);
     let boss_casts = store::BossCastBook::load(&config_dir, &history);
@@ -1168,6 +1211,7 @@ fn main() {
             rename_skill,
             rename_npc,
             history_list,
+            set_history_keep,
             clear_history,
             history_fight,
             settings::settings_status,

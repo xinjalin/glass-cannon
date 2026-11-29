@@ -50,6 +50,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "boss_mechanics",
     "party_cooldowns_by_class",
     "black_market_auto",
+    "history_keep",
     "inspect_lookups",
     "inspect_grades",
     "meter_fit",

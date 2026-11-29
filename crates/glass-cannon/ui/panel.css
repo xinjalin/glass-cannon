@@ -61,6 +61,10 @@ button {
 .empty { color: var(--muted); text-align: center; padding: 2em 0.5em; }
 .note { color: var(--faint); font-size: 0.85em; }
 .history-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6em; }
+/* Under the list, when the history has older fights than it shows. */
+.history-older { display: flex; align-items: baseline; justify-content: center; gap: 0.7em; padding: 0.5em 0 0.3em; list-style: none; }
+.history-older button { color: var(--accent); }
+.history-older button:hover { background: var(--line-faint); }
 .history-foot button { flex: none; color: var(--accent); font-size: 0.85em; }
 .history-foot .foot-buttons { display: flex; flex: none; gap: 0.5em; }
 .clear-ask { flex: none; color: var(--muted); font-size: 0.85em; white-space: nowrap; }

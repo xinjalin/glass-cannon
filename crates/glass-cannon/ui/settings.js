@@ -206,6 +206,10 @@ async function refresh() {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.inspectGrades === state.inspect_grades));
     }
+    for (const b of document.querySelectorAll("[data-history-keep]")) {
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(Number(b.dataset.historyKeep) === state.history_keep));
+    }
     for (const b of document.querySelectorAll("[data-party-sort]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.partySort === state.party_sort));
@@ -694,6 +698,13 @@ $("meter-fit").addEventListener("click", async () => {
   await invoke("set_meter_fit", { on: !(state && state.meter_fit) });
   refresh();
 });
+
+for (const b of document.querySelectorAll("[data-history-keep]")) {
+  b.addEventListener("click", async () => {
+    await invoke("set_history_keep", { keep: Number(b.dataset.historyKeep) }).catch(() => {});
+    refresh();
+  });
+}
 
 for (const b of document.querySelectorAll("[data-party-sort]")) {
   b.addEventListener("click", async () => {
