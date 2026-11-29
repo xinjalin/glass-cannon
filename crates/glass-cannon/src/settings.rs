@@ -84,6 +84,8 @@ pub struct SettingsStatus {
     click_through: bool,
     meter_fit: bool,
     black_market_auto: bool,
+    inspect_lookups: bool,
+    inspect_grades: String,
     party_sort: String,
     /// The menu check's last results (how X-like and arrow-like the corner was) and their bars.
     menu_checks: Vec<(u8, u8)>,
@@ -199,6 +201,8 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         click_through: s.click_through,
         meter_fit: s.meter_fit,
         black_market_auto: s.black_market_auto,
+        inspect_lookups: s.inspect_lookups,
+        inspect_grades: s.inspect_grades.clone(),
         party_sort: s.party_sort.clone(),
         menu_checks: lock(&app.menu_checks).iter().copied().collect(),
         menu_share: (crate::menus::X_SCORE as u8, crate::menus::ARROW_SCORE as u8),
@@ -351,11 +355,17 @@ foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFo
 /// Shows one of the side windows (the history, the map, the attempts, the checklist), or
 /// hides it if it's showing. The first time it goes where you last left it, else beside the
 /// launcher; and beside the launcher again whenever it's off every screen.
-fn toggle_window(handle: &AppHandle, app: &AppState, label: &str, placed: &AtomicBool, min: (f64, f64)) -> Result<(), String> {
+pub(crate) fn toggle_window(handle: &AppHandle, app: &AppState, label: &str, placed: &AtomicBool, min: (f64, f64)) -> Result<(), String> {
     let w = handle.get_webview_window(label).ok_or_else(|| format!("no {label} window"))?;
     if showing(&w) {
         return w.hide().map_err(|e| e.to_string());
     }
+    show_window(handle, app, label, placed, min)
+}
+
+/// Shows a window (placed as a toggled one is), whether or not it's showing already.
+pub(crate) fn show_window(handle: &AppHandle, app: &AppState, label: &str, placed: &AtomicBool, min: (f64, f64)) -> Result<(), String> {
+    let w = handle.get_webview_window(label).ok_or_else(|| format!("no {label} window"))?;
     let first = !placed.swap(true, Ordering::SeqCst);
     let restored = first && lock(&app.placements).get(label).is_some_and(|p| crate::placement::restore(&w, p, true));
     if (first && !restored) || !fully_on_screen(&w) {

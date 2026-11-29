@@ -3,7 +3,9 @@
 A DPS meter and overlay for **Aion 2** on Windows.
 
 Glass Cannon reads the game's network traffic passively through [Npcap](https://npcap.com).
-It never reads or writes the game's memory, needs no admin rights, and never goes online.
+It never reads or writes the game's memory and needs no admin rights. It goes online for
+one thing only, and only when you ask: looking a character up in the official character
+index (**Inspect**, which settings can turn off).
 
 ![The overlay in a boss fight: world timers, the target frame, the cast bar charging Hellfire in thin holy light, two action bars (buffs, and cooldowns with a gap), party cooldowns, the meter, party frames with their buffs and debuffs, and timer pins](docs/screenshots/overlay.png)
 
@@ -31,6 +33,11 @@ It never reads or writes the game's memory, needs no admin rights, and never goe
   pets, skins and wings you don't have yet marked, and Theostones' effects.
 - **Collection**: every skin, outfit, wing and Pantheon decoration (artworks, statues,
   colossi), which your characters have and which they're missing, slot by slot.
+- **Inspect**: anyone's gear (each piece with its lines, stones and skills), stats, titles,
+  Daevanion, Arcana, pet, wings and skills, looked up in the official character index: by
+  name, or with the eye beside each member of your party or a party-finder group. Each
+  piece is graded (BiS to D) by how its lines compare with what Korea's top players of
+  the class carry: on their PvE gear, their PvP gear, or all of it.
 - **Boss casts**: every boss by content, with the casts the meter has seen it make: rename
   them, and choose which show in the boss warnings and timers.
 - **Weekly checklist**: each character's Odyle energy and its weekly sources.

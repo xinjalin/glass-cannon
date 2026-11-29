@@ -42,8 +42,10 @@ mod farm;
 mod fonts;
 mod game_window;
 mod gamedata;
+mod grades;
 mod hotkeys;
 mod hud;
+mod inspect;
 mod launcher;
 mod menus;
 mod layout;
@@ -74,6 +76,7 @@ const CHECKLIST: &str = "checklist";
 const BLACK_MARKET: &str = "blackmarket";
 const COLLECTION: &str = "collection";
 const BOSS_CASTS: &str = "bosscasts";
+const INSPECT: &str = "inspect";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -228,6 +231,9 @@ pub struct AppState {
     checklist_placed: AtomicBool,
     collection_placed: AtomicBool,
     boss_casts_placed: AtomicBool,
+    inspect_placed: AtomicBool,
+    /// Characters looked up in the official index (the inspect window).
+    inspect: inspect::Inspect,
     black_market_placed: AtomicBool,
     /// What the Black Cloud Merchant offers each character (the black market window).
     black_market: Mutex<blackmarket::BlackMarket>,
@@ -267,6 +273,8 @@ struct View {
     meter_fit: bool,
     /// The party view's order (one of `store::PARTY_SORTS`).
     party_sort: String,
+    /// Characters can be looked up (the eye on the party view's rows).
+    inspect_lookups: bool,
     /// The game's own ping (live capture only).
     ping_ms: Option<u32>,
     /// For the alerts the overlay shows before events.
@@ -665,6 +673,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         meter_view: settings.meter_view,
         meter_fit: settings.meter_fit,
         party_sort: if store::PARTY_SORTS.contains(&settings.party_sort.as_str()) { settings.party_sort.clone() } else { store::PARTY_SORTS[0].into() },
+        inspect_lookups: settings.inspect_lookups,
         ping_ms,
         timer_region: settings.timer_region,
         alerts: settings.alerts,
@@ -1129,6 +1138,8 @@ fn main() {
         checklist_placed: AtomicBool::new(false),
         collection_placed: AtomicBool::new(false),
         boss_casts_placed: AtomicBool::new(false),
+        inspect_placed: AtomicBool::new(false),
+        inspect: inspect::Inspect::default(),
         black_market_placed: AtomicBool::new(false),
         black_market: Mutex::new(blackmarket::BlackMarket::load(&config_dir_for_pvp)),
         checklist: Mutex::new(checklist::Checklist::load(&config_dir_for_pvp)),
@@ -1258,6 +1269,13 @@ fn main() {
             sounds::set_widget_sound,
             sounds::set_boss_skill_sound,
             settings::open_boss_casts,
+            inspect::open_inspect,
+            inspect::inspect_setup,
+            inspect::inspect_lookup,
+            inspect::inspect_piece,
+            inspect::set_inspect_lookups,
+            inspect::set_inspect_grades,
+            inspect::inspect_against,
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,
@@ -1379,7 +1397,7 @@ fn restyle_windows(handle: &AppHandle, appearance: &Appearance) {
 /// Restyles every window but `skip` (its page still gets the new appearance).
 fn restyle_windows_but(handle: &AppHandle, appearance: &Appearance, skip: Option<&str>) {
     // The launcher keeps its own look (styled once, at start).
-    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS] {
+    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT] {
         if Some(label) == skip {
             continue;
         }

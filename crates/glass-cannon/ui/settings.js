@@ -201,6 +201,11 @@ async function refresh() {
     setToggle("click-through", state.click_through);
     setToggle("meter-fit", state.meter_fit);
     setToggle("black-market-auto", state.black_market_auto);
+    setToggle("inspect-lookups", state.inspect_lookups);
+    for (const b of document.querySelectorAll("[data-inspect-grades]")) {
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(b.dataset.inspectGrades === state.inspect_grades));
+    }
     for (const b of document.querySelectorAll("[data-party-sort]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.partySort === state.party_sort));
@@ -667,6 +672,18 @@ $("hide-for-loading").addEventListener("click", async () => {
   refresh();
 });
 
+
+for (const b of document.querySelectorAll("[data-inspect-grades]")) {
+  b.addEventListener("click", async () => {
+    await invoke("set_inspect_grades", { mode: b.dataset.inspectGrades }).catch(() => {});
+    refresh();
+  });
+}
+
+$("inspect-lookups").addEventListener("click", async () => {
+  await invoke("set_inspect_lookups", { on: !(state && state.inspect_lookups) });
+  refresh();
+});
 
 $("black-market-auto").addEventListener("click", async () => {
   await invoke("set_black_market_auto", { on: !(state && state.black_market_auto) });

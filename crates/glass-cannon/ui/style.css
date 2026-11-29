@@ -314,6 +314,12 @@ svg {
 .stat-tag { margin-right: 0.35em; font-size: 0.78em; opacity: 0.65; }
 /* The party view's cp and gs: a click sorts by them. */
 .party-row .sortable { cursor: pointer; }
+/* The eye at a party row's end: that member in the inspect window. */
+.party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) var(--meter-w, 4.5em) 4.6em 4.4em 1.5em; }
+[data-row-style="fill"] .party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+.inspect-eye { display: grid; place-items: center; padding: 0; color: inherit; opacity: 0.55; cursor: pointer; }
+.inspect-eye:hover { opacity: 1; color: var(--accent); }
+.inspect-eye svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 /* A raid room's parties: a line over each. */
 .party-head { display: flex; align-items: baseline; gap: 0.7em; padding: 0.35em 0.4em 0.1em; color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
 .party-head:not(:first-child) { margin-top: 0.25em; border-top: 1px solid var(--line-faint); }

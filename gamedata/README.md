@@ -18,6 +18,7 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `pets.json` (pets' names and genus, for the pet soul ticker) | the same bundle's pets | none: used without a licence |
 | `gear.json` (weapon, armour and accessory names, grades and item levels, for the gear players wear) | the same bundle's items | none: used without a licence |
 | `items.json` (names of materials, consumables and currencies by item ID, with their grade, for the farming widget) | the same bundle's items | none: used without a licence |
+| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it, with each line's largest roll: what the inspect window grades gear by) | [cielui.com](https://cielui.com/stats/engrave)'s counts of NC's armory (its item-stats answers, one a class and mode) | none: used without a licence |
 | `wings.json` (wing names, grades and factions by wing ID, for your collection and the black market's wings) | the same bundle's wings | none: used without a licence |
 | `pantheon.json` (the Pantheon's artworks, statues and colossi by decoration ID: names, sides, stats and icon names, for your collection) | [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN (`Backend/src/data/aion2/pantheon.json`, from the game's text tables) | MIT (`LICENSE-MIT-AionDPSMeter.txt`) |
 | `npc-names.json` (NPCs' names: quest givers, merchants and the like, which the mob lists don't have) | the same bundle's NPCs | none: used without a licence |
@@ -66,6 +67,10 @@ sources aren't named; they're here on the same terms and will be removed on requ
 - NPC names: `packet-lab npc-names <npcs.json> --scraped <date>` from the same kind of
   scrape. They only name types the mob lists in `npcs.json` don't.
 - Gear: `packet-lab gear <items.json> --scraped <date>` from the same kind of scrape.
+- Gear grades' counts: `packet-lab line-shares --taken <date>` asks cielui.com's item-stats
+  for each class and mode (27 requests, a second apart) and writes `line-shares.json`;
+  `<date>` is the day cielui's page says its counts are of. Run it again now and then:
+  what top players carry moves with the game's patches.
 - Item names: `packet-lab item-names <items.json> --scraped <date>` from the same kind of
   scrape: its materials, consumables and currencies, by name and grade only.
 - Pet portraits: `packet-lab pet-icons <pets.json>` from the same kind of scrape (its pets'

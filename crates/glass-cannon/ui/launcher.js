@@ -51,6 +51,7 @@ const ACTIONS = {
   blackMarket: () => invoke("open_black_market").catch(() => {}),
   collection: () => invoke("open_collection").catch(() => {}),
   bossCasts: () => invoke("open_boss_casts").catch(() => {}),
+  inspect: () => invoke("open_inspect", { name: null, server: null }).catch(() => {}),
 };
 
 // The list's rows: "key - value" on the left, something short on the right. Each is only
@@ -187,6 +188,7 @@ $("checklist").addEventListener("click", ACTIONS.checklist);
 $("black-market").addEventListener("click", ACTIONS.blackMarket);
 $("collection").addEventListener("click", ACTIONS.collection);
 $("boss-casts").addEventListener("click", ACTIONS.bossCasts);
+$("inspect").addEventListener("click", ACTIONS.inspect);
 
 // The Shugo: one of its nyerks, at random (never the same twice running), and a wiggle.
 // An easter egg.

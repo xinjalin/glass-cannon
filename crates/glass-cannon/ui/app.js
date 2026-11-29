@@ -482,9 +482,40 @@ function drawPartyRows(list, members, top, sort) {
       });
     }
     line.append(el("span", "rank", String(i + 1)), who, meter, cp, gs);
+    // Their gear, stats and skills in the inspect window, looked up in the official
+    // character index (only on this click; settings → general turns lookups off).
+    if (lastView && lastView.inspect_lookups && m.server) {
+      const eye = el("button", "inspect-eye");
+      eye.type = "button";
+      eye.title = `Inspect ${m.name}: gear, stats, titles and skills, from the official character index`;
+      eye.setAttribute("aria-label", `Inspect ${m.name}`);
+      eye.append(eyeIcon());
+      eye.addEventListener("click", (e) => {
+        e.stopPropagation();
+        invoke("open_inspect", { name: m.name, server: m.server }).catch(() => {});
+      });
+      line.classList.add("with-eye");
+      line.append(eye);
+    }
     row.append(line);
     list.append(row);
   });
+}
+
+// An eye, drawn (no icon file): the inspect button on a party row.
+function eyeIcon() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  const lid = document.createElementNS(NS, "path");
+  lid.setAttribute("d", "M1.5 8c1.6-2.8 3.8-4.2 6.5-4.2s4.9 1.4 6.5 4.2c-1.6 2.8-3.8 4.2-6.5 4.2S3.1 10.8 1.5 8z");
+  const pupil = document.createElementNS(NS, "circle");
+  pupil.setAttribute("cx", "8");
+  pupil.setAttribute("cy", "8");
+  pupil.setAttribute("r", "1.9");
+  svg.append(lid, pupil);
+  return svg;
 }
 
 // A number with a small label in front ("cp 88.3K"), so it reads without the tooltip.

@@ -360,11 +360,12 @@ impl Registry {
 
     /// Updates from one message. Returns what changed, if anything.
     pub fn observe(&mut self, opcode: u16, payload: &[u8]) -> Option<Change> {
-        // A new map; a dungeon's state comes after its map (a town's never does). In one, a
-        // group has started: nobody's readying up.
+        // A new map; a dungeon's state comes after its map. In one, a group has started:
+        // nobody's readying up. (Some open maps send a state of their own, which isn't a
+        // dungeon's: a group joined there is still in its lobby.)
         match opcode {
             crate::dungeon::OPCODE_MAP_ENTERED => self.in_dungeon = false,
-            crate::dungeon::OPCODE_DUNGEON_STEP => {
+            crate::dungeon::OPCODE_DUNGEON_STEP if crate::dungeon::is_dungeon_state(payload) => {
                 self.in_dungeon = true;
                 for m in &mut self.party {
                     m.ready = None;
@@ -1298,6 +1299,28 @@ pub(crate) mod tests {
         // Inside the dungeon the group roster marks everyone as in: no ready marks.
         r.observe(OPCODE_GROUP_ROSTER, &hex(VAKRON_ROSTER));
         assert!(r.party().iter().all(|m| m.ready.is_none()));
+    }
+
+    /// From the capture of 2026-11-29: on map 901, which sends a state of its own after
+    /// its map (started days before, no end), a group joined from the party finder kept
+    /// no ready marks, so the meter didn't stay over its lobby.
+    #[test]
+    fn an_open_maps_own_state_isnt_a_dungeon() {
+        let mut r = Registry::default();
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(crate::dungeon::OPCODE_MAP_ENTERED, &hex("85 03 00 00 00 01"));
+        r.observe(crate::dungeon::OPCODE_DUNGEON_STEP, &hex("85 03 00 00 02 f9 38 84 12 a2 01 00 00 00 00 00 00 00 00 00 00"));
+        r.observe(OPCODE_GROUP_ROSTER, &hex(ROOM_ROSTER));
+        assert_eq!(r.party().iter().map(|m| m.ready).collect::<Vec<_>>(), [None, Some(false), Some(false)]);
+        r.observe(OPCODE_GROUP_READY, &hex("a7 de 03 00 00 00 df 05 01"));
+        assert_eq!(r.party()[1].ready, Some(true));
+        // The dungeon itself (Vakron Sky Island, map 600072): its state ends the marks.
+        r.observe(crate::dungeon::OPCODE_MAP_ENTERED, &hex("08 28 09 00 00 01"));
+        r.observe(crate::dungeon::OPCODE_DUNGEON_STEP, &hex("08 28 09 00 01"));
+        assert!(r.party().iter().all(|m| m.ready.is_none()));
+        r.observe(OPCODE_GROUP_ROSTER, &hex(ROOM_ROSTER));
+        assert!(r.party().iter().all(|m| m.ready.is_none()));
+        assert!(crate::dungeon::is_dungeon_state(&hex("db ac 07 00 02")) && !crate::dungeon::is_dungeon_state(&hex("15 00 00 00 02")) && !crate::dungeon::is_dungeon_state(&[1, 2]));
     }
 
     #[test]
