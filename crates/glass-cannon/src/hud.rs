@@ -440,8 +440,14 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                     // the meter is there to be used (its rows' eyes, its tabs): it takes the
                     // mouse where the pointer's on it, the menu everywhere else.
                     let through = lock(&app.settings).click_through;
-                    let on_meter = lobby && pointer_in(&handle, &w, lock(&app.hud_meter).iter());
-                    let ignore = lets_through(editing, map, on_meter, through, || pointer_on_widget(&handle, &w, &app));
+                    // Where the pointer is comes from the main thread, so it's asked before
+                    // any of the boxes' locks is taken (see `pointer`).
+                    // Only when it decides something: not while arranging or with
+                    // click-through on, nor over a menu that isn't a lobby's.
+                    let asked = !editing && !through && (!map || lobby);
+                    let at = if asked { pointer(&handle, &w) } else { None };
+                    let on_meter = lobby && at.is_some_and(|(x, y)| lock(&app.hud_meter).iter().any(|r| r.contains(x, y)));
+                    let ignore = lets_through(editing, map, on_meter, through, || at.is_some_and(|(x, y)| lock(&app.hud_rects).iter().any(|r| r.contains(x, y))));
                     if ignoring != Some(ignore) && w.set_ignore_cursor_events(ignore).is_ok() {
                         ignoring = Some(ignore);
                     }
@@ -552,17 +558,18 @@ fn below<R: Runtime>(plate: &WebviewWindow<R>, hud: &WebviewWindow<R>) {
     }
 }
 
-fn pointer_on_widget<R: Runtime>(handle: &AppHandle<R>, w: &tauri::WebviewWindow<R>, app: &AppState) -> bool {
-    pointer_in(handle, w, lock(&app.hud_rects).iter())
-}
-
-/// The pointer is in one of these boxes (in device pixels from the overlay's top left).
-fn pointer_in<'a, R: Runtime>(handle: &AppHandle<R>, w: &tauri::WebviewWindow<R>, mut rects: impl Iterator<Item = &'a HitRect>) -> bool {
+/// Where the pointer is, in device pixels from the overlay's top left.
+///
+/// Both questions are answered by the main thread, and this waits for it. So it must
+/// never be called with a lock held that a command takes (`hud_rects` sets the boxes on
+/// the main thread): each would wait for the other, and the app would stop for good.
+/// From v0.45.0 to v0.46.0 the boxes' lock was held across this, and the app froze when
+/// the overlay's page sent its boxes at that moment (switching away from the game does).
+fn pointer<R: Runtime>(handle: &AppHandle<R>, w: &tauri::WebviewWindow<R>) -> Option<(f64, f64)> {
     let (Ok(cursor), Ok(origin)) = (handle.cursor_position(), w.inner_position()) else {
-        return false;
+        return None;
     };
-    let (x, y) = (cursor.x - f64::from(origin.x), cursor.y - f64::from(origin.y));
-    rects.any(|r| r.contains(x, y))
+    Some((cursor.x - f64::from(origin.x), cursor.y - f64::from(origin.y)))
 }
 
 /// Whether the overlay lets the mouse through to the game: not while arranging; always
