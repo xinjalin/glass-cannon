@@ -184,6 +184,11 @@ pub struct HistoryList {
     pub runs: Vec<Run>,
     /// How many fights the history has in all (the list may be its newest only).
     pub total: usize,
+    /// How many of them are boss fights and how many aren't, and how many of each the
+    /// history keeps: at that many it's full, and the oldest goes with each new one.
+    pub bosses: usize,
+    pub others: usize,
+    pub keep: usize,
 }
 
 /// Marks each fight on a dungeon mob with where it was, and groups the fights into runs.
@@ -236,7 +241,7 @@ pub fn history_list(mut fights: Vec<FightSummary>, data: &GameData, instances: &
         runs.push(run);
     }
     mark_bests(&mut runs);
-    HistoryList { total: fights.len(), fights, runs }
+    HistoryList { total: fights.len(), fights, runs, bosses: 0, others: 0, keep: 0 }
 }
 
 /// Each stage's length: from its start to the next one's, the last to "complete".

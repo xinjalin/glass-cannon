@@ -65,6 +65,8 @@ button {
 .history-older { display: flex; align-items: baseline; justify-content: center; gap: 0.7em; padding: 0.5em 0 0.3em; list-style: none; }
 .history-older button { color: var(--accent); }
 .history-older button:hover { background: var(--line-faint); }
+/* And when it's full: the oldest fights are going as new ones come. */
+.history-full { padding: 0.2em 0.6em 0.5em; list-style: none; text-align: center; color: var(--warn); font-size: 0.85em; }
 .history-foot button { flex: none; color: var(--accent); font-size: 0.85em; }
 .history-foot .foot-buttons { display: flex; flex: none; gap: 0.5em; }
 .clear-ask { flex: none; color: var(--muted); font-size: 0.85em; white-space: nowrap; }

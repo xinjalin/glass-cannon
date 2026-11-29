@@ -499,9 +499,13 @@ The **clock icon** (on the meter or the launcher) opens the history window with 
 fights, dungeon runs, bosses and PvP sessions; click a fight to show it on the meter. The
 history keeps the last 1,000 boss fights and the last 1,000 other fights (kept apart, so
 short fights don't push out a raid's pulls); settings → general → **history keeps**
-makes that 400, 2,000, 5,000 or 10,000 fights in all (fewer deletes the oldest at once).
-The window lists the newest 400, and **[older]** or **[all]** under them brings the
-rest. The newest 400 are kept whole; an older fight is kept without each player's
+makes that 400, 2,000, 5,000 or 10,000 fights in all (fewer deletes the oldest at once),
+or **[everything]**: no limit, and nothing is ever deleted, so the history's folder, the
+app's memory and its start-up time grow for as long as you play.
+The window lists the newest 400 (and the rest of the dungeon run the last of them is in);
+**[older]** or **[all]** under them brings the rest, and **[newest 400 only]** goes back.
+When a kind is full, a line under the list says so: the oldest of that kind is deleted
+with each new fight. The newest 400 are kept whole; an older fight is kept without each player's
 skills, which its analysis still has, so it shows on the meter as it did. Each keeps its full analysis; a fight marked *summary only* was saved by a version
 before 0.42.0, which kept the analysis of the newest 50 only.
 Fights in a dungeon are grouped into **runs** with the dungeon, mode, fight time, bosses,
