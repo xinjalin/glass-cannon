@@ -595,12 +595,12 @@ averaged. A grade says how close the piece's lines come to what Korea's top play
 that class carry on that slot, the way [kisk.app](https://kisk.app/scoring) grades:
 
 - each line counts the share of those players who carry it on that slot, times its roll
-  over the largest roll the slot has of it (a skill line counts its share). The share is
+  over the largest roll any item of that slot has of it (a skill line counts its share). The share is
   the small percentage after each line, green when most carry it, and a dash when it isn't
   among the eight they carry most, which counts as nothing. Hover a line for the sum;
-- the piece's score is its lines added up, over the best piece of the slot: the lines
-  they carry most, as many as their pieces have, all at the largest roll. That piece is
-  100;
+- the piece's score is its lines added up, over the best piece of the slot: the six
+  lines they carry most (crafted gear holds five, and a Philosopher's Stone adds one),
+  all at the largest roll. That piece is 100;
 - the letters are kisk's bands: **BiS** from 90, **S+** from 55, **S** from 35, **A** from
   22, **B** from 12, **C** from 5, **D** under that. Korea's gear is ahead of the global
   servers', so a B or an A is ordinary and an S is good.
@@ -611,9 +611,29 @@ against**; it's remembered). Swapping asks the index nothing. The counts are
 [cielui.com](https://cielui.com/stats/engrave)'s, of Korea's ranked players' gear in NC's
 armory, as of the day the window's last line says; they ship with the app and aren't
 fetched. Nothing is projected: a line that isn't fully bound counts at its size now.
-Belts, bracelets, amulets and runes aren't graded, and our scores can differ a little from
-kisk's own (its counts are of another day, and how many lines its best piece has isn't
-published).
+Belts, bracelets, amulets and runes aren't graded. Our scores come out as kisk's own do,
+to within a few points: its counts are of another day.
+
+**[upgrades]** (beside **[character]**, over the gear) turns the grades around: the
+pieces with the most to gain first, and for each what to do.
+
+- **reroll**: the lines that count least, when a line they don't have would count for
+  more; or **reset**, when none of its lines is one top players carry there.
+- **hope for**: the lines to land in their place, most valuable first, each with the
+  share of top players carrying it and what it would add at most (at the best this
+  piece rolls; a roll lands somewhere in its range). The second badge is where the
+  piece ends with every reroll landed on the best line left.
+- **add a line**: a piece with fewer lines than it can hold has room, and what the best
+  line left would add. A piece holds the lines it's made with (three on a normal Unique
+  weapon, four on armour and jewellery, five on crafted gear) and one more from a
+  Philosopher's Stone, which can be used on it once: so only crafted gear reaches the
+  six of the best piece.
+- **bind**, when its lines aren't fully soul-bound; **enchant**, when it isn't at its
+  most; **stones**, for empty manastone slots; **theostone**, when none is set.
+
+Under **to fill in** are the pieces with nothing to reroll but something of that kind
+left, and under **arcana** each Arcana with enchants left, the skills on it few carry,
+and the skills a better one would have.
 
 **Arcana** get a grade too, but it's an estimate of our own, not kisk's: nobody publishes
 which skills top players' Arcana carry. Each skill counts how widely the class's top

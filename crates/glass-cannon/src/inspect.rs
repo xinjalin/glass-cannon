@@ -210,6 +210,11 @@ pub struct PieceDetail {
     /// How its lines compare with what top players of the class carry on the slot (see
     /// `grades.rs`), in the mode chosen. None for a piece that isn't graded.
     grade: Option<crate::grades::Grade>,
+    /// What would raise that grade (a graded piece's; an Arcana's `wanted` only).
+    plan: Option<Plan>,
+    /// How many manastones and Theostones it can hold (what it holds is below).
+    stone_slots: u64,
+    theostone_slots: u64,
     /// What every such piece has: the stat, its value, and what enchanting added.
     main: Vec<MainLine>,
     /// Its own lines (the ones rerolled and soul-bound).
@@ -220,6 +225,40 @@ pub struct PieceDetail {
     stones: Vec<Stone>,
     theostones: Vec<Theostone>,
     set: Option<Set>,
+}
+
+/// What would raise a piece's grade, with names for the window (see `grades::Plan`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Plan {
+    /// The lines worth rerolling, the one that counts least first, and what each counts
+    /// toward the score now.
+    rerolls: Vec<Worth>,
+    /// Every line is: start the piece's lines over.
+    reset_all: bool,
+    /// What to hope for in their place, the most valuable first.
+    hopes: Vec<Hope>,
+    /// Where the piece ends with the rerolls landed on the best lines left (an Arcana:
+    /// none).
+    potential: Option<crate::grades::Grade>,
+    /// How many more lines it could be given, and what the best ones left would add.
+    room: usize,
+    room_adds: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Worth {
+    name: String,
+    now: f64,
+}
+
+/// A line to hope for: its name, whether it's a skill, the share of top players who
+/// carry it, and what it would add to the piece's score.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Hope {
+    name: String,
+    skill: bool,
+    share: f64,
+    adds: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -480,6 +519,9 @@ fn piece_from(v: &Value, slot: u64) -> PieceDetail {
         max_exceed: number(v, "maxExceedEnchantLevel"),
         rerolls: number(v, "subStatCount"),
         grade: None,
+        plan: None,
+        stone_slots: number(v, "magicStoneSlotCount"),
+        theostone_slots: number(v, "godStoneSlotCount"),
         main: list(v, "mainStats")
             .iter()
             .map(|s| MainLine { name: text(s, "name"), value: text(s, "value"), extra: Some(text(s, "extra")).filter(|e| !matches!(e.as_str(), "0" | "0%")).unwrap_or_default() })
@@ -498,10 +540,10 @@ fn piece_from(v: &Value, slot: u64) -> PieceDetail {
     }
 }
 
-/// The piece with its grade, and each line's part in it: for a piece with lines of its
-/// own to reroll, or an Arcana, of a class and slot there are counts for (else as it
-/// came).
-fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str, class: &str) -> PieceDetail {
+/// The piece with its grade, each line's part in it, and what would raise it: for a
+/// piece with lines of its own to reroll, or an Arcana, of a class and slot there are
+/// counts for (else as it came). `skill_name` names a skill it could have instead.
+fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str, class: &str, skill_name: &dyn Fn(u64) -> String) -> PieceDetail {
     // An Arcana: by its skills and their levels (our own stand-in, see `grades.rs`).
     if crate::grades::is_arcana(piece.slot) {
         let skills: Vec<(u64, u64)> = piece.skills.iter().map(|s| (s.id, s.level)).collect();
@@ -510,6 +552,10 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str
                 skill.part = Some(part);
             }
             piece.grade = Some(grade);
+            // What a better one would carry: the class's most carried skills it lacks.
+            let have: Vec<u64> = skills.iter().map(|(id, _)| *id).collect();
+            let hopes = shares.arcana_hopes(mode, class, &have).into_iter().map(|(id, share)| Hope { name: skill_name(id), skill: true, share, adds: 0.0 }).collect();
+            piece.plan = Some(Plan { rerolls: Vec::new(), reset_all: false, hopes, potential: None, room: 0, room_adds: 0.0 });
         }
         return piece;
     }
@@ -521,6 +567,9 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str
     let Some((grade, parts)) = shares.grade(mode, class, piece.slot, &stats, &skills) else {
         return piece;
     };
+    // It holds the lines it's made with and the one a Philosopher's Stone adds.
+    let holds = usize::try_from(piece.rerolls).unwrap_or(0) + 1;
+    let plan = shares.plan(mode, class, piece.slot, &stats, &skills, holds);
     let mut parts = parts.into_iter();
     for line in &mut piece.lines {
         line.part = parts.next();
@@ -529,6 +578,21 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str
         skill.part = parts.next();
     }
     piece.grade = Some(grade);
+    if let Some(plan) = plan {
+        let line_name = |i: usize| match piece.lines.get(i) {
+            Some(l) => l.name.clone(),
+            None => piece.skills.get(i - piece.lines.len()).map(|s| s.name.clone()).unwrap_or_default(),
+        };
+        let plan = Plan {
+            rerolls: plan.rerolls.iter().map(|r| Worth { name: line_name(r.line), now: r.now }).collect(),
+            reset_all: plan.reset_all,
+            hopes: plan.hopes.iter().map(|h| Hope { name: if h.skill { h.id.parse().map_or_else(|_| h.id.clone(), skill_name) } else { shares.name(&h.id) }, skill: h.skill, share: h.share, adds: h.adds }).collect(),
+            potential: Some(plan.potential),
+            room: plan.room,
+            room_adds: plan.room_adds,
+        };
+        piece.plan = Some(plan);
+    }
     piece
 }
 
@@ -832,7 +896,8 @@ pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u
     let (class, piece) = tauri::async_runtime::spawn_blocking(move || asked.inspect.piece(&key, server, slot)).await.map_err(|e| e.to_string())??;
     let mode = lock(&app.settings).inspect_grades.clone();
     let data = lock(&app.data);
-    Ok(graded(piece, data.line_shares(), &mode, &class))
+    let skill_name = |id: u64| u32::try_from(id).ok().and_then(|id| data.skill_meta(id).0).unwrap_or_else(|| format!("Skill {id}"));
+    Ok(graded(piece, data.line_shares(), &mode, &class, &skill_name))
 }
 
 /// Whose gear the grades hold pieces against: top players' PvE gear, PvP gear, or all.
@@ -959,7 +1024,7 @@ mod tests {
     #[test]
     fn a_pieces_lines_stones_and_set_are_read() {
         let v = json!({
-            "level": 86, "categoryName": "Shoes", "soulBindRate": "90.9", "subStatCount": 4, "subSkillCountMax": 4, "maxEnchantLevel": 15, "maxExceedEnchantLevel": 5,
+            "level": 86, "categoryName": "Shoes", "soulBindRate": "90.9", "subStatCount": 4, "subSkillCountMax": 4, "magicStoneSlotCount": 4, "godStoneSlotCount": 1, "maxEnchantLevel": 15, "maxExceedEnchantLevel": 5,
             "mainStats": [{ "name": "Defense", "value": "424", "extra": "300" }, { "name": "Combat Speed", "value": "1%", "extra": "0%" }, { "name": "HP", "value": "172", "extra": "0" }],
             "subStats": [{ "id": "MoveSpeed", "name": "Move Speed", "value": "9.7%" }, { "id": "Block", "name": "Block", "value": "26" }],
             "subSkills": [{ "id": 18_730_000, "level": 1, "name": "Protection Circle", "icon": "https://assets.playnccdn.com/k.png" }],
@@ -971,6 +1036,16 @@ mod tests {
         assert_eq!((d.slot, d.level, d.category.as_str(), d.soul_bind.as_str(), d.max_enchant, d.max_exceed), (8, 86, "Shoes", "90.9", 15, 5));
         assert_eq!(d.main.iter().map(|m| m.extra.as_str()).collect::<Vec<_>>(), ["300", "", ""]);
         assert_eq!((d.lines[0].id.as_str(), d.skills[0].id, d.rerolls, d.grade.is_none()), ("MoveSpeed", 18_730_000, 4, true));
+        assert_eq!((d.stone_slots, d.theostone_slots, d.plan.is_none()), (4, 1, true));
+        // Graded against the shipped counts: a plan comes with it, its skills named.
+        let shares: crate::grades::LineShares = serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/line-shares.json")).unwrap()).unwrap();
+        let g = graded(d.clone(), &shares, "pve", "Chanter", &|id| format!("skill {id}"));
+        let plan = g.plan.unwrap();
+        assert!(g.grade.is_some() && g.lines[0].part.is_some());
+        assert_eq!(plan.rerolls.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Block", "Protection Circle"]);
+        assert!(plan.hopes.iter().all(|h| !h.name.is_empty() && h.adds > 0.0) && plan.hopes.iter().any(|h| h.skill && h.name.starts_with("skill ")));
+        // Three lines here of the four it's made with, and the one a Philosopher's Stone adds.
+        assert!(plan.room == 2 && plan.room_adds > 0.0 && plan.potential.unwrap().score > g.grade.unwrap().score);
         assert_eq!((d.lines.len(), d.lines[0].value.as_str(), d.skills[0].level, d.stones[0].grade.as_str(), d.theostones.len()), (2, "9.7%", 1, "Legend", 1));
         let set = d.set.unwrap();
         assert_eq!((set.name.as_str(), set.worn, set.bonuses.len(), set.bonuses[0].pieces), ("Primal Vigor", 2, 1, 2));

@@ -13,6 +13,10 @@
 // are against their PvE gear, their PvP gear or all of it: [pve] [pvp] [all], kept as a
 // setting. Swapping asks the index nothing (the pieces are kept).
 //
+// [upgrades] turns the same sums around: the pieces with the most to gain first, and
+// for each what to do (the app's plan): which lines to reroll and what to hope for,
+// room for another line, binding, empty stone slots, enchants left.
+//
 // Everything from the index is set with textContent, never innerHTML; images are only
 // the addresses the app let through (NC's image hosts).
 
@@ -26,6 +30,8 @@ let busy = false;
 let lastLook = null;
 // How many of the class's top players the grades are counted over ({ mode, players }).
 let against = null;
+// Which of the two views shows: the character ("sheet") or their upgrades.
+let tab = stored("inspect-tab") === "upgrades" ? "upgrades" : "sheet";
 
 function stored(key) {
   try {
@@ -176,6 +182,7 @@ async function loadPieces(mine) {
     pieces[p.slot] = detail;
     drawPiece(p);
     drawOverall();
+    drawUpgrades();
   }
 }
 
@@ -257,6 +264,126 @@ function drawOverall() {
   slot.append(el("span", "stat-tag", "gear"), badge({ score, letter: letterOf(score) }, `The graded pieces' scores, averaged (${graded.length} pieces: weapons, armour, necklace, earrings and rings)\n${spread}\nThe Arcana have grades of their own, not counted here`));
 }
 
+// ---------------------------------------------------------------- upgrades
+
+const points = (n) => `+${n >= 9.5 ? Math.round(n) : n.toFixed(1)}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+function drawTabs() {
+  for (const b of $("tabs").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+  $("sheet").hidden = tab !== "sheet";
+  $("upgrades").hidden = tab !== "upgrades";
+}
+
+// What there is to do to a piece: steps (a label and what to say, as nodes), and how
+// much its grade stands to gain by the rerolls.
+function upgradesOf(p, d) {
+  const steps = [];
+  const step = (label, ...kids) => steps.push([label, kids]);
+  const plan = d.plan;
+  const who = `top ${character.class}s`;
+  let gain = 0;
+  const hope = (h) => {
+    const e = el("span", "in-hope" + (h.skill ? " skill" : ""));
+    e.append(el("span", "in-pair-name", h.name + (h.skill && p.group !== "arcana" ? " +1" : "")), " ", el("span", "in-share" + (h.share >= 0.75 ? " high" : h.share >= 0.25 ? " mid" : " low"), pct(h.share)));
+    if (h.adds) e.append(" ", el("span", "in-pair-value", points(h.adds)));
+    e.title = `${pct(h.share)} of ${who} carry ${h.name}` + (p.group === "arcana" ? " on their gear" : ` on their ${p.label}`) + (h.adds ? `\nIt would add up to ${points(h.adds)} to this piece's score (at the best this piece rolls)` : "");
+    return e;
+  };
+  if (p.group === "arcana") {
+    if (d.max_enchant && p.enchant < d.max_enchant) step("enchant", `+${p.enchant} of +${d.max_enchant}: each level raises one of its skills`);
+    const weak = d.skills.filter((s) => s.part && s.part.share < 0.25).map((s) => s.name);
+    if (weak.length) step("few carry", weak.join(", "));
+    if (plan && plan.hopes.length && (weak.length || (d.grade && d.grade.score < 55))) step("wanted", ...plan.hopes.map(hope));
+    return { steps, gain };
+  }
+  if (plan && d.grade) {
+    gain = plan.potential ? Math.max(0, plan.potential.score - d.grade.score) : 0;
+    const lines = d.lines.length + d.skills.length;
+    if (plan.reset_all) step("reset", `start its lines over: none of the ${lines} is one ${who} carry here`);
+    else if (plan.rerolls.length) step("reroll", plan.rerolls.map((r) => r.name).join(", "));
+    if (plan.hopes.length && (plan.rerolls.length || plan.room)) step("hope for", ...plan.hopes.map(hope));
+    if (plan.room && plan.room_adds >= 0.5) step("add a line", `room for ${plural(plan.room, "more line")} with a Philosopher's Stone: up to `, el("span", "in-pair-value", points(plan.room_adds)));
+    if (d.soul_bind && Number(d.soul_bind) < 100) step("bind", `its lines are ${d.soul_bind}% bound: bind them fully` + (plan.rerolls.length ? " once the rerolls have landed" : ""));
+  }
+  if (d.max_enchant && p.enchant < d.max_enchant) step("enchant", `+${p.enchant} of +${d.max_enchant}`);
+  const stones = (d.stone_slots || 0) - d.stones.length;
+  if (stones > 0) step("stones", `${plural(stones, "manastone slot")} empty of ${d.stone_slots}`);
+  if ((d.theostone_slots || 0) > d.theostones.length) step("theostone", "none set");
+  return { steps, gain };
+}
+
+// The upgrades view: the pieces with the most to gain first, then the ones with only
+// something to fill in, then the Arcana.
+function drawUpgrades() {
+  const box = $("upgrades");
+  if (!character) return;
+  box.replaceChildren();
+  const rows = [];
+  let waiting = 0;
+  for (const p of character.gear) {
+    const d = pieces[p.slot];
+    if (!d) waiting++;
+    if (!d || d.error) continue;
+    const u = upgradesOf(p, d);
+    if (u.steps.length) rows.push({ p, d, ...u });
+  }
+  const rank = (r) => (r.p.group === "arcana" ? 2 : r.gain >= 0.5 ? 0 : 1);
+  rows.sort((a, b) => rank(a) - rank(b) || b.gain - a.gain);
+  if (waiting) box.append(el("p", "note", `reading their pieces… ${character.gear.length - waiting} of ${character.gear.length}`));
+  if (!setup.grades.available) box.append(el("p", "note", "no counts to grade by: only what's empty or not enchanted shows"));
+  let first = true;
+  let lastRank = -1;
+  for (const r of rows) {
+    if (rank(r) !== lastRank) {
+      lastRank = rank(r);
+      box.append(section(["most to gain", "to fill in", "arcana"][lastRank], ["by rerolling, the biggest gain first", "nothing to reroll", "graded by our own estimate"][lastRank]));
+    }
+    const li = el("article", "in-card in-up" + grade(r.p.grade));
+    const head = el("div", "in-card-head");
+    const title = el("div", "in-card-title");
+    const name = el("span", "in-card-name");
+    if (r.p.enchant) name.append(el("span", "in-plus", `+${r.p.enchant} `));
+    name.append(r.p.name);
+    title.append(name);
+    if (first && rank(r) === 0) title.append(el("span", "in-next", "up next"));
+    first = false;
+    const to = r.d.plan && r.d.plan.potential;
+    if (r.d.grade) {
+      const now = badge(r.d.grade, `Its grade now: ${r.d.grade.score.toFixed(1)} of 100`);
+      title.append(now);
+      if (to && r.gain >= 0.5) {
+        const then = badge(to, `With each reroll landed on the best line left, at the best this piece rolls: ${to.score.toFixed(1)} of 100`);
+        then.classList.add("then");
+        title.append(el("span", "in-arrow", "→"), then);
+      }
+    }
+    const words = el("div", "in-card-words");
+    words.append(title, el("div", "in-card-sub", r.p.label));
+    head.append(image(r.p.icon, "in-icon"), words);
+    li.append(head);
+    if (r.d.grade && to && r.gain >= 0.5) {
+      // Where it is and where it could be, of 100.
+      const bar = el("div", "in-gain");
+      bar.style.setProperty("--now", `${r.d.grade.score.toFixed(1)}%`);
+      bar.style.setProperty("--then", `${to.score.toFixed(1)}%`);
+      li.append(bar);
+    }
+    const body = el("div", "in-card-body");
+    for (const [label, kids] of r.steps) body.append(row(label, [wrap(kids)], "step"));
+    li.append(body);
+    box.append(li);
+  }
+  if (!rows.length && !waiting) box.append(el("p", "empty", "nothing to do: every piece is where it can be"));
+}
+
+// A step's words and chips, on one wrapping line.
+function wrap(kids) {
+  const s = el("span", "in-step");
+  s.append(...kids);
+  return s;
+}
+
 // ---------------------------------------------------------------- the character
 
 function draw() {
@@ -308,6 +435,8 @@ function draw() {
   const rest = $("rest");
   rest.replaceChildren();
   rest.append(statsSection(c), titlesSection(c), boardsSection(c), companionsSection(c), ...skillSections(c), ...cardsOf("arcana", "arcana"));
+  drawTabs();
+  drawUpgrades();
   $("view").scrollTop = 0;
 }
 
@@ -537,6 +666,14 @@ $("search").addEventListener("submit", (e) => {
   e.preventDefault();
   look($("name").value, Number($("server").value));
 });
+for (const b of $("tabs").querySelectorAll("button")) {
+  b.addEventListener("click", () => {
+    tab = b.dataset.tab;
+    store("inspect-tab", tab);
+    drawTabs();
+    $("view").scrollTop = 0;
+  });
+}
 $("again").addEventListener("click", () => {
   if (lastLook) look(lastLook.name, lastLook.server, true);
 });
