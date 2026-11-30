@@ -226,6 +226,10 @@ pub struct Settings {
     /// [`crate::grades::MODES`] (top players' PvE gear, PvP gear, or all of it).
     #[serde(default = "default_inspect_grades")]
     pub inspect_grades: String,
+    /// How the inspect window scores a piece: one of [`crate::grades::SYSTEMS`] (as
+    /// kisk.app grades, or as aion2index.com scores).
+    #[serde(default = "default_inspect_grading")]
+    pub inspect_grading: String,
     /// Legion lists can be read from kisk.app's census pages (the legions window): the
     /// second thing the app goes online for, and only when that window shows a list.
     #[serde(default = "default_true")]
@@ -420,6 +424,9 @@ fn default_farm_items() -> Vec<u32> {
 }
 fn default_inspect_grades() -> String {
     crate::grades::MODES[0].into()
+}
+fn default_inspect_grading() -> String {
+    crate::grades::SYSTEMS[0].into()
 }
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()
@@ -852,6 +859,9 @@ impl Settings {
         }
         if !crate::grades::MODES.contains(&s.inspect_grades.as_str()) {
             s.inspect_grades = default_inspect_grades();
+        }
+        if !crate::grades::SYSTEMS.contains(&s.inspect_grading.as_str()) {
+            s.inspect_grading = default_inspect_grading();
         }
         if !HISTORY_KEEPS.contains(&s.history_keep) {
             s.history_keep = default_history_keep();

@@ -98,6 +98,8 @@ pub struct Character {
     class: String,
     level: u64,
     race: String,
+    /// Their legion's name (none: empty).
+    legion: String,
     combat_power: u64,
     /// Their gear score (the index calls it the item level).
     gear_score: u64,
@@ -566,6 +568,8 @@ fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Ch
         class: text(profile, "className"),
         level: number(profile, "characterLevel"),
         race: text(profile, "raceName"),
+        // (The index's name for the legion's field is its own.)
+        legion: text(profile, "regionName"),
         combat_power: number(profile, "combatPower"),
         gear_score,
         title: text(profile, "titleName"),
@@ -618,11 +622,13 @@ fn piece_from(v: &Value, slot: u64) -> PieceDetail {
 /// The piece with its grade, each line's part in it, and what would raise it: for a
 /// piece with lines of its own to reroll, or an Arcana, of a class and slot there are
 /// counts for (else as it came). `skill_name` names a skill it could have instead.
-fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str, class: &str, skill_name: &dyn Fn(u64) -> String) -> PieceDetail {
+fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, system: &str, mode: &str, class: &str, skill_name: &dyn Fn(u64) -> String) -> PieceDetail {
     // An Arcana: by its skills and their levels (our own stand-in, see `grades.rs`).
     if crate::grades::is_arcana(piece.slot) {
         let skills: Vec<(u64, u64)> = piece.skills.iter().map(|s| (s.id, s.level)).collect();
-        if let Some((grade, parts)) = shares.grade_arcana(mode, class, &skills, piece.max_enchant) {
+        if let Some((mut grade, parts)) = shares.grade_arcana(mode, class, &skills, piece.max_enchant) {
+            // (The same sum in either system: only its word is the system's.)
+            grade.letter = crate::grades::letter_in(system, grade.score);
             for (skill, part) in piece.skills.iter_mut().zip(parts) {
                 skill.part = Some(part);
             }
@@ -639,12 +645,12 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, mode: &str
     }
     let stats: Vec<(&str, &str)> = piece.lines.iter().map(|l| (l.id.as_str(), l.value.as_str())).collect();
     let skills: Vec<u64> = piece.skills.iter().map(|s| s.id).collect();
-    let Some((grade, parts)) = shares.grade(mode, class, piece.slot, &stats, &skills) else {
+    let Some((grade, parts)) = shares.grade_by(system, mode, class, piece.slot, &stats, &skills) else {
         return piece;
     };
     // It holds the lines it's made with and the one a Philosopher's Stone adds.
     let holds = usize::try_from(piece.rerolls).unwrap_or(0) + 1;
-    let plan = shares.plan(mode, class, piece.slot, &stats, &skills, holds);
+    let plan = if system == crate::grades::SYSTEMS[1] { shares.plan_held(mode, class, piece.slot, &stats, &skills) } else { shares.plan(mode, class, piece.slot, &stats, &skills, holds) };
     let mut parts = parts.into_iter();
     for line in &mut piece.lines {
         line.part = parts.next();
@@ -930,7 +936,11 @@ struct GradeSetup {
     mode: String,
     modes: [&'static str; 3],
     taken: String,
-    letters: [(f64, &'static str); 7],
+    /// How a piece is scored (kisk's way or aion2index's), the choices, and the system's
+    /// letters or bands.
+    system: String,
+    systems: [&'static str; 2],
+    letters: &'static [(f64, &'static str)],
 }
 
 #[derive(Serialize)]
@@ -970,10 +980,13 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         meter.registry().party().iter().filter(|m| region(m.server).is_some()).map(|m| Target { name: m.name.clone(), server: m.server }).collect()
     };
     let grades = {
-        let mode = lock(&app.settings).inspect_grades.clone();
+        let (mode, system) = {
+            let s = lock(&app.settings);
+            (s.inspect_grades.clone(), s.inspect_grading.clone())
+        };
         let data = lock(&app.data);
         let shares = data.line_shares();
-        GradeSetup { available: shares.any(), mode, modes: crate::grades::MODES, taken: shares.taken().to_string(), letters: crate::grades::LETTERS }
+        GradeSetup { available: shares.any(), mode, modes: crate::grades::MODES, taken: shares.taken().to_string(), letters: crate::grades::letters_of(&system), system, systems: crate::grades::SYSTEMS }
     };
     Setup {
         grades,
@@ -1020,10 +1033,13 @@ pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u
     }
     let asked = Arc::clone(&app);
     let (class, piece) = tauri::async_runtime::spawn_blocking(move || asked.inspect.piece(&key, server, slot)).await.map_err(|e| e.to_string())??;
-    let mode = lock(&app.settings).inspect_grades.clone();
+    let (mode, system) = {
+        let s = lock(&app.settings);
+        (s.inspect_grades.clone(), s.inspect_grading.clone())
+    };
     let data = lock(&app.data);
     let skill_name = |id: u64| u32::try_from(id).ok().and_then(|id| data.skill_meta(id).0).unwrap_or_else(|| format!("Skill {id}"));
-    Ok(graded(piece, data.line_shares(), &mode, &class, &skill_name))
+    Ok(graded(piece, data.line_shares(), &system, &mode, &class, &skill_name))
 }
 
 /// One of the Daevanion boards of a character already looked up, node by node.
@@ -1049,6 +1065,22 @@ pub fn set_inspect_grades(handle: AppHandle, app: State<'_, Arc<AppState>>, mode
     }
     // The inspect window grades again (set from the settings, or from its own switch).
     let _ = handle.emit("inspect-grades", mode);
+    Ok(())
+}
+
+/// How a piece is scored: as kisk.app grades, or as aion2index.com scores.
+#[tauri::command]
+pub fn set_inspect_grading(handle: AppHandle, app: State<'_, Arc<AppState>>, system: String) -> Result<(), String> {
+    if !crate::grades::SYSTEMS.contains(&system.as_str()) {
+        return Err(format!("no such grading: {system}"));
+    }
+    {
+        let mut s = lock(&app.settings);
+        s.inspect_grading.clone_from(&system);
+        s.save(&app.config_dir);
+    }
+    // The inspect window grades again, with the system's letters.
+    let _ = handle.emit("inspect-grading", system);
     Ok(())
 }
 
@@ -1086,7 +1118,7 @@ mod tests {
         let info = json!({
             "profile": {
                 "characterId": "AbC_dEf-123=", "characterName": "Testchanter", "characterLevel": 45, "className": "Chanter",
-                "combatPower": 186_815, "raceName": "Asmodians", "serverId": 2503, "serverName": "Triniel",
+                "combatPower": 186_815, "raceName": "Asmodians", "serverId": 2503, "serverName": "Triniel", "regionName": "Teapot",
                 "titleName": "Vanguard of Atreia", "titleGrade": "Special",
                 "profileImage": "https://profileimg.plaync.com/game_profile_images/aion2global/images?gameServerKey=2503&charKey=1"
             },
@@ -1132,6 +1164,9 @@ mod tests {
         let c = character_from(&info, &equipment, 7).unwrap();
         assert_eq!((c.name.as_str(), c.class.as_str(), c.level, c.server, c.region.as_str()), ("Testchanter", "Chanter", 45, 2503, "Asia"));
         assert_eq!((c.combat_power, c.gear_score, c.key.as_str(), c.fetched_ms), (186_815, 2896, "AbC_dEf-123=", 7));
+        // Their legion (the index's field for it is "regionName"); none when they have none.
+        assert_eq!(c.legion, "Teapot");
+        assert_eq!(character_from(&json!({ "profile": { "characterId": "x", "characterName": "Solo", "serverId": 2503 } }), &json!(null), 0).map(|c| c.legion), Some(String::new()));
         // The gear score isn't a stat; the first six are the main ones; a null list is none.
         assert_eq!(c.stats.len(), 7);
         assert_eq!((c.stats[2].name.as_str(), c.stats[2].kind, c.stats[2].effects.len()), ("Intelligence", "main", 0));
@@ -1175,7 +1210,12 @@ mod tests {
         assert_eq!((d.stone_slots, d.theostone_slots, d.plan.is_none()), (4, 1, true));
         // Graded against the shipped counts: a plan comes with it, its skills named.
         let shares: crate::grades::LineShares = serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/line-shares.json")).unwrap()).unwrap();
-        let g = graded(d.clone(), &shares, "pve", "Chanter", &|id| format!("skill {id}"));
+        let g = graded(d.clone(), &shares, "kisk", "pve", "Chanter", &|id| format!("skill {id}"));
+        // The other system: its own score and bands, and each line a whole, three quarters or nothing.
+        let held = graded(d.clone(), &shares, "aion2index", "pve", "Chanter", &|id| format!("skill {id}"));
+        let held_grade = held.grade.clone().unwrap();
+        assert!(crate::grades::BANDS.iter().any(|(_, band)| *band == held_grade.letter) && held_grade.score >= g.grade.as_ref().unwrap().score);
+        assert!(held.lines.iter().all(|l| l.part.is_some_and(|p| [0.0, 0.75, 1.0].contains(&p.weight))));
         let plan = g.plan.unwrap();
         assert!(g.grade.is_some() && g.lines[0].part.is_some());
         assert_eq!(plan.rerolls.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Block", "Protection Circle"]);

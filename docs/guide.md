@@ -623,6 +623,27 @@ that class carry on that slot, the way [kisk.app](https://kisk.app/scoring) grad
   22, **B** from 12, **C** from 5, **D** under that. Korea's gear is ahead of the global
   servers', so a B or an A is ordinary and an S is good.
 
+**[kisk] [aion2index]** over the gear swaps how a piece is scored (also settings →
+general → **gear grades by**; it's remembered). Both use the same counts of what
+Korea's top players carry; they ask different questions:
+
+- **kisk** (as above, and the one chosen at first) asks how close the piece is to the
+  best piece of its slot in the game. A line counts its share times its roll, and the
+  whole is held against six of the most carried lines at their largest rolls. A weapon
+  with three perfect lines is about half of that.
+- **aion2index** (as [aion2index.com](https://aion2index.com) scores) asks how finished
+  the piece is for what it can hold as it is. Each line it holds is an equal part of
+  100 (a quarter each for four). A line among the slot's most carried lines, as many as
+  the piece holds, counts whole; another the class carries (a tenth of its top players
+  and more) counts three quarters; any other counts nothing. How big a line rolled
+  doesn't count. The bands are **Radiant** from 75, **Strong** from 55, **Stirring**
+  from 35, **Dormant** under that. The same weapon with three of the best lines is
+  near 100. Its upgrades replace the lines that count nothing, and keep the rest.
+
+A piece scores much higher by aion2index than by kisk; neither is wrong. Ours come out
+as aion2index's own pages show, to within a line's part on the odd piece (it keeps
+lists of its own of which lines a class wants on a slot).
+
 **[pve] [pvp] [all]** over the gear swaps what pieces are graded against: top players'
 PvE gear, their PvP gear, or all of it (also settings → general → **gear grades
 against**; it's remembered). Swapping asks the index nothing. The counts are

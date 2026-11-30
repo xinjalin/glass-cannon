@@ -13,6 +13,11 @@
 // are against their PvE gear, their PvP gear or all of it: [pve] [pvp] [all], kept as a
 // setting. Swapping asks the index nothing (the pieces are kept).
 //
+// How a piece is scored is a choice too ([kisk] [aion2index], kept as a setting): as
+// kisk.app grades, against the best piece of the slot, counting each line's share and
+// roll; or as aion2index.com scores, against the best lines the piece can hold as it
+// is, each line counting whole, three quarters or nothing, whatever it rolled.
+//
 // [upgrades] turns the same sums around: the pieces with the most to gain first, and
 // for each what to do (the app's plan): which lines to reroll and what to hope for,
 // room for another line, binding, empty stone slots, enchants left.
@@ -214,9 +219,16 @@ const MODE_NAMES = { pve: "the PvE gear", pvp: "the PvP gear", all: "all the gea
 const pct = (share) => `${Math.round(share * 100)}%`;
 const gradeClass = (letter) => ` g-${letter.toLowerCase().replace("+", "plus")}`;
 function letterOf(score) {
-  const found = setup.grades.letters.find(([least]) => score >= least);
-  return found ? found[1] : "D";
+  const letters = setup.grades.letters;
+  const found = letters.find(([least]) => score >= least);
+  return found ? found[1] : letters[letters.length - 1][1];
 }
+// The system graded by, and what each is in a line.
+const held = () => setup.grades.system === "aion2index";
+const SYSTEM_TIPS = {
+  kisk: "As kisk.app grades: a piece against the best piece of its slot (six of the most carried lines at their largest rolls); each line counts its share times its roll",
+  aion2index: "As aion2index.com scores: a piece against the best lines it can hold as it is; a line among the slot's most carried counts whole, another the class carries three quarters, any other nothing, whatever it rolled",
+};
 
 function badge(grade, title) {
   const b = el("span", "in-grade" + gradeClass(grade.letter));
@@ -234,6 +246,17 @@ function drawGrading() {
   $("against").textContent = against
     ? `gear grades: against ${MODE_NAMES[g.mode]} of ${against.players.toLocaleString("en-US")} top ${character.class}s in Korea`
     : `gear grades: no counts for ${character.class || "this class"}`;
+  const systems = $("systems");
+  systems.replaceChildren();
+  for (const s of g.systems) {
+    const b = el("button", "", `[${s}]`);
+    b.type = "button";
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(s === g.system));
+    b.title = SYSTEM_TIPS[s] || "";
+    b.addEventListener("click", () => s !== setup.grades.system && invoke("set_inspect_grading", { system: s }).catch(() => {}));
+    systems.append(b);
+  }
   const tabs = $("modes");
   tabs.replaceChildren();
   for (const m of g.modes) {
@@ -261,6 +284,25 @@ async function modeChanged(mode) {
   drawGrading();
   loadAgainst(mine);
   await loadPieces(mine);
+}
+
+// The system changed (here, or in the settings): its letters, and every piece again.
+async function systemChanged(system) {
+  if (!setup || system === setup.grades.system) return;
+  const fresh = await invoke("inspect_setup").catch(() => null);
+  if (!fresh) return;
+  setup.grades = fresh.grades;
+  if (!character) return;
+  const mine = ++asked;
+  drawGrading();
+  drawCredit();
+  await loadPieces(mine);
+}
+
+// Whose way of grading it is, and whose counts.
+function drawCredit() {
+  const g = setup.grades;
+  $("credit").textContent = g.available ? ` · grades: as ${held() ? "aion2index.com scores" : "kisk.app grades"}, from cielui.com's counts of Korea's top players (${g.taken})` : "";
 }
 
 // Their gear in a word: the graded pieces' scores, averaged.
@@ -308,7 +350,7 @@ function upgradesOf(p, d) {
     const e = el("span", "in-hope" + (h.skill ? " skill" : ""));
     e.append(el("span", "in-pair-name", h.name + (h.skill && p.group !== "arcana" ? " +1" : "")), " ", el("span", "in-share" + (h.share >= 0.75 ? " high" : h.share >= 0.25 ? " mid" : " low"), pct(h.share)));
     if (h.adds) e.append(" ", el("span", "in-pair-value", points(h.adds)));
-    e.title = `${pct(h.share)} of ${who} carry ${h.name}` + (p.group === "arcana" ? " on their gear" : h.elsewhere ? ELSEWHERE : ` on their ${p.label}`) + (h.adds ? `\nIt would add up to ${points(h.adds)} to this piece's score (at the best this piece rolls)` : "");
+    e.title = `${pct(h.share)} of ${who} carry ${h.name}` + (p.group === "arcana" ? " on their gear" : h.elsewhere ? ELSEWHERE : ` on their ${p.label}`) + (h.adds ? (held() ? `\nIt would add ${points(h.adds)} to this piece's score` : `\nIt would add up to ${points(h.adds)} to this piece's score (at the best this piece rolls)`) : "");
     return e;
   };
   if (p.group === "arcana") {
@@ -374,7 +416,7 @@ function drawUpgrades() {
       const now = badge(r.d.grade, `Its grade now: ${r.d.grade.score.toFixed(1)} of 100`);
       title.append(now);
       if (to && r.gain >= 0.5) {
-        const then = badge(to, `With each reroll landed on the best line left, at the best this piece rolls: ${to.score.toFixed(1)} of 100`);
+        const then = badge(to, held() ? `With each line that counts nothing replaced by the best line left: ${to.score.toFixed(1)} of 100` : `With each reroll landed on the best line left, at the best this piece rolls: ${to.score.toFixed(1)} of 100`);
         then.classList.add("then");
         title.append(el("span", "in-arrow", "→"), then);
       }
@@ -419,7 +461,16 @@ function draw() {
   const text = el("div", "in-who-text");
   if (c.title) text.append(el("span", "in-title" + grade(c.title_grade), `[${c.title}]`));
   text.append(el("span", "in-name", c.name));
-  text.append(el("span", "in-sub", [c.class, c.level ? `level ${c.level}` : "", c.race, [c.server_name, c.region].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")));
+  const sub = el("span", "in-sub", [c.class, c.level ? `level ${c.level}` : "", c.race].filter(Boolean).join(" · "));
+  // Their legion, when they're in one, then where they play.
+  if (c.legion) {
+    const legion = el("span", "in-legion", c.legion);
+    legion.title = "Their legion";
+    sub.append(" · ", legion);
+  }
+  const where = [c.server_name, c.region].filter(Boolean).join(" · ");
+  if (where) sub.append(" · ", where);
+  text.append(sub);
   const nums = el("div", "in-nums");
   const num = (label, value, title) => {
     const n = el("span", "in-num");
@@ -434,8 +485,7 @@ function draw() {
   nums.append(overall);
   who.append(image(c.portrait, "in-portrait"), text, nums);
   drawGrading();
-  const g = setup.grades;
-  $("credit").textContent = g.available ? ` · grades: as kisk.app grades, from cielui.com's counts of Korea's top players (${g.taken})` : "";
+  drawCredit();
 
   const gear = $("gear");
   gear.replaceChildren();
@@ -513,6 +563,14 @@ function gradedPair(name, value, part, slotLabel, skill) {
   }
   const share = el("span", "in-share" + (part.share >= 0.75 ? " high" : part.share >= 0.25 ? " mid" : " low"), part.share > 0 ? pct(part.share) : "–");
   s.append(" ", share);
+  // aion2index's way: a line counts whole, three quarters or nothing.
+  if (held()) {
+    const carried = part.share > 0 ? `${pct(part.share)} of ${who} carry ${name}` + (part.elsewhere ? ELSEWHERE : ` on their ${slotLabel}`) : `${who} don't carry ${name} on their ${slotLabel}`;
+    const counts = part.weight >= 1 ? "Counts as a whole line: among the lines they carry most there" : part.weight > 0 ? "Counts as three quarters of a line: they carry it, but it isn't among the ones they carry most there" : "Counts as nothing: a line to replace";
+    s.title = `${carried}\n${counts}`;
+    share.classList.toggle("zero", part.weight === 0);
+    return s;
+  }
   s.title =
     part.share > 0
       ? `${pct(part.share)} of ${who} carry ${name}` + (part.elsewhere ? ELSEWHERE : ` on their ${slotLabel}`) + (skill ? "" : `\nThis roll is ${pct(part.of_largest)} of the largest the slot has`) + `\nCounts ${(part.share * part.of_largest * 100).toFixed(0)} toward the piece`
@@ -557,7 +615,15 @@ function drawPiece(p) {
         `Grade ${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100 (our own estimate, not kisk's Arcana grade)\nEach skill counts how widely top ${character.class}s carry it on their gear, times its level\n100 is their four most carried skills, with every enchant on the first`,
       ),
     );
-  else if (d.grade) title.append(badge(d.grade, `Grade ${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100: its lines against the best ${p.label} top ${character.class}s could wear\n(100 is the lines they carry most, all at the largest roll)`));
+  else if (d.grade)
+    title.append(
+      badge(
+        d.grade,
+        held()
+          ? `${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100: its lines against the best this ${p.label} could hold\n(100 is every line it holds among the ones top ${character.class}s carry most there; how big a line rolled doesn't count)`
+          : `Grade ${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100: its lines against the best ${p.label} top ${character.class}s could wear\n(100 is the lines they carry most, all at the largest roll)`,
+      ),
+    );
 
   if (d.lines.length) body.append(row("lines", d.lines.map((l) => gradedPair(l.name, l.value, d.grade && l.part, p.label, false))));
   if (d.skills.length) body.append(row("skills", d.skills.map((s) => gradedPair(s.name, `+${s.level}`, d.grade && s.part, p.label, true))));
@@ -858,6 +924,7 @@ tauri.event.listen("inspect-select", (e) => {
 });
 tauri.event.listen("inspect-changed", () => load(false));
 tauri.event.listen("inspect-grades", (e) => modeChanged(e.payload));
+tauri.event.listen("inspect-grading", (e) => systemChanged(e.payload));
 // Your group may have changed since the window was last up.
 window.addEventListener("focus", () => {
   invoke("inspect_setup")

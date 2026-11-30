@@ -54,6 +54,7 @@
 .in-title { color: color-mix(in srgb, var(--grade, var(--muted)) 85%, var(--text)); font-size: 0.85em; }
 .in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-sub { color: var(--muted); font-size: 0.9em; }
+.in-legion { color: var(--accent); }
 .in-nums { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.1em; font-variant-numeric: tabular-nums; }
 .in-num { font-size: 1.1em; font-weight: 700; color: var(--accent-2, var(--accent)); }
 .in-num .stat-tag { margin-right: 0.45em; color: var(--faint); font-size: 0.75em; font-weight: 400; }
@@ -145,6 +146,12 @@
 .g-b { --g: #6fb0f0; }
 .g-c { --g: #5fc7b0; }
 .g-d { --g: #9aa0a8; }
+/* aion2index's bands. */
+.g-radiant { --g: #6fd08c; }
+.g-strong { --g: #e9a43a; }
+.g-stirring { --g: #6fb0f0; }
+.g-dormant { --g: #9aa0a8; }
+.in-grading #systems { margin-left: auto; }
 .in-share { font-size: 0.8em; font-variant-numeric: tabular-nums; }
 .in-share.high { color: var(--ok); }
 .in-share.mid { color: var(--warn); }

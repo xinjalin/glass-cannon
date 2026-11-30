@@ -45,6 +45,8 @@ Settings can turn either off.
   lists the pieces with the most to gain and what to do to each: lines to reroll and
   what to hope for, room for another line, binding, empty stone slots.
   A **daevanion** tab shows their boards node by node, and what they give together.
+  Grades can be kisk.app's way (against the best piece of the slot) or aion2index.com's
+  (against the best lines the piece can hold).
 - **Boss casts**: every boss by content, with the casts the meter has seen it make: rename
   them, and choose which show in the boss warnings and timers.
 - **Weekly checklist**: each character's Odyle energy and its weekly sources.
