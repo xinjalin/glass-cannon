@@ -313,12 +313,43 @@ pub fn legions_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup 
     }
 }
 
-/// Shows the legions window, or hides it if it's showing (as the history).
+/// A legion's name as one can be asked for: some text, of a name's length.
+fn legion_name(legion: &str) -> Option<&str> {
+    Some(legion).filter(|l| !l.is_empty() && l.chars().count() <= 48 && !l.chars().any(char::is_control))
+}
+
+/// A legion for the window to show: its server's list, with the legion open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct Wanted {
+    server: u16,
+    legion: String,
+}
+
+/// What a click on a character's legion asks the window for, if it can be asked.
+fn wanted(server: u16, legion: &str) -> Result<Wanted, String> {
+    if region(server).is_none() {
+        return Err("pick a server".into());
+    }
+    let legion = legion_name(legion).ok_or("that isn't a legion's name")?.to_string();
+    Ok(Wanted { server, legion })
+}
+
+/// Shows the legions window, or hides it if it's showing (as the history). With a
+/// server and a legion (a click on a character's legion in the inspect window) it
+/// shows the window on that legion instead, where it is if it's up already.
 #[tauri::command]
-pub fn open_legions(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    crate::settings::toggle_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)?;
-    // The page reads its first list now, if this is the first time it's up.
-    let _ = handle.emit_to(LEGIONS, "legions-shown", ());
+pub fn open_legions(handle: AppHandle, app: State<'_, Arc<AppState>>, server: Option<u16>, legion: Option<String>) -> Result<(), String> {
+    let (Some(server), Some(legion)) = (server, legion) else {
+        crate::settings::toggle_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)?;
+        // The page reads its first list now, if this is the first time it's up.
+        let _ = handle.emit_to(LEGIONS, "legions-shown", ());
+        return Ok(());
+    };
+    allowed(&app)?;
+    let wanted = wanted(server, &legion)?;
+    crate::settings::show_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)?;
+    // The page asks kisk.app for the server's legions and the legion's members: your click.
+    let _ = handle.emit_to(LEGIONS, "legions-open", wanted);
     Ok(())
 }
 
@@ -351,7 +382,7 @@ pub async fn legions_list(app: State<'_, Arc<AppState>>, server: u16, fresh: boo
 pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion: String, fresh: bool) -> Result<Vec<MemberRow>, String> {
     let app = Arc::clone(&app);
     allowed(&app)?;
-    if legion.is_empty() || legion.chars().count() > 48 || legion.chars().any(char::is_control) {
+    if legion_name(&legion).is_none() {
         return Err("that isn't a legion's name".into());
     }
     tauri::async_runtime::spawn_blocking(move || app.legions.members(server, &legion, fresh)).await.map_err(|e| e.to_string())?
@@ -361,7 +392,7 @@ pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion:
 /// a legion) in your browser: the address is made here, from a server we know.
 #[tauri::command]
 pub fn open_kisk(server: Option<u16>, legion: Option<String>) -> Result<(), String> {
-    let url = address(server, legion.as_deref().filter(|l| !l.is_empty() && l.chars().count() <= 48 && !l.chars().any(char::is_control))).ok_or("no such page")?;
+    let url = address(server, legion.as_deref().and_then(legion_name)).ok_or("no such page")?;
     std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -382,6 +413,16 @@ pub fn set_legion_lookups(handle: AppHandle, app: State<'_, Arc<AppState>>, on: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_legion_to_show_needs_a_server_we_know_and_a_name() {
+        assert_eq!(wanted(2503, "Teapot"), Ok(Wanted { server: 2503, legion: "Teapot".into() }));
+        // As the page hears it.
+        assert_eq!(serde_json::to_value(wanted(2503, "Tom & Co").unwrap()).unwrap(), serde_json::json!({ "server": 2503, "legion": "Tom & Co" }));
+        assert!(wanted(9999, "Teapot").is_err());
+        assert!(wanted(2503, "").is_err() && wanted(2503, "line\nbreak").is_err() && wanted(2503, &"x".repeat(49)).is_err());
+        assert!(wanted(2503, &"x".repeat(48)).is_ok());
+    }
 
     /// A server's legions page, cut to what its list is made of (made-up legions).
     const LEGIONS_PAGE: &str = r#"<div class="heading" id="legions"><h2>3 legions</h2></div><ol class="ranking" style="--columns:2"><li class="cols" aria-hidden="true"><span></span><span></span><span>Members</span><span>Combat power</span></li><li><span class="rank">1</span><b><a href="/l/as/triniel/Pancake">Pancake</a></b><span>142<span class="hidden"> members</span></span><span><data value="30792749" title="30,792,749">31M</data><span class="hidden"> combat power</span></span><i style="width:calc((100% - 60px) * 1.000)"></i></li><li><span class="rank">2</span><b><a href="/l/as/triniel/Tom%20%26%20Co">Tom &amp; Co</a></b><span>1,204<span class="hidden"> members</span></span><span>989,120<span class="hidden"> combat power</span></span><i></i></li><li><span class="rank">3</span><b><a href="/l/as/triniel/%E6%9E%81%E9%81%93">极道</a></b><span>1<span class="hidden"> members</span></span><span><data value="36000" title="36,000">36k</data><span class="hidden"> combat power</span></span></li></ol>"#;

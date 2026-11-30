@@ -55,6 +55,8 @@
 .in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-sub { color: var(--muted); font-size: 0.9em; }
 .in-legion { color: var(--accent); }
+button.in-legion { padding: 0; text-decoration: underline dotted; text-underline-offset: 0.2em; }
+button.in-legion:hover { text-decoration-style: solid; background: none; }
 /* The star by a character's name (a favourite), and the favourites' chips. */
 .in-name-row { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; }
 .in-fav { flex: none; padding: 0 0.15em; color: var(--faint); font-size: 1.15em; line-height: 1; }

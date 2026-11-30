@@ -720,6 +720,10 @@ each with their class and combat power and the **eye**, which opens the inspect 
 on them. **[all servers]** goes back to the census, every server by region with how
 many characters were seen there and its strongest legion; **[your server]** comes back.
 
+A character's legion in the inspect window (in the line under their name) is a click
+too: it opens this window on their server with that legion open to its members. A legion
+kisk.app hasn't seen lately isn't in its list, and the window says so.
+
 The lists are kisk.app's, and count only the characters its users' addons saw in the
 last 30 days, so a legion's members here can be fewer than it has, and a quiet legion
 may not be listed at all. Glass Cannon reads them from kisk.app's own pages: one page

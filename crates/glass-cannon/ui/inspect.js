@@ -493,6 +493,25 @@ function wrap(kids) {
 
 // ---------------------------------------------------------------- the character
 
+// Their legion: with legion lists on, a click opens it in the legions window (which asks
+// kisk.app for their server's legions and the legion's members).
+function legionOf(c) {
+  if (!setup || !setup.legions) {
+    const legion = el("span", "in-legion", c.legion);
+    legion.title = "Their legion";
+    return legion;
+  }
+  const b = el("button", "in-legion", c.legion);
+  b.type = "button";
+  b.title = "Their legion · click to open it in the legions window (asks kisk.app for it)";
+  b.addEventListener("click", () =>
+    invoke("open_legions", { server: c.server, legion: c.legion }).catch((e) => {
+      b.title = String(e);
+    }),
+  );
+  return b;
+}
+
 function draw() {
   const c = character;
   say("");
@@ -509,11 +528,7 @@ function draw() {
   text.append(named);
   const sub = el("span", "in-sub", [c.class, c.level ? `level ${c.level}` : "", c.race].filter(Boolean).join(" · "));
   // Their legion, when they're in one, then where they play.
-  if (c.legion) {
-    const legion = el("span", "in-legion", c.legion);
-    legion.title = "Their legion";
-    sub.append(" · ", legion);
-  }
+  if (c.legion) sub.append(" · ", legionOf(c));
   const where = [c.server_name, c.region].filter(Boolean).join(" · ");
   if (where) sub.append(" · ", where);
   text.append(sub);
@@ -969,6 +984,13 @@ tauri.event.listen("inspect-select", (e) => {
   if (e.payload) look(e.payload.name, e.payload.server);
 });
 tauri.event.listen("inspect-changed", () => load(false));
+// Legion lists went on or off: the legion shown is a click, or just a name.
+tauri.event.listen("legions-changed", (e) => {
+  if (!setup) return;
+  setup.legions = !!e.payload;
+  const shown = document.querySelector("#who .in-legion");
+  if (shown && character && character.legion) shown.replaceWith(legionOf(character));
+});
 tauri.event.listen("inspect-grades", (e) => modeChanged(e.payload));
 tauri.event.listen("inspect-grading", (e) => systemChanged(e.payload));
 // Your group may have changed since the window was last up.

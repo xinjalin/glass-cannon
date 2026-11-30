@@ -925,6 +925,9 @@ pub struct Setup {
     party: Vec<Target>,
     /// Your favourites (the star by a character's name), to look up with a click.
     favourites: Vec<Target>,
+    /// Legion lists are on (the legions window's own switch): a character's legion is
+    /// a click that opens it there.
+    legions: bool,
     servers: Vec<ServerRow>,
     grades: GradeSetup,
 }
@@ -994,9 +997,9 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
     // lock taken inside the `Setup { .. }` below is held until the whole of it is built,
     // and taking the settings there twice froze the app as it started (v0.48.0: this runs
     // on the main thread, when the inspect window's page loads).
-    let (enabled, favourites) = {
+    let (enabled, legions, favourites) = {
         let s = lock(&app.settings);
-        (s.inspect_lookups, s.inspect_favourites.clone())
+        (s.inspect_lookups, s.legion_lookups, s.inspect_favourites.clone())
     };
     let target = lock(&app.inspect.target).clone();
     Setup {
@@ -1006,6 +1009,7 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         your_server,
         party,
         favourites,
+        legions,
         servers: servers().iter().filter_map(|(id, name)| Some(ServerRow { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
     }
 }
