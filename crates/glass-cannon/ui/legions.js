@@ -24,6 +24,10 @@ let busy = false;
 // A list has been asked for. This page loads with the app, its window hidden: nothing
 // is asked of kisk.app until the window is up.
 let started = false;
+// A legion asked for from the inspect window (a click on a character's legion): marked
+// in its server's list, or said to be missing from it.
+let wanted = "";
+let missing = "";
 // The list in flight: a later one makes an earlier one's answer stale.
 let asked = 0;
 // The legions open, by name: { busy }, { members } or { error }.
@@ -97,6 +101,7 @@ async function load(first) {
 async function show(id, fresh) {
   const mine = ++asked;
   if (id !== server || fresh) open.clear();
+  if (id !== server || fresh) wanted = missing = "";
   if (id !== server) {
     legions = null;
     $("filter").value = "";
@@ -122,6 +127,34 @@ async function show(id, fresh) {
     else census = answer;
   }
   draw();
+}
+
+// A legion asked for from the inspect window: its server's legions, with it open and in
+// view. kisk.app lists only the legions its users' addons have seen lately, so it may
+// not be there.
+async function goTo(id, name) {
+  // The window's first list, if it has had none: not your own server's as well.
+  started = true;
+  const s = await invoke("legions_setup").catch(() => null);
+  if (s) setup = s;
+  if (!setup || !setup.enabled || !known(id)) return draw();
+  await show(id, false);
+  // Another list since, or this one couldn't be read (the window says why).
+  if (server !== id || busy || !legions) return;
+  $("filter").value = "";
+  wanted = missing = "";
+  const found = legions.find((l) => l.name === name) || legions.find((l) => l.name.toLowerCase() === name.toLowerCase());
+  if (!found) {
+    missing = name;
+    drawList();
+    $("view").scrollTop = 0;
+    return;
+  }
+  wanted = found.name;
+  if (open.has(found.name)) drawList();
+  else toggle(found.name);
+  const row = $("list").querySelector(".lg-legion.wanted");
+  if (row) row.scrollIntoView({ block: "start" });
 }
 
 // Opens a legion to its members, or closes it.
@@ -278,9 +311,10 @@ function legionRows(rows) {
   const people = shown.reduce((n, l) => n + l.members, 0);
   $("count").textContent = `${whole(shown.length)} legion${shown.length === 1 ? "" : "s"} · ${whole(people)} members`;
   const kids = [];
+  if (missing) kids.push(el("li", "note lg-missing", `${missing} isn't in kisk.app's census for this server: none of its users' addons has seen its members in the last 30 days`));
   for (const l of shown) {
     const state = open.get(l.name);
-    const li = el("li", "lg-legion" + (state ? " open" : ""));
+    const li = el("li", "lg-legion" + (state ? " open" : "") + (l.name === wanted ? " wanted" : ""));
     const row = button("lg-row", undefined, state ? "Close" : `${l.name}: its members`, () => toggle(l.name));
     row.setAttribute("aria-expanded", String(!!state));
     const power = el("span", "lg-num", l.combat_power ? fmt(l.combat_power) : "");
@@ -327,11 +361,17 @@ function memberList(legion, state) {
 
 // ---------------------------------------------------------------- wiring
 
-$("filter").addEventListener("input", drawList);
+$("filter").addEventListener("input", () => {
+  missing = "";
+  drawList();
+});
 $("again").addEventListener("click", () => show(server, true));
 $("site").addEventListener("click", () => invoke("open_kisk", { server, legion: null }).catch(() => {}));
 tauri.event.listen("legions-changed", () => load(false));
 tauri.event.listen("legions-shown", () => refresh());
+tauri.event.listen("legions-open", (e) => {
+  if (e.payload) goTo(e.payload.server, e.payload.legion);
+});
 // The eye goes with character lookups (the inspect window's own switch).
 tauri.event.listen("inspect-changed", () => refresh());
 // Your server may have become known since the window was last up.

@@ -925,6 +925,9 @@ pub struct Setup {
     party: Vec<Target>,
     /// Your favourites (the star by a character's name), to look up with a click.
     favourites: Vec<Target>,
+    /// Legion lists are on (the legions window's own switch): a character's legion is
+    /// a click that opens it there.
+    legions: bool,
     servers: Vec<ServerRow>,
     grades: GradeSetup,
 }
@@ -994,9 +997,9 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
     // lock taken inside the `Setup { .. }` below is held until the whole of it is built,
     // and taking the settings there twice froze the app as it started (v0.48.0: this runs
     // on the main thread, when the inspect window's page loads).
-    let (enabled, favourites) = {
+    let (enabled, legions, favourites) = {
         let s = lock(&app.settings);
-        (s.inspect_lookups, s.inspect_favourites.clone())
+        (s.inspect_lookups, s.legion_lookups, s.inspect_favourites.clone())
     };
     let target = lock(&app.inspect.target).clone();
     Setup {
@@ -1006,6 +1009,7 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         your_server,
         party,
         favourites,
+        legions,
         servers: servers().iter().filter_map(|(id, name)| Some(ServerRow { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
     }
 }
@@ -1082,6 +1086,33 @@ fn favourite(list: &mut Vec<Target>, name: &str, server: u16, on: bool) -> Resul
         list.push(Target { name: name.to_string(), server });
     }
     Ok(())
+}
+
+/// Puts the favourites in the order given (dragged into it in the window): the same
+/// characters, each once. Anything else is a list from before one was added or taken
+/// off, and is refused.
+fn reorder(list: &mut Vec<Target>, order: &[Target]) -> Result<(), String> {
+    let changed = || "the favourites changed since: try again".to_string();
+    let mut left = list.clone();
+    let mut next = Vec::with_capacity(list.len());
+    for o in order {
+        let at = left.iter().position(|f| f.server == o.server && f.name.to_lowercase() == o.name.to_lowercase()).ok_or_else(changed)?;
+        next.push(left.remove(at));
+    }
+    if !left.is_empty() {
+        return Err(changed());
+    }
+    *list = next;
+    Ok(())
+}
+
+/// Keeps the favourites in the order they were dragged into. Answers with them.
+#[tauri::command]
+pub fn order_inspect_favourites(app: State<'_, Arc<AppState>>, order: Vec<Target>) -> Result<Vec<Target>, String> {
+    let mut s = lock(&app.settings);
+    reorder(&mut s.inspect_favourites, &order)?;
+    s.save(&app.config_dir);
+    Ok(s.inspect_favourites.clone())
 }
 
 /// Stars a character, or takes the star off (kept in the settings, on this computer
@@ -1301,6 +1332,24 @@ mod tests {
         assert_eq!(effect("+5").value, 0.0);
         assert_eq!(board_url("k=", 2503, "as", 81), "https://aion2.plaync.com/api/character/daevanion/detail?lang=en-US&characterId=k%3D&serverId=2503&boardId=81&region=as");
         assert!(board_from(&json!({ "nodeList": null }), 81).nodes.is_empty());
+    }
+
+    #[test]
+    fn favourites_go_in_the_order_they_are_dragged_into() {
+        let t = |name: &str, server: u16| Target { name: name.into(), server };
+        let mut list = vec![t("Testchanter", 2503), t("Testsorc", 2503), t("Testsorc", 1203)];
+        reorder(&mut list, &[t("Testsorc", 1203), t("testchanter", 2503), t("Testsorc", 2503)]).unwrap();
+        // In the order asked for, each as it was kept (its own spelling).
+        assert_eq!(list, [t("Testsorc", 1203), t("Testchanter", 2503), t("Testsorc", 2503)]);
+        // One missing, one twice, or one that isn't a favourite: refused, nothing changed.
+        let kept = list.clone();
+        assert!(reorder(&mut list, &[t("Testsorc", 1203), t("Testchanter", 2503)]).is_err());
+        assert!(reorder(&mut list, &[t("Testsorc", 1203), t("Testsorc", 1203), t("Testchanter", 2503)]).is_err());
+        assert!(reorder(&mut list, &[t("Testsorc", 1203), t("Testchanter", 2503), t("Nobody", 2503)]).is_err());
+        assert!(reorder(&mut list, &[t("Testsorc", 1203), t("Testchanter", 2503), t("Testsorc", 2503), t("Nobody", 2503)]).is_err());
+        assert_eq!(list, kept);
+        let mut none: Vec<Target> = Vec::new();
+        assert!(reorder(&mut none, &[]).is_ok());
     }
 
     #[test]

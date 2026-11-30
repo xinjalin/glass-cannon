@@ -28,7 +28,8 @@
 // are asked for when the tab is first opened on a character, one board at a time.
 //
 // The star by a character's name keeps them as a favourite (on this computer): the
-// favourites sit under the search, each a click to look up again.
+// favourites sit under the search, each a click to look up again, a line of them or
+// all of them (where each has an × to take it off), dragged into your own order.
 //
 // Everything from the index is set with textContent, never innerHTML; images are only
 // the addresses the app let through (NC's image hosts).
@@ -132,22 +133,158 @@ function drawSearch() {
   else if (!character && !busy) say("look a character up by name, or click the eye on a row of the meter's party view");
 }
 
-// The favourites: a chip each, the newest first.
+// The favourites: a chip each, the newest first until you drag them into an order of
+// your own. One line of them shows, with a button for the rest; with all of them
+// showing, each has an × to take it off.
+let favsOpen = stored("inspect-favs-open") === "1";
+// A chip is being dragged: the row isn't redrawn under it.
+let sorting = false;
+
 function drawFavourites() {
+  if (sorting) return;
   const box = $("favs");
   const favs = setup.enabled ? [...(setup.favourites || [])].reverse() : [];
   box.hidden = !favs.length;
+  box.classList.toggle("open", favsOpen);
   box.replaceChildren();
   if (!favs.length) return;
-  box.append(el("span", "note", "favourites"));
-  for (const f of favs) {
-    const where = setup.servers.find((s) => s.id === f.server);
-    const b = el("button", "in-chip fav", f.name);
-    b.type = "button";
-    b.title = `Look ${f.name} up` + (where ? ` (${where.name} · ${where.region})` : "");
-    b.addEventListener("click", () => look(f.name, f.server));
-    box.append(b);
+  const list = el("div", "in-fav-list");
+  for (const f of favs) list.append(favChip(f));
+  const more = el("button", "in-fav-more");
+  more.type = "button";
+  more.setAttribute("aria-expanded", String(favsOpen));
+  more.addEventListener("click", () => {
+    favsOpen = !favsOpen;
+    store("inspect-favs-open", favsOpen ? "1" : "0");
+    drawFavourites();
+  });
+  box.append(el("span", "note", "favourites"), list, more);
+  dragToOrder(list);
+  fitFavourites();
+}
+
+function favChip(f) {
+  const where = setup.servers.find((s) => s.id === f.server);
+  const chip = el("span", "in-fav-chip");
+  chip.dataset.name = f.name;
+  chip.dataset.server = String(f.server);
+  const b = el("button", "in-chip", f.name);
+  b.type = "button";
+  b.title = `Look ${f.name} up` + (where ? ` (${where.name} · ${where.region})` : "") + " · drag to move";
+  b.addEventListener("click", () => look(f.name, f.server));
+  chip.append(b);
+  if (favsOpen) {
+    const x = el("button", "in-chip-x", "×");
+    x.type = "button";
+    x.title = `Take ${f.name} off your favourites`;
+    x.setAttribute("aria-label", x.title);
+    x.addEventListener("click", () => unfavourite(f));
+    chip.append(x);
   }
+  return chip;
+}
+
+// What the button after the favourites says: how many the one line leaves out, or that
+// they can be edited, or that you're done. Run again when the window's width changes.
+function fitFavourites() {
+  const box = $("favs");
+  const list = box.querySelector(".in-fav-list");
+  const more = box.querySelector(".in-fav-more");
+  if (!list || !more || !list.firstChild) return;
+  if (favsOpen) {
+    list.style.maxHeight = "";
+    more.textContent = "[done]";
+    more.title = "Back to one line of them";
+    return;
+  }
+  const first = list.firstChild;
+  // One line is one chip high, whatever the font.
+  if (first.offsetHeight) list.style.maxHeight = `${first.offsetHeight}px`;
+  const below = [...list.children].filter((c) => c.offsetTop > first.offsetTop + 2).length;
+  more.textContent = below ? `[+${below} more]` : "[edit]";
+  more.title = (below ? `All ${list.children.length} of your favourites` : "Your favourites") + ": take one off with its ×";
+}
+new ResizeObserver(() => fitFavourites()).observe($("favs"));
+
+// The star in the header follows a favourite taken off from the row.
+function restar() {
+  const shown = document.querySelector("#who .in-fav");
+  if (shown && character) shown.replaceWith(star(character));
+}
+
+async function unfavourite(f) {
+  try {
+    setup.favourites = await invoke("set_inspect_favourite", { name: f.name, server: f.server, on: false });
+  } catch {
+    return;
+  }
+  drawFavourites();
+  restar();
+}
+
+// Drag a favourite to move it among the others: it takes the place of the one the
+// pointer is over (before it from its left half, after it from its right), and the
+// order is kept when it's let go. Done with the pointer's own events: the app's
+// windows take the browser's drag and drop for dropped files.
+function dragToOrder(list) {
+  let drag = null;
+  let dragged = false;
+  list.addEventListener("pointerdown", (e) => {
+    const chip = e.button === 0 && !e.target.closest(".in-chip-x") ? e.target.closest(".in-fav-chip") : null;
+    drag = chip && list.children.length > 1 ? { chip, x: e.clientX, y: e.clientY, id: e.pointerId, moving: false } : null;
+  });
+  list.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moving) {
+      // A click with a shaky hand isn't a drag.
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return;
+      drag.moving = sorting = true;
+      // So the drag goes on when the pointer leaves the row.
+      try {
+        list.setPointerCapture(e.pointerId);
+      } catch {}
+      list.classList.add("sorting");
+      drag.chip.classList.add("dragging");
+    }
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const over = under && under.closest(".in-fav-chip");
+    if (!over || over === drag.chip || over.parentNode !== list) return;
+    const r = over.getBoundingClientRect();
+    list.insertBefore(drag.chip, e.clientX > r.left + r.width / 2 ? over.nextSibling : over);
+  });
+  const end = async (e, keep) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = drag.moving;
+    drag = null;
+    if (!moved) return;
+    // The click that follows letting go isn't a look.
+    dragged = true;
+    setTimeout(() => (dragged = false), 0);
+    if (keep) {
+      // Kept the newest last, shown the newest first.
+      const order = [...list.children].map((c) => ({ name: c.dataset.name, server: Number(c.dataset.server) })).reverse();
+      try {
+        setup.favourites = await invoke("order_inspect_favourites", { order });
+      } catch {
+        // They changed meanwhile (the star, another click): as they are now.
+        const fresh = await invoke("inspect_setup").catch(() => null);
+        if (fresh) setup.favourites = fresh.favourites;
+      }
+    }
+    sorting = false;
+    drawFavourites();
+  };
+  list.addEventListener("pointerup", (e) => end(e, true));
+  list.addEventListener("pointercancel", (e) => end(e, false));
+  list.addEventListener(
+    "click",
+    (e) => {
+      if (!dragged) return;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true,
+  );
 }
 
 const isFavourite = (c) => (setup.favourites || []).some((f) => f.server === c.server && f.name.toLowerCase() === c.name.toLowerCase());
@@ -493,6 +630,25 @@ function wrap(kids) {
 
 // ---------------------------------------------------------------- the character
 
+// Their legion: with legion lists on, a click opens it in the legions window (which asks
+// kisk.app for their server's legions and the legion's members).
+function legionOf(c) {
+  if (!setup || !setup.legions) {
+    const legion = el("span", "in-legion", c.legion);
+    legion.title = "Their legion";
+    return legion;
+  }
+  const b = el("button", "in-legion", c.legion);
+  b.type = "button";
+  b.title = "Their legion · click to open it in the legions window (asks kisk.app for it)";
+  b.addEventListener("click", () =>
+    invoke("open_legions", { server: c.server, legion: c.legion }).catch((e) => {
+      b.title = String(e);
+    }),
+  );
+  return b;
+}
+
 function draw() {
   const c = character;
   say("");
@@ -509,11 +665,7 @@ function draw() {
   text.append(named);
   const sub = el("span", "in-sub", [c.class, c.level ? `level ${c.level}` : "", c.race].filter(Boolean).join(" · "));
   // Their legion, when they're in one, then where they play.
-  if (c.legion) {
-    const legion = el("span", "in-legion", c.legion);
-    legion.title = "Their legion";
-    sub.append(" · ", legion);
-  }
+  if (c.legion) sub.append(" · ", legionOf(c));
   const where = [c.server_name, c.region].filter(Boolean).join(" · ");
   if (where) sub.append(" · ", where);
   text.append(sub);
@@ -969,6 +1121,13 @@ tauri.event.listen("inspect-select", (e) => {
   if (e.payload) look(e.payload.name, e.payload.server);
 });
 tauri.event.listen("inspect-changed", () => load(false));
+// Legion lists went on or off: the legion shown is a click, or just a name.
+tauri.event.listen("legions-changed", (e) => {
+  if (!setup) return;
+  setup.legions = !!e.payload;
+  const shown = document.querySelector("#who .in-legion");
+  if (shown && character && character.legion) shown.replaceWith(legionOf(character));
+});
 tauri.event.listen("inspect-grades", (e) => modeChanged(e.payload));
 tauri.event.listen("inspect-grading", (e) => systemChanged(e.payload));
 // Your group may have changed since the window was last up.

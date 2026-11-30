@@ -696,9 +696,11 @@ most carried skills with every enchant on the first of them. The Arcana aren't c
 the character's **gear** grade.
 
 The **star** by a character's name keeps them as a favourite: your favourites sit under
-the search, each a click to look up again, the newest first; click the star again to
-take one off. They're kept on this computer, up to 60, and aren't part of an exported
-setup.
+the search, each a click to look up again, the newest first. One line of them shows;
+**[+N more]** (or **[edit]**, when they all fit) shows them all, each with an **×** to
+take it off, and **[done]** goes back to the one line. The star takes one off too. Drag
+a favourite to move it among the others, and they stay in the order you leave them.
+They're kept on this computer, up to 60, and aren't part of an exported setup.
 
 A character comes in a couple of seconds and the pieces' lines fill in after, top to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
@@ -719,6 +721,10 @@ and type in the filter to find one by name. Click a legion and it opens to its m
 each with their class and combat power and the **eye**, which opens the inspect window
 on them. **[all servers]** goes back to the census, every server by region with how
 many characters were seen there and its strongest legion; **[your server]** comes back.
+
+A character's legion in the inspect window (in the line under their name) is a click
+too: it opens this window on their server with that legion open to its members. A legion
+kisk.app hasn't seen lately isn't in its list, and the window says so.
 
 The lists are kisk.app's, and count only the characters its users' addons saw in the
 last 30 days, so a legion's members here can be fewer than it has, and a quiet legion

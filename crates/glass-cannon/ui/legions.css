@@ -44,6 +44,9 @@
 .lg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lg-num { justify-self: end; text-align: right; color: var(--muted); white-space: nowrap; }
 .lg-legion.open > .lg-row { background: var(--raised); }
+/* The legion asked for from the inspect window, and the line that says it isn't listed. */
+.lg-legion.wanted > .lg-row { box-shadow: inset 0.2em 0 0 var(--accent); }
+.lg-missing { padding: 0.3em 0.4em 0.5em; }
 .lg-legion.open > .lg-row .lg-name { color: var(--accent); font-weight: 700; }
 
 /* The census: a region's line, then its servers (name and side, strongest legion,
