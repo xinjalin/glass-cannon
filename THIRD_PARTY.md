@@ -116,6 +116,20 @@ from it only names, member counts, classes and combat power. Nothing of it is st
 shipped. The window says the data is kisk.app's and links to its page; the lists can be
 turned off in the settings, and the window will be removed on request.
 
+## aion2index.com's rankings (asked while running, never bundled)
+
+The inspect window's character search lists a server's characters by combat power, of
+one class or of all, as [aion2index.com](https://aion2index.com/rankings)'s rankings
+have them (a fan site that reads the official character pages). The lists are
+aion2index's: the app reads its public rankings page (which its `robots.txt` leaves open;
+never its API or its search, which it keeps to itself) as a browser would, under its own
+name (`glass-cannon/<version>`), one page of 50 at a time and only when you ask for that
+list, keeps a page for 15 minutes, and takes from it only names, classes, levels, item
+levels, combat power and when each was read. Nothing of it is stored or shipped, and it
+isn't copied in bulk (its terms ask that). The search says the data is aion2index.com's
+and links to its page; it can be turned off in the settings, and will be removed on
+request.
+
 ## Npcap (installed separately)
 
 Packet capture uses [Npcap](https://npcap.com), loaded at runtime from its install folder.

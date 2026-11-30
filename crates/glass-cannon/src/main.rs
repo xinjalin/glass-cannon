@@ -49,6 +49,8 @@ mod hud;
 mod inspect;
 mod launcher;
 mod legions;
+mod pages;
+mod ranks;
 mod menus;
 mod layout;
 mod ping;
@@ -238,6 +240,8 @@ pub struct AppState {
     legions_placed: AtomicBool,
     /// kisk.app's legion lists, as last read (the legions window).
     legions: legions::Legions,
+    /// aion2index's rankings pages, as read (the inspect window's character search).
+    ranks: ranks::Ranks,
     /// Characters looked up in the official index (the inspect window).
     inspect: inspect::Inspect,
     black_market_placed: AtomicBool,
@@ -1192,6 +1196,7 @@ fn main() {
         inspect_placed: AtomicBool::new(false),
         legions_placed: AtomicBool::new(false),
         legions: legions::Legions::default(),
+        ranks: ranks::Ranks::default(),
         inspect: inspect::Inspect::default(),
         black_market_placed: AtomicBool::new(false),
         black_market: Mutex::new(blackmarket::BlackMarket::load(&config_dir_for_pvp)),
@@ -1344,6 +1349,9 @@ fn main() {
             legions::legions_members,
             legions::open_kisk,
             legions::set_legion_lookups,
+            ranks::find_ranked,
+            ranks::open_aion2index,
+            ranks::set_search_lookups,
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,

@@ -1,7 +1,7 @@
 //! Inspecting a character: their gear, stats, titles, Daevanion, Arcana, skills, pet and
 //! wings, as the official Aion 2 character index (aion2.plaync.com) shows them to anyone.
 //!
-//! This is one of the two parts of the app that go online (legions.rs is the other), and only when you ask: a lookup (the
+//! This is one of the three parts of the app that go online (legions.rs and ranks.rs are the others), and only when you ask: a lookup (the
 //! eye on a party row, or a search in the inspect window) asks the index about that one
 //! character. Nothing is asked in the background, nothing is sent but the name and server
 //! looked up, and nothing is kept but in memory, for a few minutes, so a second look
@@ -988,6 +988,10 @@ pub struct Setup {
     /// Legion lists are on (the legions window's own switch): a character's legion is
     /// a click that opens it there.
     legions: bool,
+    /// The character search is on (its own switch): [find] lists a server's characters.
+    search: bool,
+    /// The classes a search can be of.
+    classes: [&'static str; 8],
     servers: Vec<ServerRow>,
     grades: GradeSetup,
 }
@@ -1057,9 +1061,9 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
     // lock taken inside the `Setup { .. }` below is held until the whole of it is built,
     // and taking the settings there twice froze the app as it started (v0.48.0: this runs
     // on the main thread, when the inspect window's page loads).
-    let (enabled, legions, favourites) = {
+    let (enabled, legions, search, favourites) = {
         let s = lock(&app.settings);
-        (s.inspect_lookups, s.legion_lookups, s.inspect_favourites.clone())
+        (s.inspect_lookups, s.legion_lookups, s.search_lookups, s.inspect_favourites.clone())
     };
     let target = lock(&app.inspect.target).clone();
     Setup {
@@ -1070,6 +1074,8 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         party,
         favourites,
         legions,
+        search,
+        classes: crate::ranks::CLASSES,
         servers: servers().iter().filter_map(|(id, name)| Some(ServerRow { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
     }
 }

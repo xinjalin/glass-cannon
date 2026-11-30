@@ -15,22 +15,16 @@
 //! with its link). When kisk changes its pages and nothing can be read, the window says
 //! so rather than showing an empty list.
 
-use std::collections::HashMap;
-use std::io::Read;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::inspect::{region, servers};
+use crate::pages::{Miss, Pages};
 use crate::{lock, AppState, LEGIONS};
 
 const SITE: &str = "https://kisk.app";
-/// How long a page read is kept (kisk counts a server again about once a day).
-const KEEP: Duration = Duration::from_secs(900);
-/// The largest page is a server's legions, about 140 KB for 400 of them.
-const PAGE_LIMIT: u64 = 2 << 20;
 /// The legions window's smallest size.
 const MIN_LEGIONS: (f64, f64) = (380.0, 320.0);
 
@@ -65,7 +59,7 @@ pub struct MemberRow {
 // ---------------------------------------------------------------- reading kisk's pages
 
 /// The text between `start` and the next `end` after it.
-fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
+pub(crate) fn between<'a>(s: &'a str, start: &str, end: &str) -> Option<&'a str> {
     let from = s.find(start)? + start.len();
     let len = s[from..].find(end)?;
     Some(&s[from..from + len])
@@ -90,7 +84,7 @@ fn count_before(s: &str, marker: &str) -> u64 {
 }
 
 /// A name as it's meant: the pages write `&amp;` and the like.
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('&') {
@@ -110,7 +104,7 @@ fn unescape(s: &str) -> String {
 }
 
 /// A name off a page, if it could be one: not empty, not long, no markup.
-fn name_of(raw: &str) -> Option<String> {
+pub(crate) fn name_of(raw: &str) -> Option<String> {
     if raw.contains(['<', '>']) {
         return None;
     }
@@ -171,7 +165,7 @@ fn servers_from(page: &str) -> Vec<ServerRow> {
 }
 
 /// A path's part as an address has it: everything but letters, digits and `-_.~` as %XX.
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
@@ -184,7 +178,7 @@ fn encode(s: &str) -> String {
 }
 
 /// A server's place in kisk's addresses: its region's code and its name in lowercase.
-fn place(server: u16) -> Option<String> {
+pub(crate) fn place(server: u16) -> Option<String> {
     let (code, _) = region(server)?;
     let (_, name) = servers().iter().find(|(id, _)| *id == server)?;
     Some(format!("{code}/{}", encode(&name.to_lowercase())))
@@ -201,50 +195,24 @@ fn address(server: Option<u16>, legion: Option<&str>) -> Option<String> {
 
 // ---------------------------------------------------------------- asking kisk
 
-/// The pages read: the connection, and each page's text for a while.
+/// kisk's pages, as read (see `pages.rs`).
 pub struct Legions {
-    agent: ureq::Agent,
-    kept: Mutex<HashMap<String, (Instant, Arc<str>)>>,
-    /// One request at a time.
-    gate: Mutex<()>,
+    pub(crate) pages: Pages,
 }
 
 impl Default for Legions {
     fn default() -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(6))
-            .timeout(Duration::from_secs(15))
-            .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
-            .build();
-        Self { agent, kept: Mutex::new(HashMap::new()), gate: Mutex::new(()) }
+        Self { pages: Pages::new("kisk.app") }
     }
 }
 
 impl Legions {
     /// A page of kisk's: as last read, if that was a while ago at most, else asked for.
     fn page(&self, url: &str, fresh: bool) -> Result<Arc<str>, String> {
-        if !fresh {
-            if let Some((at, text)) = lock(&self.kept).get(url) {
-                if at.elapsed() < KEEP {
-                    return Ok(Arc::clone(text));
-                }
-            }
-        }
-        let _one = lock(&self.gate);
-        let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
-            Ok(a) => a,
-            Err(ureq::Error::Status(404, _)) => return Err("kisk.app has no such list (nobody's addon has seen it lately)".into()),
-            Err(ureq::Error::Status(429, _)) => return Err("kisk.app is asking us to slow down: try again in a minute".into()),
-            Err(ureq::Error::Status(code, _)) => return Err(format!("kisk.app answered with an error ({code})")),
-            Err(_) => return Err("couldn't reach kisk.app".into()),
-        };
-        let mut body = String::new();
-        answer.into_reader().take(PAGE_LIMIT).read_to_string(&mut body).map_err(|_| "kisk.app's answer was cut short".to_string())?;
-        let text: Arc<str> = body.into();
-        let mut kept = lock(&self.kept);
-        kept.retain(|_, (at, _)| at.elapsed() < KEEP);
-        kept.insert(url.to_string(), (Instant::now(), Arc::clone(&text)));
-        Ok(text)
+        self.pages.page(url, fresh).map_err(|miss| match miss {
+            Miss::Missing => "kisk.app has no such list (nobody's addon has seen it lately)".to_string(),
+            Miss::Other(why) => why,
+        })
     }
 
     pub fn servers(&self, fresh: bool) -> Result<Vec<ServerRow>, String> {
@@ -405,7 +373,7 @@ pub fn set_legion_lookups(handle: AppHandle, app: State<'_, Arc<AppState>>, on: 
         s.save(&app.config_dir);
     }
     if !on {
-        lock(&app.legions.kept).clear();
+        app.legions.pages.clear();
     }
     let _ = handle.emit("legions-changed", on);
 }

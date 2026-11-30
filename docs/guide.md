@@ -727,12 +727,29 @@ to compare with as you look up others. The first is **A** (blue, left) and the s
 **[swap]** looks the second character up with the first to compare, **↻** asks the index
 for the second again, and **[×]** stops comparing.
 
+**[find]** (beside [look up]) lists the characters of the server picked, strongest first:
+click a class for that class alone, or **[all classes]**. Each has their level, gear
+score, combat power and how long ago they were read. Click a name to look them up, or
+**[vs]** to compare them with the character shown. **[the next 50]** reads on down the
+ranking, and **[gear score]** puts the ones shown in that order.
+
+The list is [aion2index.com](https://aion2index.com/rankings)'s ranking, a fan site that
+reads the official character pages: it holds the characters it has read (the strongest
+re-read every hour, others less often), so someone it hasn't read lately can be missing or
+behind, and it ranks by combat power only, so **[gear score]** is the order of the ones
+shown and not of the whole server. Glass Cannon reads its rankings page, one page of 50
+when you open the search, pick a class or ask for more, never by itself, kept for 15
+minutes (**↻** asks again); nothing of yours is sent. **[open on aion2index.com]** opens
+its page in your browser. Turn it off in the settings (general → **character search
+(online, aion2index.com)**) and [find] goes and nothing is asked. If aion2index changes
+its pages, the search says it can't read them until Glass Cannon is updated.
+
 A character comes in a couple of seconds and the pieces' lines fill in after, top to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
 minutes behind the game, and knows nothing of a character who has never been listed.
 
-This is one of the two things Glass Cannon goes online for (legion lists are the
-other). A lookup asks the official index
+This is one of the three things Glass Cannon goes online for (legion lists and the
+character search are the others). A lookup asks the official index
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in the settings
 (general → **character lookups (online)**): the eyes go, and nothing is asked at all.
