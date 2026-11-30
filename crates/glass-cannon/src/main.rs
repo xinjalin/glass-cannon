@@ -32,6 +32,7 @@ use meter_core::session;
 
 mod actionbar;
 mod analysis;
+mod batch;
 mod attempts;
 mod blackmarket;
 mod bosscasts;
@@ -1254,6 +1255,8 @@ fn main() {
             widgets::set_timer_region,
             widgets::target,
             widgets::stagger,
+            batch::hud_batchable,
+            batch::hud_batch,
             widgets::field_bosses,
             widgets::contents,
             widgets::rename_ticket,
