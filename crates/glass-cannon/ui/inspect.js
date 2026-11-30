@@ -129,6 +129,10 @@ function drawSearch() {
   }
   drawFavourites();
   compareRefresh();
+  // The search: there when it's on (find.js), and drawn again if it's open.
+  $("find").hidden = !setup.search;
+  if (!setup.search) finderClose();
+  drawFinder();
   for (const id of ["name", "server", "go"]) $(id).disabled = !setup.enabled;
   if (!setup.enabled) say("character lookups are off · settings → general → character lookups");
   else if (!character && !busy) say("look a character up by name, or click the eye on a row of the meter's party view");
@@ -335,6 +339,8 @@ async function load(first) {
 async function look(name, server, fresh = false) {
   name = String(name || "").trim();
   if (!name || !server) return;
+  // (find.js: the search's list gives way to who was picked from it.)
+  finderClose();
   const mine = ++asked;
   busy = true;
   lastLook = { name, server };
@@ -1287,6 +1293,10 @@ tauri.event.listen("inspect-select", (e) => {
   if (e.payload) look(e.payload.name, e.payload.server);
 });
 tauri.event.listen("inspect-changed", () => load(false));
+// The character search went on or off (settings).
+tauri.event.listen("search-changed", () => load(false));
+$("find").addEventListener("click", finderToggle);
+$("server").addEventListener("change", () => drawFinder());
 // Legion lists went on or off: the legion shown is a click, or just a name.
 tauri.event.listen("legions-changed", (e) => {
   if (!setup) return;

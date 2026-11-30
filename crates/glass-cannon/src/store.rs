@@ -237,6 +237,10 @@ pub struct Settings {
     /// second thing the app goes online for, and only when that window shows a list.
     #[serde(default = "default_true")]
     pub legion_lookups: bool,
+    /// The inspect window's character search can read aion2index.com's rankings pages:
+    /// the third thing the app goes online for, and only on a click of [find] there.
+    #[serde(default = "default_true")]
+    pub search_lookups: bool,
     /// Your character's server, as a party roster last said it (the legions window opens
     /// on it, and the inspect window's search starts there).
     #[serde(default)]

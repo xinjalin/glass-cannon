@@ -89,6 +89,7 @@ pub struct SettingsStatus {
     inspect_grades: String,
     inspect_grading: String,
     legion_lookups: bool,
+    search_lookups: bool,
     party_sort: String,
     /// The menu check's last results (how X-like and arrow-like the corner was) and their bars.
     menu_checks: Vec<(u8, u8)>,
@@ -209,6 +210,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         inspect_grades: s.inspect_grades.clone(),
         inspect_grading: s.inspect_grading.clone(),
         legion_lookups: s.legion_lookups,
+        search_lookups: s.search_lookups,
         party_sort: s.party_sort.clone(),
         menu_checks: lock(&app.menu_checks).iter().copied().collect(),
         menu_share: (crate::menus::X_SCORE as u8, crate::menus::ARROW_SCORE as u8),

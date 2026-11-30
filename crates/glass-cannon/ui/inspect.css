@@ -381,3 +381,26 @@ button.in-legion:hover { text-decoration-style: solid; background: none; }
 .cmp-skill.same { opacity: 0.6; }
 .cmp-skill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 700px) { .cmp-cols, .cmp-rows.two, .cmp-skills { grid-template-columns: minmax(0, 1fr); } .cmp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The character search (find.js): while it's open it takes the character's place. */
+.finding #view, .finding #empty { display: none !important; }
+.in-search #find[aria-pressed="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
+.fd { display: flex; flex-direction: column; gap: 0.35em; }
+.fd-classes { flex-wrap: wrap; }
+.fd-line { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; }
+.fd-tools { display: flex; flex: none; align-items: center; gap: 0.5em; }
+.fd-say { margin: 0.2em 0; }
+.fd-table { display: flex; flex-direction: column; }
+.fd-row { display: grid; grid-template-columns: 2.8em minmax(0, 1.6fr) minmax(0, 1fr) 2.2em 5.5em 7em 7.5em 2.6em; gap: 0.5em; align-items: baseline; padding: 0.12em 0.3em; border-radius: 0.2em; font-variant-numeric: tabular-nums; }
+.fd-row:not(.fd-head):hover { background: var(--line-faint); }
+.fd-head { position: sticky; top: 0; z-index: 1; color: var(--faint); font-size: 0.8em; background: var(--panel, #14161c); border-bottom: 1px solid var(--line-faint); }
+.fd-rank { color: var(--faint); }
+.fd-name { min-width: 0; padding: 0; overflow: hidden; color: var(--accent); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+button.fd-name:hover { background: none; text-decoration: underline; }
+.fd-num { text-align: right; white-space: nowrap; }
+.fd-power { color: var(--text); font-weight: 700; }
+.fd-when { overflow: hidden; font-size: 0.85em; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.fd-vs { padding: 0; color: var(--cmp-b); font-size: 0.85em; }
+.fd-foot { display: flex; align-items: center; gap: 0.6em; margin-top: 0.3em; }
+.fd-credit { margin: 0.2em 0 0; font-size: 0.85em; }
+@media (max-width: 640px) { .fd-row { grid-template-columns: 2.4em minmax(0, 1.4fr) 2.2em 4.6em 6em 2.6em; } .fd-row > :nth-child(3), .fd-row > .fd-when { display: none; } }

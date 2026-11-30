@@ -27,12 +27,15 @@
       <input id="name" class="side-search" type="search" placeholder="character name" title="A character's exact name" autocomplete="off" spellcheck="false" maxlength="32">
       <select id="server" class="in-server" title="Their server" aria-label="Server"></select>
       <button id="go" type="submit" class="in-go">[look up]</button>
+      <button id="find" type="button" class="in-go" aria-pressed="false" title="List the server's characters by combat power, of one class or of all, to look up or compare (from aion2index.com's rankings)">[find]</button>
       <button id="again" type="button" class="in-go" title="Ask the index again (a look is kept for five minutes)" hidden>↻</button>
     </form>
     <div id="party" class="in-party" hidden></div>
     <!-- The characters you've starred, to look up again with a click: one line of
          them, or all of them (where each can be taken off). Dragged into order. -->
     <div id="favs" class="in-favs" hidden></div>
+    <!-- The character search: a server's characters by combat power (find.js). -->
+    <div id="finder" class="scroll fd" hidden></div>
     <div class="scroll" id="view" hidden>
       <section id="who" class="in-who"></section>
       <!-- Gear grades: whose gear a piece is held against, and the switch between them. -->
@@ -73,6 +76,7 @@
   <script src="window.js"></script>
   <script src="panel.js"></script>
   <script src="compare.js"></script>
+  <script src="find.js"></script>
   <script src="inspect.js"></script>
 </body>
 </html>
