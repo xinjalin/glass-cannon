@@ -61,8 +61,23 @@ button.in-legion:hover { text-decoration-style: solid; background: none; }
 .in-name-row { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; }
 .in-fav { flex: none; padding: 0 0.15em; color: var(--faint); font-size: 1.15em; line-height: 1; }
 .in-fav:hover { color: var(--accent); background: none; }
-.in-fav.on, .in-chip.fav::before { color: #ffd76a; }
-.in-chip.fav::before { content: "★ "; font-size: 0.85em; }
+.in-fav.on { color: #ffd76a; }
+/* The favourites: a line of them (the rest cut off) with a button for all of them,
+   where each has an × and the list scrolls past a few lines. A chip is the pill; the
+   name and the × are its two buttons. */
+.in-favs { display: flex; flex: none; align-items: flex-start; gap: 0.4em; margin-bottom: 0.4em; }
+.in-favs > .note, .in-fav-more { flex: none; line-height: 1.55; }
+.in-fav-more { color: var(--accent); font-size: 0.9em; white-space: nowrap; }
+.in-fav-list { display: flex; flex: 1; flex-wrap: wrap; align-content: flex-start; gap: 0.25em 0.3em; min-width: 0; max-height: 1.6em; overflow: hidden; user-select: none; }
+.in-favs.open .in-fav-list { max-height: 8.6em; overflow-y: auto; }
+.in-fav-chip { display: inline-flex; flex: none; align-items: baseline; max-width: 100%; border: 1px solid var(--line-faint); border-radius: 0.9em; font-size: 0.9em; }
+.in-fav-chip:hover { border-color: var(--line); }
+.in-fav-chip .in-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; font-size: 1em; }
+.in-fav-chip .in-chip:not(:last-child) { padding-right: 0.15em; border-radius: 0.9em 0 0 0.9em; }
+.in-chip-x { flex: none; padding: 0 0.4em 0 0.2em; color: var(--faint); border-radius: 0 0.9em 0.9em 0; }
+.in-chip-x:hover { color: var(--text); background: var(--line-faint); }
+.in-fav-list.sorting, .in-fav-list.sorting button { cursor: grabbing; }
+.in-fav-chip.dragging { border-color: var(--accent); background: var(--line-faint); }
 .in-nums { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.1em; font-variant-numeric: tabular-nums; }
 .in-num { font-size: 1.1em; font-weight: 700; color: var(--accent-2, var(--accent)); }
 .in-num .stat-tag { margin-right: 0.45em; color: var(--faint); font-size: 0.75em; font-weight: 400; }
