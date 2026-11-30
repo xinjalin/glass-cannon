@@ -55,6 +55,12 @@
 .in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-sub { color: var(--muted); font-size: 0.9em; }
 .in-legion { color: var(--accent); }
+/* The star by a character's name (a favourite), and the favourites' chips. */
+.in-name-row { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; }
+.in-fav { flex: none; padding: 0 0.15em; color: var(--faint); font-size: 1.15em; line-height: 1; }
+.in-fav:hover { color: var(--accent); background: none; }
+.in-fav.on, .in-chip.fav::before { color: #ffd76a; }
+.in-chip.fav::before { content: "★ "; font-size: 0.85em; }
 .in-nums { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.1em; font-variant-numeric: tabular-nums; }
 .in-num { font-size: 1.1em; font-weight: 700; color: var(--accent-2, var(--accent)); }
 .in-num .stat-tag { margin-right: 0.45em; color: var(--faint); font-size: 0.75em; font-weight: 400; }

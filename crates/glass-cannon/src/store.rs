@@ -230,6 +230,9 @@ pub struct Settings {
     /// kisk.app grades, or as aion2index.com scores).
     #[serde(default = "default_inspect_grading")]
     pub inspect_grading: String,
+    /// The characters starred in the inspect window, to look up again with a click.
+    #[serde(default)]
+    pub inspect_favourites: Vec<crate::inspect::Target>,
     /// Legion lists can be read from kisk.app's census pages (the legions window): the
     /// second thing the app goes online for, and only when that window shows a list.
     #[serde(default = "default_true")]
@@ -291,7 +294,8 @@ pub struct Settings {
     /// skills or effects, its look.
     #[serde(default)]
     pub bars: BTreeMap<String, BTreeMap<u8, crate::actionbar::BarSetup>>,
-    /// The skill behind each effect picked for a bar, as the game last said it: an
+    /// The skill behind each effect picked for a bar (by the effect's family, see
+    /// `actionbar::family`), as the game last said it: an
     /// effect's name and icon are its skill's, and the game only says which skill
     /// while the effect is on you. Without it a picked buff that isn't on you had no
     /// icon, and after a restart no name either.

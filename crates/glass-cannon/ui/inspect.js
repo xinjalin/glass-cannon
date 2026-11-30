@@ -27,6 +27,9 @@
 // board's open nodes give, and what all the boards give together. The boards' nodes
 // are asked for when the tab is first opened on a character, one board at a time.
 //
+// The star by a character's name keeps them as a favourite (on this computer): the
+// favourites sit under the search, each a click to look up again.
+//
 // Everything from the index is set with textContent, never innerHTML; images are only
 // the addresses the app let through (NC's image hosts).
 
@@ -123,9 +126,50 @@ function drawSearch() {
       party.append(b);
     }
   }
+  drawFavourites();
   for (const id of ["name", "server", "go"]) $(id).disabled = !setup.enabled;
   if (!setup.enabled) say("character lookups are off · settings → general → character lookups");
   else if (!character && !busy) say("look a character up by name, or click the eye on a row of the meter's party view");
+}
+
+// The favourites: a chip each, the newest first.
+function drawFavourites() {
+  const box = $("favs");
+  const favs = setup.enabled ? [...(setup.favourites || [])].reverse() : [];
+  box.hidden = !favs.length;
+  box.replaceChildren();
+  if (!favs.length) return;
+  box.append(el("span", "note", "favourites"));
+  for (const f of favs) {
+    const where = setup.servers.find((s) => s.id === f.server);
+    const b = el("button", "in-chip fav", f.name);
+    b.type = "button";
+    b.title = `Look ${f.name} up` + (where ? ` (${where.name} · ${where.region})` : "");
+    b.addEventListener("click", () => look(f.name, f.server));
+    box.append(b);
+  }
+}
+
+const isFavourite = (c) => (setup.favourites || []).some((f) => f.server === c.server && f.name.toLowerCase() === c.name.toLowerCase());
+
+// The star by the name: on for a favourite; a click keeps them or lets them go.
+function star(c) {
+  const on = isFavourite(c);
+  const b = el("button", "in-fav" + (on ? " on" : ""), on ? "★" : "☆");
+  b.type = "button";
+  b.setAttribute("aria-pressed", String(on));
+  b.title = on ? `${c.name} is a favourite · click to take them off` : `Keep ${c.name} as a favourite, to look up again with a click`;
+  b.addEventListener("click", async () => {
+    try {
+      setup.favourites = await invoke("set_inspect_favourite", { name: c.name, server: c.server, on: !on });
+    } catch (e) {
+      b.title = String(e);
+      return;
+    }
+    b.replaceWith(star(c));
+    drawFavourites();
+  });
+  return b;
 }
 
 function say(text) {
@@ -460,7 +504,9 @@ function draw() {
   who.replaceChildren();
   const text = el("div", "in-who-text");
   if (c.title) text.append(el("span", "in-title" + grade(c.title_grade), `[${c.title}]`));
-  text.append(el("span", "in-name", c.name));
+  const named = el("span", "in-name-row");
+  named.append(el("span", "in-name", c.name), star(c));
+  text.append(named);
   const sub = el("span", "in-sub", [c.class, c.level ? `level ${c.level}` : "", c.race].filter(Boolean).join(" · "));
   // Their legion, when they're in one, then where they play.
   if (c.legion) {

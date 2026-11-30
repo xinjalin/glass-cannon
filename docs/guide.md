@@ -248,7 +248,9 @@ finishes. The widgets:
   be left off); click one to add it, and on the bar as laid out, drag one to move it or
   click it to take it off; **[+ gap]** puts a gap in (as between your hotbar's groups) and
   **[+ row]** starts a new row. Buffs and debuffs: **every one on you**, or only those you
-  pick from the named ones on you in the last hour. An effect with no set length (an
+  pick from the named ones on you in the last hour (hover one for the skill it's from and
+  who put it on you). A pick is the buff, whatever form of its skill gave it: it stays
+  picked through a change of build, another player's version of it, and a restart. An effect with no set length (an
   aura), or one of an hour or more, shows as its icon alone, for as long as it's on you.
   Each bar's **style**: icons or timer bars; icon size and spacing; a row or a column;
   square or round; the countdown, with tenths under 3 s, coloured (amber in the last 10 s,
@@ -692,6 +694,11 @@ which skills top players' Arcana carry. Each skill counts how widely the class's
 players carry it on their gear (the share after it), times its level; 100 is their four
 most carried skills with every enchant on the first of them. The Arcana aren't counted in
 the character's **gear** grade.
+
+The **star** by a character's name keeps them as a favourite: your favourites sit under
+the search, each a click to look up again, the newest first; click the star again to
+take one off. They're kept on this computer, up to 60, and aren't part of an exported
+setup.
 
 A character comes in a couple of seconds and the pieces' lines fill in after, top to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few

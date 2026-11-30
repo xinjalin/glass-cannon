@@ -1334,6 +1334,7 @@ fn main() {
             inspect::set_inspect_lookups,
             inspect::set_inspect_grades,
             inspect::set_inspect_grading,
+            inspect::set_inspect_favourite,
             inspect::inspect_against,
             legions::open_legions,
             legions::legions_setup,
