@@ -144,9 +144,12 @@ finishes. The widgets:
   time to kill, cast, attacking, enrage, your best, stagger).
 - **stagger bar**: the boss's stagger gauge as a bar of its own, to put where you look in
   a fight, so you needn't watch the boss's bars to know whether to hold a skill for the
-  stagger. It empties as the boss is hit and turns red in its last fifth; broken, it
-  fills and says **staggered!**; a stagger check's gauge that can't be broken yet is
-  grey. It shows your target's gauge, else that of the boss you're fighting, so it stays
+  stagger. It empties as the boss is hit and turns red in its last fifth. Broken, it
+  says **staggered** and counts the stagger down, the bar running out with it (about
+  5 seconds: the game doesn't say, but every stagger we've recorded lasted that).
+  **Locked** (the boss's gauge takes nothing for a while: the game says when, not for
+  how long) it's striped and says so, with what's left; the target frame and the meter
+  say locked too. A stagger check's gauge that can't be broken yet is grey. It shows your target's gauge, else that of the boss you're fighting, so it stays
   while you target a party member or an add, and nothing between fights. (The target
   frame has the gauge too.)
 - **player bars**: your HP and MP as two thin bars, and a cast bar while you hold a

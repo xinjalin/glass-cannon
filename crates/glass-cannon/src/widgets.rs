@@ -265,15 +265,34 @@ pub struct StaggerBar {
     /// It can be broken now, when the game says (false while a stagger check's gauge
     /// idles; most bosses' can always be).
     breakable: Option<bool>,
+    /// Locked: nothing takes from it for now. For how long so far (ms): the game
+    /// doesn't say when it ends.
+    locked: bool,
+    locked_ms: Option<u32>,
+    /// Staggered: how long is left of it (ms), and how long a stagger lasts.
+    stagger_left_ms: Option<u32>,
+    stagger_ms: u32,
 }
 
 /// The stagger gauge to watch: your target's, else the boss's you're fighting.
 #[tauri::command]
 pub fn stagger(app: State<'_, Arc<AppState>>) -> Option<StaggerBar> {
-    let view = app.engine.meter().stagger_view()?;
+    let view = app.engine.meter().stagger_view(app.engine.now())?;
     let name = view.mob_type.and_then(|m| lock(&app.data).npc_label(m)).unwrap_or(view.name);
     let s = view.stagger;
-    Some(StaggerBar { name, left: s.left.min(s.size), size: s.size, staggered: s.state == meter_core::state::STAGGERED, breakable: s.breakable })
+    let lasts = meter_core::state::STAGGER_US;
+    let ms = |us: u64| u32::try_from(us / 1000).unwrap_or(u32::MAX);
+    Some(StaggerBar {
+        name,
+        left: s.left.min(s.size),
+        size: s.size,
+        staggered: s.state == meter_core::state::STAGGERED,
+        breakable: s.breakable,
+        locked: s.locked,
+        locked_ms: view.locked_us.map(ms),
+        stagger_left_ms: view.staggered_us.map(|gone| ms(lasts.saturating_sub(gone))),
+        stagger_ms: ms(lasts),
+    })
 }
 
 #[derive(Serialize)]

@@ -3,9 +3,11 @@
 // the boss you're fighting (it stays while you target a party member or an add), and
 // nothing between fights.
 //
-// The bar empties as the boss is hit. In its last fifth it turns red; broken, it fills
-// in the accent and says "staggered!". A stagger check's gauge that can't be broken yet
-// (the game says when) is grey.
+// The bar empties as the boss is hit. In its last fifth it turns red. Broken, it turns to
+// the accent and counts the stagger down: full when it breaks, empty when the boss is up
+// again (5 s: the game doesn't say, but every stagger recorded lasted that). Locked
+// (nothing takes from it for now: the game says when, not for how long) it's striped and
+// says so. A stagger check's gauge that can't be broken yet is grey.
 
 const POLL_MS = 100;
 // How much of the gauge is "nearly broken".
@@ -28,23 +30,34 @@ async function refresh() {
     return;
   }
   // While the overlay's arranged, a sample to place and size when there's no boss.
-  if (!s && editing) s = { name: "stagger bar", left: 62, size: 100, staggered: false, breakable: true };
+  if (!s && editing) s = { name: "stagger bar", left: 62, size: 100, staggered: false, breakable: true, locked: false };
   if (unchanged("stagger", s)) return;
   $("line").hidden = $("bar").hidden = !s;
   const panel = $("panel");
   if (!s) {
-    panel.classList.remove("idle", "close", "broken");
+    panel.classList.remove("idle", "close", "broken", "locked");
     return;
   }
   const share = s.size ? Math.max(0, Math.min(1, s.left / s.size)) : 0;
   const idle = !s.staggered && s.breakable === false;
+  const locked = !s.staggered && !idle && !!s.locked;
   panel.classList.toggle("broken", s.staggered);
   panel.classList.toggle("idle", idle);
-  panel.classList.toggle("close", !s.staggered && !idle && share <= CLOSE);
-  $("fill").style.width = `${s.staggered ? 100 : share * 100}%`;
+  panel.classList.toggle("locked", locked);
+  panel.classList.toggle("close", !s.staggered && !idle && !locked && share <= CLOSE);
   $("name").textContent = s.name;
-  $("text").textContent = s.staggered ? "staggered!" : `${Math.round(share * 100)}%`;
-  $("text").title = `Stagger gauge: ${fmt(s.left)} / ${fmt(s.size)}`;
+  if (s.staggered) {
+    // What's left of the stagger, running out.
+    const left = s.stagger_left_ms ?? 0;
+    $("fill").style.width = `${s.stagger_ms ? Math.max(0, Math.min(1, left / s.stagger_ms)) * 100 : 100}%`;
+    $("text").textContent = left > 0 ? `staggered ${(left / 1000).toFixed(1)}` : "staggered!";
+    $("text").title = "Staggered: about how long is left of it (a stagger lasts about 5 seconds)";
+    return;
+  }
+  $("fill").style.width = `${share * 100}%`;
+  const pct = `${Math.round(share * 100)}%`;
+  $("text").textContent = locked ? `locked · ${pct}` : pct;
+  $("text").title = `Stagger gauge: ${fmt(s.left)} / ${fmt(s.size)}` + (locked ? " · locked: nothing takes from it for now" : "");
 }
 
 onTick(POLL_MS, () => {

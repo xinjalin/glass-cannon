@@ -573,6 +573,10 @@ pub struct StaggerView {
     pub name: String,
     pub mob_type: Option<u32>,
     pub stagger: Stagger,
+    /// Staggered: for how long so far (µs). A stagger lasts [`state::STAGGER_US`].
+    pub staggered_us: Option<u64>,
+    /// Locked: for how long so far (µs). The game doesn't say when it ends.
+    pub locked_us: Option<u64>,
 }
 
 /// A player you're targeting, as far as the game has said.
@@ -1094,6 +1098,9 @@ pub struct Meter {
     /// What each mob is attacking, and since when (capture µs).
     aggro: HashMap<u64, (u64, u64)>,
     stagger: HashMap<u64, Stagger>,
+    /// When each gauge broke, and when it was locked (capture µs), while it is.
+    staggered_at: HashMap<u64, u64>,
+    stagger_locked_at: HashMap<u64, u64>,
     /// Field bosses read from a world map since the last [`Meter::take_field_bosses`].
     field_bosses: Vec<FieldBoss>,
     /// When the game last asked for the world map's contents (it does every ~1.2 s while
@@ -1181,6 +1188,8 @@ impl Meter {
             selected: None,
             aggro: HashMap::new(),
             stagger: HashMap::new(),
+            staggered_at: HashMap::new(),
+            stagger_locked_at: HashMap::new(),
             field_bosses: Vec::new(),
             world_map_us: None,
             contents: Contents::default(),
@@ -1754,6 +1763,17 @@ impl Meter {
                         // A break doesn't say the gauge's size: keep the one it had.
                         let size = if s.size == 0 { self.stagger.get(&mob).map_or(0, |p| p.size) } else { s.size };
                         self.stagger.insert(mob, Stagger { size, ..s });
+                        // Since when it's been staggered, or locked: from the first message that says so.
+                        if s.state == state::STAGGERED {
+                            self.staggered_at.entry(mob).or_insert(ts_us);
+                        } else {
+                            self.staggered_at.remove(&mob);
+                        }
+                        if s.locked && s.state != state::STAGGERED {
+                            self.stagger_locked_at.entry(mob).or_insert(ts_us);
+                        } else {
+                            self.stagger_locked_at.remove(&mob);
+                        }
                     }
                 }
                 OPCODE_WORLD_MAP => {
@@ -1900,6 +1920,8 @@ impl Meter {
                 self.berserk.clear();
                 self.aggro.clear();
                 self.stagger.clear();
+                self.staggered_at.clear();
+                self.stagger_locked_at.clear();
                 self.classes.clear();
                 self.selected = None;
                 self.cooldowns.clear();
@@ -2774,7 +2796,7 @@ impl Meter {
     /// The stagger gauge to watch: your target's when it has one, else the gauge of the
     /// live fight's most damaged target that has one. So it stays on the boss while you
     /// target a party member to heal, or an add with no gauge.
-    pub fn stagger_view(&self) -> Option<StaggerView> {
+    pub fn stagger_view(&self, now_us: u64) -> Option<StaggerView> {
         let alive = |t: &u64| !self.died.contains_key(t);
         let gauge = |t: &u64| self.stagger.get(t).copied().filter(|s| s.size > 0);
         let picked = self.selected.filter(|t| alive(t) && gauge(t).is_some());
@@ -2783,7 +2805,15 @@ impl Meter {
             e.targets.iter().filter(|(t, _)| alive(t) && gauge(t).is_some()).max_by_key(|(id, t)| (t.total, std::cmp::Reverse(**id))).map(|(id, _)| *id)
         };
         let entity = picked.or_else(fighting)?;
-        Some(StaggerView { entity, name: self.registry.label(entity), mob_type: self.registry.mob_type(entity), stagger: gauge(&entity)? })
+        let since = |at: &HashMap<u64, u64>| at.get(&entity).map(|t| now_us.saturating_sub(*t));
+        Some(StaggerView {
+            entity,
+            name: self.registry.label(entity),
+            mob_type: self.registry.mob_type(entity),
+            stagger: gauge(&entity)?,
+            staggered_us: since(&self.staggered_at),
+            locked_us: since(&self.stagger_locked_at),
+        })
     }
 
     /// Your target if you've picked one that's alive, else the live fight's main target.
@@ -3879,23 +3909,38 @@ mod tests {
         let gauge = [0xff, 0x85, 0x01, 3, 1, 0x2d, 2, 0, 0, 0x31, 0, 0, 0, 2];
         // The boss has a gauge, but you neither target it nor fight it: nothing to watch.
         m.feed(S, state::OPCODE_STAGGER, &gauge);
-        assert_eq!(m.stagger_view(), None);
+        assert_eq!(m.stagger_view(S), None);
         // In a fight with it, targeting nothing: the fight's.
         m.feed(2 * S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
-        let s = m.stagger_view().unwrap();
+        let s = m.stagger_view(2 * S).unwrap();
         assert_eq!((s.entity, s.mob_type, s.stagger.left, s.stagger.size, s.stagger.breakable), (BOSS, Some(2_400_002), 49, 557, Some(true)));
+        assert_eq!((s.staggered_us, s.locked_us), (None, None));
         // Targeting something with no gauge (a party member to heal, an add): still the boss's.
         m.feed(3 * S, state::OPCODE_YOUR_TARGET, &[0, 0, 0, 0xe4, 0xfb, 0x05]);
-        assert_eq!(m.stagger_view().map(|s| s.entity), Some(BOSS));
-        // Broken: it keeps its size, with nothing left.
+        assert_eq!(m.stagger_view(3 * S).map(|s| s.entity), Some(BOSS));
+        // Locked (the gauge's last byte 3 for 2): since when, until the bit goes.
+        let locked = [0xff, 0x85, 0x01, 3, 1, 0x2d, 2, 0, 0, 0x31, 0, 0, 0, 3];
+        m.feed(3 * S, state::OPCODE_STAGGER, &locked);
+        m.feed(3 * S + 400_000, state::OPCODE_STAGGER, &locked);
+        let s = m.stagger_view(3 * S + 900_000).unwrap();
+        assert_eq!((s.stagger.locked, s.locked_us, s.staggered_us), (true, Some(900_000), None));
+        m.feed(3 * S + 950_000, state::OPCODE_STAGGER, &gauge);
+        assert_eq!(m.stagger_view(3 * S + 960_000).map(|s| (s.stagger.locked, s.locked_us)), Some((false, None)));
+        // Broken: it keeps its size, with nothing left, and says for how long it has been.
         m.feed(4 * S, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
-        let s = m.stagger_view().unwrap().stagger;
+        let v = m.stagger_view(4 * S + 1_500_000).unwrap();
+        let s = v.stagger;
         assert_eq!((s.state, s.left, s.size), (state::STAGGERED, 0, 557));
+        assert_eq!((v.staggered_us, v.locked_us), (Some(1_500_000), None));
+        // Up again: the gauge back, no longer staggered.
+        m.feed(9 * S + 100_000, state::OPCODE_STAGGER, &gauge);
+        assert_eq!(m.stagger_view(9 * S + 200_000).and_then(|s| s.staggered_us), None);
+        m.feed(9 * S + 300_000, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
         // Your target's own gauge comes first, fight or no fight.
         let mut m = meter_with_boss();
         m.feed(S, state::OPCODE_STAGGER, &gauge);
         m.feed(S, state::OPCODE_YOUR_TARGET, &[0, 0, 0, 0xff, 0x85, 0x01]);
-        assert_eq!(m.stagger_view().map(|s| s.entity), Some(BOSS));
+        assert_eq!(m.stagger_view(S).map(|s| s.entity), Some(BOSS));
     }
 
     /// A death (0x8d04): entity, skill, killer, server, no name or legion, then the rest.

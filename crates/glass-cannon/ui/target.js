@@ -132,7 +132,7 @@ async function refresh() {
     const broken = s.state === 3;
     $("tf-stagger-fill").style.width = `${broken ? 100 : Math.max(0, Math.min(100, (s.left / s.size) * 100))}%`;
     $("tf-stagger-fill").className = broken ? "broken" : "";
-    $("tf-stagger-text").textContent = broken ? "staggered!" : `stagger ${fmt(s.left)} / ${fmt(s.size)}`;
+    $("tf-stagger-text").textContent = broken ? "staggered!" : `stagger ${fmt(s.left)} / ${fmt(s.size)}` + (s.locked ? " · locked" : "");
   }
 }
 

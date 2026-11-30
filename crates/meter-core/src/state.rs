@@ -24,8 +24,15 @@ pub const OPCODE_YOUR_TARGET: u16 = 0x3834;
 /// flag 1: u32 gauge size, flag 2: u32 gauge left, then (with no other flags) a u8: 2 while
 /// it can be broken, 0 while it's idle. Most bosses' gauges are always 2; a stagger check's
 /// boss (Bakarma, Atiel) idles at 0 and turns 2 for the check (2026-10-24, 2026-11-01).
+/// The same u8's lowest bit (3 for 2) is the gauge locked: nothing takes from it until the
+/// bit goes again, 6 to 17 s later by the boss and what it's doing (Zikel's Apparition
+/// 5.85 s and 10.1 s, 2026-11-30; Vakron 10.7 s and 16.9 s). The game doesn't say for how long.
 pub const OPCODE_STAGGER: u16 = 0xe005;
 pub const STAGGERED: u8 = 3;
+/// How long a boss stays staggered. The game doesn't say: from the break to the gauge
+/// coming back full was 5.06 to 5.20 s on every one of the ten staggers recorded (four
+/// bosses, gauges of 240 to 1,200, October 2026).
+pub const STAGGER_US: u64 = 5_100_000;
 
 pub const REMOVED_DIED: u8 = 3;
 /// What the client adds to the PC's uptime for its clock (2^24 seconds).
@@ -77,6 +84,8 @@ pub struct Stagger {
     pub size: u32,
     /// It can be broken now (false: idle), when the message says.
     pub breakable: Option<bool>,
+    /// Locked: nothing takes from it for now.
+    pub locked: bool,
 }
 
 pub fn parse_stagger(p: &[u8]) -> Option<(u64, Stagger)> {
@@ -95,8 +104,9 @@ pub fn parse_stagger(p: &[u8]) -> Option<(u64, Stagger)> {
     };
     let size = u32_if(1)?;
     let left = u32_if(2)?;
-    let breakable = if flags & !3 == 0 { p.get(i).map(|b| b & 2 != 0) } else { None };
-    Some((mob, Stagger { state, left, size, breakable }))
+    let last = if flags & !3 == 0 { p.get(i).copied() } else { None };
+    let breakable = last.map(|b| b & 2 != 0);
+    Some((mob, Stagger { state, left, size, breakable, locked: last.is_some_and(|b| b & 1 != 0) }))
 }
 
 /// The NPC and why it left.
@@ -168,7 +178,12 @@ mod tests {
         assert_eq!(parse_your_target(&hex("00 00 00 e4 fb 05")), Some(Some(97_764)));
         assert_eq!(parse_your_target(&hex("00 00 00 00")), Some(None));
         let (mob, s) = parse_stagger(&hex("e4 fb 05 03 01 b0 04 00 00 a6 04 00 00 02")).unwrap();
-        assert_eq!((mob, s), (97_764, Stagger { state: 1, left: 1190, size: 1200, breakable: Some(true) }));
+        assert_eq!((mob, s), (97_764, Stagger { state: 1, left: 1190, size: 1200, breakable: Some(true), locked: false }));
+        // Locked (Zikel's Apparition, 2026-11-30): the same gauge with the last byte 3 for 2,
+        // still one that can be broken.
+        let (_, locked) = parse_stagger(&hex("a2 c9 01 03 01 2c 01 00 00 c1 00 00 00 03")).unwrap();
+        assert_eq!(locked, Stagger { state: 1, left: 193, size: 300, breakable: Some(true), locked: true });
+        assert!(!parse_stagger(&hex("a2 c9 01 03 01 2c 01 00 00 c1 00 00 00 02")).unwrap().1.locked);
         // Bakarma's gauge idle after a break, then broken (Draupnir, 2026-11-01).
         assert_eq!(parse_stagger(&hex("aa b9 02 03 01 2d 02 00 00 2d 02 00 00 00")).unwrap().1.breakable, Some(false));
         let (_, broken) = parse_stagger(&hex("aa b9 02 00 03 02")).unwrap();
