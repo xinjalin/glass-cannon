@@ -107,7 +107,16 @@ impl Cooldowns {
                     None => (c.cooldown_ms, None),
                 };
                 if ms == 0 {
-                    self.by_base.remove(&base(c.skill));
+                    // A cast that starts no cooldown leaves a running one alone. A skill's
+                    // later parts come as casts of their own, variants of the same skill
+                    // with no cooldown, after the cast that started it: Hellfire's hits a
+                    // fifth of a second on, Delayed Explosion's blast four seconds on.
+                    // Taken as "ready", Hellfire showed ready until its next cooldown
+                    // message (3 s), and Delayed Explosion for the rest of its 19 s.
+                    // (A reset comes as a cooldown message; charges say so themselves.)
+                    if charges.is_some() {
+                        self.by_base.remove(&base(c.skill));
+                    }
                     return;
                 }
                 self.by_base.insert(
@@ -293,6 +302,33 @@ mod tests {
         c.feed(3 * S, OPCODE_COOLDOWN, &hex("01 50 15 17 01 00"), Some(11792));
         assert_eq!(c.active(3 * S).len(), 1);
         assert!(c.active(20 * S).is_empty());
+    }
+
+    /// From a Sorcerer's capture (2026-11-30, entity 560): the cast that starts the
+    /// cooldown, then the skill's later part as a cast of its own with none.
+    #[test]
+    fn a_skills_later_parts_dont_end_its_cooldown() {
+        let me = Some(560);
+        let mut c = Cooldowns::default();
+        // Hellfire: 42.4 s; its hits follow 0.2 s and 0.36 s on, as casts with no cooldown.
+        c.feed(S, OPCODE_CAST, &hex("b0 04 00 9b cc e5 00 01 02 f6 dc 01 89 c8 29 43 a5 ad 95 c7 bc b3 00 c8 00 ed 0d 47 e6 62 01 a0 cb 02"), me);
+        assert_eq!(c.active(S).iter().map(|v| (v.skill, v.remaining_ms)).collect::<Vec<_>>(), [(15_060_123, 42_400)]);
+        c.feed(S + 200_000, OPCODE_CAST, &hex("b0 04 00 3d cc e5 00 02 02 f6 dc 01 89 c8 29 43 a5 ad 95 c7 bc b3 00 c8 00 ed 0d 47 e6 62 01 00"), me);
+        c.feed(S + 360_000, OPCODE_CAST, &hex("b0 04 00 3d cc e5 00 06 02 f6 dc 01 89 c8 29 43 a5 ad 95 c7 bc b3 00 c8 00 ed 0d 47 e6 62 01 00"), me);
+        assert_eq!(c.active(S + 400_000).iter().map(|v| (v.skill, v.remaining_ms)).collect::<Vec<_>>(), [(15_060_123, 42_000)]);
+        // Delayed Explosion: 18.85 s; its blast comes 4.4 s on.
+        c.feed(10 * S, OPCODE_CAST, &hex("b0 04 00 d4 c3 e9 00 43 02 f6 dc 01 89 c8 29 43 a5 ad 95 c7 bc b3 00 c8 00 ed 0d 47 ce 6a 01 a2 93 01"), me);
+        c.feed(10 * S + 4_440_000, OPCODE_CAST, &hex("b0 04 00 c7 c3 e9 00 63 00 f6 dc 01 89 c8 29 43 ce 6a 01 00"), me);
+        let now = c.active(15 * S);
+        assert_eq!(now.iter().map(|v| (v.skill, v.remaining_ms)).collect::<Vec<_>>(), [(15_320_020, 13_850), (15_060_123, 28_400)]);
+        // A cooldown message still ends one (a reset), and it runs out by itself.
+        c.feed(16 * S, OPCODE_COOLDOWN, &hex("01 20 cc e5 00 00"), me);
+        assert_eq!(c.active(16 * S).iter().map(|v| v.skill).collect::<Vec<_>>(), [15_320_020]);
+        assert!(c.active(30 * S).is_empty());
+        // A skill with no cooldown at all isn't one that's cooling.
+        let mut c = Cooldowns::default();
+        c.feed(S, OPCODE_CAST, &hex("b0 04 00 3d cc e5 00 02 02 f6 dc 01 89 c8 29 43 a5 ad 95 c7 bc b3 00 c8 00 ed 0d 47 e6 62 01 00"), me);
+        assert!(c.active(S).is_empty());
     }
 
     #[test]

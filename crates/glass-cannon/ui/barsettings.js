@@ -67,7 +67,8 @@ function pick(choice, extra) {
   const b = el("button", `bs-pick${extra ? ` ${extra}` : ""}`);
   b.type = "button";
   b.append(iconFor(choice.icon_key, choice.name || "?", draw));
-  b.title = choice.name || `#${choice.id}`;
+  // An effect says where it comes from, to tell apart ones that look alike.
+  b.title = (choice.name || `#${choice.id}`) + (choice.source ? ` · ${choice.source}` : "");
   return b;
 }
 
@@ -209,7 +210,7 @@ function drawSkills() {
       ...(left.length
         ? left.map((c) => {
             const b = pick(c);
-            b.title = `${c.name || `#${c.id}`} · click to add`;
+            b.title = `${b.title} · click to add`;
             b.addEventListener("click", () => change({ effects: [...s.effects, c.id] }));
             return b;
           })

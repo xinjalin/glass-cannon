@@ -788,8 +788,8 @@ pub struct Inspect {
     target: Mutex<Option<Target>>,
 }
 
-/// A character to look up.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// A character to look up (one of your party, a favourite).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Target {
     name: String,
     server: u16,
@@ -923,6 +923,8 @@ pub struct Setup {
     your_server: Option<u16>,
     /// Your party or group, to look up with a click.
     party: Vec<Target>,
+    /// Your favourites (the star by a character's name), to look up with a click.
+    favourites: Vec<Target>,
     servers: Vec<ServerRow>,
     grades: GradeSetup,
 }
@@ -994,6 +996,7 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         target: lock(&app.inspect.target).clone(),
         your_server,
         party,
+        favourites: lock(&app.settings).inspect_favourites.clone(),
         servers: servers().iter().filter_map(|(id, name)| Some(ServerRow { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
     }
 }
@@ -1050,6 +1053,36 @@ pub async fn inspect_board(app: State<'_, Arc<AppState>>, key: String, server: u
         return Err("character lookups are off (settings → general)".into());
     }
     tauri::async_runtime::spawn_blocking(move || app.inspect.board(&key, server, board)).await.map_err(|e| e.to_string())?
+}
+
+/// How many favourites the inspect window keeps.
+const FAVOURITES_MOST: usize = 60;
+
+/// Puts a character among the favourites, or takes them off: by name (as the index
+/// writes it) and server, each once whatever the letters' case, the newest last.
+fn favourite(list: &mut Vec<Target>, name: &str, server: u16, on: bool) -> Result<(), String> {
+    let name = asked_name(name)?;
+    if region(server).is_none() {
+        return Err("pick a server".into());
+    }
+    list.retain(|f| !(f.server == server && f.name.to_lowercase() == name.to_lowercase()));
+    if on {
+        if list.len() >= FAVOURITES_MOST {
+            return Err(format!("that's {FAVOURITES_MOST} favourites: take one off first"));
+        }
+        list.push(Target { name: name.to_string(), server });
+    }
+    Ok(())
+}
+
+/// Stars a character, or takes the star off (kept in the settings, on this computer
+/// only: it isn't part of an exported setup). Answers with the favourites now.
+#[tauri::command]
+pub fn set_inspect_favourite(app: State<'_, Arc<AppState>>, name: String, server: u16, on: bool) -> Result<Vec<Target>, String> {
+    let mut s = lock(&app.settings);
+    favourite(&mut s.inspect_favourites, &name, server, on)?;
+    s.save(&app.config_dir);
+    Ok(s.inspect_favourites.clone())
 }
 
 /// Whose gear the grades hold pieces against: top players' PvE gear, PvP gear, or all.
@@ -1259,6 +1292,36 @@ mod tests {
         assert_eq!(effect("+5").value, 0.0);
         assert_eq!(board_url("k=", 2503, "as", 81), "https://aion2.plaync.com/api/character/daevanion/detail?lang=en-US&characterId=k%3D&serverId=2503&boardId=81&region=as");
         assert!(board_from(&json!({ "nodeList": null }), 81).nodes.is_empty());
+    }
+
+    #[test]
+    fn favourites_are_kept_once_each_and_come_off() {
+        let mut list = Vec::new();
+        favourite(&mut list, " Testchanter ", 2503, true).unwrap();
+        favourite(&mut list, "Testsorc", 2503, true).unwrap();
+        // The same character again, in other letters' case: once, and now the newest.
+        favourite(&mut list, "testchanter", 2503, true).unwrap();
+        // The same name on another server is someone else.
+        favourite(&mut list, "Testsorc", 1203, true).unwrap();
+        assert_eq!(list.iter().map(|f| (f.name.as_str(), f.server)).collect::<Vec<_>>(), [("Testsorc", 2503), ("testchanter", 2503), ("Testsorc", 1203)]);
+        favourite(&mut list, "TESTSORC", 2503, false).unwrap();
+        assert_eq!(list.len(), 2);
+        // Taking off someone who isn't there changes nothing; a name that couldn't be one,
+        // or a server we don't know, is refused.
+        favourite(&mut list, "Nobody", 2503, false).unwrap();
+        assert!(favourite(&mut list, "two words", 2503, true).is_err() && favourite(&mut list, "Fine", 9999, true).is_err());
+        assert_eq!(list.len(), 2);
+        // Up to a limit, and one can still come off at it.
+        for i in 0..FAVOURITES_MOST {
+            let _ = favourite(&mut list, &format!("Name{i}"), 2503, true);
+        }
+        assert_eq!(list.len(), FAVOURITES_MOST);
+        assert!(favourite(&mut list, "OneMore", 2503, true).is_err());
+        favourite(&mut list, "Name3", 2503, false).unwrap();
+        assert_eq!(list.len(), FAVOURITES_MOST - 1);
+        // As the settings keep them.
+        let kept: Vec<Target> = serde_json::from_value(json!([{ "name": "Testchanter", "server": 2503 }])).unwrap();
+        assert_eq!(kept, [Target { name: "Testchanter".into(), server: 2503 }]);
     }
 
     #[test]

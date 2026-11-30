@@ -54,7 +54,15 @@ function morph(parent, kids) {
       if (was.data !== kid.data) was.data = kid.data;
     } else {
       for (const a of [...was.attributes]) if (!kid.hasAttribute(a.name)) was.removeAttribute(a.name);
-      for (const a of kid.attributes) if (was.getAttribute(a.name) !== a.value) was.setAttribute(a.name, a.value);
+      for (const a of kid.attributes) {
+        // Its style goes through the element's own style, not the attribute: the app's
+        // content security policy refuses a style attribute set as text, so a bar's width
+        // or a sweep's angle written that way changed on paper and never on screen (a bar
+        // stayed as wide as when it was first drawn, whatever its countdown said).
+        if (a.name === "style") {
+          if (was.style.cssText !== kid.style.cssText) was.style.cssText = kid.style.cssText;
+        } else if (was.getAttribute(a.name) !== a.value) was.setAttribute(a.name, a.value);
+      }
       morph(was, [...kid.childNodes]);
     }
   });

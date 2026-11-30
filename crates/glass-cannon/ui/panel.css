@@ -437,12 +437,16 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 /* A stagger check's gauge idling: it can't be broken yet. */
 .stagger-bar.idle .sg-fill { background: var(--muted); opacity: 0.6; }
 .stagger-bar.idle .sg-text { color: var(--muted); font-weight: 400; }
+/* Locked: nothing takes from it for now. Striped, and it says so. */
+.stagger-bar.locked .sg-fill { background: repeating-linear-gradient(135deg, var(--muted) 0 0.45em, color-mix(in srgb, var(--muted) 45%, transparent) 0.45em 0.9em); }
+.stagger-bar.locked .sg-text { color: var(--muted); }
+.stagger-bar.locked .sg-bar { box-shadow: 0 0 0 1px var(--muted); }
 /* Nearly broken: the last fifth. */
 .stagger-bar.close .sg-fill { background: var(--bad); }
 .stagger-bar.close .sg-text { color: var(--bad); }
 /* Broken: the boss is staggered. A glow that breathes on a layer of its own (an
    opacity animation costs the overlay nothing; see the timer pins). */
-.stagger-bar.broken .sg-fill { background: var(--accent); transition: none; }
+.stagger-bar.broken .sg-fill { background: var(--accent); transition: width 0.1s linear; }
 .stagger-bar.broken .sg-text { color: var(--accent); }
 .stagger-bar.broken .sg-bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgb(255 255 255 / 0.45); will-change: opacity; animation: sg-breathe 0.7s ease-in-out infinite alternate; }
 @keyframes sg-breathe { from { opacity: 0; } to { opacity: 1; } }

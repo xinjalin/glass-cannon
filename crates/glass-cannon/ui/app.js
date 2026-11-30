@@ -848,7 +848,7 @@ function drawBossBar(enc) {
   stagger.hidden = !s || !s.size;
   if (s && s.size) {
     const broken = s.state === 3;
-    stagger.textContent = broken ? "staggered!" : `stagger ${Math.round((s.left / s.size) * 100)}%`;
+    stagger.textContent = broken ? "staggered!" : `stagger ${Math.round((s.left / s.size) * 100)}%` + (s.locked ? " (locked)" : "");
     stagger.classList.toggle("broken", broken);
     stagger.title = `Stagger gauge: ${fmt(s.left)} / ${fmt(s.size)}`;
   }

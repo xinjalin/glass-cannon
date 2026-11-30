@@ -7,6 +7,82 @@ const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const $ = (id) => document.getElementById(id);
 
+// ---- one round trip a tick
+//
+// Every widget asks the app for its own data, most of them ten times a second, and each
+// question used to be a command of its own: about a hundred a second with a full overlay,
+// some 2 ms each to carry there and back whatever the answer, answered one at a time. The
+// widgets tick together, so their questions queued behind each other; and nothing kept a
+// widget from asking again before its last answer came, so on a machine that couldn't
+// keep up the queue only grew, and the bars showed older and older news.
+//
+// The widgets get `invoke` from this page (panel.js). What they ask in the same moment
+// is gathered here and sent as one command (the app's batch.rs answers each as if it
+// had come alone):
+// - the same question from several widgets (three ask for your HP and MP) goes once;
+// - one batch is on its way at a time, and a question waits in the next one at most
+//   once: a slow machine gets its answers less often, never later and later.
+// Only what the app says a batch can carry goes this way (the commands the widgets
+// poll); a click's command goes straight, as before. With an app that has no batches
+// (a preview), everything does.
+const BATCH_WAIT_MS = 3;
+let batchable = new Set();
+// What's been asked since the last batch left, by command and arguments.
+let asked = new Map();
+let batchOut = false;
+let batchTimer = 0;
+
+function ask(cmd, args, options) {
+  if (!batchable.has(cmd)) return invoke(cmd, args, options);
+  const key = `${cmd}|${args == null ? "" : JSON.stringify(args)}`;
+  let call = asked.get(key);
+  if (!call) {
+    call = { cmd, args: args ?? null, waiters: [] };
+    asked.set(key, call);
+  }
+  const answer = new Promise((ok, fail) => call.waiters.push([ok, fail]));
+  // A moment for the other widgets ticking now to ask theirs.
+  if (!batchOut && !batchTimer) batchTimer = setTimeout(sendBatch, BATCH_WAIT_MS);
+  return answer;
+}
+
+async function sendBatch() {
+  batchTimer = 0;
+  if (batchOut || !asked.size) return;
+  const calls = [...asked.values()];
+  asked = new Map();
+  batchOut = true;
+  let answers = null;
+  let failed = "no answer";
+  try {
+    answers = await invoke("hud_batch", { calls: calls.map((c) => ({ cmd: c.cmd, args: c.args })) });
+  } catch (e) {
+    // No batches after all: each question by itself from here on.
+    failed = e;
+    batchable = new Set();
+  }
+  batchOut = false;
+  calls.forEach((c, i) => {
+    const a = answers && answers[i];
+    c.waiters.forEach(([ok, fail], n) => {
+      if (!a) fail(failed);
+      else if ("err" in a) fail(a.err);
+      // Each asker its own copy, should one change what it's given.
+      else ok(n ? structuredClone(a.ok) : a.ok);
+    });
+  });
+  // What was asked while it was away goes now.
+  if (asked.size && !batchTimer) batchTimer = setTimeout(sendBatch, 0);
+}
+
+// (The app's own object is sealed; the place it sits in isn't.)
+tauri.core = Object.assign({}, tauri.core, { invoke: ask });
+invoke("hud_batchable")
+  .then((list) => {
+    batchable = new Set(list);
+  })
+  .catch(() => {});
+
 // Where each widget goes at first: its top left as a fraction of the overlay, and its size
 // in CSS pixels (the meter's height follows its rows).
 const DEFAULTS = {

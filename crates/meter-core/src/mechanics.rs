@@ -501,8 +501,8 @@ mod tests {
             {"id":"stagger","bosses":[2320401],"when":{"kind":"stagger"},"what":"x","say":"stagger it now","max_s":25},
             {"id":"pool","when":{"kind":"hit","skills":[1605144]},"what":"x","say":"move out","max_s":1.5}]}"#,
         );
-        let gauge = |left: u32, breakable: bool| Stagger { state: 1, left, size: 557, breakable: Some(breakable) };
-        let broken = Stagger { state: STAGGERED, left: 0, size: 0, breakable: Some(true) };
+        let gauge = |left: u32, breakable: bool| Stagger { state: 1, left, size: 557, breakable: Some(breakable), locked: false };
+        let broken = Stagger { state: STAGGERED, left: 0, size: 0, breakable: Some(true), locked: false };
         // As Bakarma's in our Draupnir run: no gauge until the check, 54 s after he spawned.
         m.on_spawn(0, BOSS, LAKSHMI);
         m.on_stagger(54 * S, BOSS, Some(LAKSHMI), &gauge(557, true));
