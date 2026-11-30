@@ -357,6 +357,7 @@ async function look(name, server, fresh = false) {
   busy = false;
   character = c;
   pieces = {};
+  flipped.clear();
   boards = {};
   boardsAsked = false;
   board = 0;
@@ -712,7 +713,7 @@ function draw() {
 // A piece's card: its icon in its grade's colour, enchant and name, then its lines once
 // they've come.
 function card(p) {
-  const li = el("article", "in-card" + grade(p.grade));
+  const li = el("article", "in-card in-turns" + grade(p.grade));
   li.dataset.slot = String(p.slot);
   const head = el("div", "in-card-head");
   const title = el("div", "in-card-title");
@@ -731,7 +732,13 @@ function card(p) {
   head.append(image(p.icon, "in-icon"), words);
   const body = el("div", "in-card-body");
   body.append(el("span", "note", "…"));
-  li.append(head, body);
+  // The piece is one face of the card; a graded piece's card turns over to the best
+  // piece of its slot (drawIdeal), stacked in the same place.
+  const front = el("div", "in-face front");
+  front.append(head, body);
+  const faces = el("div", "in-faces");
+  faces.append(front);
+  li.append(faces);
   li.title = [p.grade, p.label].filter(Boolean).join(" ");
   return li;
 }
@@ -789,22 +796,25 @@ function drawPiece(p) {
   const li = $("view").querySelector(`.in-card[data-slot="${p.slot}"]`);
   if (!li) return;
   const d = pieces[p.slot];
-  const body = li.querySelector(".in-card-body");
+  // The piece's own face (the card's other face has a head and a body too).
+  const face = li.querySelector(".in-face.front");
+  const body = face.querySelector(".in-card-body");
   body.replaceChildren();
   if (!d || d.error) {
     body.append(el("span", "note", d ? d.error : "…"));
+    drawIdeal(li, p, null);
     return;
   }
   // What kind of weapon it is (a slot of armour says it already), and the item's level.
   const sub = [p.label, p.group === "weapons" ? d.category : "", d.level ? `level ${d.level}` : ""].filter(Boolean);
   // How far its lines are bound, only when it has lines to bind and they aren't all.
   if ((d.lines.length || d.skills.length) && d.soul_bind && Number(d.soul_bind) < 100) sub.push(`bound ${d.soul_bind}%`);
-  li.querySelector(".in-card-sub").textContent = sub.join(" · ");
+  face.querySelector(".in-card-sub").textContent = sub.join(" · ");
   const tip = [`${p.grade} ${d.category || p.label}`.trim()];
   if (d.max_enchant) tip.push(`enchant ${p.enchant}/${d.max_enchant}` + (d.max_exceed ? ` · exceed ${p.exceed}/${d.max_exceed}` : ""));
   if (d.main.length) tip.push("", ...d.main.map((m) => `${m.name} ${m.value}${m.extra ? ` (+${m.extra})` : ""}`));
   li.title = tip.join("\n");
-  const title = li.querySelector(".in-card-title");
+  const title = face.querySelector(".in-card-title");
   for (const old of title.querySelectorAll(".in-grade")) old.remove();
   if (d.grade && p.group === "arcana")
     title.append(
@@ -848,6 +858,157 @@ function drawPiece(p) {
     body.append(row("set", [e], "faint"));
   }
   if (!body.children.length) body.append(el("span", "note", "nothing on it"));
+  drawIdeal(li, p, d);
+}
+
+// ---------------------------------------------------------------- the best piece of a slot
+//
+// A graded piece's card has a corner (bottom right) that turns it over to the best piece
+// of its slot for the class: the lines a score of 100 is made of, and which of them
+// this piece has. The turn is an edge crossing the card from that corner, one face
+// cut away as the other is uncovered, with a band of colour riding the edge. Nothing
+// moves while a card rests: the animations exist only while one turns.
+//
+// Both faces are laid out all the time, one over the other (the one that's down is
+// only not shown), so a card is as tall as the taller of them whichever is up: turning
+// one changes no size and moves nothing else in the window.
+
+// The slots whose cards are turned over.
+const flipped = new Set();
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+// The turn's length (the stylesheet's --flip), for the end an animation's own event
+// should bring and might not (a card redrawn or hidden mid-turn).
+const FLIP_MS = 460;
+
+function drawIdeal(li, p, d) {
+  const faces = li.querySelector(".in-faces");
+  if (!faces) return;
+  let back = faces.querySelector(".in-face.back");
+  let corner = li.querySelector(".in-flip");
+  const ideal = d && d.grade && d.ideal && d.ideal.lines.length ? d.ideal : null;
+  if (!ideal) {
+    // Not graded (any more): the piece's own face, and no corner to turn it by.
+    flipped.delete(p.slot);
+    if (back) back.remove();
+    if (corner) corner.remove();
+    li.classList.remove("flipped");
+    return;
+  }
+  if (!back) {
+    back = el("div", "in-face back");
+    faces.append(back);
+  }
+  back.replaceChildren(...idealFace(p, ideal));
+  if (!corner) {
+    corner = el("button", "in-flip");
+    corner.type = "button";
+    corner.addEventListener("click", () => flip(li, p));
+    li.append(corner);
+    warm(li);
+  }
+  if (!li.classList.contains("flipping")) settle(li, p);
+}
+
+// Draws a band once, still and as good as unseen, in the first card that gets a corner:
+// the graphics driver's first-time wait for one (see inspect.css) then falls here, in
+// the loading, and not at the start of the first turn.
+let warmed = false;
+function warm(li) {
+  if (warmed || calm.matches) return;
+  warmed = true;
+  const ghost = el("span", "in-sheen in-warm");
+  li.classList.add("in-warming");
+  li.append(ghost);
+  setTimeout(() => {
+    ghost.remove();
+    li.classList.remove("in-warming");
+  }, 400);
+}
+
+// A card as it rests: the face that's up, and what the corner says it does.
+function settle(li, p) {
+  const corner = li.querySelector(".in-flip");
+  if (!corner) return;
+  const on = flipped.has(p.slot);
+  // (The stylesheet shows the face that's up.)
+  li.classList.toggle("flipped", on);
+  corner.setAttribute("aria-pressed", String(on));
+  corner.title = on ? `Back to this ${p.label}` : `The best ${p.label} for a ${character.class}: the lines to aim for, and which of them this one has`;
+  corner.setAttribute("aria-label", corner.title);
+}
+
+function flip(li, p) {
+  if (li.classList.contains("flipping")) return;
+  const on = !flipped.has(p.slot);
+  if (on) flipped.add(p.slot);
+  else flipped.delete(p.slot);
+  if (calm.matches) return settle(li, p);
+  // Both faces show while the edge crosses, each cut to its side of it; back the way
+  // it came when the card turns to the piece again.
+  const sheen = el("span", "in-sheen");
+  li.append(sheen);
+  li.classList.toggle("unflip", !on);
+  li.classList.add("flipping");
+  let over = false;
+  const done = () => {
+    if (over) return;
+    over = true;
+    li.classList.remove("flipping", "unflip");
+    sheen.remove();
+    settle(li, p);
+  };
+  sheen.addEventListener("animationend", done, { once: true });
+  setTimeout(done, FLIP_MS + 240);
+}
+
+// The best piece's face: named, at the top grade, its lines the most carried first.
+function idealFace(p, ideal) {
+  const arcana = p.group === "arcana";
+  const who = `top ${character.class}s`;
+  const title = el("div", "in-card-title");
+  title.append(el("span", "in-card-name", `ideal ${character.class} ${p.label}`));
+  title.append(
+    badge(
+      { letter: letterOf(100), score: 100 },
+      arcana
+        ? `What 100 is for an Arcana (our own estimate): the four skills ${who} carry most on their gear, with every enchant on the first`
+        : held()
+          ? `What 100 is: every line the ${p.label} holds among the ones ${who} carry most there`
+          : `What 100 is: the lines ${who} carry most on their ${p.label}, all at the largest roll`,
+    ),
+  );
+  const words = el("div", "in-card-words");
+  const sub = el("div", "in-card-sub", `best in slot · yours has ${ideal.have} of these ${ideal.lines.length}`);
+  sub.title = arcana ? `The skills ${who} carry most on their gear` : held() ? `The lines ${who} carry most on their ${p.label}` : `The lines ${who} carry most on their ${p.label}, at the largest each rolls there`;
+  words.append(title, sub);
+  const head = el("div", "in-card-head");
+  head.append(el("span", "in-icon in-ideal-icon", "★"), words);
+  const lines = el("div", "in-ideal-lines");
+  for (const l of ideal.lines) lines.append(idealLine(l, p, arcana));
+  const body = el("div", "in-card-body");
+  body.append(lines);
+  return [head, body];
+}
+
+// One of its lines: a tick when the piece has it, the largest it rolls there, the share
+// of the class's top players who carry it and a bar as long.
+function idealLine(l, p, arcana) {
+  const line = el("div", "in-ideal-line" + (l.have ? " have" : ""));
+  const text = el("span", "in-pair");
+  text.append(el("span", "in-ideal-mark", l.have ? "✓" : "○"), el("span", "in-pair-name", l.name));
+  if (l.value) text.append(el("span", "in-pair-value", l.value));
+  text.append(el("span", "in-share", pct(l.share)));
+  const bar = el("span", "in-ideal-bar");
+  const fill = el("span", "in-ideal-fill");
+  fill.style.width = pct(l.share);
+  bar.append(fill);
+  line.append(text, bar);
+  const where = arcana ? " on their gear (on the slot that carries it most)" : l.elsewhere ? ELSEWHERE : ` on their ${p.label}`;
+  const tip = [`${pct(l.share)} of top ${character.class}s carry ${l.name}${where}`];
+  if (l.value && !l.skill) tip.push(`${l.value} is the largest it rolls on a ${p.label}`);
+  tip.push(l.have ? "Yours has it" : "Yours doesn't have it");
+  line.title = tip.join("\n");
+  return line;
 }
 
 function statsSection(c) {

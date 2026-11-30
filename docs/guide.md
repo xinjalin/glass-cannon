@@ -695,6 +695,14 @@ players carry it on their gear (the share after it), times its level; 100 is the
 most carried skills with every enchant on the first of them. The Arcana aren't counted in
 the character's **gear** grade.
 
+A graded piece's card has a coloured **corner** (bottom right): click it and the card turns
+over to the **best piece of that slot** for the class, what a grade of 100 is made of. Its
+lines are the ones the class's top players carry most there, the most carried first, each
+with the largest it rolls on that slot and the share who carry it; a tick marks the ones
+this piece has, and the line under the name counts them. Click the corner again to turn
+it back. (An Arcana's is the class's four most carried skills, every enchant on the
+first.) With animations turned off in Windows, the card just changes.
+
 The **star** by a character's name keeps them as a favourite: your favourites sit under
 the search, each a click to look up again, the newest first. One line of them shows;
 **[+N more]** (or **[edit]**, when they all fit) shows them all, each with an **×** to

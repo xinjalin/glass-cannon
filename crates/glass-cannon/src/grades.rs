@@ -227,6 +227,20 @@ const HOPES: usize = 6;
 /// (gear of the levels worn at the level cap rolls nine tenths of it and more).
 const USUAL_ROLL: f64 = 0.9;
 
+/// A line of the best piece of a slot (see [`LineShares::ideal`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct IdealLine {
+    /// A stat's ID, or a skill's.
+    pub id: String,
+    pub skill: bool,
+    /// The share of the class's top players carrying it on the slot.
+    pub share: f64,
+    /// A stat's largest roll on the slot (none for a skill, or where no roll is known).
+    pub largest: Option<f64>,
+    /// As [`LineGrade::elsewhere`].
+    pub elsewhere: bool,
+}
+
 /// What a piece was held against, for the window to say.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Against {
@@ -339,6 +353,33 @@ impl LineShares {
         most.sort_by(|a, b| b.1.total_cmp(&a.1));
         most.truncate(4);
         most
+    }
+
+    /// The best piece of a slot for a class, as the grades take it (what a score of 100
+    /// is): the lines, stats and skills, its top players carry most there, as many as
+    /// the best piece has, the most carried first. None for a slot that isn't graded or
+    /// has no counts.
+    pub fn ideal(&self, mode: &str, class: &str, slot: u64) -> Option<Vec<IdealLine>> {
+        let key = slot_key(slot)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
+        let largest = self.largest.get(key);
+        let mut all: Vec<IdealLine> = lines
+            .iter()
+            .map(|(id, (s, elsewhere))| IdealLine { id: id.to_string(), skill: false, share: *s, largest: largest.and_then(|l| l.get(*id)).copied(), elsewhere: *elsewhere })
+            .chain(counted.skills.iter().map(|(id, c)| IdealLine { id: id.clone(), skill: true, share: share(*c), largest: None, elsewhere: false }))
+            .collect();
+        // Of two carried alike, stats before skills and then by ID: the same order every time.
+        all.sort_by(|a, b| b.share.total_cmp(&a.share).then_with(|| a.skill.cmp(&b.skill)).then_with(|| a.id.cmp(&b.id)));
+        all.truncate(self.lines.get(key).copied().unwrap_or(all.len()).max(1));
+        Some(all).filter(|a| !a.is_empty())
+    }
+
+    /// Whether a stat rolls in percent ("9.6%") and not whole numbers ("32"). The counts
+    /// don't say; a percentage rolls in tenths, so it's a stat whose largest roll on
+    /// some slot isn't whole (Combat Speed is 13.0 on a weapon and 7.3 on gloves).
+    pub fn percent(&self, id: &str) -> bool {
+        self.largest.values().any(|l| l.get(id).is_some_and(|v| v.fract() != 0.0))
     }
 
     /// There are counts to grade by.
@@ -553,6 +594,23 @@ impl LineShares {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_best_piece_of_a_slot_is_its_most_carried_lines() {
+        let s = shares();
+        // Three lines to the best boots: Move Speed (all), Perfect (90%), then Attack and
+        // a skill at 80% each, the stat first.
+        let best = s.ideal("pve", "chanter", 8).unwrap();
+        assert_eq!(best.iter().map(|l| (l.id.as_str(), l.skill, (l.share * 100.0).round() as u32, l.largest)).collect::<Vec<_>>(), [("MoveSpeed", false, 100, Some(29.4)), ("Perfect", false, 90, Some(6.4)), ("WeaponFixingDamage", false, 80, Some(23.0))]);
+        // What a score of 100 is made of: the piece with those lines at those rolls.
+        let (grade, _) = s.grade("pve", "Chanter", 8, &[("MoveSpeed", "29.4%"), ("Perfect", "6.4%"), ("WeaponFixingDamage", "23")], &[]).unwrap();
+        assert!((grade.score - 100.0).abs() < 1e-9);
+        // PvP's counts are their own; a slot that isn't graded, or a class not counted, has none.
+        assert_eq!(s.ideal("pvp", "Chanter", 8).unwrap().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["MoveSpeed", "Critical"]);
+        assert!(s.ideal("pve", "Chanter", 41).is_none() && s.ideal("pve", "Chanter", 1).is_none() && s.ideal("pve", "Bard", 8).is_none());
+        // A stat that rolls in tenths somewhere is a percentage; one that never does is a number.
+        assert!(s.percent("MoveSpeed") && s.percent("Perfect") && !s.percent("WeaponFixingDamage") && !s.percent("Critical") && !s.percent("Nothing"));
+    }
 
     /// Chanters' boots, as the counts have them, with a best piece of three lines.
     fn shares() -> LineShares {

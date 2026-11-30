@@ -286,6 +286,8 @@ pub struct PieceDetail {
     grade: Option<crate::grades::Grade>,
     /// What would raise that grade (a graded piece's; an Arcana's `wanted` only).
     plan: Option<Plan>,
+    /// The best piece of its slot for the class: what a graded piece's card turns over to.
+    ideal: Option<Ideal>,
     /// How many manastones and Theostones it can hold (what it holds is below).
     stone_slots: u64,
     theostone_slots: u64,
@@ -299,6 +301,37 @@ pub struct PieceDetail {
     stones: Vec<Stone>,
     theostones: Vec<Theostone>,
     set: Option<Set>,
+}
+
+/// The best piece of a slot for the class, as the grades take it (see
+/// `grades::LineShares::ideal`; an Arcana's is its class's four most carried skills, with
+/// every enchant on the first).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Ideal {
+    lines: Vec<IdealRow>,
+    /// How many of them this piece has.
+    have: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct IdealRow {
+    name: String,
+    /// A stat's largest roll on the slot ("9.6%", "32"), a skill's level ("+1"); empty
+    /// where no roll is known.
+    value: String,
+    skill: bool,
+    /// The share of the class's top players carrying it.
+    share: f64,
+    /// As `grades::LineGrade::elsewhere`.
+    elsewhere: bool,
+    /// This piece has the line (whatever it rolled).
+    have: bool,
+}
+
+impl Ideal {
+    fn of(lines: Vec<IdealRow>) -> Self {
+        Self { have: lines.iter().filter(|l| l.have).count(), lines }
+    }
 }
 
 /// What would raise a piece's grade, with names for the window (see `grades::Plan`).
@@ -599,6 +632,7 @@ fn piece_from(v: &Value, slot: u64) -> PieceDetail {
         rerolls: number(v, "subStatCount"),
         grade: None,
         plan: None,
+        ideal: None,
         stone_slots: number(v, "magicStoneSlotCount"),
         theostone_slots: number(v, "godStoneSlotCount"),
         main: list(v, "mainStats")
@@ -637,6 +671,11 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, system: &s
             let have: Vec<u64> = skills.iter().map(|(id, _)| *id).collect();
             let hopes = shares.arcana_hopes(mode, class, &have).into_iter().map(|(id, share)| Hope { name: skill_name(id), skill: true, share, adds: 0.0, elsewhere: false }).collect();
             piece.plan = Some(Plan { rerolls: Vec::new(), reset_all: false, hopes, potential: None, room: 0, room_adds: 0.0 });
+            // The best one: the four they carry most, every enchant's level on the first.
+            let top = 1 + piece.max_enchant;
+            let best = shares.arcana_hopes(mode, class, &[]);
+            let lines = best.iter().enumerate().map(|(i, (id, share))| IdealRow { name: skill_name(*id), value: format!("+{}", if i == 0 { top } else { 1 }), skill: true, share: *share, elsewhere: false, have: have.contains(id) }).collect();
+            piece.ideal = Some(Ideal::of(lines));
         }
         return piece;
     }
@@ -651,6 +690,26 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, system: &s
     // It holds the lines it's made with and the one a Philosopher's Stone adds.
     let holds = usize::try_from(piece.rerolls).unwrap_or(0) + 1;
     let plan = if system == crate::grades::SYSTEMS[1] { shares.plan_held(mode, class, piece.slot, &stats, &skills) } else { shares.plan(mode, class, piece.slot, &stats, &skills, holds) };
+    // The best piece of the slot, and which of its lines this one has.
+    let ideal = shares.ideal(mode, class, piece.slot).map(|best| {
+        Ideal::of(
+            best.iter()
+                .map(|l| IdealRow {
+                    name: if l.skill { l.id.parse().map_or_else(|_| l.id.clone(), skill_name) } else { shares.name(&l.id) },
+                    value: match l.largest {
+                        _ if l.skill => "+1".to_string(),
+                        Some(v) if shares.percent(&l.id) => format!("{v:.1}%"),
+                        Some(v) => format!("{v:.0}"),
+                        None => String::new(),
+                    },
+                    skill: l.skill,
+                    share: l.share,
+                    elsewhere: l.elsewhere,
+                    have: if l.skill { skills.iter().any(|s| s.to_string() == l.id) } else { stats.iter().any(|(id, _)| *id == l.id) },
+                })
+                .collect(),
+        )
+    });
     let mut parts = parts.into_iter();
     for line in &mut piece.lines {
         line.part = parts.next();
@@ -659,6 +718,7 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, system: &s
         skill.part = parts.next();
     }
     piece.grade = Some(grade);
+    piece.ideal = ideal;
     if let Some(plan) = plan {
         let line_name = |i: usize| match piece.lines.get(i) {
             Some(l) => l.name.clone(),
