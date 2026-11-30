@@ -73,6 +73,21 @@ fn base(skill: u32) -> u32 {
     skill - skill % 10_000
 }
 
+/// An effect's family: the effect whatever form of its skill gave it. An effect's ID is
+/// its skill's and one more digit, and the skill's last two digits are its form: Guardian's
+/// Blessing cast as 18420010 gives 184200101, cast as 18420020 it gives 184200201, and
+/// Sprint Mantra's is 181600111, 181600211 or 181600311 by build. Which form you cast
+/// changes with your build, and another player's is theirs; a pick kept by its exact ID
+/// stopped matching the next session, and the same buff turned up as a new one to pick
+/// again. Two effects of one skill that differ further up stay apart (Recuperation's
+/// 181200101 and 181201901). Small IDs (Theostones, items) are as they are.
+fn family(effect: u32) -> u32 {
+    if effect < 100_000_000 {
+        return effect;
+    }
+    effect - (effect / 10 % 100) * 10
+}
+
 /// Whether an effect from `from` is the buff casting `skill` gives you (for a bar that
 /// tracks both): the skill itself in one of its forms (its levels and specialties are
 /// its last digits, under 1000). A summon's own skills share its first digits (Summon:
@@ -303,7 +318,8 @@ impl BarSetup {
         self.skills = dedup(self.skills.into_iter().map(|s| if is_mark(s) { s } else { base(s) }).collect());
         let mut effects: Vec<u32> = Vec::new();
         for e in self.effects {
-            if !is_mark(e) && !effects.contains(&e) && effects.len() < MAX_EFFECTS {
+            // One of a family: the same buff picked again in another form is one pick.
+            if !is_mark(e) && !effects.iter().any(|x| family(*x) == family(e)) && effects.len() < MAX_EFFECTS {
                 effects.push(e);
             }
         }
@@ -465,7 +481,9 @@ fn class(app: &AppState) -> Option<u32> {
 
 fn setup_of(app: &AppState, class: Option<u32>, bar: u8) -> Option<BarSetup> {
     let class = class?;
-    lock(&app.settings).bars.get(&class.to_string())?.get(&bar).cloned()
+    // (Cleaned as it's read: a bar saved before picks went by family may hold the same
+    // buff several times over, once for each session it was picked in.)
+    lock(&app.settings).bars.get(&class.to_string())?.get(&bar).cloned().map(BarSetup::sanitized)
 }
 
 /// An effect on you, as a slot: its longest-lasting instance, and how many there are.
@@ -515,7 +533,7 @@ pub fn action_bar(app: State<'_, Arc<AppState>>, bar: u8) -> BarView {
     // The skills the picked effects came from, as last seen, and any learned just now.
     let effects_bar = matches!(setup.tracks.as_str(), "buffs" | "debuffs") && !setup.all_effects;
     let remembered = if effects_bar { lock(&app.settings).effect_skills.clone() } else { Default::default() };
-    let learned: Vec<(u32, u32)> = setup.effects.iter().filter(|_| effects_bar).filter_map(|id| Some((*id, effects.iter().find(|s| s.effect == *id)?.skill?))).filter(|(id, skill)| remembered.get(id) != Some(skill)).collect();
+    let learned: Vec<(u32, u32)> = setup.effects.iter().filter(|_| effects_bar).filter_map(|id| Some((family(*id), effects.iter().find(|s| family(s.effect) == family(*id))?.skill?))).filter(|(id, skill)| remembered.get(id) != Some(skill)).collect();
     if !learned.is_empty() {
         let mut s = lock(&app.settings);
         s.effect_skills.extend(learned);
@@ -531,7 +549,7 @@ pub fn action_bar(app: State<'_, Arc<AppState>>, bar: u8) -> BarView {
             let ids: Vec<u32> = if setup.all_effects {
                 let mut ids: Vec<u32> = Vec::new();
                 for s in &mine {
-                    if !ids.contains(&s.effect) {
+                    if !ids.iter().any(|id| family(*id) == family(s.effect)) {
                         ids.push(s.effect);
                     }
                 }
@@ -540,8 +558,9 @@ pub fn action_bar(app: State<'_, Arc<AppState>>, bar: u8) -> BarView {
                 setup.effects.clone()
             };
             for id in ids {
-                let on: Vec<&meter_core::buffs::EffectSpan> = mine.iter().copied().filter(|s| s.effect == id).collect();
-                slots.push(effect_slot(&data, kind, id, &on, now, remembered.get(&id).copied()));
+                // The pick in whatever form it's on you (see `family`).
+                let on: Vec<&meter_core::buffs::EffectSpan> = mine.iter().copied().filter(|s| family(s.effect) == family(id)).collect();
+                slots.push(effect_slot(&data, kind, id, &on, now, remembered.get(&family(id)).copied()));
             }
             if setup.all_effects {
                 // The soonest out first; endless ones last.
@@ -668,7 +687,7 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
     let effect_choice = |id: u32, seen: Option<&meter_core::meter::SeenEffect>| {
         let (name, icon_key) = data.effect_meta(id);
         // The skill behind it: as the game says now, else as it last did.
-        let skill = seen.and_then(|s| s.skill).or_else(|| remembered.get(&id).copied()).map(|s| data.skill_meta(s));
+        let skill = seen.and_then(|s| s.skill).or_else(|| remembered.get(&family(id)).copied()).map(|s| data.skill_meta(s));
         let source = source_text(&data, name.as_deref(), skill.as_ref().and_then(|s| s.0.as_deref()), seen);
         let name = name.or_else(|| skill.as_ref().and_then(|s| s.0.clone()));
         let icon_key = icon_key.or_else(|| skill.and_then(|s| s.1));
@@ -679,7 +698,7 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
     let mut buffs = Vec::new();
     let mut debuffs = Vec::new();
     for &id in &setup.effects {
-        if let Some(c) = effect_choice(id, seen.iter().find(|s| s.effect == id)) {
+        if let Some(c) = effect_choice(id, seen.iter().find(|s| family(s.effect) == family(id))) {
             if setup.tracks == "debuffs" {
                 debuffs.push(c);
             } else {
@@ -687,10 +706,14 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
             }
         }
     }
+    // What else has been on you: each buff once, whatever forms it came in, and not the
+    // ones picked already.
+    let mut listed: Vec<u32> = setup.effects.iter().map(|e| family(*e)).collect();
     for s in &seen {
-        if setup.effects.contains(&s.effect) {
+        if listed.contains(&family(s.effect)) {
             continue;
         }
+        listed.push(family(s.effect));
         if let Some(c) = effect_choice(s.effect, Some(s)) {
             if s.from_player {
                 buffs.push(c);
@@ -737,7 +760,7 @@ pub fn set_action_bar_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, ba
     // The skills behind the effects picked, while the game's saying them (see `effect_skills`).
     let behind: Vec<(u32, u32)> = {
         let seen = app.engine.meter().effects_seen_on_you_by(app.engine.now(), EFFECTS_SEEN_US);
-        setup.effects.iter().filter_map(|id| Some((*id, seen.iter().find(|s| s.effect == *id)?.skill?))).collect()
+        setup.effects.iter().filter_map(|id| Some((family(*id), seen.iter().find(|s| family(s.effect) == family(*id))?.skill?))).collect()
     };
     let mut s = lock(&app.settings);
     s.effect_skills.extend(behind);
@@ -862,6 +885,26 @@ mod tests {
         assert_eq!(shown("ready"), [18_010_000]);
         assert_eq!(shown("missing"), [18_010_000, 701]);
         assert!(Slot::mark(ROW).shown("running"), "rows and gaps stay");
+    }
+
+    /// Effect IDs from recordings of one Chanter on different days (October 2026).
+    #[test]
+    fn a_buff_is_the_same_buff_whatever_form_of_its_skill_gave_it() {
+        // Guardian's Blessing, cast as 18420010 one day and 18420020 the next.
+        assert_eq!(family(184_200_101), family(184_200_201));
+        // Sprint Mantra and Undefeated Mantra across three builds.
+        assert!([181_600_211, 181_600_311, 181_600_301].iter().all(|e| family(*e) == family(181_600_111)));
+        assert_eq!(family(181_900_211), family(181_900_311));
+        // Two effects of one skill stay two (Recuperation's), and so do two skills' and a
+        // skill's first and second effect.
+        assert_ne!(family(181_200_101), family(181_201_901));
+        assert_ne!(family(184_200_101), family(182_500_101));
+        assert_ne!(family(161_900_002), family(161_900_001));
+        // Theostones' and items' are as they are.
+        assert_eq!((family(12_011), family(80_001), family(20_100)), (12_011, 80_001, 20_100));
+        // A bar's picks: the same buff picked again in another form is one pick, the first.
+        let s = BarSetup { tracks: "buffs".into(), effects: vec![184_200_101, 181_200_101, 184_200_201, 181_201_901, 184_200_301], ..BarSetup::default() }.sanitized();
+        assert_eq!(s.effects, [184_200_101, 181_200_101, 181_201_901]);
     }
 
     #[test]
