@@ -92,6 +92,72 @@ button.in-legion:hover { text-decoration-style: solid; background: none; }
 .in-cards { display: flex; flex-direction: column; gap: 0.3em; }
 .in-card { padding: 0.35em 0.45em; border: 1px solid var(--line-faint); border-left: 2px solid var(--grade, var(--line)); border-radius: 0.3em; background: color-mix(in srgb, var(--grade, transparent) 5%, transparent); }
 .in-card-head { display: flex; align-items: center; gap: 0.5em; }
+
+/* A graded piece's card turns over to the best piece of its slot. The two faces are
+   stacked in one place; a corner (bottom right) turns the card. The turn is an edge
+   crossing the card from that corner to the top left: the piece's face is cut away as
+   the other is uncovered, and a band of colour rides the edge. The edge is the line
+   through the card's other two corners, moved along; in a polygon's percentages and
+   in a `to top left` gradient that line is the same one whatever the card's shape, so
+   the two cuts and the band stay together. Only clip-path and transform move, for
+   under half a second, on the one card; nothing animates while a card rests. */
+[data-panel="inspect"] { --shimmer: linear-gradient(135deg, #ff6b9d, #ffc46b 32%, #6be3ff 66%, #b78bff); --flip: 460ms; --flip-ease: cubic-bezier(0.45, 0, 0.25, 1); }
+.in-turns { position: relative; }
+.in-faces { display: grid; }
+.in-face { grid-area: 1 / 1; min-width: 0; }
+/* The face that's down keeps its place (so the card keeps its size) and isn't shown. */
+.in-face.back, .in-card.flipped .in-face.front { visibility: hidden; }
+/* (Both show while the card turns; this has to outweigh the rule above, which still
+   holds on the way back.) */
+.in-card.flipped .in-face.back, .in-card.flipping .in-face.front, .in-card.flipping .in-face.back { visibility: visible; }
+.in-flip { position: absolute; right: 0; bottom: 0; z-index: 2; width: 1.7em; height: 1.7em; padding: 0; border-radius: 0 0 0.25em; background: var(--shimmer); clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: 0.75; transition: opacity 0.12s; }
+.in-flip:hover, .in-flip:focus-visible, .in-card.flipped .in-flip { background: var(--shimmer); opacity: 1; }
+.in-card.flipping { overflow: hidden; }
+.in-card.flipping .in-face.back { animation: in-uncover var(--flip) var(--flip-ease) both; }
+.in-card.flipping .in-face.front { animation: in-cut-away var(--flip) var(--flip-ease) both; }
+.in-sheen { position: absolute; top: -100%; left: -100%; z-index: 1; width: 300%; height: 300%; pointer-events: none; background: linear-gradient(to top left, transparent 45.6%, #b78bff 47.4%, #6be3ff 48.8%, #fff 50%, #ffc46b 51.2%, #ff6b9d 52.6%, transparent 54.4%); opacity: 0.85; will-change: transform; animation: in-sheen var(--flip) var(--flip-ease) both; }
+/* Back to the piece: the same three, run the other way. (Each rule here has to outweigh
+   the one that starts its animation, or the faces would run forwards under a band
+   running back.) */
+.in-card.flipping.unflip .in-face.front, .in-card.flipping.unflip .in-face.back, .in-card.flipping.unflip .in-sheen { animation-direction: reverse; }
+/* The edge is where x + y (each as a share of the card's width and height) is c: 2 at
+   the corner turned, 0 at the top left. It runs from 2.2 to -0.2, to start and end
+   off the card. The band's sheet is three cards wide and high with the band through
+   its middle (c = 1), so a move of 20% of the sheet is 1.2 of c. */
+@keyframes in-uncover { from { clip-path: polygon(100% 100%, 120% 100%, 100% 120%); } to { clip-path: polygon(100% 100%, -120% 100%, 100% -120%); } }
+@keyframes in-cut-away { from { clip-path: polygon(0 0, 220% 0, 0 220%); } to { clip-path: polygon(0 0, -20% 0, 0 -20%); } }
+@keyframes in-sheen { from { transform: translate(20%, 20%); } to { transform: translate(-20%, -20%); } }
+@media (prefers-reduced-motion: reduce) { .in-card.flipping .in-face, .in-sheen { animation: none; } .in-sheen { display: none; } }
+/* The first time a band is drawn, the graphics driver takes about a tenth of a second
+   to get ready for it (it keeps what it made, so once per computer until the browser
+   part or the driver is updated): a frame that long at the start of the first turn.
+   So one is drawn, still and as good as unseen, when the first corner appears, and
+   that wait falls in the loading (see warm in inspect.js). */
+.in-card.in-warming { overflow: hidden; }
+.in-sheen.in-warm { opacity: 0.004; animation: none; }
+/* Turned over: a frame in the colours, and the best piece's lines in two columns, the
+   ones this piece has lit. */
+.in-card.flipped::after { content: ""; position: absolute; inset: -1px -1px -1px -2px; padding: 1px 1px 1px 2px; border-radius: inherit; background: var(--shimmer); opacity: 0.8; pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+/* (Not while the card turns: the frame cut to the card's corners was the same kind of
+   first-time wait on the way back.) */
+.in-card.flipping.flipped::after { display: none; }
+.in-ideal-icon { display: inline-flex; align-items: center; justify-content: center; color: #ffd76a; font-size: 1em; box-shadow: 0 0 0 1px color-mix(in srgb, #ffd76a 55%, transparent); }
+.in-ideal-icon::first-letter { font-size: 1.3em; }
+.in-ideal-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25em 0.9em; }
+/* (The last line stops short of the corner.) */
+.in-ideal-line:last-child:nth-child(even) { padding-right: 1.5em; }
+.in-ideal-line { min-width: 0; color: var(--muted); }
+.in-ideal-line .in-pair-value, .in-ideal-line .in-share { color: var(--muted); }
+.in-ideal-line .in-share { margin-left: auto; }
+.in-ideal-line.have { color: var(--text); }
+.in-ideal-line.have .in-pair-value { color: var(--accent-2, var(--accent)); }
+.in-ideal-line.have .in-share { color: var(--text); }
+.in-ideal-mark { flex: none; width: 1em; color: var(--faint); font-size: 0.85em; text-align: center; }
+.in-ideal-line.have .in-ideal-mark { color: var(--ok); }
+.in-ideal-bar { display: block; height: 2px; margin-top: 0.15em; overflow: hidden; border-radius: 1px; background: var(--line-faint); }
+.in-ideal-fill { display: block; height: 100%; border-radius: 1px; background: var(--line); }
+.in-ideal-line.have .in-ideal-fill { background: var(--shimmer); }
+
 .in-icon { flex: none; width: 2.4em; height: 2.4em; border-radius: 0.25em; object-fit: cover; background: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 1px var(--grade, var(--line-faint)); }
 .in-icon.small { width: 1.5em; height: 1.5em; box-shadow: 0 0 0 1px var(--line-faint); }
 .in-icon.blank { display: inline-block; }
