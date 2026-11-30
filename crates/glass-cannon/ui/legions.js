@@ -145,6 +145,8 @@ async function goTo(id, name) {
   wanted = missing = "";
   const found = legions.find((l) => l.name === name) || legions.find((l) => l.name.toLowerCase() === name.toLowerCase());
   if (!found) {
+    // With members read from aion2index, it is asked for them all the same.
+    if (setup.members_from === "aion2index") return readElsewhere(name);
     missing = name;
     drawList();
     $("view").scrollTop = 0;
@@ -157,8 +159,21 @@ async function goTo(id, name) {
   if (row) row.scrollIntoView({ block: "start" });
 }
 
-// Opens a legion to its members, or closes it.
-async function toggle(name, fresh) {
+// A legion kisk's census doesn't list, to read from aion2index all the same: a row of
+// its own at the end of the server's list, opened to its members.
+function readElsewhere(name) {
+  if (!legions || !server) return;
+  missing = "";
+  if (!legions.some((l) => l.name === name)) legions = [...legions, { name, members: 0, combat_power: 0, unlisted: true }];
+  wanted = name;
+  toggle(name, true, "aion2index");
+  const row = $("list").querySelector(".lg-legion.wanted");
+  if (row) row.scrollIntoView({ block: "start" });
+}
+
+// Opens a legion to its members, or closes it. `from`: the site to read them from,
+// when it isn't the one chosen (a legion kisk doesn't list).
+async function toggle(name, fresh, from) {
   if (open.has(name) && !fresh) {
     open.delete(name);
     drawList();
@@ -169,7 +184,9 @@ async function toggle(name, fresh) {
   drawList();
   let state;
   try {
-    state = { members: await invoke("legions_members", { server, legion: name, fresh: !!fresh }) };
+    const unlisted = (legions || []).some((l) => l.name === name && l.unlisted);
+    const read = await invoke("legions_members", { server, legion: name, fresh: !!fresh, source: from || (unlisted ? "aion2index" : null) });
+    state = { members: read.rows, source: read.source };
   } catch (e) {
     state = { error: String(e) };
   }
@@ -196,7 +213,31 @@ function draw() {
   $("again").disabled = !on || busy;
   $("site").disabled = !on;
   $("filter").placeholder = server ? "filter legions" : "filter servers";
+  drawSource();
   drawList();
+}
+
+// Where a legion's members are read from: a click changes it (kept in the settings).
+const SOURCE_TIPS = {
+  kisk: "A legion's members from kisk.app's census: the characters its users' addons saw in the last 30 days",
+  aion2index: "A legion's members from aion2index.com's legion page: the characters it has read from the official pages, the strongest first, with level and gear score",
+};
+function drawSource() {
+  const box = $("source");
+  box.replaceChildren();
+  box.hidden = !(setup && setup.enabled && server);
+  if (box.hidden) return;
+  box.append(el("span", "note", "members from"));
+  for (const s of setup.sources) {
+    const b = el("button", "", `[${s}]`);
+    b.type = "button";
+    b.title = SOURCE_TIPS[s] || "";
+    b.setAttribute("aria-selected", String(setup.members_from === s));
+    b.addEventListener("click", () => {
+      if (setup.members_from !== s) invoke("set_legion_members", { source: s }).catch(() => {});
+    });
+    box.append(b);
+  }
 }
 
 function drawCrumbs() {
@@ -311,7 +352,12 @@ function legionRows(rows) {
   const people = shown.reduce((n, l) => n + l.members, 0);
   $("count").textContent = `${whole(shown.length)} legion${shown.length === 1 ? "" : "s"} · ${whole(people)} members`;
   const kids = [];
-  if (missing) kids.push(el("li", "note lg-missing", `${missing} isn't in kisk.app's census for this server: none of its users' addons has seen its members in the last 30 days`));
+  if (missing) {
+    const said = missing;
+    const note = el("li", "note lg-missing", `${said} isn't in kisk.app's census for this server: none of its users' addons has seen its members in the last 30 days.`);
+    note.append(button("lg-crumb", "[read its members from aion2index.com]", SOURCE_TIPS.aion2index, () => readElsewhere(said)));
+    kids.push(note);
+  }
   for (const l of shown) {
     const state = open.get(l.name);
     const li = el("li", "lg-legion" + (state ? " open" : "") + (l.name === wanted ? " wanted" : ""));
@@ -319,7 +365,9 @@ function legionRows(rows) {
     row.setAttribute("aria-expanded", String(!!state));
     const power = el("span", "lg-num", l.combat_power ? fmt(l.combat_power) : "");
     if (l.combat_power) power.title = `${whole(l.combat_power)} combat power, its members' together`;
-    row.append(el("span", "lg-rank", String(l.rank)), el("span", "lg-name", l.name), el("span", "lg-num", whole(l.members)), power);
+    // (One kisk doesn't list has no place or counts of its: its members say.)
+    row.append(el("span", "lg-rank", l.unlisted ? "–" : String(l.rank)), el("span", "lg-name", l.name), el("span", "lg-num", l.unlisted ? "" : whole(l.members)), power);
+    if (l.unlisted) row.title = `${l.name} isn't in kisk.app's census: its members are read from aion2index.com`;
     li.append(row);
     if (state) li.append(memberList(l, state));
     kids.push(li);
@@ -328,7 +376,8 @@ function legionRows(rows) {
 }
 
 function memberList(legion, state) {
-  const box = el("div", "lg-members");
+  const elsewhere = state.source === "aion2index";
+  const box = el("div", "lg-members" + (elsewhere ? " wide" : ""));
   if (state.busy) {
     box.append(el("p", "note", "asking kisk.app…"));
     return box;
@@ -343,7 +392,14 @@ function memberList(legion, state) {
     const row = el("div", "lg-member");
     const power = el("span", "lg-num", m.combat_power ? whole(m.combat_power) : "");
     if (m.combat_power) power.title = "combat power";
-    row.append(el("span", "lg-name", m.name), el("span", "lg-class", m.class), power);
+    row.append(el("span", "lg-name", m.name), el("span", "lg-class", m.class));
+    if (elsewhere) {
+      const gear = el("span", "lg-num", m.gear_score ? whole(m.gear_score) : "");
+      gear.title = "gear score";
+      row.append(gear);
+      row.title = [m.level ? `level ${m.level}` : "", m.updated ? `read ${m.updated}` : ""].filter(Boolean).join(" · ");
+    }
+    row.append(power);
     if (setup.inspect) {
       const eye = button("lg-eye", undefined, `Inspect ${m.name}: looks them up in the official character index`, () => invoke("open_inspect", { name: m.name, server }).catch(() => {}));
       eye.setAttribute("aria-label", `Inspect ${m.name}`);
@@ -352,9 +408,10 @@ function memberList(legion, state) {
     }
     box.append(row);
   }
-  const foot = el("p", "note lg-members-foot", `${whole(state.members.length)} seen in the last 30 days`);
+  const foot = el("p", "note lg-members-foot", elsewhere ? `${whole(state.members.length)} read by aion2index.com, the strongest first (someone joins its list when it reads them)` : `${whole(state.members.length)} seen in the last 30 days`);
   if (!setup.inspect) foot.append(" · character lookups are off (settings → general), so no eye");
-  foot.append(" · ", button("lg-crumb", "[on kisk.app]", "Open this legion's page on kisk.app in your browser", () => invoke("open_kisk", { server, legion: legion.name }).catch(() => {})));
+  if (elsewhere) foot.append(" · ", button("lg-crumb", "[on aion2index.com]", "Open this legion's page on aion2index.com in your browser", () => invoke("open_aion2index", { server, class: null, page: 1, legion: legion.name }).catch(() => {})));
+  else foot.append(" · ", button("lg-crumb", "[on kisk.app]", "Open this legion's page on kisk.app in your browser", () => invoke("open_kisk", { server, legion: legion.name }).catch(() => {})));
   box.append(foot);
   return box;
 }
@@ -369,6 +426,17 @@ $("again").addEventListener("click", () => show(server, true));
 $("site").addEventListener("click", () => invoke("open_kisk", { server, legion: null }).catch(() => {}));
 tauri.event.listen("legions-changed", () => load(false));
 tauri.event.listen("legions-shown", () => refresh());
+// The members' source changed (here, or in the settings): the legions open are read
+// again from it, as their rows are next opened.
+tauri.event.listen("legions-source", (e) => {
+  if (!setup) return;
+  setup.members_from = e.payload;
+  const were = [...open.keys()];
+  open.clear();
+  draw();
+  // The ones that were open, from the other site (your click on the switch).
+  if (setup.showing !== false) for (const name of were.slice(0, 3)) toggle(name);
+});
 tauri.event.listen("legions-open", (e) => {
   if (e.payload) goTo(e.payload.server, e.payload.legion);
 });

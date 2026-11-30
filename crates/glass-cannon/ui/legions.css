@@ -64,6 +64,10 @@
 .lg-member { display: grid; grid-template-columns: minmax(0, 1fr) 9em 6em 1.6em; align-items: center; column-gap: 0.5em; padding: 0.12em 0.4em 0.12em 0; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
 .lg-member:hover { background: var(--line-faint); }
 .lg-class { color: var(--muted); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Members read from aion2index have a gear score too. */
+.lg-members.wide .lg-member { grid-template-columns: minmax(0, 1fr) 7em 4.2em 6em 1.6em; }
+.lg-source { flex: none; font-size: 0.9em; }
+.lg-missing .lg-crumb { margin-left: 0.3em; }
 .lg-eye { display: grid; place-items: center; padding: 0; color: inherit; opacity: 0.55; cursor: pointer; }
 .lg-eye:hover { opacity: 1; color: var(--accent); }
 .lg-eye svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }

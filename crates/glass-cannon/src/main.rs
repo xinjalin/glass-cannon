@@ -1349,6 +1349,7 @@ fn main() {
             legions::legions_members,
             legions::open_kisk,
             legions::set_legion_lookups,
+            legions::set_legion_members,
             ranks::find_ranked,
             ranks::open_aion2index,
             ranks::set_search_lookups,

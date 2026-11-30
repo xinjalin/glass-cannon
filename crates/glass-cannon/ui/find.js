@@ -193,7 +193,7 @@ function drawFinder() {
   const site = el("button", "in-go", "[open on aion2index.com]");
   site.type = "button";
   site.title = "Open aion2index.com's own page for this ranking in your browser";
-  site.addEventListener("click", () => invoke("open_aion2index", { server: shown.server, class: shown.class || null, page: 1 }).catch(() => {}));
+  site.addEventListener("click", () => invoke("open_aion2index", { server: shown.server, class: shown.class || null, page: 1, legion: null }).catch(() => {}));
   foot.append(site);
   box.append(foot, el("p", "note fd-credit", "from aion2index.com's rankings: the characters it has read from the official pages, by combat power (it re-reads the strongest hourly, the rest less often) · one page is read when you ask, and kept 15 minutes"));
 }
