@@ -87,6 +87,7 @@ pub struct SettingsStatus {
     history_keep: usize,
     inspect_lookups: bool,
     inspect_grades: String,
+    inspect_grading: String,
     legion_lookups: bool,
     party_sort: String,
     /// The menu check's last results (how X-like and arrow-like the corner was) and their bars.
@@ -206,6 +207,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         history_keep: s.history_keep,
         inspect_lookups: s.inspect_lookups,
         inspect_grades: s.inspect_grades.clone(),
+        inspect_grading: s.inspect_grading.clone(),
         legion_lookups: s.legion_lookups,
         party_sort: s.party_sort.clone(),
         menu_checks: lock(&app.menu_checks).iter().copied().collect(),

@@ -96,7 +96,10 @@ players carry (`gamedata/line-shares.json`: the counts only, fetched once with
 `packet-lab line-shares`). cielui publishes no licence for them; they're used without
 one, credited in the window, and removed on request. The largest roll of each line on
 each slot, in the same file, is from the scraped item database the other item data
-comes from. None of kisk's code is used, and of its data one thing: which lines its
+comes from. The other way of grading the window offers follows how
+[aion2index.com](https://aion2index.com) scores a piece, worked out from the scores its
+pages show (it publishes no formula): none of its code or data is used, and the shares
+are the same counts of cielui's. None of kisk's code is used, and of its data one thing: which lines its
 published table of shares has on a slot that Korea's counts never do (the lines only
 the global game's gear rolls there: seven lines over six slots, listed in the same
 file). Their shares are worked out from cielui's counts, not taken from kisk's table.

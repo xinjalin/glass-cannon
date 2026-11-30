@@ -48,6 +48,47 @@ pub fn letter(score: f64) -> &'static str {
     LETTERS.iter().find(|(least, _)| score >= *least).map_or("D", |(_, l)| l)
 }
 
+/// The ways a piece can be scored (settings → general → gear grades by): as kisk.app
+/// grades (this file's top), or as aion2index.com scores (see
+/// [`LineShares::grade_held`]).
+pub const SYSTEMS: [&str; 2] = ["kisk", "aion2index"];
+/// aion2index's bands, by the least score that earns each.
+pub const BANDS: [(f64, &str); 4] = [(75.0, "Radiant"), (55.0, "Strong"), (35.0, "Stirring"), (0.0, "Dormant")];
+/// A line a tenth of the class's top players carry on a slot is on the class's list for
+/// it, and one off the list counts as nothing: aion2index keeps a line 14% carry and
+/// has one 5% carry replaced (November 2026).
+const LISTED: f64 = 0.10;
+/// What a line on the list but not among the slot's best counts, of a whole line.
+const LISTED_COUNTS: f64 = 0.75;
+
+/// A system's letters or bands, by the least score that earns each.
+pub fn letters_of(system: &str) -> &'static [(f64, &'static str)] {
+    if system == SYSTEMS[1] {
+        &BANDS
+    } else {
+        &LETTERS
+    }
+}
+
+pub fn letter_in(system: &str, score: f64) -> &'static str {
+    let letters = letters_of(system);
+    letters.iter().find(|(least, _)| score >= *least).map_or(letters[letters.len() - 1].1, |(_, l)| l)
+}
+
+/// What a line counts held against a slot's best (aion2index's way): all of a line when
+/// its share is among the best `cut` marks, three quarters on the list, else nothing.
+fn held_weight(share: f64, cut: f64) -> f64 {
+    if share <= 0.0 {
+        0.0
+    } else if share >= cut {
+        1.0
+    } else if share >= LISTED {
+        LISTED_COUNTS
+    } else {
+        0.0
+    }
+}
+
 /// `line-shares.json`: who carries what (see `packet-lab line-shares`).
 #[derive(Debug, Default, Deserialize)]
 pub struct LineShares {
@@ -119,6 +160,17 @@ pub struct LineGrade {
     /// The share is of another slot: Korea's gear doesn't roll this line here, so it
     /// counts as on the slot the class carries it most.
     pub elsewhere: bool,
+    /// How much of a whole line it counts as in the system graded by (0 to 1): its
+    /// share times its roll (kisk's way), or all, three quarters or nothing
+    /// (aion2index's).
+    pub weight: f64,
+}
+
+impl LineGrade {
+    /// A line as kisk counts it: its share times its roll over the largest.
+    fn of(share: f64, of_largest: f64, elsewhere: bool) -> Self {
+        Self { share, of_largest, elsewhere, weight: share * of_largest }
+    }
 }
 
 /// A piece's grade.
@@ -361,9 +413,103 @@ impl LineShares {
         if best <= 0.0 || skills.is_empty() {
             return None;
         }
-        let parts: Vec<LineGrade> = skills.iter().map(|(id, level)| LineGrade { share: shares.get(id.to_string().as_str()).copied().unwrap_or(0.0), of_largest: (*level as f64 / top).min(1.0), elsewhere: false }).collect();
+        let parts: Vec<LineGrade> = skills.iter().map(|(id, level)| LineGrade::of(shares.get(id.to_string().as_str()).copied().unwrap_or(0.0), (*level as f64 / top).min(1.0), false)).collect();
         let score = (100.0 * parts.iter().map(|p| p.share * p.of_largest).sum::<f64>() / best).clamp(0.0, 100.0);
         Some((Grade { score, letter: letter(score) }, parts))
+    }
+
+    /// A piece graded in the system chosen (one of [`SYSTEMS`]).
+    pub fn grade_by(&self, system: &str, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<(Grade, Vec<LineGrade>)> {
+        if system == SYSTEMS[1] {
+            self.grade_held(mode, class, slot, stats, skills)
+        } else {
+            self.grade(mode, class, slot, stats, skills)
+        }
+    }
+
+    /// The slot's lines' shares (stats, with the global-only ones, and skills), and the
+    /// share that makes a line one of the best `held` of them: the `held`-th highest.
+    fn held_cut(lines: &StatShares, counted: &Slot, held: usize) -> f64 {
+        let mut all: Vec<f64> = lines.values().map(|(s, _)| *s).chain(counted.skills.values().map(|c| (*c as f64 / counted.sample as f64).min(1.0))).collect();
+        all.sort_by(|a, b| b.total_cmp(a));
+        all.get(held.saturating_sub(1)).copied().unwrap_or(0.0)
+    }
+
+    /// Grades a piece as aion2index.com scores one (worked out from the scores its
+    /// pages show, which this reproduces): against the best lines the piece can hold as
+    /// it is, not the best piece in the game.
+    ///
+    /// - each line the piece holds is an equal part of 100 (a quarter each for four);
+    /// - a line among the slot's best counts whole: the most carried lines, as many as
+    ///   the piece holds;
+    /// - a line on the class's list for the slot but not among those counts three
+    ///   quarters ([`LISTED`]); any other counts nothing;
+    /// - how big a line rolled doesn't count.
+    ///
+    /// So a weapon with three of its slot's best lines is near 100 (kisk's way has it
+    /// near 50: half of a six-line best piece). The shares are the same counts kisk's
+    /// way uses, the global-only lines included; aion2index has lists of its own, so a
+    /// piece can come out a line's worth apart from its page.
+    pub fn grade_held(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<(Grade, Vec<LineGrade>)> {
+        let key = slot_key(slot)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let held = stats.len() + skills.len();
+        if held == 0 {
+            return None;
+        }
+        let cut = Self::held_cut(&lines, counted, held);
+        let largest = self.largest.get(key);
+        let mut parts = Vec::with_capacity(held);
+        for (id, value) in stats {
+            let (share, elsewhere) = lines.get(*id).copied().unwrap_or((0.0, false));
+            // Its roll is shown, though it doesn't count here.
+            let most = largest.and_then(|l| l.get(*id)).copied().filter(|v| *v > 0.0);
+            let of_largest = match (roll(value), most) {
+                (Some(v), Some(most)) => (v / most).clamp(0.0, 1.0),
+                _ => 1.0,
+            };
+            parts.push(LineGrade { share, of_largest, elsewhere, weight: held_weight(share, cut) });
+        }
+        for id in skills {
+            let share = counted.skills.get(&id.to_string()).map_or(0.0, |c| (*c as f64 / counted.sample as f64).min(1.0));
+            parts.push(LineGrade { share, of_largest: 1.0, elsewhere: false, weight: held_weight(share, cut) });
+        }
+        let score = (100.0 * parts.iter().map(|p| p.weight).sum::<f64>() / held as f64).clamp(0.0, 100.0);
+        Some((Grade { score, letter: letter_in(SYSTEMS[1], score) }, parts))
+    }
+
+    /// What would raise a piece's grade, aion2index's way: the lines that count nothing
+    /// are the ones to replace (a line on the list is kept), each for the most carried
+    /// line the piece lacks; a line among the slot's best adds a whole line's part, one
+    /// on the list three quarters. The piece is held against what it holds, so there's
+    /// no room to count for another line.
+    pub fn plan_held(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<Plan> {
+        let (grade, parts) = self.grade_held(mode, class, slot, stats, skills)?;
+        let key = slot_key(slot)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let held = parts.len();
+        let cut = Self::held_cut(&lines, counted, held);
+        let point = 100.0 / held as f64;
+        let mut hopes: Vec<Hope> = lines
+            .iter()
+            .filter(|(id, _)| !stats.iter().any(|(have, _)| *have == **id))
+            .map(|(id, (s, elsewhere))| Hope { id: id.to_string(), skill: false, share: *s, adds: held_weight(*s, cut) * point, elsewhere: *elsewhere })
+            .chain(counted.skills.iter().filter(|(id, _)| !skills.iter().any(|have| have.to_string() == **id)).map(|(id, c)| {
+                let s = (*c as f64 / counted.sample as f64).min(1.0);
+                Hope { id: id.clone(), skill: true, share: s, adds: held_weight(s, cut) * point, elsewhere: false }
+            }))
+            .filter(|h| h.adds > 0.0)
+            .collect();
+        hopes.sort_by(|a, b| b.adds.total_cmp(&a.adds).then(b.share.total_cmp(&a.share)));
+        let mut rerolls = Vec::new();
+        let mut potential = grade.score;
+        for (line, hope) in parts.iter().enumerate().filter(|(_, p)| p.weight == 0.0).map(|(i, _)| i).zip(&hopes) {
+            potential += hope.adds;
+            rerolls.push(Reroll { line, now: 0.0 });
+        }
+        let potential = potential.clamp(0.0, 100.0);
+        hopes.truncate(HOPES);
+        Some(Plan { reset_all: held > 1 && rerolls.len() == held, rerolls, hopes, potential: Grade { score: potential, letter: letter_in(SYSTEMS[1], potential) }, room: 0, room_adds: 0.0 })
     }
 
     /// Grades a piece: its stat lines (stat ID and roll as written) and the skills it
@@ -394,10 +540,10 @@ impl LineShares {
                 _ => 0.0,
             };
             let (share, elsewhere) = lines.get(*id).copied().unwrap_or((0.0, false));
-            parts.push(LineGrade { share, of_largest, elsewhere });
+            parts.push(LineGrade::of(share, of_largest, elsewhere));
         }
         for id in skills {
-            parts.push(LineGrade { share: counted.skills.get(&id.to_string()).map_or(0.0, |c| share(*c)), of_largest: 1.0, elsewhere: false });
+            parts.push(LineGrade::of(counted.skills.get(&id.to_string()).map_or(0.0, |c| share(*c)), 1.0, false));
         }
         let score = (100.0 * parts.iter().map(|p| p.share * p.of_largest).sum::<f64>() / best).clamp(0.0, 100.0);
         Some((Grade { score, letter: letter(score) }, parts))
@@ -579,6 +725,64 @@ mod tests {
         // And its upgrades say Precision is the line to hope for, not one Korea's earrings have.
         let plan = s.plan("pve", "Gladiator", 11, &[("MoveSpeed", "6.5%"), ("STR", "16"), ("WeaponFixingDamage", "33")], &[], 5).unwrap();
         assert!(plan.hopes[0].id == "AGI" && plan.hopes[0].elsewhere);
+    }
+
+    /// A class with the shares aion2index's pages show for a Chanter's guard, helmet and
+    /// shoulders (November 2026), by made-up stat IDs.
+    fn held_shares() -> LineShares {
+        serde_json::from_value(serde_json::json!({
+            "modes": { "pve": { "classes": { "Chanter": { "players": 700, "slots": {
+                "SubHand": { "sample": 100, "stats": { "Might": 100, "Speed": 100, "WeaponBoost": 100, "Boost": 100, "MultiHit": 98, "Precision": 97, "Attack": 90, "Rare": 5 }, "skills": {} },
+                "Helmet": { "sample": 100, "stats": { "Double": 100, "AttackUp": 100, "Attack": 90 }, "skills": { "1": 79, "2": 77, "3": 74, "9": 5 } },
+                "Shoulder": { "sample": 100, "stats": { "Double": 100, "CritBoost": 100, "Attack": 93, "Crit": 14 }, "skills": { "1": 81, "2": 81, "3": 76 } }
+            } } } } }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_piece_held_against_what_it_can_hold_scores_as_aion2index_shows() {
+        let s = held_shares();
+        let score = |slot, stats: &[(&str, &str)], skills: &[u64]| s.grade_by("aion2index", "pve", "Chanter", slot, stats, skills).unwrap();
+        // A guard with Might, Precision, Combat Speed and a skill nobody carries there: two
+        // among the best four, one on the list, one nothing. Its page says 69.
+        let (guard, parts) = score(2, &[("Might", "25"), ("Precision", "25"), ("Speed", "9.6%")], &[77]);
+        assert_eq!((guard.score.round(), guard.letter), (69.0, "Strong"));
+        assert_eq!(parts.iter().map(|p| p.weight).collect::<Vec<_>>(), [1.0, 0.75, 1.0, 0.0]);
+        // How big a line rolled doesn't count.
+        assert_eq!(score(2, &[("Might", "1"), ("Precision", "1"), ("Speed", "0.1%")], &[77]).0.score, guard.score);
+        // Crafted, with five lines, a line is a fifth: two best, two on the list, a blank. 70.
+        assert_eq!(score(2, &[("Attack", "39"), ("Speed", "9.3%"), ("Precision", "25"), ("WeaponBoost", "7.1%")], &[77]).0.score.round(), 70.0);
+        // A helmet with one skill, the fourth most carried line of its slot: a quarter. 25.
+        let (helm, _) = score(3, &[("Other", "239"), ("HP", "189")], &[9, 1]);
+        assert_eq!((helm.score, helm.letter), (25.0, "Dormant"));
+        // Shoulders with a line 14% carry and the sixth most carried skill: both on the
+        // list, neither among the best four. 38.
+        let (shoulders, _) = score(4, &[("Crit", "32"), ("Dex", "23")], &[3, 99]);
+        assert_eq!((shoulders.score.round(), shoulders.letter), (38.0, "Stirring"));
+        // Nothing anyone carries: 0. All of the best: 100.
+        assert_eq!(score(2, &[("A", "1"), ("B", "1")], &[]).0.score, 0.0);
+        assert_eq!(score(2, &[("Might", "1"), ("Speed", "1"), ("WeaponBoost", "1")], &[]).0, Grade { score: 100.0, letter: "Radiant" });
+        assert!(s.grade_held("pve", "Chanter", 2, &[], &[]).is_none());
+        // The other system is kisk's, whatever else is asked for.
+        assert_eq!(s.grade_by("kisk", "pve", "Chanter", 2, &[("Might", "25")], &[]), s.grade("pve", "Chanter", 2, &[("Might", "25")], &[]));
+        assert_eq!((letter_in("aion2index", 54.9), letter_in("aion2index", 55.0), letter_in("kisk", 55.0), letters_of("nonsense").len()), ("Stirring", "Strong", "S+", 7));
+    }
+
+    #[test]
+    fn what_raises_a_held_piece_is_replacing_the_lines_that_count_nothing() {
+        let s = held_shares();
+        // The guard: its skill goes, for one of the best lines it lacks. 69 to 94, as its page says.
+        let plan = s.plan_held("pve", "Chanter", 2, &[("Might", "25"), ("Precision", "25"), ("Speed", "9.6%")], &[77]).unwrap();
+        assert_eq!(plan.rerolls, [Reroll { line: 3, now: 0.0 }]);
+        assert_eq!((plan.potential.score.round(), plan.potential.letter, plan.reset_all, plan.room), (94.0, "Radiant", false, 0));
+        // What to hope for: the best lines first (a whole quarter each), then the list's.
+        assert_eq!(plan.hopes.iter().map(|h| (h.id.as_str(), h.adds)).collect::<Vec<_>>(), [("Boost", 25.0), ("WeaponBoost", 25.0), ("MultiHit", 18.75), ("Attack", 18.75)]);
+        // The shoulders keep their two listed lines and replace the other two: 38 to 88.
+        let plan = s.plan_held("pve", "Chanter", 4, &[("Crit", "32"), ("Dex", "23")], &[3, 99]).unwrap();
+        assert_eq!((plan.rerolls.iter().map(|r| r.line).collect::<Vec<_>>(), plan.potential.score.round()), (vec![1, 3], 88.0));
+        // Every line counting nothing: start the piece over.
+        assert!(s.plan_held("pve", "Chanter", 2, &[("A", "1"), ("B", "1")], &[]).unwrap().reset_all);
     }
 
     #[test]

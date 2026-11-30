@@ -54,6 +54,7 @@
 .in-title { color: color-mix(in srgb, var(--grade, var(--muted)) 85%, var(--text)); font-size: 0.85em; }
 .in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .in-sub { color: var(--muted); font-size: 0.9em; }
+.in-legion { color: var(--accent); }
 .in-nums { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.1em; font-variant-numeric: tabular-nums; }
 .in-num { font-size: 1.1em; font-weight: 700; color: var(--accent-2, var(--accent)); }
 .in-num .stat-tag { margin-right: 0.45em; color: var(--faint); font-size: 0.75em; font-weight: 400; }
@@ -145,6 +146,12 @@
 .g-b { --g: #6fb0f0; }
 .g-c { --g: #5fc7b0; }
 .g-d { --g: #9aa0a8; }
+/* aion2index's bands. */
+.g-radiant { --g: #6fd08c; }
+.g-strong { --g: #e9a43a; }
+.g-stirring { --g: #6fb0f0; }
+.g-dormant { --g: #9aa0a8; }
+.in-grading #systems { margin-left: auto; }
 .in-share { font-size: 0.8em; font-variant-numeric: tabular-nums; }
 .in-share.high { color: var(--ok); }
 .in-share.mid { color: var(--warn); }
@@ -153,6 +160,45 @@
 /* The two views' switch, and the upgrades view: a card a piece with something to do, the
    most to gain first. */
 #tabs { margin-bottom: 0.6em; }
+/* The Daevanion tab: the boards down the left, the one picked as its grid, what it
+   gives beside it, and under them what all the boards give together. */
+.dv { display: grid; grid-template-columns: 11.5em minmax(0, 1fr) minmax(12em, 16em); gap: 0.8em 1em; align-items: start; }
+.dv-all { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+  .dv { grid-template-columns: minmax(0, 1fr); }
+  .dv-boards { flex-direction: row; flex-wrap: wrap; }
+  .dv-boards > .note { flex-basis: 100%; }
+  .dv-pick { flex: 1 1 9em; }
+}
+.dv-boards { display: flex; flex-direction: column; gap: 0.35em; }
+.dv-boards > .note { margin: 0 0 0.1em; }
+.dv-pick { display: flex; flex-direction: column; gap: 0.2em; padding: 0.4em 0.55em; text-align: left; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
+.dv-pick:hover { border-color: var(--line); }
+.dv-pick.on { border-color: var(--accent); }
+.dv-pick-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5em; }
+.dv-pick-name { font-weight: 700; }
+.dv-pick.on .dv-pick-name { color: var(--accent); }
+.dv-board, .dv-gives, .dv-all { min-width: 0; padding: 0.5em 0.65em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
+.dv-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 2.1em)); grid-auto-rows: auto; gap: 0.3em; justify-content: center; margin: 0.5em 0; }
+/* A node: a square in its grade's colour, bright when open, a faint outline when not. */
+.dv-node { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 0.25em; --node: var(--grade, var(--muted)); border: 1px solid color-mix(in srgb, var(--node) 28%, transparent); background: color-mix(in srgb, var(--node) 7%, transparent); overflow: hidden; }
+.dv-node.open { border-color: var(--node); background: color-mix(in srgb, var(--node) 42%, rgb(var(--win-rgb))); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+.dv-node.stat.grade-common { --node: #c9b27c; }
+.dv-node.start { border-radius: 50%; --node: var(--accent); border-style: dashed; }
+.dv-node-icon { width: 100%; height: 100%; object-fit: cover; opacity: 0.3; filter: grayscale(0.8); }
+.dv-node.open .dv-node-icon { opacity: 1; filter: none; }
+.dv-node-icon.blank { display: none; }
+.dv-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3em 1em; }
+.dv-key-item { display: inline-flex; align-items: center; gap: 0.4em; }
+.dv-key .dv-node { width: 0.95em; }
+.dv-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15em 1.2em; }
+.dv-all .dv-list { grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); }
+.dv-list .in-kv-name { display: flex; align-items: center; gap: 0.35em; color: var(--text); }
+.dv-list:not(.skills) .in-kv-name { color: var(--muted); }
+.dv-plus { color: var(--good, #79dcaa); }
+.dv-list.skills .in-kv { align-items: center; }
+.dv-sub { margin: 0.6em 0 0.25em; color: var(--faint); font-size: 0.8em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
+
 .in-upgrades { display: flex; flex-direction: column; gap: 0.35em; max-width: 60em; }
 .in-upgrades .in-sec { margin-top: 0.5em; }
 .in-up .in-card-title { flex-wrap: wrap; }

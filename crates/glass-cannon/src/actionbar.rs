@@ -35,6 +35,9 @@ pub const TRACKS: [&str; 4] = ["cooldowns", "buffs", "both", "debuffs"];
 pub const SHOWS: [&str; 4] = ["always", "running", "ready", "missing"];
 pub const LOOKS: [&str; 2] = ["icons", "bars"];
 pub const SHAPES: [&str; 2] = ["square", "round"];
+/// How long a skill pulses once it's ready again: a moment, 5 or 10 seconds, or for as
+/// long as it stays ready.
+pub const PULSES: [&str; 4] = ["moment", "5", "10", "always"];
 /// The colours a bar can take: a name here, or a colour of your own (`#rrggbb`).
 pub const BAR_COLOURS: [&str; 8] = ["green", "blue", "red", "amber", "lavender", "rose", "mono", "theme"];
 pub const ICON_SIZES: RangeInclusive<u16> = 20..=96;
@@ -140,8 +143,9 @@ pub struct BarStyle {
     pub colours: bool,
     /// A skill on cooldown in grey.
     pub grey: bool,
-    /// A glow when a skill's ready again.
+    /// A skill pulses when it's ready again, for this long (one of [`PULSES`]).
     pub glow: bool,
+    pub pulse: String,
     /// The bars look: each bar's width (CSS pixels) and the track behind it.
     pub bar_width: u16,
     pub background: bool,
@@ -167,6 +171,7 @@ impl Default for BarStyle {
             colours: true,
             grey: false,
             glow: true,
+            pulse: PULSES[0].into(),
             bar_width: 240,
             background: true,
             ready: "green".into(),
@@ -185,6 +190,9 @@ impl BarStyle {
         }
         if !SHAPES.contains(&self.shape.as_str()) {
             self.shape = fixed.shape;
+        }
+        if !PULSES.contains(&self.pulse.as_str()) {
+            self.pulse = fixed.pulse;
         }
         self.icon_size = clamp(&ICON_SIZES, self.icon_size);
         self.spacing = clamp(&SPACINGS, self.spacing);
@@ -742,7 +750,7 @@ mod tests {
             show: "sometimes".into(),
             skills: vec![18_010_340, GAP, 18_010_000, ROW, GAP, 18_020_000],
             effects: vec![5, GAP, 5, 7],
-            style: BarStyle { look: "hexagons".into(), icon_size: 900, spacing: 99, opacity: 0, ready: "#A0FF10".into(), cooling: "purple-ish".into(), ..BarStyle::default() },
+            style: BarStyle { look: "hexagons".into(), icon_size: 900, spacing: 99, opacity: 0, ready: "#A0FF10".into(), cooling: "purple-ish".into(), pulse: "forever".into(), ..BarStyle::default() },
             sounds: BarSounds { ready: "Air Horn.wav".into(), gained: "../settings.json".into(), ended: "chime".into(), off: true },
             ..BarSetup::default()
         }
@@ -755,6 +763,12 @@ mod tests {
         assert_eq!(s.effects, [5, 7]);
         assert_eq!((s.style.look.as_str(), s.style.icon_size, s.style.spacing, s.style.opacity), ("icons", 96, 24, 10));
         assert_eq!((s.style.ready.as_str(), s.style.cooling.as_str()), ("#a0ff10", "red"));
+        // How long a ready skill pulses: one of the choices, a moment unless chosen; a bar
+        // saved before there was a choice pulses as it glowed.
+        assert_eq!(s.style.pulse, "moment");
+        assert_eq!(BarStyle { pulse: "always".into(), ..BarStyle::default() }.sanitized().pulse, "always");
+        let before: BarStyle = serde_json::from_str(r#"{ "glow": false, "look": "bars" }"#).unwrap();
+        assert_eq!((before.glow, before.pulse.as_str(), before.look.as_str()), (false, "moment", "bars"));
         let old: BarSetup = serde_json::from_str("{}").unwrap();
         assert_eq!(old, BarSetup::default());
     }

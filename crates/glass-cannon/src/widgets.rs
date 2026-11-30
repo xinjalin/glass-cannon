@@ -14,12 +14,13 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 21] = [
+pub const WIDGETS: [&str; 22] = [
     "meter",
     "boss-warnings",
     "boss-timers",
     "cubes",
     "target",
+    "stagger",
     "player",
     "vitals",
     "cast-bar",
@@ -251,6 +252,28 @@ pub fn target(app: State<'_, Arc<AppState>>) -> Option<TargetFrame> {
         _ => None,
     };
     Some(TargetFrame { target, best, my_dps })
+}
+
+/// The stagger widget: whose gauge, how much of it is left, and where it stands.
+#[derive(Serialize)]
+pub struct StaggerBar {
+    name: String,
+    left: u32,
+    size: u32,
+    /// Broken: the boss is staggered.
+    staggered: bool,
+    /// It can be broken now, when the game says (false while a stagger check's gauge
+    /// idles; most bosses' can always be).
+    breakable: Option<bool>,
+}
+
+/// The stagger gauge to watch: your target's, else the boss's you're fighting.
+#[tauri::command]
+pub fn stagger(app: State<'_, Arc<AppState>>) -> Option<StaggerBar> {
+    let view = app.engine.meter().stagger_view()?;
+    let name = view.mob_type.and_then(|m| lock(&app.data).npc_label(m)).unwrap_or(view.name);
+    let s = view.stagger;
+    Some(StaggerBar { name, left: s.left.min(s.size), size: s.size, staggered: s.state == meter_core::state::STAGGERED, breakable: s.breakable })
 }
 
 #[derive(Serialize)]

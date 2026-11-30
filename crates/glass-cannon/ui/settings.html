@@ -181,6 +181,9 @@
               <button type="button" class="opt" data-widget="target" data-keywords="enemy hp health" aria-pressed="false" title="Your target: HP, time to kill, enrage, who it attacks, stagger">
                 <span class="key">target frame</span><span class="state">[off]</span>
               </button>
+              <button type="button" class="opt" data-widget="stagger" data-keywords="stagger bar gauge break boss groggy stun hold skill" aria-pressed="false" title="The boss's stagger gauge as a bar of its own, to put where you look in a fight: how much is left, when it can be broken, and when the boss is staggered. Your target's, else the boss's you're fighting (so it stays while you target a party member)">
+                <span class="key">stagger bar</span><span class="state">[off]</span>
+              </button>
               <button type="button" class="opt" data-widget="player" data-keywords="hp mp mana cast bar" aria-pressed="false" title="Your HP and MP as two thin bars, and a cast bar while you hold a charged skill">
                 <span class="key">player bars</span><span class="state">[off]</span>
               </button>
@@ -1004,6 +1007,13 @@
                 <button type="button" data-inspect-grades="pve" title="Top players' PvE gear">[pve]</button>
                 <button type="button" data-inspect-grades="pvp" title="Top players' PvP gear">[pvp]</button>
                 <button type="button" data-inspect-grades="all" title="All of top players' gear, PvE and PvP together">[all]</button>
+              </span>
+            </div>
+            <div class="line" data-keywords="inspect gear grade grades grading score scoring system kisk aion2index soul resonance radiant strong stirring dormant bis">
+              <span class="key" title="How the inspect window scores a piece of gear. kisk: as kisk.app grades, against the best piece of its slot (six of the lines top players carry most, at their largest rolls), BiS to D. aion2index: as aion2index.com scores, against the best lines the piece can hold as it is, whatever they rolled, Radiant to Dormant; pieces come out higher. Both use the same counts of what Korea's top players carry. The window has the same switch">gear grades by</span>
+              <span class="choice" role="radiogroup" aria-label="How gear is graded">
+                <button type="button" data-inspect-grading="kisk" title="As kisk.app grades: against the best piece of the slot">[kisk]</button>
+                <button type="button" data-inspect-grading="aion2index" title="As aion2index.com scores: against the best lines the piece can hold">[aion2index]</button>
               </span>
             </div>
             <div class="line" data-keywords="history fights keep limit cap uncapped unlimited everything forever old records how many 400 2000 5000 10000">
