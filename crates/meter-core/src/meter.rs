@@ -552,6 +552,19 @@ pub struct TargetView {
     pub player: Option<TargetPlayer>,
 }
 
+/// An effect that's been on you: which, the skill behind it when the game said, and who
+/// put it on you (you, another player by name, or a mob by its type).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeenEffect {
+    pub effect: u32,
+    pub skill: Option<u32>,
+    pub from_you: bool,
+    /// From you or another player (not a mob, an item or the world).
+    pub from_player: bool,
+    pub source_name: Option<String>,
+    pub source_type: Option<u32>,
+}
+
 /// A stagger gauge to watch (the stagger widget): whose it is, and the gauge.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct StaggerView {
@@ -1488,8 +1501,11 @@ impl Meter {
 
     /// Whether an entity is a player (you included), as far as the meter knows: what isn't
     /// is a mob or an NPC.
+    /// You count whether or not your name is known: it isn't when the meter started
+    /// after you logged in, and your own buffs then read as coming from no player (a
+    /// bar of buffs showed none of them until the next login).
     pub fn is_known_player(&self, id: u64) -> bool {
-        self.registry.player_name(id).is_some()
+        self.registry.is_self(id) || self.registry.player_name(id).is_some()
     }
 
     /// Whether you're in combat now: a fight going on, or the game saying you are.
@@ -1497,19 +1513,26 @@ impl Meter {
         self.current.is_some() || self.registry.self_id().is_some_and(|me| self.combat.get(&me).is_some_and(|(c, _)| *c))
     }
 
-    /// Every buff and debuff that's been on you in the last `within_us`, each once: (effect,
-    /// skill behind it, whether a player put it on you).
-    pub fn effects_seen_on_you_by(&self, now_us: u64, within_us: u64) -> Vec<(u32, Option<u32>, bool)> {
+    /// Every buff and debuff that's been on you in the last `within_us`, each once, with
+    /// the skill behind it and who put it on you (yours first, when several did).
+    pub fn effects_seen_on_you_by(&self, now_us: u64, within_us: u64) -> Vec<SeenEffect> {
         let Some(me) = self.registry.self_id() else { return Vec::new() };
-        let mut seen: Vec<(u32, Option<u32>, bool)> = self
+        let mut seen: Vec<SeenEffect> = self
             .effects
             .spans(now_us.saturating_sub(within_us), now_us)
             .into_iter()
             .filter(|s| s.target == me)
-            .map(|s| (s.effect, s.skill, self.registry.player_name(s.source).is_some()))
+            .map(|s| SeenEffect {
+                effect: s.effect,
+                skill: s.skill,
+                from_you: s.source == me,
+                from_player: self.is_known_player(s.source),
+                source_name: self.registry.player_name(s.source).map(str::to_string),
+                source_type: self.registry.mob_type(s.source),
+            })
             .collect();
-        seen.sort_unstable();
-        seen.dedup_by_key(|(e, _, _)| *e);
+        seen.sort_by_key(|s| (s.effect, !s.from_you, !s.from_player));
+        seen.dedup_by_key(|s| s.effect);
         seen
     }
 

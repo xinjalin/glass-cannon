@@ -291,6 +291,12 @@ pub struct Settings {
     /// skills or effects, its look.
     #[serde(default)]
     pub bars: BTreeMap<String, BTreeMap<u8, crate::actionbar::BarSetup>>,
+    /// The skill behind each effect picked for a bar, as the game last said it: an
+    /// effect's name and icon are its skill's, and the game only says which skill
+    /// while the effect is on you. Without it a picked buff that isn't on you had no
+    /// icon, and after a restart no name either.
+    #[serde(default)]
+    pub effect_skills: BTreeMap<u32, u32>,
     /// How the vitals arcs widget looks.
     #[serde(default)]
     pub vitals: crate::vitals::VitalsSetup,
