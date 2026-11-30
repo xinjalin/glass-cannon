@@ -46,6 +46,7 @@
         <button type="button" role="tab" data-tab="sheet">[character]</button>
         <button type="button" role="tab" data-tab="upgrades" title="The pieces with the most to gain, and what to do to each: lines to reroll and what to hope for, binding, room for more lines, empty stone slots">[upgrades]</button>
         <button type="button" role="tab" data-tab="daevanion" title="Their Daevanion boards node by node: which are open, what each gives, and what the boards give together">[daevanion]</button>
+        <button type="button" role="tab" data-tab="compare" title="Set them beside another character: combat power and gear score, each slot's piece, Daevanion, attributes and skills">[compare]</button>
       </nav>
       <div id="sheet" class="in-cols">
         <div id="gear" class="in-col"></div>
@@ -60,6 +61,8 @@
         <div id="dv-gives" class="dv-gives"></div>
         <div id="dv-all" class="dv-all"></div>
       </div>
+      <!-- The character beside another: who is ahead and where (compare.js). -->
+      <div id="compare" class="cmp" hidden></div>
     </div>
     <p id="empty" class="empty"></p>
     <div class="history-foot">
@@ -69,6 +72,7 @@
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="compare.js"></script>
   <script src="inspect.js"></script>
 </body>
 </html>
