@@ -990,13 +990,22 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         let shares = data.line_shares();
         GradeSetup { available: shares.any(), mode, modes: crate::grades::MODES, taken: shares.taken().to_string(), letters: crate::grades::letters_of(&system), system, systems: crate::grades::SYSTEMS }
     };
+    // The settings are read under one lock, let go before the answer is put together: a
+    // lock taken inside the `Setup { .. }` below is held until the whole of it is built,
+    // and taking the settings there twice froze the app as it started (v0.48.0: this runs
+    // on the main thread, when the inspect window's page loads).
+    let (enabled, favourites) = {
+        let s = lock(&app.settings);
+        (s.inspect_lookups, s.inspect_favourites.clone())
+    };
+    let target = lock(&app.inspect.target).clone();
     Setup {
         grades,
-        enabled: lock(&app.settings).inspect_lookups,
-        target: lock(&app.inspect.target).clone(),
+        enabled,
+        target,
         your_server,
         party,
-        favourites: lock(&app.settings).inspect_favourites.clone(),
+        favourites,
         servers: servers().iter().filter_map(|(id, name)| Some(ServerRow { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
     }
 }

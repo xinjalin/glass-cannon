@@ -21,6 +21,9 @@ let legions = null;
 // Why the list shown couldn't be read.
 let failed = "";
 let busy = false;
+// A list has been asked for. This page loads with the app, its window hidden: nothing
+// is asked of kisk.app until the window is up.
+let started = false;
 // The list in flight: a later one makes an earlier one's answer stale.
 let asked = 0;
 // The legions open, by name: { busy }, { members } or { error }.
@@ -81,10 +84,12 @@ async function load(first) {
     draw();
     return;
   }
-  if (first) {
+  if (!setup.showing) return;
+  if (first || !started) {
     const last = Number(stored("legions-server"));
     server = known(setup.your_server) ? setup.your_server : known(last) ? last : null;
   }
+  started = true;
   show(server, false);
 }
 
@@ -326,6 +331,7 @@ $("filter").addEventListener("input", drawList);
 $("again").addEventListener("click", () => show(server, true));
 $("site").addEventListener("click", () => invoke("open_kisk", { server, legion: null }).catch(() => {}));
 tauri.event.listen("legions-changed", () => load(false));
+tauri.event.listen("legions-shown", () => refresh());
 // The eye goes with character lookups (the inspect window's own switch).
 tauri.event.listen("inspect-changed", () => refresh());
 // Your server may have become known since the window was last up.
@@ -336,6 +342,8 @@ async function refresh() {
   if (!s) return;
   const was = setup;
   setup = s;
+  // The window's first time up: its first list.
+  if (!started && s.enabled && s.showing) return load(true);
   if (was && was.enabled !== s.enabled) return load(false);
   draw();
 }

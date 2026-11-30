@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::inspect::{region, servers};
 use crate::{lock, AppState, LEGIONS};
@@ -279,6 +279,9 @@ fn changed() -> String {
 pub struct Setup {
     /// Legion lists are on (settings → general).
     enabled: bool,
+    /// The window is up. Its page loads with the app, hidden, and asks kisk.app for
+    /// nothing until this says someone is looking.
+    showing: bool,
     /// Members can be looked up (the eye; the inspect window's own switch).
     inspect: bool,
     /// Your character's server, when the meter has seen it (now, or before).
@@ -296,11 +299,14 @@ struct Known {
 }
 
 #[tauri::command]
-pub fn legions_setup(app: State<'_, Arc<AppState>>) -> Setup {
+pub fn legions_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup {
     let your_server = crate::inspect::your_server(&app);
+    // Asked of the window before the settings are locked, not while.
+    let showing = handle.get_webview_window(LEGIONS).is_some_and(|w| crate::settings::showing(&w));
     let s = lock(&app.settings);
     Setup {
         enabled: s.legion_lookups,
+        showing,
         inspect: s.inspect_lookups,
         your_server,
         servers: servers().iter().filter_map(|(id, name)| Some(Known { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
@@ -310,7 +316,10 @@ pub fn legions_setup(app: State<'_, Arc<AppState>>) -> Setup {
 /// Shows the legions window, or hides it if it's showing (as the history).
 #[tauri::command]
 pub fn open_legions(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    crate::settings::toggle_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)
+    crate::settings::toggle_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)?;
+    // The page reads its first list now, if this is the first time it's up.
+    let _ = handle.emit_to(LEGIONS, "legions-shown", ());
+    Ok(())
 }
 
 fn allowed(app: &AppState) -> Result<(), String> {
