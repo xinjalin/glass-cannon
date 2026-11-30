@@ -45,7 +45,7 @@ let lastLook = null;
 // How many of the class's top players the grades are counted over ({ mode, players }).
 let against = null;
 // Which of the views shows: the character ("sheet"), their upgrades or their Daevanion.
-let tab = ["upgrades", "daevanion"].includes(stored("inspect-tab")) ? stored("inspect-tab") : "sheet";
+let tab = ["upgrades", "daevanion", "compare"].includes(stored("inspect-tab")) ? stored("inspect-tab") : "sheet";
 // Each Daevanion board's nodes by the board's ID: what the index said, or { error };
 // whether they've been asked for (for this character), and the board picked.
 let boards = {};
@@ -128,6 +128,7 @@ function drawSearch() {
     }
   }
   drawFavourites();
+  compareRefresh();
   for (const id of ["name", "server", "go"]) $(id).disabled = !setup.enabled;
   if (!setup.enabled) say("character lookups are off · settings → general → character lookups");
   else if (!character && !busy) say("look a character up by name, or click the eye on a row of the meter's party view");
@@ -513,6 +514,9 @@ function drawTabs() {
   $("sheet").hidden = tab !== "sheet";
   $("upgrades").hidden = tab !== "upgrades";
   $("daevanion").hidden = tab !== "daevanion";
+  $("compare").hidden = tab !== "compare";
+  // (compare.js: the character beside another.)
+  if (tab === "compare") drawCompare();
   if (tab === "daevanion" && character) {
     drawDaevanion();
     // Mid-look, the boards wait for the pieces (see look).
@@ -859,6 +863,7 @@ function drawPiece(p) {
   }
   if (!body.children.length) body.append(el("span", "note", "nothing on it"));
   drawIdeal(li, p, d);
+  compareRefresh();
 }
 
 // ---------------------------------------------------------------- the best piece of a slot

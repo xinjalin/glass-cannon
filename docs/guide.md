@@ -710,6 +710,23 @@ take it off, and **[done]** goes back to the one line. The star takes one off to
 a favourite to move it among the others, and they stay in the order you leave them.
 They're kept on this computer, up to 60, and aren't part of an exported setup.
 
+**[compare]** sets the character beside another. Type a name and pick a server, or click
+one of your group or favourites; the second character is looked up as any is, and stays
+to compare with as you look up others. The first is **A** (blue, left) and the second
+**B** (orange, right):
+
+- at the top, their combat power and gear score, and who is ahead in six things:
+  combat power, gear score, equipment (slots where their piece is ahead), Daevanion
+  (nodes open), attributes and skills (how many are higher);
+- **biggest differences**: the attributes, boards and skills furthest apart;
+- **equipment**: each slot's two pieces with their gear grades and who is ahead (by
+  item level, else by enchant and exceed). Click a slot for both pieces' lines and stones;
+- **Daevanion**, **attributes** and **skills**: both numbers with a bar each, the
+  higher one in its colour.
+
+**[swap]** looks the second character up with the first to compare, **↻** asks the index
+for the second again, and **[×]** stops comparing.
+
 A character comes in a couple of seconds and the pieces' lines fill in after, top to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
 minutes behind the game, and knows nothing of a character who has never been listed.
