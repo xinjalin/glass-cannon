@@ -15,6 +15,8 @@ const DEFAULTS = {
   "boss-timers": { x: 0.015, y: 0.47, w: 300, h: 150 },
   cubes: { x: 0.72, y: 0.06, w: 280, h: 150 },
   target: { x: 0.37, y: 0.02, w: 380, h: 170 },
+  // Over your character's head, where your eyes are in a fight.
+  stagger: { x: 0.41, y: 0.26, w: 0.18, h: 44 },
   player: { x: 0.37, y: 0.8, w: 300, h: 70 },
   // Around your character, in the middle of the screen.
   vitals: { x: 0.33, y: 0.36, w: 0.34, h: 300 },
@@ -43,6 +45,8 @@ const DEFAULTS = {
 // cut off). A bare one (the vitals arcs) has no panel, so no frosted plate behind it.
 const SIDE_WIDGETS = {
   target: { page: "target.html", label: "target", passive: true, grows: true },
+  // A bar and its line of text, no panel.
+  stagger: { page: "stagger.html", label: "stagger bar", passive: true, bare: true },
   player: { page: "player.html", label: "player bars", passive: true },
   // No panel: no frosted plate behind it either.
   vitals: { page: "vitals.html", label: "vitals arcs", passive: true, bare: true, bleed: 240 },
@@ -88,6 +92,7 @@ const LABELS = [
   ["boss-timers", "boss timers"],
   ["cubes", "hidden cubes"],
   ["target", "target frame"],
+  ["stagger", "stagger bar"],
   ["player", "player bars"],
   ["vitals", "vitals arcs"],
   ["cast-bar", "cast bar"],

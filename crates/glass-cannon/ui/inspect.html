@@ -41,12 +41,21 @@
       <nav id="tabs" class="tabs" role="tablist" aria-label="View">
         <button type="button" role="tab" data-tab="sheet">[character]</button>
         <button type="button" role="tab" data-tab="upgrades" title="The pieces with the most to gain, and what to do to each: lines to reroll and what to hope for, binding, room for more lines, empty stone slots">[upgrades]</button>
+        <button type="button" role="tab" data-tab="daevanion" title="Their Daevanion boards node by node: which are open, what each gives, and what the boards give together">[daevanion]</button>
       </nav>
       <div id="sheet" class="in-cols">
         <div id="gear" class="in-col"></div>
         <div id="rest" class="in-col"></div>
       </div>
       <div id="upgrades" class="in-upgrades" hidden></div>
+      <!-- The Daevanion boards: the list, the board picked node by node, what it gives,
+           and what they all give together. -->
+      <div id="daevanion" class="dv" hidden>
+        <div id="dv-boards" class="dv-boards"></div>
+        <div id="dv-board" class="dv-board"></div>
+        <div id="dv-gives" class="dv-gives"></div>
+        <div id="dv-all" class="dv-all"></div>
+      </div>
     </div>
     <p id="empty" class="empty"></p>
     <div class="history-foot">

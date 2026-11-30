@@ -14,7 +14,7 @@ Settings can turn either off.
 
 - **Meter**: damage, healing and damage taken for you, your party or everyone nearby, with
   each player's skills and combat power.
-- **Overlay**: the meter, target frame, boss warnings and timers, player bars, party
+- **Overlay**: the meter, target frame, a stagger bar, boss warnings and timers, player bars, party
   frames, action bars of your cooldowns, buffs and debuffs, world timers and timer pins as
   widgets over the game, each set up beside it. Arrange them freely; they step aside for
   the world map and full-screen menus.
@@ -44,6 +44,7 @@ Settings can turn either off.
   the class carry: on their PvE gear, their PvP gear, or all of it. An **upgrades** tab
   lists the pieces with the most to gain and what to do to each: lines to reroll and
   what to hope for, room for another line, binding, empty stone slots.
+  A **daevanion** tab shows their boards node by node, and what they give together.
 - **Boss casts**: every boss by content, with the casts the meter has seen it make: rename
   them, and choose which show in the boss warnings and timers.
 - **Weekly checklist**: each character's Odyle energy and its weekly sources.

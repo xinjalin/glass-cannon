@@ -17,6 +17,11 @@
 // for each what to do (the app's plan): which lines to reroll and what to hope for,
 // room for another line, binding, empty stone slots, enchants left.
 //
+// [daevanion] shows their Daevanion boards node by node: the boards with how far each
+// is open, the one picked as its grid (a node's hover says what it gives), what that
+// board's open nodes give, and what all the boards give together. The boards' nodes
+// are asked for when the tab is first opened on a character, one board at a time.
+//
 // Everything from the index is set with textContent, never innerHTML; images are only
 // the addresses the app let through (NC's image hosts).
 
@@ -30,8 +35,13 @@ let busy = false;
 let lastLook = null;
 // How many of the class's top players the grades are counted over ({ mode, players }).
 let against = null;
-// Which of the two views shows: the character ("sheet") or their upgrades.
-let tab = stored("inspect-tab") === "upgrades" ? "upgrades" : "sheet";
+// Which of the views shows: the character ("sheet"), their upgrades or their Daevanion.
+let tab = ["upgrades", "daevanion"].includes(stored("inspect-tab")) ? stored("inspect-tab") : "sheet";
+// Each Daevanion board's nodes by the board's ID: what the index said, or { error };
+// whether they've been asked for (for this character), and the board picked.
+let boards = {};
+let boardsAsked = false;
+let board = 0;
 
 function stored(key) {
   try {
@@ -161,10 +171,15 @@ async function look(name, server, fresh = false) {
   busy = false;
   character = c;
   pieces = {};
+  boards = {};
+  boardsAsked = false;
+  board = 0;
   against = null;
   draw();
   loadAgainst(mine);
   await loadPieces(mine);
+  // After the pieces, so the gear isn't kept waiting: the app asks for one thing at a time.
+  if (mine === asked && tab === "daevanion") loadBoards();
 }
 
 // The pieces' details, one after another (the app asks the index for one at a time; the
@@ -273,6 +288,12 @@ function drawTabs() {
   for (const b of $("tabs").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   $("sheet").hidden = tab !== "sheet";
   $("upgrades").hidden = tab !== "upgrades";
+  $("daevanion").hidden = tab !== "daevanion";
+  if (tab === "daevanion" && character) {
+    drawDaevanion();
+    // Mid-look, the boards wait for the pieces (see look).
+    if (!busy && Object.keys(pieces).length >= character.gear.length) loadBoards();
+  }
 }
 
 // What there is to do to a piece: steps (a label and what to say, as nodes), and how
@@ -625,6 +646,156 @@ function boardsSection(c) {
   if (!c.boards.length) list.append(el("p", "note", "none open"));
   s.append(list);
   return s;
+}
+
+// ---------------------------------------------------------------- daevanion
+
+// The boards' nodes, one board after another, once for a character.
+async function loadBoards() {
+  if (boardsAsked || !character) return;
+  boardsAsked = true;
+  const mine = asked;
+  const c = character;
+  for (const b of c.boards) {
+    if (!b.id) continue;
+    let detail;
+    try {
+      detail = await invoke("inspect_board", { key: c.key, server: c.server, board: b.id });
+    } catch (e) {
+      detail = { error: String(e) };
+    }
+    if (mine !== asked) return;
+    boards[b.id] = detail;
+    drawDaevanion();
+  }
+}
+
+const amount = (e) => `+${e.value.toLocaleString("en-US", { maximumFractionDigits: 1 })}${e.percent ? "%" : ""}`;
+
+// A list of what's given: name and amount, two to a row; skills with their icon.
+function givenList(list, skills) {
+  const box = el("div", skills ? "dv-list skills" : "dv-list");
+  for (const e of list) {
+    const r = el("div", "in-kv");
+    const name = el("span", "in-kv-name", e.name);
+    if (skills) {
+      const known = character.skills.find((s) => s.name === e.name);
+      name.prepend(image(known && known.icon, "in-icon small"), " ");
+    }
+    r.append(name, el("span", "in-kv-value dv-plus", e.value ? amount(e) : ""));
+    box.append(r);
+  }
+  return box;
+}
+
+// Lists of what's given, added up by name (percentages apart from plain amounts).
+function summed(lists) {
+  const by = new Map();
+  for (const e of lists.flat()) {
+    const key = `${e.name}|${e.percent}`;
+    const now = by.get(key);
+    if (now) now.value += e.value;
+    else by.set(key, { ...e });
+  }
+  return [...by.values()];
+}
+
+function drawDaevanion() {
+  const c = character;
+  if (!c || tab !== "daevanion") return;
+  const list = c.boards.filter((b) => b.id);
+  if (!list.some((b) => b.id === board)) board = list.length ? list[0].id : 0;
+
+  // The boards, each with how far it's open; the one picked marked.
+  const side = $("dv-boards");
+  side.replaceChildren();
+  const open = list.reduce((n, b) => n + b.open, 0);
+  side.append(el("p", "note", list.length ? `${open.toLocaleString("en-US")} nodes open across ${plural(list.length, "board")}` : "no boards open, as far as the index says"));
+  for (const b of list) {
+    const pick = el("button", "dv-pick" + (b.id === board ? " on" : ""));
+    pick.type = "button";
+    pick.setAttribute("aria-pressed", String(b.id === board));
+    const share = b.total ? Math.min(100, (b.open / b.total) * 100) : 0;
+    const top = el("span", "dv-pick-top");
+    top.append(el("span", "dv-pick-name", b.name), el("span", "note", `${Math.round(share)}%`));
+    const bar = el("span", "in-board-bar");
+    bar.style.setProperty("--pct", `${share.toFixed(1)}%`);
+    pick.append(top, bar, el("span", "note", `${b.open} / ${b.total} nodes`));
+    pick.addEventListener("click", () => {
+      board = b.id;
+      drawDaevanion();
+    });
+    side.append(pick);
+  }
+
+  // The board picked, node by node.
+  const now = list.find((b) => b.id === board);
+  const d = boards[board];
+  const grid = $("dv-board");
+  const gives = $("dv-gives");
+  grid.replaceChildren();
+  gives.replaceChildren();
+  if (now) {
+    const head = el("h2", "in-head", `${now.name} board`);
+    head.append(el("span", "note", `${now.open} of ${now.total} nodes`));
+    grid.append(head);
+    if (!d) grid.append(el("p", "note", "asking the index for its nodes…"));
+    else if (d.error) grid.append(el("p", "note", d.error));
+    else if (!d.nodes.length) grid.append(el("p", "note", "the index lists no nodes for this board"));
+    else grid.append(boardGrid(d), boardKey());
+    gives.append(el("h2", "in-head", "this board gives"));
+    if (d && !d.error) {
+      gives.append(d.stats.length ? givenList(d.stats, false) : el("p", "note", "no stats yet"));
+      if (d.skills.length) gives.append(el("h3", "dv-sub", "skill levels"), givenList(d.skills, true));
+    }
+  }
+
+  // All of them together, as far as they've come.
+  const all = $("dv-all");
+  all.replaceChildren();
+  const read = list.map((b) => boards[b.id]).filter((x) => x && !x.error);
+  if (list.length) {
+    const head = el("h2", "in-head", "all boards give");
+    head.append(el("span", "note", read.length < list.length ? `${read.length} of ${list.length} boards read so far` : `${open.toLocaleString("en-US")} nodes open`));
+    all.append(head);
+    const stats = summed(read.map((x) => x.stats));
+    const skills = summed(read.map((x) => x.skills)).sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+    if (stats.length) all.append(givenList(stats, false));
+    if (skills.length) all.append(el("h3", "dv-sub", "skill levels"), givenList(skills, true));
+  }
+}
+
+// A board's nodes where they sit (the grid has gaps): a stat in its grade's colour, a
+// skill's level with the skill's icon when they have the skill, dim when locked.
+function boardGrid(d) {
+  const rows = d.nodes.map((n) => n.row);
+  const cols = d.nodes.map((n) => n.col);
+  const [top, left] = [Math.min(...rows), Math.min(...cols)];
+  const g = el("div", "dv-grid");
+  g.style.setProperty("--cols", String(Math.max(...cols) - left + 1));
+  for (const n of d.nodes) {
+    const cell = el("span", `dv-node ${n.kind}${grade(n.grade)}${n.open ? " open" : ""}`);
+    cell.style.gridRow = String(n.row - top + 1);
+    cell.style.gridColumn = String(n.col - left + 1);
+    if (n.kind === "skill") {
+      const of = n.effects.length ? n.effects[0].replace(/ \+[\d.,%]+$/, "") : n.name.replace(/^.* - /, "");
+      const known = character.skills.find((s) => s.name === of);
+      if (known && known.icon) cell.append(image(known.icon, "dv-node-icon"));
+    }
+    cell.title = [n.name, ...n.effects.filter((e) => e !== n.name), n.kind === "start" ? "where the board starts" : n.open ? "open" : "locked"].filter(Boolean).join("\n");
+    g.append(cell);
+  }
+  return g;
+}
+
+function boardKey() {
+  const key = el("div", "dv-key note");
+  for (const [cls, text] of [["stat grade-common open", "stat"], ["stat grade-unique open", "unique stat"], ["skill grade-rare open", "skill · rare"], ["skill grade-legend open", "skill · legend"], ["stat grade-common", "locked"]]) {
+    const item = el("span", "dv-key-item");
+    item.append(el("span", `dv-node ${cls}`), text);
+    key.append(item);
+  }
+  return key;
 }
 
 function companionsSection(c) {

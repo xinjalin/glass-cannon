@@ -9,6 +9,8 @@
 //!
 //! Three kinds of request, all plain GETs answered in JSON:
 //! - the search, for the character ID a name has on a server;
+//! - a Daevanion board's nodes, when the window's Daevanion tab shows it (one request a
+//!   board, as the pieces are asked for);
 //! - the character, in two answers: profile, stats, titles and Daevanion, then gear,
 //!   skills, pet and wings;
 //! - a piece of gear's detail (its lines, stones and skills), asked piece by piece as the
@@ -145,9 +147,79 @@ struct Title {
 /// A Daevanion board and how much of it is open.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 struct Board {
+    /// The index's number for it, to ask for its nodes with.
+    id: u64,
     name: String,
     open: u64,
     total: u64,
+}
+
+/// A Daevanion board node by node (the window's Daevanion tab).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDetail {
+    id: u64,
+    /// The nodes there are, each at its row and column (the grid has gaps).
+    nodes: Vec<Node>,
+    /// What the open nodes give together, as the index sums them: stats, then skill
+    /// levels.
+    stats: Vec<Effect>,
+    skills: Vec<Effect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Node {
+    row: u64,
+    col: u64,
+    /// "stat", "skill" (a skill's level) or "start".
+    kind: &'static str,
+    /// Common or Unique for a stat, Rare or Legend for a skill.
+    grade: String,
+    name: String,
+    effects: Vec<String>,
+    open: bool,
+}
+
+/// What a node or a board gives: "Critical Hit +50" as its name, 50 and whether it's a
+/// percentage, for adding the boards up. A line that isn't written so keeps its text
+/// and counts nothing.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct Effect {
+    name: String,
+    value: f64,
+    percent: bool,
+}
+
+fn effect(line: &str) -> Effect {
+    let plain = Effect { name: line.to_string(), value: 0.0, percent: false };
+    let Some((name, amount)) = line.rsplit_once(" +") else {
+        return plain;
+    };
+    let percent = amount.ends_with('%');
+    match amount.trim_end_matches('%').replace(',', "").parse::<f64>() {
+        Ok(value) if value.is_finite() && !name.trim().is_empty() => Effect { name: name.trim().to_string(), value, percent },
+        _ => plain,
+    }
+}
+
+/// A board from the index's answer: the nodes that are nodes (its grid is padded out
+/// with empty cells), and the sums.
+fn board_from(v: &Value, id: u64) -> BoardDetail {
+    let nodes = list(v, "nodeList")
+        .iter()
+        .filter_map(|n| {
+            let kind = match n["type"].as_str()? {
+                "Stat" => "stat",
+                "SkillLevel" => "skill",
+                "Start" => "start",
+                _ => return None,
+            };
+            let (row, col) = (number(n, "row"), number(n, "col"));
+            (row > 0 && col > 0 && row <= 40 && col <= 40).then(|| Node { row, col, kind, grade: text(n, "grade"), name: text(n, "name"), effects: lines_of(n, "effectList", Some("desc")), open: number(n, "open") == 1 })
+        })
+        .take(600)
+        .collect();
+    let sums = |key: &str| lines_of(v, key, Some("desc")).iter().take(80).map(|l| effect(l)).collect();
+    BoardDetail { id, nodes, stats: sums("openStatEffectList"), skills: sums("openSkillEffectList") }
 }
 
 /// A piece worn: where, what, how far enchanted and exceeded. Its lines come separately
@@ -442,7 +514,7 @@ fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Ch
     let mut worn = worn;
     worn.sort_by_key(|t| order(t.category));
 
-    let boards = list(&info["daevanion"], "boardList").iter().map(|b| Board { name: text(b, "name"), open: number(b, "openNodeCount"), total: number(b, "totalNodeCount") }).collect();
+    let boards = list(&info["daevanion"], "boardList").iter().map(|b| Board { id: number(b, "id"), name: text(b, "name"), open: number(b, "openNodeCount"), total: number(b, "totalNodeCount") }).collect();
 
     let mut gear: Vec<Piece> = list(&equipment["equipment"], "equipmentList")
         .iter()
@@ -675,6 +747,10 @@ fn character_url(part: &str, key: &str, server: u16, region: &str) -> String {
     format!("{INDEX}/{part}?region={region}&lang=en-US&characterId={}&serverId={server}", encode(key))
 }
 
+fn board_url(key: &str, server: u16, region: &str, board: u64) -> String {
+    format!("{INDEX}/daevanion/detail?lang=en-US&characterId={}&serverId={server}&boardId={board}&region={region}", encode(key))
+}
+
 fn piece_url(key: &str, server: u16, region: &str, piece: &Piece) -> String {
     format!("{INDEX}/equipment/item?id={}&enchantLevel={}&characterId={}&serverId={server}&slotPos={}&lang=en-US&region={region}", piece.id, piece.enchant, encode(key), piece.slot)
 }
@@ -692,6 +768,7 @@ struct Kept {
     at: Instant,
     character: Character,
     pieces: HashMap<u64, PieceDetail>,
+    boards: HashMap<u64, BoardDetail>,
 }
 
 /// The lookups: the connection to the index and what it last said of each character.
@@ -768,7 +845,7 @@ impl Inspect {
         if kept.len() >= KEPT_MOST {
             kept.remove(0);
         }
-        kept.push(Kept { at: Instant::now(), character: character.clone(), pieces: HashMap::new() });
+        kept.push(Kept { at: Instant::now(), character: character.clone(), pieces: HashMap::new(), boards: HashMap::new() });
         Ok(character)
     }
 
@@ -796,6 +873,34 @@ impl Inspect {
             k.pieces.insert(slot, detail.clone());
         }
         Ok((class, detail))
+    }
+
+    /// One of the Daevanion boards of a character looked up, node by node (only a board
+    /// the index listed for them is asked for).
+    pub fn board(&self, key: &str, server: u16, board: u64) -> Result<BoardDetail, String> {
+        let url = {
+            let kept = lock(&self.kept);
+            let k = kept.iter().find(|k| k.character.server == server && k.character.key == key).ok_or("look the character up again")?;
+            if let Some(detail) = k.boards.get(&board) {
+                return Ok(detail.clone());
+            }
+            if !k.character.boards.iter().any(|b| b.id == board && b.id != 0) {
+                return Err("they have no such board".into());
+            }
+            let (code, _) = region(server).ok_or("pick a server")?;
+            board_url(key, server, code, board)
+        };
+        let detail = board_from(
+            &self.get(&url).map_err(|f| match f {
+                Failed::Missing => "the index has no detail for this board".to_string(),
+                Failed::Other(why) => why,
+            })?,
+            board,
+        );
+        if let Some(k) = lock(&self.kept).iter_mut().find(|k| k.character.server == server && k.character.key == key) {
+            k.boards.insert(board, detail.clone());
+        }
+        Ok(detail)
     }
 }
 
@@ -921,6 +1026,16 @@ pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u
     Ok(graded(piece, data.line_shares(), &mode, &class, &skill_name))
 }
 
+/// One of the Daevanion boards of a character already looked up, node by node.
+#[tauri::command]
+pub async fn inspect_board(app: State<'_, Arc<AppState>>, key: String, server: u16, board: u64) -> Result<BoardDetail, String> {
+    let app = Arc::clone(&app);
+    if !lock(&app.settings).inspect_lookups {
+        return Err("character lookups are off (settings → general)".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || app.inspect.board(&key, server, board)).await.map_err(|e| e.to_string())?
+}
+
 /// Whose gear the grades hold pieces against: top players' PvE gear, PvP gear, or all.
 #[tauri::command]
 pub fn set_inspect_grades(handle: AppHandle, app: State<'_, Arc<AppState>>, mode: String) -> Result<(), String> {
@@ -1024,7 +1139,7 @@ mod tests {
         // Titles in our order, with what wearing them gives.
         assert_eq!(c.titles.worn.iter().map(|t| t.category).collect::<Vec<_>>(), ["offensive", "defensive", "other"]);
         assert_eq!((c.titles.owned, c.titles.total, c.titles.worn[0].effects.len(), c.titles.worn[1].effects.len()), (228, 307, 2, 0));
-        assert_eq!((c.boards[0].name.as_str(), c.boards[0].open, c.boards[0].total), ("Nezekan", 63, 88));
+        assert_eq!((c.boards[0].id, c.boards[0].name.as_str(), c.boards[0].open, c.boards[0].total), (81, "Nezekan", 63, 88));
         // Gear in our order, a slot we don't know last; an icon from elsewhere is dropped.
         assert_eq!(c.gear.iter().map(|p| (p.label.as_str(), p.group)).collect::<Vec<_>>(), [("weapon", "weapons"), ("boots", "armour"), ("arcana", "arcana"), ("newslot", "other")]);
         assert_eq!((c.gear[0].enchant, c.gear[0].exceed, c.gear[0].icon.as_deref()), (15, 3, None));
@@ -1073,6 +1188,37 @@ mod tests {
         // A rune has none of it, and says `null` or nothing.
         let bare = piece_from(&json!({ "level": 40, "subStats": null }), 23);
         assert!(bare.lines.is_empty() && bare.set.is_none() && bare.soul_bind.is_empty());
+    }
+
+    #[test]
+    fn a_boards_nodes_and_sums_are_read() {
+        let answer = json!({
+            "nodeList": [
+                { "boardId": 81, "row": 1, "col": 12, "type": "None", "grade": "None", "name": "", "effectList": [], "open": 0, "nodeId": 810012 },
+                { "boardId": 81, "row": 3, "col": 12, "type": "Stat", "grade": "Common", "name": "Critical Hit", "effectList": [{ "desc": "Critical Hit +5" }], "open": 1, "icon": "https://assets.playnccdn.com/x.png" },
+                { "boardId": 81, "row": 3, "col": 11, "type": "SkillLevel", "grade": "Rare", "name": "Skill Level Up - Protection Circle", "effectList": [{ "desc": "Protection Circle +1" }], "open": 0 },
+                { "boardId": 81, "row": 8, "col": 8, "type": "Start", "grade": "None", "name": "Nezekan - Start", "effectList": [{ "desc": "" }], "open": 0 },
+                { "boardId": 81, "row": 0, "col": 3, "type": "Stat", "grade": "Common", "name": "Off the grid", "effectList": [], "open": 1 },
+                { "boardId": 81, "row": 2, "col": 3, "type": "Mystery", "grade": "Common", "name": "A kind we don't know", "effectList": [], "open": 1 }
+            ],
+            "openStatEffectList": [{ "desc": "HP +1,500" }, { "desc": "Cooldown Reduction +3%" }, { "desc": "Multi-hit Chance +4.5%" }, { "desc": "Something unusual" }],
+            "openSkillEffectList": [{ "desc": "Inspiring Spell +2" }]
+        });
+        let b = board_from(&answer, 81);
+        // The grid's padding, a node off it and a kind we don't know aren't nodes.
+        assert_eq!(b.nodes.len(), 3);
+        assert_eq!((b.nodes[0].row, b.nodes[0].col, b.nodes[0].kind, b.nodes[0].grade.as_str(), b.nodes[0].open), (3, 12, "stat", "Common", true));
+        assert_eq!((b.nodes[1].kind, b.nodes[1].name.as_str(), b.nodes[1].effects.as_slice(), b.nodes[1].open), ("skill", "Skill Level Up - Protection Circle", &["Protection Circle +1".to_string()][..], false));
+        assert_eq!((b.nodes[2].kind, b.nodes[2].effects.len()), ("start", 0));
+        // Sums as names and amounts, for adding boards up; an odd line keeps its text.
+        assert_eq!(b.stats[0], Effect { name: "HP".into(), value: 1500.0, percent: false });
+        assert_eq!(b.stats[1], Effect { name: "Cooldown Reduction".into(), value: 3.0, percent: true });
+        assert_eq!((b.stats[2].value, b.stats[2].percent), (4.5, true));
+        assert_eq!(b.stats[3], Effect { name: "Something unusual".into(), value: 0.0, percent: false });
+        assert_eq!(b.skills, [Effect { name: "Inspiring Spell".into(), value: 2.0, percent: false }]);
+        assert_eq!(effect("+5").value, 0.0);
+        assert_eq!(board_url("k=", 2503, "as", 81), "https://aion2.plaync.com/api/character/daevanion/detail?lang=en-US&characterId=k%3D&serverId=2503&boardId=81&region=as");
+        assert!(board_from(&json!({ "nodeList": null }), 81).nodes.is_empty());
     }
 
     #[test]

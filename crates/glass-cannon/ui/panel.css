@@ -426,6 +426,28 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .widget .scroll::-webkit-scrollbar { width: 0; }
 .widget.fit #panel { height: auto; max-height: 100vh; }
 
+/* The stagger bar: the boss's gauge alone, with what's left over it. It empties as the
+   boss is hit; broken, it fills in the accent and says so. */
+.widget #panel.stagger-bar { display: flex; flex-direction: column; justify-content: center; gap: 0.2em; padding: 0.15em 0.3em; background: none; }
+.sg-line { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6em; font-size: 0.9em; text-shadow: 0 1px 2px rgb(0 0 0 / 0.85), 0 0 3px rgb(0 0 0 / 0.6); }
+.sg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.sg-text { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sg-bar { position: relative; flex: 1 1 0.6em; min-height: 0.5em; max-height: 1.4em; border-radius: 0.3em; background: rgb(0 0 0 / 0.5); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14); overflow: hidden; }
+.sg-fill { position: absolute; inset: 0 auto 0 0; background: var(--warn); border-radius: inherit; transition: width 0.15s linear; }
+/* A stagger check's gauge idling: it can't be broken yet. */
+.stagger-bar.idle .sg-fill { background: var(--muted); opacity: 0.6; }
+.stagger-bar.idle .sg-text { color: var(--muted); font-weight: 400; }
+/* Nearly broken: the last fifth. */
+.stagger-bar.close .sg-fill { background: var(--bad); }
+.stagger-bar.close .sg-text { color: var(--bad); }
+/* Broken: the boss is staggered. A glow that breathes on a layer of its own (an
+   opacity animation costs the overlay nothing; see the timer pins). */
+.stagger-bar.broken .sg-fill { background: var(--accent); transition: none; }
+.stagger-bar.broken .sg-text { color: var(--accent); }
+.stagger-bar.broken .sg-bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgb(255 255 255 / 0.45); will-change: opacity; animation: sg-breathe 0.7s ease-in-out infinite alternate; }
+@keyframes sg-breathe { from { opacity: 0; } to { opacity: 1; } }
+.stagger-bar .note { margin: 0; text-align: center; }
+
 /* The player bars: your HP and MP, and your cast, as thin labelled bars. */
 /* The bars share the widget's height between them (taller as it's made taller, never a
    gap under them); the cast's keeps its place between casts, so the others don't jump. */
@@ -795,9 +817,15 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 .bar-slot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .bar-slot.on::after { box-shadow: inset 0 0 0 2px var(--ab-running); }
 .bar-slot.debuff.on::after { box-shadow: inset 0 0 0 2px var(--ab-cooling); }
-/* Ready again: a glow for a moment, still (a shadow that grows and shrinks has the page,
-   and the whole overlay with it, drawn again for every frame of the screen it lasts). */
-.bar-slot.glow, .bar-line.glow { box-shadow: 0 0 0 2px var(--ab-ready), 0 0 1em 0.2em var(--ab-ready); }
+/* Ready again: a rim in the ready colour, and a glow that pulses. The glow is a layer of
+   its own fading in and out, as the timer pins': that is animated without the page being
+   drawn again (a shadow that grows and shrinks has the page, and the whole overlay with
+   it, drawn again for every frame of the screen it lasts). */
+.bar-slot.glow, .bar-line.glow { box-shadow: 0 0 0 2px var(--ab-ready); }
+.bar-line.glow { position: relative; border-radius: 0.25em; }
+.bar-slot.glow::before, .bar-line.glow::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 2px var(--ab-ready), 0 0 1em 0.3em var(--ab-ready); opacity: 0.15; will-change: opacity; animation: bar-ready 0.6s ease-in-out infinite alternate; }
+@keyframes bar-ready { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bar-slot.glow::before, .bar-line.glow::before { animation: none; opacity: 1; } }
 /* Timer bars. */
 .bar[data-look="bars"] .bar-row { flex-direction: column; }
 .bar[data-look="bars"].vertical { flex-direction: column; }

@@ -552,6 +552,16 @@ pub struct TargetView {
     pub player: Option<TargetPlayer>,
 }
 
+/// A stagger gauge to watch (the stagger widget): whose it is, and the gauge.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct StaggerView {
+    pub entity: u64,
+    /// Its label: a mob's "#id" (the app names mobs by `mob_type`).
+    pub name: String,
+    pub mob_type: Option<u32>,
+    pub stagger: Stagger,
+}
+
 /// A player you're targeting, as far as the game has said.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct TargetPlayer {
@@ -2738,6 +2748,21 @@ impl Meter {
         (Some(target) == self.registry.self_id() && self.latest_us.saturating_sub(since) >= ON_YOU_HOLD_US).then_some(since)
     }
 
+    /// The stagger gauge to watch: your target's when it has one, else the gauge of the
+    /// live fight's most damaged target that has one. So it stays on the boss while you
+    /// target a party member to heal, or an add with no gauge.
+    pub fn stagger_view(&self) -> Option<StaggerView> {
+        let alive = |t: &u64| !self.died.contains_key(t);
+        let gauge = |t: &u64| self.stagger.get(t).copied().filter(|s| s.size > 0);
+        let picked = self.selected.filter(|t| alive(t) && gauge(t).is_some());
+        let fighting = || {
+            let e = self.current.as_ref()?;
+            e.targets.iter().filter(|(t, _)| alive(t) && gauge(t).is_some()).max_by_key(|(id, t)| (t.total, std::cmp::Reverse(**id))).map(|(id, _)| *id)
+        };
+        let entity = picked.or_else(fighting)?;
+        Some(StaggerView { entity, name: self.registry.label(entity), mob_type: self.registry.mob_type(entity), stagger: gauge(&entity)? })
+    }
+
     /// Your target if you've picked one that's alive, else the live fight's main target.
     fn target_view(&self) -> Option<TargetView> {
         let alive = |t: &u64| !self.died.contains_key(t) && !self.registry.is_self(*t);
@@ -3823,6 +3848,31 @@ mod tests {
         m.feed(2 * S, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
         let s = m.target_view().and_then(|t| t.stagger).unwrap();
         assert_eq!((s.state, s.left, s.size), (state::STAGGERED, 0, 557));
+    }
+
+    #[test]
+    fn the_stagger_gauge_to_watch_is_your_targets_or_the_fights() {
+        let mut m = meter_with_boss();
+        let gauge = [0xff, 0x85, 0x01, 3, 1, 0x2d, 2, 0, 0, 0x31, 0, 0, 0, 2];
+        // The boss has a gauge, but you neither target it nor fight it: nothing to watch.
+        m.feed(S, state::OPCODE_STAGGER, &gauge);
+        assert_eq!(m.stagger_view(), None);
+        // In a fight with it, targeting nothing: the fight's.
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        let s = m.stagger_view().unwrap();
+        assert_eq!((s.entity, s.mob_type, s.stagger.left, s.stagger.size, s.stagger.breakable), (BOSS, Some(2_400_002), 49, 557, Some(true)));
+        // Targeting something with no gauge (a party member to heal, an add): still the boss's.
+        m.feed(3 * S, state::OPCODE_YOUR_TARGET, &[0, 0, 0, 0xe4, 0xfb, 0x05]);
+        assert_eq!(m.stagger_view().map(|s| s.entity), Some(BOSS));
+        // Broken: it keeps its size, with nothing left.
+        m.feed(4 * S, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
+        let s = m.stagger_view().unwrap().stagger;
+        assert_eq!((s.state, s.left, s.size), (state::STAGGERED, 0, 557));
+        // Your target's own gauge comes first, fight or no fight.
+        let mut m = meter_with_boss();
+        m.feed(S, state::OPCODE_STAGGER, &gauge);
+        m.feed(S, state::OPCODE_YOUR_TARGET, &[0, 0, 0, 0xff, 0x85, 0x01]);
+        assert_eq!(m.stagger_view().map(|s| s.entity), Some(BOSS));
     }
 
     /// A death (0x8d04): entity, skill, killer, server, no name or legion, then the rest.

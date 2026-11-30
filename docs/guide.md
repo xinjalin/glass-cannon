@@ -142,6 +142,13 @@ finishes. The widgets:
   1-Star Officer, First- to Ninth-Class Soldier; unranked off their class's board) or its
   number (1 to 18); and which of its parts **show** (HP %, class, rank, CP, HP bar, HP,
   time to kill, cast, attacking, enrage, your best, stagger).
+- **stagger bar**: the boss's stagger gauge as a bar of its own, to put where you look in
+  a fight, so you needn't watch the boss's bars to know whether to hold a skill for the
+  stagger. It empties as the boss is hit and turns red in its last fifth; broken, it
+  fills and says **staggered!**; a stagger check's gauge that can't be broken yet is
+  grey. It shows your target's gauge, else that of the boss you're fighting, so it stays
+  while you target a party member or an add, and nothing between fights. (The target
+  frame has the gauge too.)
 - **player bars**: your HP and MP as two thin bars, and a cast bar while you hold a
   charged skill (Hellfire, Deadshot, Punishment, Bolt and the like): it fills to the top
   charge level, with a notch at each level, and reads **max** there until you let go. The
@@ -242,7 +249,7 @@ finishes. The widgets:
   aura), or one of an hour or more, shows as its icon alone, for as long as it's on you.
   Each bar's **style**: icons or timer bars; icon size and spacing; a row or a column;
   square or round; the countdown, with tenths under 3 s, coloured (amber in the last 10 s,
-  red in the last 3); grey icons on cooldown; a glow when ready; the bars' width,
+  red in the last 3); grey icons on cooldown; a pulse when a skill is ready (for a moment, 5 or 10 seconds, or for as long as it stays ready); the bars' width,
   background and colours (ready, buffs, cooldown); its opacity. Its **preferences**: show
   everything, or only what's running, ready or missing (a buff not on you), and hide out
   of combat; and its **sounds**, each nothing, a chime or one of your sound files
@@ -626,6 +633,14 @@ Belts, bracelets, amulets and runes aren't graded. Our scores come out as kisk's
 to within a few points: its counts are of another day (October 2026, before an update
 gave Korea's chest pieces, shoulders, necklaces and earrings lines the global game
 doesn't have, which a third of its top players now carry in place of others).
+
+**[daevanion]** (beside **[upgrades]**) shows their Daevanion boards node by node: the
+boards with how far each is open; the one you pick as its grid, each node in its kind's
+colour (a stat, a unique stat, a rare or legend skill level, dim while locked; a skill's
+node has the skill's icon), with what it gives when you hover it; what that board's open
+nodes give; and what all the boards give together, stats and skill levels added up. The
+boards' nodes are asked of the index when you first open the tab on a character, one
+board at a time.
 
 **[upgrades]** (beside **[character]**, over the gear) turns the grades around: the
 pieces with the most to gain first, and for each what to do.

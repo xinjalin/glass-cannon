@@ -8,8 +8,9 @@
 // data and are set with textContent, never innerHTML.
 
 const POLL_MS = 100;
-// How long a skill glows once it's ready again.
-const READY_GLOW_MS = 1200;
+// How long a skill pulses once it's ready again, by the bar's setting ("always": for as
+// long as it stays ready).
+const PULSE_MS = { moment: 1200, 5: 5000, 10: 10000 };
 
 // Arranging the overlay (the overlay says): an empty or hidden bar shows a hint to grab.
 let editing = false;
@@ -158,14 +159,19 @@ async function refresh() {
   const now = performance.now();
   const hidden = !view.exists || (view.hide_idle && !view.in_combat);
   hear(view, hidden);
-  // Skills that just came off cooldown glow a moment.
+  // Skills that just came off cooldown pulse, for as long as the bar's set to.
+  const lasts = PULSE_MS[view.style.pulse] || PULSE_MS.moment;
+  const always = view.style.pulse === "always";
   for (const s of view.slots) {
     if (s.kind !== "skill" || s.buff) continue;
     const was = before.get(s.id);
-    if (was > 0 && s.remaining_ms === 0) glowing.set(s.id, now + READY_GLOW_MS);
+    if (was > 0 && s.remaining_ms === 0) glowing.set(s.id, now + lasts);
+    // Used again: its pulse is over.
+    if (s.remaining_ms > 0) glowing.delete(s.id);
     before.set(s.id, s.remaining_ms);
   }
-  const glow = view.style.glow ? [...glowing].filter(([, until]) => until > now).map(([k]) => k) : [];
+  const ready = (s) => s.kind === "skill" && !s.buff && !s.missing && !s.running && s.remaining_ms === 0;
+  const glow = !view.style.glow ? [] : always ? view.slots.filter(ready).map((s) => s.id) : [...glowing].filter(([, until]) => until > now).map(([k]) => k);
   const key = JSON.stringify([view, glow, editing]);
   if (key === lastKey) return;
   lastKey = key;

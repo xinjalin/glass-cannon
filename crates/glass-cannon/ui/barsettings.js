@@ -295,6 +295,7 @@ function drawStyle() {
     let why = "";
     if (line.dataset.only && line.dataset.only !== st.look) why = `not with the ${st.look} look`;
     else if (line.dataset.needs === "countdown" && !st.countdown) why = "the countdown is off";
+    else if (line.dataset.needs === "glow" && !st.glow) why = "the pulse is off";
     else if (line.dataset.skills !== undefined && !skills) why = "only for skills, and this bar tracks effects";
     else if (line.dataset.tracks && !line.dataset.tracks.split(" ").includes(view.setup.tracks)) why = `nothing on a ${view.setup.tracks} bar takes it`;
     line.classList.toggle("off", !!why);
