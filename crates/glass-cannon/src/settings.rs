@@ -512,7 +512,7 @@ pub fn toggle_settings(handle: AppHandle) -> Result<(), String> {
 }
 
 /// The window is up where you can see it: visible, and not minimised.
-fn showing<R: Runtime>(w: &WebviewWindow<R>) -> bool {
+pub(crate) fn showing<R: Runtime>(w: &WebviewWindow<R>) -> bool {
     w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
 }
 
