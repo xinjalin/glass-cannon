@@ -773,7 +773,20 @@ last 30 days, so a legion's members here can be fewer than it has, and a quiet l
 may not be listed at all. Glass Cannon reads them from kisk.app's own pages: one page
 when the window shows a list (the census, a server, a legion), never by itself, kept
 for 15 minutes (**↻** asks again), and nothing of yours is sent. **[open on kisk.app]**
-opens its page in your browser for the rest of what it has. Turn the lists off in the
+opens its page in your browser for the rest of what it has.
+
+**members from [kisk] [aion2index]** (beside ↻, and in the settings) picks where a legion's
+members are read from when you open it. kisk's are who its users' addons saw. aion2index's
+are the characters [aion2index.com](https://aion2index.com) has read from the official
+pages, the strongest first, each with their gear score (and level and how long ago they
+were read, in the tip): often more of the legion, and fresher. The game publishes no
+rosters, so neither is the whole legion for sure. A server's list of legions is always
+kisk's (aion2index has none); a legion kisk doesn't list can still be read from
+aion2index, with **[read its members from aion2index.com]** or, when that's the source
+chosen, straight away. Its page is read as kisk's are: one page when you open the legion,
+kept for 15 minutes, nothing of yours sent.
+
+Turn the lists off in the
 settings (general → **legion lists (online, kisk.app)**) and nothing is asked. If kisk
 changes its pages, the window says it can't read them until Glass Cannon is updated.
 

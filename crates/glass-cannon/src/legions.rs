@@ -49,12 +49,30 @@ pub struct LegionRow {
 }
 
 /// A member of a legion.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct MemberRow {
     name: String,
     class: String,
     combat_power: u64,
+    /// Their level and gear score, and how long ago they were read, where the site read
+    /// from says (aion2index does; kisk's census doesn't: 0 and nothing).
+    level: u64,
+    gear_score: u64,
+    updated: String,
 }
+
+/// A legion's members, and whose list they are.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Members {
+    source: &'static str,
+    rows: Vec<MemberRow>,
+}
+
+/// Where a legion's members can be read from: kisk.app's census (what its users' addons
+/// saw in the last 30 days) or aion2index.com's legion page (the characters it has read
+/// from the official pages, with level and gear score). A server's
+/// legions are always kisk's: aion2index lists none.
+pub const SOURCES: [&str; 2] = ["kisk", "aion2index"];
 
 // ---------------------------------------------------------------- reading kisk's pages
 
@@ -135,7 +153,7 @@ fn members_from(page: &str) -> Vec<MemberRow> {
             let link = between(row, "<a href=\"/c/", "</a>")?;
             let name = name_of(link.split("\">").nth(1)?)?;
             let class = before(row, "<span class=\"hidden\"> class").and_then(name_of).unwrap_or_default();
-            Some(MemberRow { name, class, combat_power: count_before(row, "<span class=\"hidden\"> combat power") })
+            Some(MemberRow { name, class, combat_power: count_before(row, "<span class=\"hidden\"> combat power"), ..MemberRow::default() })
         })
         .collect()
 }
@@ -254,6 +272,9 @@ pub struct Setup {
     inspect: bool,
     /// Your character's server, when the meter has seen it (now, or before).
     your_server: Option<u16>,
+    /// Where a legion's members are read from, and the choices (see [`SOURCES`]).
+    members_from: String,
+    sources: [&'static str; 2],
     /// Every server we know, to name a server with before the census has been read.
     servers: Vec<Known>,
 }
@@ -277,12 +298,14 @@ pub fn legions_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup 
         showing,
         inspect: s.inspect_lookups,
         your_server,
+        members_from: s.legion_members.clone(),
+        sources: SOURCES,
         servers: servers().iter().filter_map(|(id, name)| Some(Known { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
     }
 }
 
 /// A legion's name as one can be asked for: some text, of a name's length.
-fn legion_name(legion: &str) -> Option<&str> {
+pub(crate) fn legion_name(legion: &str) -> Option<&str> {
     Some(legion).filter(|l| !l.is_empty() && l.chars().count() <= 48 && !l.chars().any(char::is_control))
 }
 
@@ -347,13 +370,43 @@ pub async fn legions_list(app: State<'_, Arc<AppState>>, server: u16, fresh: boo
 
 /// A legion's members.
 #[tauri::command]
-pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion: String, fresh: bool) -> Result<Vec<MemberRow>, String> {
+pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion: String, fresh: bool, source: Option<String>) -> Result<Members, String> {
     let app = Arc::clone(&app);
     allowed(&app)?;
     if legion_name(&legion).is_none() {
         return Err("that isn't a legion's name".into());
     }
-    tauri::async_runtime::spawn_blocking(move || app.legions.members(server, &legion, fresh)).await.map_err(|e| e.to_string())?
+    // From the site chosen in the settings, unless the window asks for one by name (a
+    // legion kisk doesn't list, read from aion2index on a click).
+    let source = source.unwrap_or_else(|| lock(&app.settings).legion_members.clone());
+    let source = SOURCES.iter().copied().find(|s| *s == source).ok_or("no such source")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let rows = if source == SOURCES[1] {
+            let read = app.ranks.legion(server, &legion, fresh)?;
+            read.into_iter().map(|r| MemberRow { name: r.name, class: r.class, combat_power: r.combat_power, level: r.level, gear_score: r.gear_score, updated: r.updated }).collect()
+        } else {
+            app.legions.members(server, &legion, fresh)?
+        };
+        Ok(Members { source, rows })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where a legion's members are read from (see [`SOURCES`]).
+#[tauri::command]
+pub fn set_legion_members(handle: AppHandle, app: State<'_, Arc<AppState>>, source: String) -> Result<(), String> {
+    if !SOURCES.contains(&source.as_str()) {
+        return Err(format!("no such source: {source}"));
+    }
+    {
+        let mut s = lock(&app.settings);
+        s.legion_members.clone_from(&source);
+        s.save(&app.config_dir);
+    }
+    // The legions window reads the legions it has open again, from the other site.
+    let _ = handle.emit("legions-source", source);
+    Ok(())
 }
 
 /// Opens kisk.app's own page for what the window shows (the census, a server's legions or
@@ -413,7 +466,7 @@ mod tests {
     #[test]
     fn a_legions_members_are_read_from_its_page() {
         let members = members_from(MEMBERS_PAGE);
-        assert_eq!(members, [MemberRow { name: "Testsorc".into(), class: "Sorcerer".into(), combat_power: 285_446 }, MemberRow { name: "Testchanter".into(), class: "Chanter".into(), combat_power: 1_266_297 }]);
+        assert_eq!(members, [MemberRow { name: "Testsorc".into(), class: "Sorcerer".into(), combat_power: 285_446, ..MemberRow::default() }, MemberRow { name: "Testchanter".into(), class: "Chanter".into(), combat_power: 1_266_297, ..MemberRow::default() }]);
         // A legions page has no members, and the other way round.
         assert!(members_from(LEGIONS_PAGE).is_empty() && legions_from(MEMBERS_PAGE).is_empty());
     }

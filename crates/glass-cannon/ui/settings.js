@@ -204,6 +204,10 @@ async function refresh() {
     setToggle("inspect-lookups", state.inspect_lookups);
     setToggle("legion-lookups", state.legion_lookups);
     setToggle("search-lookups", state.search_lookups);
+    for (const b of document.querySelectorAll("[data-legion-members]")) {
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(b.dataset.legionMembers === state.legion_members));
+    }
     for (const b of document.querySelectorAll("[data-inspect-grades]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.inspectGrades === state.inspect_grades));
@@ -700,6 +704,13 @@ $("legion-lookups").addEventListener("click", async () => {
   await invoke("set_legion_lookups", { on: !(state && state.legion_lookups) });
   refresh();
 });
+
+for (const b of document.querySelectorAll("[data-legion-members]")) {
+  b.addEventListener("click", async () => {
+    await invoke("set_legion_members", { source: b.dataset.legionMembers }).catch(() => {});
+    refresh();
+  });
+}
 
 $("search-lookups").addEventListener("click", async () => {
   await invoke("set_search_lookups", { on: !(state && state.search_lookups) });

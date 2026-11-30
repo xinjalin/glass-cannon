@@ -22,7 +22,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::inspect::region;
-use crate::legions::{between, name_of, unescape};
+use crate::legions::{between, encode, name_of, place, unescape};
 use crate::pages::{Miss, Pages};
 use crate::{lock, AppState};
 
@@ -37,15 +37,15 @@ const PAGES_MOST: u32 = 200;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Ranked {
     /// Their place in the list asked for (1 first).
-    rank: u32,
-    name: String,
-    class: String,
-    level: u64,
+    pub(crate) rank: u32,
+    pub(crate) name: String,
+    pub(crate) class: String,
+    pub(crate) level: u64,
     /// Their gear score (the sites call it the item level).
-    gear_score: u64,
-    combat_power: u64,
+    pub(crate) gear_score: u64,
+    pub(crate) combat_power: u64,
     /// How long ago aion2index read them, in its words ("4 minutes ago").
-    updated: String,
+    pub(crate) updated: String,
 }
 
 /// A page of a ranking.
@@ -182,6 +182,11 @@ fn address(server: u16, class: Option<&str>, page: u32) -> Option<String> {
     Some(url)
 }
 
+/// The address of a legion's page: its members as aion2index has read them.
+fn legion_address(server: u16, legion: &str) -> Option<String> {
+    Some(format!("{SITE}/legion/{}/{}", place(server)?, encode(legion)))
+}
+
 // ---------------------------------------------------------------- asking aion2index
 
 /// aion2index's pages, as read (see `pages.rs`).
@@ -216,6 +221,21 @@ impl Ranks {
         let more = rows.len() as u32 == PER_PAGE && page < PAGES_MOST && (total == 0 || u64::from(page * PER_PAGE) < total);
         Ok(RankPage { rows, total, page, more })
     }
+
+    /// A legion's members as aion2index has read them (the legions window, when its
+    /// members are asked of aion2index): the strongest first. The game
+    /// publishes no rosters, so a member is on its page once it has read them.
+    pub fn legion(&self, server: u16, legion: &str, fresh: bool) -> Result<Vec<Ranked>, String> {
+        let text = self.pages.page(&legion_address(server, legion).ok_or("pick a server")?, fresh).map_err(|miss| match miss {
+            Miss::Missing => "aion2index.com has no legion of that name there (it has read none of its members)".to_string(),
+            Miss::Other(why) => why,
+        })?;
+        let rows = characters_from(&text, 1);
+        if rows.is_empty() && !text.contains("Members") {
+            return Err("aion2index.com's page isn't laid out as it was: the window needs an update to read it".into());
+        }
+        Ok(rows)
+    }
 }
 
 // ---------------------------------------------------------------- the window's commands
@@ -236,11 +256,15 @@ pub async fn find_ranked(app: State<'_, Arc<AppState>>, server: u16, class: Opti
     tauri::async_runtime::spawn_blocking(move || app.ranks.ranked(server, class.as_deref().filter(|c| !c.is_empty()), page, fresh)).await.map_err(|e| e.to_string())?
 }
 
-/// Opens aion2index's own page for the ranking shown in your browser: the address is made
-/// here, from a server and a class we know.
+/// Opens aion2index's own page for the ranking shown, or for a legion, in your browser:
+/// the address is made here, from a server and a class we know and a legion's name.
 #[tauri::command]
-pub fn open_aion2index(server: u16, class: Option<String>, page: u32) -> Result<(), String> {
-    let url = address(server, class.as_deref().filter(|c| !c.is_empty()), page.max(1)).ok_or("no such page")?;
+pub fn open_aion2index(server: u16, class: Option<String>, page: u32, legion: Option<String>) -> Result<(), String> {
+    let url = match legion.as_deref().and_then(crate::legions::legion_name) {
+        Some(legion) => legion_address(server, legion),
+        None => address(server, class.as_deref().filter(|c| !c.is_empty()), page.max(1)),
+    }
+    .ok_or("no such page")?;
     std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -315,6 +339,10 @@ mod tests {
         // No further than its last page; a server or a class we don't know is no address.
         assert_eq!(address(2503, None, 900).as_deref(), Some("https://aion2index.com/rankings?region=as&server=2503&page=200"));
         assert!(address(9999, None, 1).is_none() && address(2503, Some("Bard"), 1).is_none() && address(2503, Some("chanter&x=1"), 1).is_none());
+        // A legion's page: the server's place and the name, whatever is in it.
+        assert_eq!(legion_address(2503, "Teapot").as_deref(), Some("https://aion2index.com/legion/as/triniel/Teapot"));
+        assert_eq!(legion_address(2503, "Tom & Co/?").as_deref(), Some("https://aion2index.com/legion/as/triniel/Tom%20%26%20Co%2F%3F"));
+        assert!(legion_address(9999, "Teapot").is_none());
     }
 
     #[test]

@@ -130,6 +130,10 @@ isn't copied in bulk (its terms ask that). The search says the data is aion2inde
 and links to its page; it can be turned off in the settings, and will be removed on
 request.
 
+The legions window can read a legion's members from aion2index's legion page in the same
+way (one page when a legion is opened, with that source chosen or asked for a legion kisk
+doesn't list), taking the same things from it.
+
 ## Npcap (installed separately)
 
 Packet capture uses [Npcap](https://npcap.com), loaded at runtime from its install folder.
