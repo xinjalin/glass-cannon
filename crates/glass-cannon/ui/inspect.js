@@ -921,7 +921,7 @@ const flipped = new Set();
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 // The turn's length (the stylesheet's --flip), for the end an animation's own event
 // should bring and might not (a card redrawn or hidden mid-turn).
-const FLIP_MS = 460;
+const FLIP_MS = 560;
 
 function drawIdeal(li, p, d) {
   const faces = li.querySelector(".in-faces");
@@ -959,7 +959,8 @@ let warmed = false;
 function warm(li) {
   if (warmed || calm.matches) return;
   warmed = true;
-  const ghost = el("span", "in-sheen in-warm");
+  const ghost = el("span", "in-sheen-box");
+  ghost.append(el("span", "in-sheen in-warm"));
   li.classList.add("in-warming");
   li.append(ghost);
   setTimeout(() => {
@@ -988,8 +989,11 @@ function flip(li, p) {
   if (calm.matches) return settle(li, p);
   // Both faces show while the edge crosses, each cut to its side of it; back the way
   // it came when the card turns to the piece again.
+  // (The band, in the box that cuts it to the card.)
   const sheen = el("span", "in-sheen");
-  li.append(sheen);
+  const box = el("span", "in-sheen-box");
+  box.append(sheen);
+  li.append(box);
   li.classList.toggle("unflip", !on);
   li.classList.add("flipping");
   let over = false;
@@ -997,7 +1001,7 @@ function flip(li, p) {
     if (over) return;
     over = true;
     li.classList.remove("flipping", "unflip");
-    sheen.remove();
+    box.remove();
     settle(li, p);
   };
   sheen.addEventListener("animationend", done, { once: true });
