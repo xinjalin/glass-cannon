@@ -84,8 +84,8 @@ The inspect window shows a character as NCSOFT's own character index
 one character at a time, when you look someone up, and shows the answer (with icons
 loaded from NCSOFT's image hosts). Nothing of it is stored or shipped. The index has no
 published terms for programs; lookups are made a few requests at a time (three at most),
-only on a click,
-and can be turned off in the settings.
+on a click, or as the pointer rests on or presses what the click would be on (one such
+lookup at a time; a setting turns that off), and can be turned off in the settings.
 
 The list of servers and their IDs built into the program (`crates/glass-cannon/data/servers.json`)
 is the index's own list.

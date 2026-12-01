@@ -483,16 +483,21 @@ function drawPartyRows(list, members, top, sort) {
     }
     line.append(el("span", "rank", String(i + 1)), who, meter, cp, gs);
     // Their gear, stats and skills in the inspect window, looked up in the official
-    // character index (only on this click; settings → general turns lookups off).
+    // character index (on this click, or a moment ahead of it: eager.js; settings →
+    // general turns lookups off).
     if (lastView && lastView.inspect_lookups && m.server) {
       const eye = el("button", "inspect-eye");
       eye.type = "button";
       eye.title = `Inspect ${m.name}: gear, stats, titles and skills, from the official character index`;
       eye.setAttribute("aria-label", `Inspect ${m.name}`);
       eye.append(eyeIcon());
+      // (eager.js: looked up as the pointer rests on the eye, ahead of the click.)
+      eye.dataset.look = m.name;
+      eye.dataset.lookServer = String(m.server);
       eye.addEventListener("click", (e) => {
         e.stopPropagation();
-        invoke("open_inspect", { name: m.name, server: m.server }).catch(() => {});
+        // (What the roster says of them goes along: the inspect window shows it at once.)
+        invoke("open_inspect", { name: m.name, server: m.server, hint: { level: m.level || null, gear_score: m.gear_score || null, combat_power: m.combat_power || null, legion: m.legion || null } }).catch(() => {});
       });
       line.classList.add("with-eye");
       line.append(eye);

@@ -4,7 +4,8 @@
 //
 // A look is asked for here and made by the app (inspect.rs): by a search (a name and a
 // server), a click on one of your party, or the eye on a row of the meter's party view,
-// which opens this window on them. Nothing is asked until then. The pieces' details come
+// which opens this window on them. Nothing is asked until then (or a moment before: see
+// eager.js). The pieces' details come
 // a few at a time after the character, and fill in as they arrive.
 //
 // A piece with lines of its own gets a grade (the app's grades.rs): how close its lines
@@ -127,6 +128,9 @@ function drawSearch() {
       const b = el("button", "in-chip", m.name);
       b.type = "button";
       b.title = `Look ${m.name} up`;
+      // (eager.js: looked up as the pointer rests on the name, ahead of the click.)
+      b.dataset.look = m.name;
+      b.dataset.lookServer = String(m.server);
       b.addEventListener("click", () => look(m.name, m.server));
       party.append(b);
     }
@@ -180,6 +184,8 @@ function favChip(f) {
   const b = el("button", "in-chip", f.name);
   b.type = "button";
   b.title = `Look ${f.name} up` + (where ? ` (${where.name} · ${where.region})` : "") + " · drag to move";
+  b.dataset.look = f.name;
+  b.dataset.lookServer = String(f.server);
   b.addEventListener("click", () => look(f.name, f.server));
   chip.append(b);
   if (favsOpen) {
@@ -340,8 +346,39 @@ async function load(first) {
 
 // ---------------------------------------------------------------- a look
 
+// Someone new, the moment they're asked for: their name, their server and whatever the
+// list they were clicked in said of them (`hint`: class, level, gear score, combat
+// power, legion), over the outline of a sheet. The index's answer takes its place.
+function drawAhead(name, server, hint) {
+  const h = hint || {};
+  $("empty").hidden = true;
+  $("view").hidden = false;
+  $("view").classList.add("in-loading");
+  const who = $("who");
+  who.replaceChildren();
+  const text = el("div", "in-who-text");
+  const named = el("span", "in-name-row");
+  named.append(el("span", "in-name", name), star({ name, server: Number(server) }));
+  const at = setup.servers.find((s) => s.id === Number(server));
+  const sub = el("span", "in-sub", [h.class, h.level ? `level ${h.level}` : "", h.legion, at && at.name, at && at.region].filter(Boolean).join(" · "));
+  text.append(named, sub);
+  const nums = el("div", "in-nums");
+  for (const [label, value, title] of [
+    ["cp", h.combat_power, "Combat power, as the list you clicked them in had it"],
+    ["gs", h.gear_score, "Gear score, as the list you clicked them in had it"],
+  ]) {
+    if (!value) continue;
+    const n = el("span", "in-num");
+    n.append(el("span", "stat-tag", label), Number(value).toLocaleString("en-US"));
+    n.title = title;
+    nums.append(n);
+  }
+  who.append(image("", "in-portrait"), text, nums);
+}
+
 // `keep`: the tab stays as it is, though it's someone else (compare's [swap]).
-async function look(name, server, fresh = false, keep = false) {
+// `hint`: what's already known of them, to show while the index is asked.
+async function look(name, server, fresh = false, keep = false, hint = null) {
   name = String(name || "").trim();
   if (!name || !server) return;
   // Someone other than the character shown opens on their sheet, wherever the last
@@ -361,8 +398,11 @@ async function look(name, server, fresh = false, keep = false) {
   $("server").value = String(server);
   store("inspect-server", String(server));
   $("again").hidden = true;
-  $("when").textContent = "";
-  say(`looking ${name} up…`);
+  // The one shown, asked for again, stays up meanwhile; someone new has their name and
+  // what's known of them up at once. (A blank window saying "looking up" was all there
+  // was to see for the second or two the index takes.)
+  $("when").textContent = same ? "asking again…" : "asking the index…";
+  if (!same || $("view").hidden) drawAhead(name, server, hint);
   let c;
   try {
     c = await invoke("inspect_lookup", { name, server, fresh });
@@ -504,6 +544,8 @@ async function modeChanged(mode) {
   const mine = ++asked;
   drawGrading();
   loadAgainst(mine);
+  // (compare.js: the one compared with is graded anew too.)
+  compareRegrade();
   await loadPieces(mine);
 }
 
@@ -517,6 +559,7 @@ async function systemChanged(system) {
   const mine = ++asked;
   drawGrading();
   drawCredit();
+  compareRegrade();
   await loadPieces(mine);
 }
 
@@ -694,6 +737,7 @@ function legionOf(c) {
 
 function draw() {
   const c = character;
+  $("view").classList.remove("in-loading");
   say("");
   $("again").hidden = false;
   const at = new Date(c.fetched_ms);
@@ -1325,7 +1369,7 @@ $("again").addEventListener("click", () => {
   if (lastLook) look(lastLook.name, lastLook.server, true);
 });
 tauri.event.listen("inspect-select", (e) => {
-  if (e.payload) look(e.payload.name, e.payload.server);
+  if (e.payload) look(e.payload.name, e.payload.server, false, false, e.payload.hint || null);
 });
 // Opened on your own character (that setting), before the meter knows who you are.
 tauri.event.listen("inspect-own-unknown", () => {

@@ -1338,6 +1338,8 @@ fn main() {
             inspect::inspect_board,
             inspect::set_inspect_lookups,
             inspect::set_inspect_own,
+            inspect::inspect_look_ahead,
+            inspect::set_inspect_ahead,
             inspect::set_inspect_grades,
             inspect::set_inspect_grading,
             inspect::set_inspect_favourite,

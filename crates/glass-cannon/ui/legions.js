@@ -444,8 +444,14 @@ function memberList(legion, state) {
       row.append(when);
     }
     if (setup.inspect) {
-      const eye = button("lg-eye", undefined, `Inspect ${m.name}: looks them up in the official character index`, () => invoke("open_inspect", { name: m.name, server }).catch(() => {}));
+      const eye = button("lg-eye", undefined, `Inspect ${m.name}: looks them up in the official character index`, () =>
+        // (What the row says of them goes along: the inspect window shows it at once.)
+        invoke("open_inspect", { name: m.name, server, hint: { class: m.class || null, level: m.level || null, gear_score: m.gear_score || null, combat_power: m.combat_power || null, legion: legion.name } }).catch(() => {}),
+      );
       eye.setAttribute("aria-label", `Inspect ${m.name}`);
+      // (eager.js: looked up as the pointer rests on the eye, ahead of the click.)
+      eye.dataset.look = m.name;
+      eye.dataset.lookServer = String(server);
       eye.append(eyeIcon());
       row.append(eye);
     }

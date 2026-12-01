@@ -38,6 +38,11 @@
     <div id="finder" class="scroll fd" hidden></div>
     <div class="scroll" id="view" hidden>
       <section id="who" class="in-who"></section>
+      <!-- While the index is asked about someone new: where their sheet will be. -->
+      <div id="ahead" class="in-ahead" aria-hidden="true">
+        <div class="in-ahead-col"><span></span><span></span><span></span><span></span></div>
+        <div class="in-ahead-col"><span class="grid"></span><span></span><span></span></div>
+      </div>
       <!-- Gear grades: whose gear a piece is held against, and the switch between them. -->
       <div id="grading" class="in-grading" hidden>
         <span id="against" class="note"></span>
@@ -75,6 +80,7 @@
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="eager.js"></script>
   <script src="compare.js"></script>
   <script src="find.js"></script>
   <script src="inspect.js"></script>
