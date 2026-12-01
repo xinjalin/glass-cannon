@@ -1354,6 +1354,7 @@ fn main() {
             ranks::find_ranked,
             ranks::open_aion2index,
             ranks::set_search_lookups,
+            ranks::open_aion2index_servers,
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,

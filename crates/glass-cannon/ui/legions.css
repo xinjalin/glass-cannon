@@ -65,7 +65,15 @@
 .lg-member:hover { background: var(--line-faint); }
 .lg-class { color: var(--muted); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Members read from aion2index have a gear score too. */
-.lg-members.wide .lg-member { grid-template-columns: minmax(0, 1fr) 7em 4.2em 6em 1.6em; }
+/* (Level, name, class, gear score, combat power, how long ago they were read, the eye.) */
+.lg-members.wide .lg-member { grid-template-columns: 1.7em minmax(0, 1fr) 6.2em 3.4em 4.8em 4.4em 1.6em; }
+.lg-level { color: var(--muted); text-align: right; }
+.lg-when { color: var(--muted); font-size: 0.9em; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (The smaller text is on the cells: on the row it would shrink the columns too.) */
+.lg-member.head { color: var(--muted); }
+.lg-member.head > span { font-size: 0.85em; }
+.lg-member.head:hover { background: none; }
+.lg-member.head > :nth-child(n + 4) { text-align: right; justify-self: end; }
 .lg-source { flex: none; font-size: 0.9em; }
 .lg-missing .lg-crumb { margin-left: 0.3em; }
 .lg-eye { display: grid; place-items: center; padding: 0; color: inherit; opacity: 0.55; cursor: pointer; }

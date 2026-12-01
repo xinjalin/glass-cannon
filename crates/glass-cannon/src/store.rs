@@ -245,8 +245,8 @@ pub struct Settings {
     /// the third thing the app goes online for, and only on a click of [find] there.
     #[serde(default = "default_true")]
     pub search_lookups: bool,
-    /// Where the legions window reads a legion's members from: "kisk" (its census) or
-    /// "aion2index" (its legion page). See `legions::SOURCES`.
+    /// Where the legions window reads a legion's members from: "aion2index" (its legion
+    /// page; the one to begin with) or "kisk" (its census). See `legions::SOURCES`.
     #[serde(default = "default_legion_members")]
     pub legion_members: String,
     /// Your character's server, as a party roster or your own spawn last said it (the
@@ -451,7 +451,7 @@ fn default_inspect_grading() -> String {
     crate::grades::SYSTEMS[0].into()
 }
 fn default_legion_members() -> String {
-    crate::legions::SOURCES[0].into()
+    crate::legions::SOURCE_FIRST.into()
 }
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()

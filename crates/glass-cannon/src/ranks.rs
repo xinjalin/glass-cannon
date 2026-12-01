@@ -187,6 +187,14 @@ fn legion_address(server: u16, legion: &str) -> Option<String> {
     Some(format!("{SITE}/legion/{}/{}", place(server)?, encode(legion)))
 }
 
+/// The address of aion2index's page of a server, or of all of them.
+fn servers_address(server: Option<u16>) -> Option<String> {
+    Some(match server {
+        Some(s) => format!("{SITE}/servers/{}", place(s)?),
+        None => format!("{SITE}/servers"),
+    })
+}
+
 // ---------------------------------------------------------------- asking aion2index
 
 /// aion2index's pages, as read (see `pages.rs`).
@@ -268,6 +276,14 @@ pub fn open_aion2index(server: u16, class: Option<String>, page: u32, legion: Op
     std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Opens aion2index's own page for a server (or its list of servers) in your browser:
+/// the legions window's foot, with a legion's members read from there.
+#[tauri::command]
+pub fn open_aion2index_servers(server: Option<u16>) -> Result<(), String> {
+    let url = servers_address(server).ok_or("no such page")?;
+    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Whether the character search can ask for anything at all.
 #[tauri::command]
 pub fn set_search_lookups(handle: AppHandle, app: State<'_, Arc<AppState>>, on: bool) {
@@ -343,6 +359,10 @@ mod tests {
         assert_eq!(legion_address(2503, "Teapot").as_deref(), Some("https://aion2index.com/legion/as/triniel/Teapot"));
         assert_eq!(legion_address(2503, "Tom & Co/?").as_deref(), Some("https://aion2index.com/legion/as/triniel/Tom%20%26%20Co%2F%3F"));
         assert!(legion_address(9999, "Teapot").is_none());
+        // A server's own page, and the list of them all.
+        assert_eq!(servers_address(Some(2503)).as_deref(), Some("https://aion2index.com/servers/as/triniel"));
+        assert_eq!(servers_address(None).as_deref(), Some("https://aion2index.com/servers"));
+        assert!(servers_address(Some(9999)).is_none());
     }
 
     #[test]

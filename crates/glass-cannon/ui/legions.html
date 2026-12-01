@@ -29,7 +29,7 @@
       <span id="count" class="note"></span>
       <!-- Where a legion's members are read from. -->
       <nav id="source" class="tabs lg-source" role="tablist" aria-label="Members from"></nav>
-      <button id="again" type="button" class="lg-again" title="Ask kisk.app again (a list is kept for 15 minutes)">↻</button>
+      <button id="again" type="button" class="lg-again" title="Ask kisk.app for this list again (a list is kept for 15 minutes)">↻</button>
     </div>
     <div id="cols" class="lg-cols" hidden></div>
     <div class="scroll" id="view" hidden>
@@ -37,7 +37,8 @@
     </div>
     <p id="empty" class="empty"></p>
     <div class="history-foot">
-      <p class="note">from kisk.app's census: the characters its users' addons saw in the last 30 days, so not every legion or member · read from its pages when this window shows a list</p>
+      <!-- Which site each list is from (legions.js: it follows the members' source). -->
+      <p class="note" id="credit">from kisk.app's census: the characters its users' addons saw in the last 30 days, so not every legion or member · read from its pages when this window shows a list</p>
       <span class="foot-buttons"><button id="site" type="button" title="Open kisk.app's own page for this list in your browser">[open on kisk.app]</button></span>
     </div>
   </main>

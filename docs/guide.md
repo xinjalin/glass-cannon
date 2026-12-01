@@ -780,15 +780,16 @@ for 15 minutes (**↻** asks again), and nothing of yours is sent. **[open on ki
 opens its page in your browser for the rest of what it has.
 
 **members from [kisk] [aion2index]** (beside ↻, and in the settings) picks where a legion's
-members are read from when you open it. kisk's are who its users' addons saw. aion2index's
-are the characters [aion2index.com](https://aion2index.com) has read from the official
-pages, the strongest first, each with their gear score (and level and how long ago they
-were read, in the tip): often more of the legion, and fresher. The game publishes no
+members are read from when you open it. aion2index's (the one to begin with) are the
+characters [aion2index.com](https://aion2index.com) has read from the official pages, the
+strongest first, each with their level, gear score, combat power and how long ago it
+last read them: often more of the legion, and fresher. kisk's are who its users' addons saw. The game publishes no
 rosters, so neither is the whole legion for sure. A server's list of legions is always
 kisk's (aion2index has none); a legion kisk doesn't list can still be read from
 aion2index, with **[read its members from aion2index.com]** or, when that's the source
 chosen, straight away. Its page is read as kisk's are: one page when you open the legion,
-kept for 15 minutes, nothing of yours sent.
+kept for 15 minutes, nothing of yours sent. The window says which site it is asking, and
+with aion2index chosen the button at the foot opens aion2index's page for the server.
 
 Turn the lists off in the
 settings (general → **legion lists (online, kisk.app)**) and nothing is asked. If kisk

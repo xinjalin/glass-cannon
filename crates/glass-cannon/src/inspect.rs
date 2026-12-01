@@ -1178,8 +1178,12 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
 /// Shows the inspect window on a character (a party row's eye), or with nobody named
 /// shows it (on your own character, with that setting on), or hides it if it's already
 /// showing (as the history).
+///
+/// `from`: the window that asked. A list of people (the legions window) keeps the focus,
+/// so the next eye down the list is one click: with the focus gone to the inspect window,
+/// the next click only took the list's window back.
 #[tauri::command]
-pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Option<String>, server: Option<u16>) -> Result<(), String> {
+pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: tauri::WebviewWindow, name: Option<String>, server: Option<u16>) -> Result<(), String> {
     let (Some(name), Some(server)) = (name, server) else {
         crate::settings::toggle_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
         open_on_own(&handle, &app);
@@ -1190,6 +1194,9 @@ pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Opti
     crate::settings::show_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
     if let Some(w) = handle.get_webview_window(INSPECT) {
         let _ = w.emit("inspect-select", target);
+    }
+    if from.label() == crate::LEGIONS {
+        let _ = from.set_focus();
     }
     Ok(())
 }

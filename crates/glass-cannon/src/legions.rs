@@ -73,6 +73,9 @@ pub struct Members {
 /// from the official pages, with level and gear score). A server's
 /// legions are always kisk's: aion2index lists none.
 pub const SOURCES: [&str; 2] = ["kisk", "aion2index"];
+/// The one read from until you choose: aion2index's members are read from the official
+/// pages, so they are the fuller and fresher list.
+pub const SOURCE_FIRST: &str = "aion2index";
 
 // ---------------------------------------------------------------- reading kisk's pages
 
