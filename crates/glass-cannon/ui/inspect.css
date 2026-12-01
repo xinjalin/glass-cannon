@@ -50,6 +50,20 @@
 .in-who { display: flex; align-items: center; gap: 0.8em; padding: 0.5em 0.6em; margin-bottom: 0.6em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
 .in-portrait { flex: none; width: 3.6em; height: 3.6em; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
 .in-portrait.blank { background: var(--line-faint); }
+/* Someone new, the moment they're clicked: their name and what the list said of them,
+   over the outline of a sheet, until the index answers (see drawAhead in inspect.js).
+   The outline waits a moment before it shows, so someone the app already has doesn't
+   flash one; it breathes only while it's up. */
+#view.in-loading > :not(#who):not(#ahead) { display: none; }
+#view:not(.in-loading) > #ahead { display: none; }
+.in-ahead { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0.8em; animation: in-ahead-in 0.25s 0.15s both; }
+.in-ahead-col { display: flex; flex-direction: column; gap: 0.45em; }
+.in-ahead-col span { height: 5.4em; border: 1px solid var(--line-faint); border-radius: 0.3em; background: color-mix(in srgb, var(--line-faint) 45%, transparent); animation: in-ahead-breathe 1.3s ease-in-out 0.4s infinite alternate; }
+.in-ahead-col span.grid { height: 7.5em; }
+@keyframes in-ahead-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes in-ahead-breathe { from { opacity: 1; } to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .in-ahead, .in-ahead-col span { animation: none; } }
+@media (max-width: 40em) { .in-ahead { grid-template-columns: minmax(0, 1fr); } }
 .in-who-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .in-title { color: color-mix(in srgb, var(--grade, var(--muted)) 85%, var(--text)); font-size: 0.85em; }
 .in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -336,70 +350,94 @@ button.in-legion:hover { text-decoration-style: solid; background: none; }
 .cmp-side.a { color: #0c1a26; background: var(--cmp-a); }
 .cmp-side.b { color: #26160a; background: var(--cmp-b); }
 .cmp-side.even { color: var(--faint); box-shadow: inset 0 0 0 1px var(--line-faint); }
-.cmp-head { padding: 0.5em 0.65em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.cmp-names { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 0.6em; align-items: center; margin-bottom: 0.3em; }
-.cmp-who { min-width: 0; }
-.cmp-who.b { text-align: right; }
+/* The two of them: A on the left, B on the right, and the count between. */
+.cmp-head { padding: 0.6em 0.75em 0.5em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
+.cmp-names { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 0.8em; align-items: center; padding-bottom: 0.55em; margin-bottom: 0.45em; border-bottom: 1px solid var(--line-faint); }
+.cmp-who { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
+.cmp-who.b { flex-direction: row-reverse; text-align: right; }
+.cmp-who-text { min-width: 0; }
+.cmp-face { width: 2.9em; height: 2.9em; }
+.cmp-who.a .cmp-face { box-shadow: 0 0 0 2px var(--cmp-a); }
+.cmp-who.b .cmp-face { box-shadow: 0 0 0 2px var(--cmp-b); }
 .cmp-name { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
 .cmp-who.b .cmp-name { flex-direction: row-reverse; }
 .cmp-name-text { min-width: 0; overflow: hidden; font-size: 1.25em; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .cmp-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-mid { display: flex; align-items: center; gap: 0.2em; }
-.cmp-vs { margin: 0 0.3em; color: var(--faint); font-weight: 700; }
-.cmp-cap { margin-top: 0.25em; text-align: center; font-size: 0.8em; }
-.cmp-total, .cmp-row-top { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 5.5em; gap: 0.5em; align-items: center; }
-.cmp-value { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cmp-value.b { text-align: right; }
-.cmp-value.a.ahead { color: var(--cmp-a); font-weight: 700; }
-.cmp-value.b.ahead { color: var(--cmp-b); font-weight: 700; }
-.cmp-total .cmp-value { font-size: 1.1em; }
-/* Two bars growing from the middle: A to the left, B to the right. */
-.cmp-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; min-width: 0; }
-.cmp-bar { display: flex; height: 3px; overflow: hidden; border-radius: 2px; background: var(--line-faint); }
-.cmp-bar.a { justify-content: flex-end; }
-.cmp-fill { display: block; height: 100%; border-radius: 2px; }
-.cmp-bar.a .cmp-fill { background: var(--cmp-a); }
-.cmp-bar.b .cmp-fill { background: var(--cmp-b); }
-.cmp-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4em; }
-.cmp-tile { display: flex; flex-direction: column; gap: 0.2em; padding: 0.35em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.cmp-tile-top, .cmp-tile-nums { display: flex; align-items: baseline; justify-content: space-between; gap: 0.4em; }
-.cmp-tile-nums .note { font-size: 0.8em; }
-.cmp-by { display: inline-flex; align-items: center; gap: 0.25em; font-size: 0.9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cmp-by.a { color: var(--cmp-a); }
-.cmp-by.b { color: var(--cmp-b); }
-.cmp-by.even { color: var(--faint); }
-.cmp-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1em; align-items: start; }
-.cmp-list { display: flex; flex-direction: column; gap: 0.15em; }
-.cmp-diff { display: flex; align-items: center; gap: 0.5em; padding: 0.25em 0.4em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.cmp-diff-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.cmp-diff-text .note { overflow: hidden; font-size: 0.85em; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-diff-name { font-weight: 700; }
-.cmp-diff-gap { flex: none; font-variant-numeric: tabular-nums; }
-.cmp-diff-gap.a { color: var(--cmp-a); }
-.cmp-diff-gap.b { color: var(--cmp-b); }
-/* A slot: A's piece, the slot and who's ahead, B's piece; opened, the two pieces' lines. */
+.cmp-tally { font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.cmp-who.a .cmp-tally { color: var(--cmp-a); }
+.cmp-who.b .cmp-tally { color: var(--cmp-b); }
+.cmp-mid { display: flex; flex-direction: column; align-items: center; gap: 0.1em; }
+.cmp-tools { display: flex; align-items: center; gap: 0.15em; }
+.cmp-vs { color: var(--faint); font-size: 1.15em; font-weight: 700; }
+/* One thing compared: A's number, a bar from the middle out to the left, what it is, a
+   bar out to the right, B's number. */
+.cmp-duels { display: flex; flex-direction: column; --cmp-num: 3.1em; --cmp-label: 10.5em; }
+.cmp-duels.wide { --cmp-num: 4.9em; --cmp-label: 6.5em; }
+.cmp-duels.skills { --cmp-num: 2.9em; --cmp-label: 12em; }
+.cmp-duels.board { gap: 0.15em; --cmp-num: 5.8em; --cmp-label: 12.5em; }
+.cmp-duel { display: grid; grid-template-columns: var(--cmp-num) minmax(1.2em, 1fr) var(--cmp-label) minmax(1.2em, 1fr) var(--cmp-num); gap: 0.55em; align-items: center; padding: 0.14em 0.25em; border-radius: 0.2em; }
+.cmp-duel:hover { background: var(--line-faint); }
+.cmp-duel.same { opacity: 0.55; }
+.cmp-diff-only .cmp-cols .cmp-duel.same { display: none; }
+.cmp-none { margin: 0.1em 0; text-align: center; }
+.cmp-v { min-width: 0; overflow: hidden; color: var(--muted); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-v.a { text-align: right; }
+.cmp-v.ahead { color: var(--text); font-weight: 700; }
+.cmp-v .in-grade { margin-left: 0; font-size: 0.85em; }
+.cmp-track { display: flex; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line-faint); }
+.cmp-track.a { justify-content: flex-end; }
+.cmp-fill { display: block; height: 100%; opacity: 0.45; }
+.cmp-track.a .cmp-fill { background: var(--cmp-a); border-radius: 3px 0 0 3px; }
+.cmp-track.b .cmp-fill { background: var(--cmp-b); border-radius: 0 3px 3px 0; }
+.cmp-track.ahead .cmp-fill, .cmp-duel.same .cmp-fill { opacity: 1; }
+.cmp-what { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.cmp-what-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (A skill's icon at the same place down the list, its name beside it: centred, the icons
+   wandered from row to row.) */
+.cmp-what-skill { display: flex; align-items: center; gap: 0.4em; width: 100%; min-width: 0; text-align: left; }
+.cmp-delta { font-size: 0.78em; font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap; }
+.cmp-delta.a { color: var(--cmp-a); }
+.cmp-delta.b { color: var(--cmp-b); }
+.cmp-delta.even { color: var(--faint); }
+.cmp-duel.big { padding: 0.2em 0.25em; }
+.cmp-duel.big .cmp-v { font-size: 1.12em; }
+.cmp-duel.big .cmp-track { height: 8px; border-radius: 4px; }
+.cmp-duel.big .cmp-what-name { color: var(--muted); font-size: 0.9em; }
+/* Where each is furthest ahead: a list a side. */
+.cmp-gaps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8em; }
+.cmp-gap-col { display: flex; flex-direction: column; gap: 0.1em; padding: 0.35em 0.5em 0.4em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
+.cmp-gap-col.a { border-top: 2px solid var(--cmp-a); }
+.cmp-gap-col.b { border-top: 2px solid var(--cmp-b); }
+.cmp-gap-head { display: flex; align-items: center; gap: 0.4em; margin-bottom: 0.15em; color: var(--muted); font-size: 0.9em; }
+.cmp-gap { display: grid; grid-template-columns: minmax(0, 1fr) auto 4.6em; gap: 0.6em; align-items: baseline; }
+.cmp-gap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-gap-nums { font-size: 0.85em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmp-gap-by { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.cmp-gap-col.a .cmp-gap-by { color: var(--cmp-a); }
+.cmp-gap-col.b .cmp-gap-by { color: var(--cmp-b); }
+/* Equipment: each slot's two pieces, the grade at the outer end, the slot between. */
+.cmp-slots { display: flex; flex-direction: column; }
 .cmp-slot { border-bottom: 1px solid var(--line-faint); }
-.cmp-slot-row { display: grid; grid-template-columns: minmax(0, 1fr) 6.2em minmax(0, 1fr); gap: 0.4em; align-items: center; width: 100%; padding: 0.2em 0.15em; text-align: left; border-radius: 0.2em; }
+.cmp-slot-row { display: grid; grid-template-columns: minmax(0, 1fr) 7.6em minmax(0, 1fr); gap: 0.5em; align-items: center; width: 100%; padding: 0.24em 0.25em; text-align: left; border-radius: 0.2em; color: inherit; cursor: pointer; }
 .cmp-slot-row:hover { background: var(--line-faint); }
 .cmp-slot.open > .cmp-slot-row { background: var(--raised); }
-.cmp-slot-mid { display: flex; align-items: center; justify-content: center; gap: 0.35em; font-size: 0.85em; }
-.cmp-piece { display: flex; align-items: baseline; gap: 0.3em; min-width: 0; }
-.cmp-piece.a { flex-direction: row-reverse; text-align: right; }
-.cmp-item { min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); font-size: 0.92em; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-piece .in-grade { margin-left: 0; font-size: 0.8em; }
-.cmp-both { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8em; padding: 0.3em 0.2em 0.45em; font-size: 0.85em; }
+.cmp-slot-mid { display: grid; grid-template-columns: 1em minmax(0, 1fr) 1em; align-items: center; gap: 0.2em; color: var(--muted); font-size: 0.85em; text-align: center; }
+.cmp-slot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-lead.a { color: var(--cmp-a); }
+.cmp-lead.b { color: var(--cmp-b); text-align: right; }
+.cmp-piece { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
+.cmp-piece.a { flex-direction: row-reverse; }
+.cmp-item { flex: 1; min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); text-overflow: ellipsis; white-space: nowrap; }
+.cmp-piece.a .cmp-item { text-align: right; }
+.cmp-piece .in-grade { flex: none; margin-left: 0; font-size: 0.8em; }
+.cmp-piece .in-exceed { flex: none; }
+.cmp-both { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8em; padding: 0.3em 0.3em 0.5em; font-size: 0.88em; }
 .cmp-lines { display: flex; flex-direction: column; gap: 0.1em; min-width: 0; }
 .cmp-lines .in-row { grid-template-columns: 3.4em minmax(0, 1fr); }
 .cmp-lines .in-row-values { grid-template-columns: minmax(0, 1fr); }
-.cmp-rows { display: flex; flex-direction: column; gap: 0.3em; }
-.cmp-rows.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35em 1em; }
-.cmp-rows.two .cmp-row-top { grid-template-columns: 2.4em minmax(0, 1fr) 2.4em; }
-.cmp-row-name { overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.15em 1em; }
-.cmp-skill { display: grid; grid-template-columns: 2.6em auto minmax(0, 1fr) 2.6em; gap: 0.35em; align-items: center; font-size: 0.92em; }
-.cmp-skill.same { opacity: 0.6; }
-.cmp-skill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 700px) { .cmp-cols, .cmp-rows.two, .cmp-skills { grid-template-columns: minmax(0, 1fr); } .cmp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.cmp-filter { display: flex; align-items: center; justify-content: flex-end; gap: 0.5em; margin-top: 0.5em; font-size: 0.9em; }
+.cmp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2em; align-items: start; }
+@media (max-width: 46em) { .cmp-cols, .cmp-gaps { grid-template-columns: minmax(0, 1fr); } .cmp-duels.board { --cmp-num: 4.6em; --cmp-label: 9.5em; } .cmp-face { display: none; } }
 
 /* The character search (find.js): while it's open it takes the character's place. */
 .finding #view, .finding #empty { display: none !important; }

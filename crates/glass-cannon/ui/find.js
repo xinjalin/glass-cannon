@@ -160,7 +160,10 @@ function drawFinder() {
       who = el("button", "fd-name", r.name);
       who.type = "button";
       who.title = `Look ${r.name} up`;
-      who.addEventListener("click", () => look(r.name, shown.server));
+      who.dataset.look = r.name;
+      who.dataset.lookServer = String(shown.server);
+      // (What the row says of them shows at once, while the index is asked.)
+      who.addEventListener("click", () => look(r.name, shown.server, false, false, { class: r.class, level: r.level, gear_score: r.gear_score, combat_power: r.combat_power }));
     } else who = el("span", "fd-name", r.name);
     row.append(el("span", "fd-rank", String(r.rank)), who, el("span", "note", r.class), el("span", "fd-num", r.level ? String(r.level) : ""), el("span", "fd-num", findNum(r.gear_score)), el("span", "fd-num fd-power", findNum(r.combat_power)), el("span", "fd-when note", r.updated));
     // Beside the character shown: a click sets this one against them.

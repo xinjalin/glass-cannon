@@ -717,16 +717,25 @@ They're kept on this computer, up to 60, and aren't part of an exported setup.
 **[compare]** sets the character beside another. Type a name and pick a server, or click
 one of your group or favourites; the second character is looked up as any is, and stays
 to compare with as you look up others. The first is **A** (blue, left) and the second
-**B** (orange, right):
+**B** (orange, right). Everything is drawn the same way round: A's number and bar on the
+left, what's compared named down the middle, B's bar and number on the right, the one
+ahead in the brighter number and the full-strength bar:
 
-- at the top, their combat power and gear score, and who is ahead in six things:
-  combat power, gear score, equipment (slots where their piece is ahead), Daevanion
-  (nodes open), attributes and skills (how many are higher);
-- **biggest differences**: the attributes, boards and skills furthest apart;
-- **equipment**: each slot's two pieces with their gear grades and who is ahead (by
-  item level, else by enchant and exceed). Click a slot for both pieces' lines and stones;
-- **Daevanion**, **attributes** and **skills**: both numbers with a bar each, the
-  higher one in its colour.
+- at the top, the two of them and the count: combat power, gear score, gear grade (once
+  pieces of both are graded), equipment (slots where their piece is ahead), Daevanion
+  (nodes open), attributes and skills (how many are higher), with the gap under each
+  and how many of them each is ahead in;
+- **what sets them apart**: a list a side of where each is furthest ahead (attributes,
+  boards and skills);
+- **equipment**: each slot's two pieces with their gear grades, an arrow pointing at the
+  one that's ahead (by item level, else by enchant and exceed). Click a slot for both
+  pieces' lines and stones;
+- **Daevanion**, **attributes** and **skills**, each one a row. **[differences]** over
+  them leaves only the rows where one is ahead; **[everything]** shows them all, the
+  level ones dimmed.
+
+The gear grades of both follow the grading chosen above (kisk or aion2index, PvE, PvP or
+all gear).
 
 **[swap]** looks the second character up with the first to compare, **↻** asks the index
 for the second again, and **[×]** stops comparing.
@@ -757,6 +766,18 @@ character search are the others). A lookup asks the official index
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in the settings
 (general → **character lookups (online)**): the eyes go, and nothing is asked at all.
+
+The window shows who you clicked at once: their name, and whatever the list you clicked
+them in said of them (class, level, gear score, combat power, legion), over the outline
+of a sheet. The index's answer takes its place a second or two later.
+
+To have someone on screen sooner, their lookup starts a moment ahead of the click: when
+your pointer rests on their eye or name (not when it only passes over), or presses it.
+So the index can be asked about someone you rested on and didn't click: their profile
+and what they wear, never each piece's detail, one such lookup at a time. Turn that off
+with **look characters up ahead of the click (online)** (settings → general), and
+nothing is asked until the click. A character looked at earlier in the session also
+comes quicker the next time, as the search for them is skipped.
 
 **Legions** (the two people on the launcher): a server's legions and who's in each, as
 [kisk.app](https://kisk.app/census)'s census lists them. The window opens on your own

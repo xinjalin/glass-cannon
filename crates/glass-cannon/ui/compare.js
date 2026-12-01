@@ -145,13 +145,14 @@ function cmpSummary(a, b) {
   };
 }
 
-// The differences that stand out: attributes, boards and skills, by how far apart the
-// two are for their size.
-function cmpBiggest(s, most) {
+// The gaps that stand out, a list for each of the two: the attributes, boards and skills
+// where they're ahead, the widest for their size first. A few of each kind at most, so one
+// kind doesn't fill a list.
+function cmpGaps(s, most) {
   const out = [];
   const add = (kind, name, a, b, unit, detail) => {
     if (a === b) return;
-    out.push({ kind, name, a, b, unit, detail, weight: Math.abs(a - b) / Math.max(a, b, 1), gap: Math.abs(a - b) });
+    out.push({ kind, name, a, b, unit, detail, side: Math.sign(a - b), weight: Math.abs(a - b) / Math.max(a, b, 1), gap: Math.abs(a - b) });
   };
   for (const r of s.stats) {
     const ahead = (r.a ? r.a.value : 0) >= (r.b ? r.b.value : 0) ? r.a : r.b;
@@ -159,33 +160,87 @@ function cmpBiggest(s, most) {
   }
   for (const r of s.boards) add("board", `${r.key} board`, r.a ? r.a.open : 0, r.b ? r.b.open : 0, "nodes", "");
   for (const r of s.skills) add("skill", (r.a || r.b).name, r.a ? r.a.level : 0, r.b ? r.b.level : 0, "lv", "");
-  // A few of each kind at most, so one kind doesn't fill the list.
-  const kept = [];
-  for (const kind of ["attribute", "board", "skill"]) kept.push(...out.filter((x) => x.kind === kind).sort((x, y) => y.weight - x.weight || y.gap - x.gap).slice(0, kind === "board" ? 2 : 3));
-  return kept.sort((x, y) => y.weight - x.weight || y.gap - x.gap).slice(0, most);
+  const of = (side) => {
+    const kept = [];
+    for (const kind of ["attribute", "board", "skill"]) kept.push(...out.filter((x) => x.side === side && x.kind === kind).sort((x, y) => y.weight - x.weight || y.gap - x.gap).slice(0, kind === "board" ? 2 : 3));
+    return kept.sort((x, y) => y.weight - x.weight || y.gap - x.gap).slice(0, most);
+  };
+  return { a: of(1), b: of(-1) };
+}
+
+// A character's gear in a word, as the sheet's own (drawOverall): their graded pieces'
+// scores, averaged, the Arcana left out. None until a piece of theirs is graded.
+function cmpOverall(c, got) {
+  const graded = c.gear.filter((p) => p.group !== "arcana").map((p) => got[p.slot]).filter((d) => d && !d.error && d.grade);
+  if (!graded.length) return null;
+  const score = graded.reduce((n, d) => n + d.grade.score, 0) / graded.length;
+  return { score, letter: letterOf(score), pieces: graded.length };
+}
+
+// The compared character's pieces again, graded as now chosen (the app has them: nothing
+// is asked of anyone). Without this they kept the grades of the system they were read
+// under, beside the other's in the new one.
+function compareRegrade() {
+  if (!other) return;
+  const mine = ++otherAsked;
+  readPieces(
+    other,
+    () => mine === otherAsked,
+    (p, detail) => {
+      otherPieces[p.slot] = detail;
+      compareRefresh();
+    },
+  );
 }
 
 // ---------------------------------------------------------------- drawing
+//
+// Everything is the same way round: A on the left in one colour, B on the right in the
+// other, what's compared named down the middle, and a bar for each from the middle
+// outwards. The one ahead has the brighter number and the full-strength bar.
+
+// Only what differs shows (the switch over the lists); kept for next time.
+let cmpDiffOnly = null;
 
 function cmpSide(side) {
   const s = el("span", "cmp-side " + (side > 0 ? "a" : side < 0 ? "b" : "even"), side > 0 ? "A" : side < 0 ? "B" : "=");
   return s;
 }
 
-// Two bars from the middle outwards, each as long as its value against the larger.
-function cmpBars(a, b) {
-  const max = Math.max(a, b, 1);
-  const bars = el("span", "cmp-bars");
-  const left = el("span", "cmp-bar a");
-  const right = el("span", "cmp-bar b");
-  const fa = el("span", "cmp-fill");
-  const fb = el("span", "cmp-fill");
-  fa.style.width = `${Math.round((a / max) * 100)}%`;
-  fb.style.width = `${Math.round((b / max) * 100)}%`;
-  left.append(fa);
-  right.append(fb);
-  bars.append(left, right);
-  return bars;
+// One thing compared. `o`: label (text, or a node), a and b (the numbers: who's ahead, and
+// the bars), textA and textB (what's written: text or a node), max (what a full bar is:
+// the larger of the two when it isn't said), delta (a line under the label), tip, big.
+function cmpDuel(o) {
+  const side = Math.sign(o.a - o.b);
+  const max = Math.max(o.max || 0, o.a, o.b, 1);
+  const row = el("div", "cmp-duel" + (side ? "" : " same") + (o.big ? " big" : ""));
+  const value = (what, who, ahead) => {
+    const v = el("span", `cmp-v ${who}` + (ahead ? " ahead" : ""));
+    v.append(what);
+    return v;
+  };
+  const bar = (n, who, ahead) => {
+    const track = el("span", `cmp-track ${who}` + (ahead ? " ahead" : ""));
+    const fill = el("span", "cmp-fill");
+    fill.style.width = `${Math.round((n / max) * 100)}%`;
+    track.append(fill);
+    return track;
+  };
+  const what = el("span", "cmp-what");
+  if (typeof o.label === "string") what.append(el("span", "cmp-what-name", o.label));
+  else what.append(o.label);
+  if (o.delta) what.append(el("span", "cmp-delta " + (side > 0 ? "a" : side < 0 ? "b" : "even"), side > 0 ? `◂ ${o.delta}` : side < 0 ? `${o.delta} ▸` : "even"));
+  row.append(value(o.textA, "a", side > 0), bar(o.a, "a", side > 0), what, bar(o.b, "b", side < 0), value(o.textB, "b", side < 0));
+  if (o.tip) row.title = o.tip;
+  return row;
+}
+
+// A list of duels; with only the differences wanted and none to show, it says so.
+function cmpDuels(rows, extra) {
+  const list = el("div", "cmp-duels" + (extra ? ` ${extra}` : ""));
+  list.append(...rows);
+  if (cmpDiffOnly && !rows.some((r) => !r.classList.contains("same"))) list.append(el("p", "note cmp-none", "no difference"));
+  return list;
 }
 
 // The name and server to compare with: { wrap, form, name, server, go }. Made once and
@@ -231,6 +286,8 @@ function cmpPicker() {
     const b = el("button", "in-chip" + (cmpSame(t, other) ? " on" : ""), t.name);
     b.type = "button";
     b.title = `Compare with ${t.name}`;
+    b.dataset.look = t.name;
+    b.dataset.lookServer = String(t.server);
     b.addEventListener("click", () => compareWith(t.name, t.server));
     chips.append(b);
   }
@@ -241,17 +298,29 @@ function cmpPicker() {
   return wrap;
 }
 
-function cmpWho(c, side) {
+function cmpWho(c, side, wins, of) {
   const who = el("div", "cmp-who " + side);
+  const text = el("div", "cmp-who-text");
   const name = el("div", "cmp-name");
   name.append(cmpSide(side === "a" ? 1 : -1), el("span", "cmp-name-text", c.name));
-  const sub = el("div", "cmp-sub note", [c.class, c.level ? `level ${c.level}` : "", c.legion, c.server_name].filter(Boolean).join(" · "));
-  who.append(name, sub);
+  const tally = el("span", "cmp-tally", `ahead in ${wins} of ${of}`);
+  const sub = el("div", "cmp-sub note", [c.class, c.level ? `level ${c.level}` : "", c.legion].filter(Boolean).join(" · "));
+  text.append(name, sub, tally);
+  who.append(image(c.portrait, "in-portrait cmp-face"), text);
   return who;
 }
 
-function cmpHead(a, b) {
+// The two of them, and the count: each thing compared a duel, the totals first.
+function cmpHead(a, b, s) {
   const head = el("div", "cmp-head");
+  const rows = s.tiles.map((t) => ({ big: true, label: t.unit ? `${t.label} · ${t.unit}` : t.label, a: t.a, b: t.b, textA: cmpNum(t.a), textB: cmpNum(t.b), delta: `+${cmpNum(Math.abs(t.a - t.b))}`, tip: t.title }));
+  // Their gear's grade, once pieces of both are graded: after the gear score.
+  const [ga, gb] = [cmpOverall(a, pieces), cmpOverall(b, otherPieces)];
+  if (ga && gb) {
+    const tip = (c, g) => `${c.name}: ${g.pieces} graded pieces, averaged`;
+    rows.splice(2, 0, { big: true, label: "gear grade", a: Math.round(ga.score), b: Math.round(gb.score), textA: badge(ga, tip(a, ga)), textB: badge(gb, tip(b, gb)), delta: `+${Math.abs(Math.round(ga.score) - Math.round(gb.score))}`, tip: "Each one's graded pieces' scores, averaged (the Arcana left out), graded as chosen above" });
+  }
+  const wins = (side) => rows.filter((r) => Math.sign(r.a - r.b) === side).length;
   const names = el("div", "cmp-names");
   const mid = el("div", "cmp-mid");
   const swap = el("button", "in-go", "[swap]");
@@ -266,75 +335,81 @@ function cmpHead(a, b) {
   clear.type = "button";
   clear.title = "Stop comparing";
   clear.addEventListener("click", compareClear);
-  mid.append(el("span", "cmp-vs", "vs"), swap, again, clear);
-  names.append(cmpWho(a, "a"), mid, cmpWho(b, "b"));
-  head.append(names);
-  for (const [label, va, vb] of [
-    ["combat power", a.combat_power, b.combat_power],
-    ["gear score", a.gear_score, b.gear_score],
-  ]) {
-    const row = el("div", "cmp-total");
-    row.append(el("span", "cmp-value a" + (va > vb ? " ahead" : ""), cmpNum(va)), cmpBars(va, vb), el("span", "cmp-value b" + (vb > va ? " ahead" : ""), cmpNum(vb)));
-    const cap = el("div", "cmp-cap note", label);
-    head.append(cap, row);
-  }
+  const tools = el("span", "cmp-tools");
+  tools.append(swap, again, clear);
+  mid.append(el("span", "cmp-vs", "vs"), tools);
+  names.append(cmpWho(a, "a", wins(1), rows.length), mid, cmpWho(b, "b", wins(-1), rows.length));
+  head.append(names, cmpDuels(rows.map(cmpDuel), "board"));
   return head;
 }
 
-function cmpTiles(s) {
-  const grid = el("div", "cmp-tiles");
-  for (const t of s.tiles) {
-    const side = Math.sign(t.a - t.b);
-    const tile = el("div", "cmp-tile");
-    const top = el("div", "cmp-tile-top");
-    top.append(el("span", "note", t.label));
-    if (side) {
-      const by = el("span", "cmp-by " + (side > 0 ? "a" : "b"));
-      by.append(cmpSide(side), ` +${cmpNum(Math.abs(t.a - t.b))}`);
-      top.append(by);
-    } else top.append(el("span", "cmp-by even", "even"));
-    const nums = el("div", "cmp-tile-nums");
-    nums.append(el("span", "cmp-value a" + (side > 0 ? " ahead" : ""), cmpNum(t.a)), el("span", "note", t.unit), el("span", "cmp-value b" + (side < 0 ? " ahead" : ""), cmpNum(t.b)));
-    tile.append(top, nums, cmpBars(t.a, t.b));
-    if (t.title) tile.title = t.title;
-    grid.append(tile);
+// Everything, or only what differs.
+function cmpFilter() {
+  const bar = el("div", "cmp-filter");
+  const nav = el("nav", "tabs");
+  nav.setAttribute("aria-label", "Show");
+  for (const [only, label, title] of [
+    [false, "[everything]", "Every board, attribute and skill, the ones they're level on dimmed"],
+    [true, "[differences]", "Only the boards, attributes and skills where one is ahead"],
+  ]) {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.title = title;
+    b.setAttribute("aria-selected", String(cmpDiffOnly === only));
+    b.addEventListener("click", () => {
+      cmpDiffOnly = only;
+      store("inspect-cmp-diff", only ? "1" : "");
+      drawCompare();
+    });
+    nav.append(b);
   }
-  return grid;
+  bar.append(el("span", "note", "show"), nav);
+  return bar;
 }
 
+// Where each is ahead by the most: a list a side.
 function cmpDifferences(s, a, b) {
-  const sec = section("biggest differences", "what sets them apart");
-  const list = el("div", "cmp-list");
-  const rows = cmpBiggest(s, 8);
-  if (!rows.length) list.append(el("p", "note", "nothing between them"));
-  for (const d of rows) {
-    const side = Math.sign(d.a - d.b);
-    const row = el("div", "cmp-diff");
-    const text = el("div", "cmp-diff-text");
-    text.append(el("span", "cmp-diff-name", d.kind === "skill" ? `skill · ${d.name}` : d.name), el("span", "note", `${cmpNum(d.a)} vs ${cmpNum(d.b)}` + (d.detail ? ` · ${d.detail}` : "")));
-    row.append(cmpSide(side), text, el("span", "cmp-diff-gap " + (side > 0 ? "a" : "b"), `+${cmpNum(d.gap)}${d.unit ? ` ${d.unit}` : ""}`));
-    row.title = `${side > 0 ? a.name : b.name} is ahead`;
-    list.append(row);
+  const sec = section("what sets them apart", "where each is furthest ahead");
+  const gaps = cmpGaps(s, 5);
+  const both = el("div", "cmp-gaps");
+  for (const [side, c, rows] of [
+    ["a", a, gaps.a],
+    ["b", b, gaps.b],
+  ]) {
+    const col = el("div", "cmp-gap-col " + side);
+    const head = el("div", "cmp-gap-head");
+    head.append(cmpSide(side === "a" ? 1 : -1), el("span", "", `${c.name} ahead`));
+    col.append(head);
+    if (!rows.length) col.append(el("p", "note", "nowhere that stands out"));
+    for (const d of rows) {
+      const row = el("div", "cmp-gap");
+      const [mine, theirs] = side === "a" ? [d.a, d.b] : [d.b, d.a];
+      row.append(el("span", "cmp-gap-name", d.name), el("span", "note cmp-gap-nums", `${cmpNum(mine)} vs ${cmpNum(theirs)}`), el("span", "cmp-gap-by", `+${cmpNum(d.gap)}${d.unit ? ` ${d.unit}` : ""}`));
+      row.title = [d.kind === "skill" ? "skill" : d.kind === "board" ? "Daevanion board" : "attribute", d.detail].filter(Boolean).join(" · ");
+      col.append(row);
+    }
+    both.append(col);
   }
-  sec.append(list);
+  sec.append(both);
   return sec;
 }
 
 // A piece on one side of its slot's row: enchant, name in its grade's colour, exceed, and
-// its gear grade once its lines are read.
+// its gear grade once its lines are read (the grade at the row's outer end).
 function cmpPiece(p, d, side) {
   const cell = el("div", "cmp-piece " + side);
   if (!p) {
-    cell.append(el("span", "note", "nothing"));
+    cell.append(el("span", "note cmp-item", "nothing"));
     return cell;
   }
   const name = el("span", "cmp-item" + grade(p.grade));
   if (p.enchant) name.append(el("span", "in-plus", `+${p.enchant} `));
   name.append(p.name);
+  // (How far it's exceeded goes with the name, not out at the row's end with the grade.)
+  if (p.exceed) name.append(" ", el("span", "in-exceed", `◆${p.exceed}`));
   cell.append(name);
-  if (p.exceed) cell.append(el("span", "in-exceed", `◆${p.exceed}`));
   if (d && !d.error && d.grade) cell.append(badge(d.grade, `Gear grade ${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100`));
-  cell.title = [p.grade, d && !d.error && d.level ? `item level ${d.level}` : ""].filter(Boolean).join(" · ");
+  cell.title = [p.name, p.grade, d && !d.error && d.level ? `item level ${d.level}` : ""].filter(Boolean).join(" · ");
   return cell;
 }
 
@@ -363,19 +438,18 @@ function cmpPieceLines(p, d) {
 }
 
 function cmpEquipment(s, a, b) {
-  const [aheadA, aheadB] = [s.slots.filter((r) => r.ahead.side > 0).length, s.slots.filter((r) => r.ahead.side < 0).length];
   const waiting = b.gear.filter((p) => !otherPieces[p.slot]).length + a.gear.filter((p) => !pieces[p.slot]).length;
-  const sec = section("equipment", waiting ? `reading their pieces… ${waiting} to go` : `${a.name} ahead in ${aheadA} · ${b.name} in ${aheadB} · click a slot for its lines`);
-  const list = el("div", "cmp-list");
+  const sec = section("equipment", waiting ? `reading their pieces… ${waiting} to go` : "the arrow points at the piece that's ahead · click a slot for both pieces' lines");
+  const list = el("div", "cmp-slots");
   for (const r of s.slots) {
     const item = el("div", "cmp-slot" + (cmpOpen.has(r.slot) ? " open" : ""));
     const line = el("button", "cmp-slot-row");
     line.type = "button";
     line.setAttribute("aria-expanded", String(cmpOpen.has(r.slot)));
     const mid = el("span", "cmp-slot-mid");
-    mid.append(el("span", "note", r.label), cmpSide(r.ahead.side));
+    mid.append(el("span", "cmp-lead a", r.ahead.side > 0 ? "◂" : ""), el("span", "cmp-slot-name", r.label), el("span", "cmp-lead b", r.ahead.side < 0 ? "▸" : ""));
     line.append(cmpPiece(r.a, pieces[r.slot], "a"), mid, cmpPiece(r.b, otherPieces[r.slot], "b"));
-    line.title = r.ahead.side ? `${r.ahead.side > 0 ? a.name : b.name} is ahead` + (r.ahead.why ? `: ${r.ahead.why}` : "") : "Even";
+    line.title = r.ahead.side ? `${r.ahead.side > 0 ? a.name : b.name} is ahead` + (r.ahead.why ? `: ${r.ahead.why}` : "") : "Level with each other";
     line.addEventListener("click", () => {
       if (cmpOpen.has(r.slot)) cmpOpen.delete(r.slot);
       else cmpOpen.add(r.slot);
@@ -393,42 +467,31 @@ function cmpEquipment(s, a, b) {
   return sec;
 }
 
-// A row of two numbers with a name between and bars under: boards, attributes, skills.
-function cmpRow(name, va, vb, textA, textB, tips) {
-  const side = Math.sign(va - vb);
-  const r = el("div", "cmp-row");
-  const top = el("div", "cmp-row-top");
-  top.append(el("span", "cmp-value a" + (side > 0 ? " ahead" : ""), textA), el("span", "cmp-row-name", name), el("span", "cmp-value b" + (side < 0 ? " ahead" : ""), textB));
-  r.append(top, cmpBars(va, vb));
-  if (tips) r.title = tips;
-  return r;
-}
-
 function cmpDaevanion(s, a, b) {
   const total = (c) => c.boards.reduce((n, x) => n + x.open, 0);
-  const sec = section("daevanion", `${cmpNum(total(a))} nodes open · ${cmpNum(total(b))}`);
-  const list = el("div", "cmp-rows");
-  for (const r of s.boards) {
-    const of = (x) => (x ? `${x.open} / ${x.total}` : "–");
-    list.append(cmpRow(r.key, r.a ? r.a.open : 0, r.b ? r.b.open : 0, of(r.a), of(r.b)));
-  }
-  sec.append(list);
+  const sec = section("daevanion", `nodes open: ${cmpNum(total(a))} · ${cmpNum(total(b))}`);
+  const of = (x) => (x ? `${x.open} / ${x.total}` : "–");
+  sec.append(cmpDuels(s.boards.map((r) => cmpDuel({ label: r.key, a: r.a ? r.a.open : 0, b: r.b ? r.b.open : 0, max: Math.max(r.a ? r.a.total : 0, r.b ? r.b.total : 0), textA: of(r.a), textB: of(r.b) })), "wide"));
   return sec;
 }
 
 function cmpAttributes(s, a, b) {
-  const sec = section("attributes", "each value, and what it gives in the tip");
-  const list = el("div", "cmp-rows two");
-  for (const r of s.stats) {
-    const tip = [r.a && r.a.effects.length ? `${a.name}: ${r.a.effects.join(" · ")}` : "", r.b && r.b.effects.length ? `${b.name}: ${r.b.effects.join(" · ")}` : ""].filter(Boolean).join("\n");
-    list.append(cmpRow(r.key, r.a ? r.a.value : 0, r.b ? r.b.value : 0, r.a ? String(r.a.value) : "–", r.b ? String(r.b.value) : "–", tip));
-  }
-  sec.append(list);
+  const sec = section("attributes", "what each gives is in its tip");
+  const most = Math.max(1, ...s.stats.map((r) => Math.max(r.a ? r.a.value : 0, r.b ? r.b.value : 0)));
+  sec.append(
+    cmpDuels(
+      s.stats.map((r) => {
+        const tip = [r.a && r.a.effects.length ? `${a.name}: ${r.a.effects.join(" · ")}` : "", r.b && r.b.effects.length ? `${b.name}: ${r.b.effects.join(" · ")}` : ""].filter(Boolean).join("\n");
+        return cmpDuel({ label: r.key, a: r.a ? r.a.value : 0, b: r.b ? r.b.value : 0, max: most, textA: r.a ? String(r.a.value) : "–", textB: r.b ? String(r.b.value) : "–", tip });
+      }),
+    ),
+  );
   return sec;
 }
 
 function cmpSkills(s) {
   const out = [];
+  const level = (x) => (x ? x.level : 0);
   for (const [key, title] of [
     ["active", "skills"],
     ["passive", "passives"],
@@ -436,19 +499,22 @@ function cmpSkills(s) {
   ]) {
     const rows = s.skills.filter((r) => (r.a || r.b).group === key);
     if (!rows.length) continue;
-    const level = (x) => (x ? x.level : 0);
     rows.sort((x, y) => Math.max(level(y.a), level(y.b)) - Math.max(level(x.a), level(x.b)));
     const differ = rows.filter((r) => level(r.a) !== level(r.b)).length;
+    const most = Math.max(1, ...rows.map((r) => Math.max(level(r.a), level(r.b))));
     const sec = section(title, `${rows.length} · ${differ} differ`);
-    const list = el("div", "cmp-skills");
-    for (const r of rows) {
-      const side = Math.sign(level(r.a) - level(r.b));
-      const row = el("div", "cmp-skill" + (side ? "" : " same"));
-      const lv = (x) => (x ? `lv ${x.level}` : "–");
-      row.append(el("span", "cmp-value a" + (side > 0 ? " ahead" : ""), lv(r.a)), image((r.a || r.b).icon, "in-icon small"), el("span", "cmp-skill-name", (r.a || r.b).name), el("span", "cmp-value b" + (side < 0 ? " ahead" : ""), lv(r.b)));
-      list.append(row);
-    }
-    sec.append(list);
+    sec.append(
+      cmpDuels(
+        rows.map((r) => {
+          const known = r.a || r.b;
+          const label = el("span", "cmp-what-skill");
+          label.append(image(known.icon, "in-icon small"), el("span", "cmp-what-name", known.name));
+          const lv = (x) => (x ? `lv ${x.level}` : "–");
+          return cmpDuel({ label, a: level(r.a), b: level(r.b), max: most, textA: lv(r.a), textB: lv(r.b), tip: known.name });
+        }),
+        "skills",
+      ),
+    );
     out.push(sec);
   }
   return out;
@@ -457,6 +523,7 @@ function cmpSkills(s) {
 function drawCompare() {
   const box = $("compare");
   if (!box || !setup) return;
+  if (cmpDiffOnly === null) cmpDiffOnly = stored("inspect-cmp-diff") === "1";
   const scroll = $("view").scrollTop;
   // All but the picker goes and is drawn again: the picker stays where it is (taken
   // out and put back, its box would lose the caret mid-word).
@@ -477,12 +544,13 @@ function drawCompare() {
   const a = character;
   const b = other;
   const s = cmpSummary(a, b);
-  box.append(cmpHead(a, b), cmpTiles(s));
+  box.classList.toggle("cmp-diff-only", cmpDiffOnly);
+  box.append(cmpHead(a, b, s), cmpDifferences(s, a, b), cmpEquipment(s, a, b), cmpFilter());
   const cols = el("div", "cmp-cols");
   const left = el("div", "in-col");
   const right = el("div", "in-col");
-  left.append(cmpDifferences(s, a, b), cmpEquipment(s, a, b));
-  right.append(cmpDaevanion(s, a, b), cmpAttributes(s, a, b), ...cmpSkills(s));
+  left.append(cmpDaevanion(s, a, b), cmpAttributes(s, a, b));
+  right.append(...cmpSkills(s));
   cols.append(left, right);
   box.append(cols);
   $("view").scrollTop = scroll;

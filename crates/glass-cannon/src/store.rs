@@ -230,6 +230,10 @@ pub struct Settings {
     /// kisk.app grades, or as aion2index.com scores).
     #[serde(default = "default_inspect_grading")]
     pub inspect_grading: String,
+    /// A character is looked up as the pointer rests on their eye or name, or presses it,
+    /// ahead of the click: see `inspect::inspect_look_ahead`.
+    #[serde(default = "default_true")]
+    pub inspect_ahead: bool,
     /// The inspect window, opened with nobody named (the launcher's eye), looks your own
     /// character up: see `inspect::own`.
     #[serde(default)]

@@ -3,7 +3,9 @@
 //!
 //! This is one of the three parts of the app that go online (legions.rs and ranks.rs are the others), and only when you ask: a lookup (the
 //! eye on a party row, or a search in the inspect window) asks the index about that one
-//! character. Nothing is asked in the background, nothing is sent but the name and server
+//! character. A lookup can start a moment ahead of its click, as the pointer rests on
+//! the eye or presses it (`inspect_look_ahead`; its own switch in the settings).
+//! Nothing is asked in the background, nothing is sent but the name and server
 //! looked up, and nothing is kept but in memory, for a few minutes, so a second look
 //! doesn't ask again. Turned off (settings → general), no request is made at all.
 //!
@@ -23,6 +25,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -44,6 +47,9 @@ const ICON_HOSTS: [&str; 2] = ["https://assets.playnccdn.com/", "https://profile
 const AT_ONCE: usize = 3;
 /// How long a character looked up is kept, so looking again doesn't ask again.
 const KEEP: Duration = Duration::from_secs(300);
+/// How many characters' IDs are remembered for the session (a look at one of them skips
+/// the search for it); past this the list starts again.
+const KEYS_MOST: usize = 2000;
 /// How many characters are kept at most (the oldest goes first).
 const KEPT_MOST: usize = 40;
 /// No answer is anywhere near this long (a character's gear is about 16 KB).
@@ -873,15 +879,93 @@ impl Drop for Pass<'_> {
     }
 }
 
+/// A lookup under way, for the others who want the same character to wait on.
+#[derive(Default)]
+struct Flight {
+    said: Mutex<Option<Result<Character, String>>>,
+    landed: Condvar,
+}
+
+impl Flight {
+    fn wait(&self) -> Result<Character, String> {
+        let mut said = lock(&self.said);
+        loop {
+            if let Some(answer) = said.as_ref() {
+                return answer.clone();
+            }
+            said = self.landed.wait(said).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+/// Ends a lookup under way: with its answer, or if it's dropped without one (a panic)
+/// with an error, so nobody waits for ever.
+struct Landing<'a> {
+    inspect: &'a Inspect,
+    who: &'a (String, u16),
+    flight: &'a Flight,
+}
+
+impl Landing<'_> {
+    fn land(self, answer: Result<Character, String>) {
+        *lock(&self.flight.said) = Some(answer);
+    }
+}
+
+impl Drop for Landing<'_> {
+    fn drop(&mut self) {
+        lock(&self.flight.said).get_or_insert_with(|| Err("the lookup didn't finish".into()));
+        lock(&self.inspect.flying).remove(self.who);
+        self.flight.landed.notify_all();
+    }
+}
+
 /// The lookups: the connection to the index and what it last said of each character.
 pub struct Inspect {
     agent: ureq::Agent,
     kept: Mutex<Vec<Kept>>,
+    /// Each character's ID by their name (lowercase) and server, as the search gave it:
+    /// for the session, so a later look at them asks one thing less.
+    keys: Mutex<HashMap<(String, u16), String>>,
+    /// The lookups under way, by name (lowercase) and server.
+    flying: Mutex<HashMap<(String, u16), Arc<Flight>>>,
+    /// A look ahead is under way (one at a time).
+    ahead: AtomicBool,
     /// A few requests at a time ([`AT_ONCE`]): a party looked through piece by piece is
     /// a trickle, not a burst.
     gate: Gate,
     /// Who the window was last opened on (a party row's eye), for a page that loads late.
     target: Mutex<Option<Target>>,
+}
+
+/// What the list someone was clicked in already says of them (a legion's members, the
+/// party view, the character search): the window shows it at once, while the index is
+/// asked. Only ever shown until the index's own answer comes.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct Hint {
+    #[serde(default)]
+    class: Option<String>,
+    #[serde(default)]
+    level: Option<u32>,
+    #[serde(default)]
+    gear_score: Option<u64>,
+    #[serde(default)]
+    combat_power: Option<u64>,
+    #[serde(default)]
+    legion: Option<String>,
+}
+
+impl Hint {
+    /// As it's passed on: its words short and plain (they come from a page).
+    fn tidied(self) -> Self {
+        let plain = |s: Option<String>| s.map(|s| s.chars().filter(|c| !c.is_control()).take(48).collect::<String>()).filter(|s| !s.trim().is_empty());
+        Self { class: plain(self.class), legion: plain(self.legion), ..self }
+    }
+}
+
+/// Who the window is to show, as it's told: with what's already known of them, if anything.
+fn selected(target: &Target, hint: Option<Hint>) -> Value {
+    serde_json::json!({ "name": target.name, "server": target.server, "hint": hint.map(Hint::tidied) })
 }
 
 /// A character to look up (one of your party, a favourite).
@@ -901,7 +985,7 @@ impl Default for Inspect {
             .max_idle_connections_per_host(AT_ONCE)
             .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
             .build();
-        Self { agent, kept: Mutex::new(Vec::new()), gate: Gate::new(AT_ONCE), target: Mutex::new(None) }
+        Self { agent, kept: Mutex::new(Vec::new()), keys: Mutex::new(HashMap::new()), flying: Mutex::new(HashMap::new()), ahead: AtomicBool::new(false), gate: Gate::new(AT_ONCE), target: Mutex::new(None) }
     }
 }
 
@@ -935,22 +1019,58 @@ impl Inspect {
                 return Ok(k.character.clone());
             }
         }
+        // Someone already being asked about (a look ahead, a click straight after another)
+        // is waited for, not asked about twice.
+        let who = (name.to_lowercase(), server);
+        let (flight, ours) = {
+            let mut flying = lock(&self.flying);
+            match flying.get(&who) {
+                Some(f) => (Arc::clone(f), false),
+                None => {
+                    let f = Arc::new(Flight::default());
+                    flying.insert(who.clone(), Arc::clone(&f));
+                    (f, true)
+                }
+            }
+        };
+        if !ours {
+            return flight.wait();
+        }
+        // (Landed whatever happens, a panic included: nobody is left waiting.)
+        let landing = Landing { inspect: self, who: &who, flight: &flight };
+        let said = self.ask(name, server, code);
+        landing.land(said.clone());
+        said
+    }
+
+    /// Asks the index about a character: the search for their ID (skipped when a look
+    /// earlier this session found it), then their two answers.
+    fn ask(&self, name: &str, server: u16, code: &str) -> Result<Character, String> {
         let nobody = || format!("no character named {name} on {}", server_name(server).unwrap_or("that server"));
         let say = |f: Failed| match f {
             Failed::Missing => nobody(),
             Failed::Other(why) => why,
         };
-        let found = self.get(&search_url(name, server, code)).map_err(say)?;
-        let key = pick(&found, name, server).ok_or_else(nobody)?;
-        // The character's two answers, asked for together (neither waits on the other).
-        let (info, equipment) = std::thread::scope(|s| {
-            let worn = s.spawn(|| self.get(&character_url("equipment", &key, server, code)));
-            let info = self.get(&character_url("info", &key, server, code));
-            (info, worn.join().unwrap_or_else(|_| Err(Failed::Other("couldn't read the character index's answer".into()))))
-        });
-        let info = info.map_err(say)?;
-        let equipment = equipment.map_err(say)?;
-        let character = character_from(&info, &equipment, crate::hotkeys::now_ms()).ok_or_else(nobody)?;
+        let who = (name.to_lowercase(), server);
+        let known = lock(&self.keys).get(&who).cloned();
+        let character = match known.map(|key| self.character(&key, server, code)) {
+            Some(Ok(Some(c))) if c.name.to_lowercase() == who.0 => c,
+            // Couldn't be reached: the search wouldn't be either.
+            Some(Err(Failed::Other(why))) => return Err(why),
+            // No ID known, or it's no longer theirs (deleted, renamed, moved): the search.
+            _ => {
+                lock(&self.keys).remove(&who);
+                let found = self.get(&search_url(name, server, code)).map_err(say)?;
+                let key = pick(&found, name, server).ok_or_else(nobody)?;
+                let c = self.character(&key, server, code).map_err(say)?.ok_or_else(nobody)?;
+                let mut keys = lock(&self.keys);
+                if keys.len() >= KEYS_MOST {
+                    keys.clear();
+                }
+                keys.insert(who, key);
+                c
+            }
+        };
         let mut kept = lock(&self.kept);
         kept.retain(|k| k.at.elapsed() < KEEP && !(k.character.server == character.server && k.character.key == character.key));
         if kept.len() >= KEPT_MOST {
@@ -958,6 +1078,17 @@ impl Inspect {
         }
         kept.push(Kept { at: Instant::now(), character: character.clone(), pieces: HashMap::new(), boards: HashMap::new() });
         Ok(character)
+    }
+
+    /// The character with this ID: their two answers, asked for together (neither waits on
+    /// the other). `None`: the answers aren't a character's.
+    fn character(&self, key: &str, server: u16, code: &str) -> Result<Option<Character>, Failed> {
+        let (info, equipment) = std::thread::scope(|s| {
+            let worn = s.spawn(|| self.get(&character_url("equipment", key, server, code)));
+            let info = self.get(&character_url("info", key, server, code));
+            (info, worn.join().unwrap_or_else(|_| Err(Failed::Other("couldn't read the character index's answer".into()))))
+        });
+        Ok(character_from(&info?, &equipment?, crate::hotkeys::now_ms()))
     }
 
     /// What's on a piece a character looked up is wearing (the page only names the
@@ -1127,8 +1258,8 @@ fn open_on_own(handle: &AppHandle, app: &AppState) {
     }
     match own(app) {
         Some(target) => {
-            *lock(&app.inspect.target) = Some(target.clone());
-            let _ = w.emit("inspect-select", target);
+            let _ = w.emit("inspect-select", selected(&target, None));
+            *lock(&app.inspect.target) = Some(target);
         }
         None => {
             let _ = w.emit("inspect-own-unknown", ());
@@ -1179,11 +1310,12 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
 /// shows it (on your own character, with that setting on), or hides it if it's already
 /// showing (as the history).
 ///
+/// `hint`: what the list they were clicked in says of them, for the window to show at once.
 /// `from`: the window that asked. A list of people (the legions window) keeps the focus,
 /// so the next eye down the list is one click: with the focus gone to the inspect window,
 /// the next click only took the list's window back.
 #[tauri::command]
-pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: tauri::WebviewWindow, name: Option<String>, server: Option<u16>) -> Result<(), String> {
+pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: tauri::WebviewWindow, name: Option<String>, server: Option<u16>, hint: Option<Hint>) -> Result<(), String> {
     let (Some(name), Some(server)) = (name, server) else {
         crate::settings::toggle_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
         open_on_own(&handle, &app);
@@ -1193,7 +1325,7 @@ pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: taur
     *lock(&app.inspect.target) = Some(target.clone());
     crate::settings::show_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
     if let Some(w) = handle.get_webview_window(INSPECT) {
-        let _ = w.emit("inspect-select", target);
+        let _ = w.emit("inspect-select", selected(&target, hint));
     }
     if from.label() == crate::LEGIONS {
         let _ = from.set_focus();
@@ -1334,6 +1466,56 @@ pub fn set_inspect_grading(handle: AppHandle, app: State<'_, Arc<AppState>>, sys
 pub fn inspect_against(app: State<'_, Arc<AppState>>, class: String) -> Option<crate::grades::Against> {
     let mode = lock(&app.settings).inspect_grades.clone();
     lock(&app.data).line_shares().against(&mode, &class)
+}
+
+/// Looks a character up ahead of a click: the pointer rested on their eye or name, or
+/// pressed it (the pages' eager.js). With nobody named, your own character, when the
+/// inspect window opens on you and isn't up. Nothing is asked with lookups off, or with
+/// looking ahead off.
+#[tauri::command]
+pub fn inspect_look_ahead(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Option<String>, server: Option<u16>) {
+    let (on, own_too) = {
+        let s = lock(&app.settings);
+        (s.inspect_lookups && s.inspect_ahead, s.inspect_own)
+    };
+    if !on {
+        return;
+    }
+    let target = match (name, server) {
+        (Some(name), Some(server)) => match asked_name(&name) {
+            Ok(name) => Target { name: name.to_string(), server },
+            Err(_) => return,
+        },
+        _ => {
+            // (The launcher's eye: about to open the window on you, not to hide it.)
+            let up = handle.get_webview_window(INSPECT).is_some_and(|w| crate::settings::showing(&w));
+            match own(&app).filter(|_| own_too && !up) {
+                Some(you) => you,
+                None => return,
+            }
+        }
+    };
+    if region(target.server).is_none() {
+        return;
+    }
+    // Kept as any look is, so the click finds them here or on their way. One at a time: a
+    // pointer run down a list starts one lookup, not one a row.
+    if app.inspect.ahead.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = Arc::clone(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = app.inspect.lookup(&target.name, target.server, false);
+        app.inspect.ahead.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Whether a character is looked up ahead of a click (see `inspect_look_ahead`).
+#[tauri::command]
+pub fn set_inspect_ahead(app: State<'_, Arc<AppState>>, on: bool) {
+    let mut s = lock(&app.settings);
+    s.inspect_ahead = on;
+    s.save(&app.config_dir);
 }
 
 /// Whether the window, opened with nobody named, looks your own character up.
@@ -1625,5 +1807,25 @@ mod tests {
         assert_eq!(done.load(Ordering::SeqCst), 12);
         assert_eq!(most.load(Ordering::SeqCst), 3);
         assert_eq!(*lock(&gate.free), 3);
+    }
+    /// A lookup that ends without an answer (a panic) still ends for those waiting on it,
+    /// and isn't left in the list of the ones under way.
+    #[test]
+    fn a_lookup_dropped_midway_lets_its_waiters_go() {
+        let inspect = Inspect::default();
+        let who = ("someone".to_string(), 2503u16);
+        let flight = Arc::new(Flight::default());
+        lock(&inspect.flying).insert(who.clone(), Arc::clone(&flight));
+        std::thread::scope(|s| {
+            let waiter = s.spawn(|| flight.wait());
+            std::thread::sleep(Duration::from_millis(30));
+            drop(Landing { inspect: &inspect, who: &who, flight: &flight });
+            assert_eq!(waiter.join().unwrap().err().as_deref(), Some("the lookup didn't finish"));
+        });
+        assert!(lock(&inspect.flying).is_empty());
+        // Landed with an answer, that's what a late waiter hears too.
+        let flight = Flight::default();
+        Landing { inspect: &inspect, who: &who, flight: &flight }.land(Err("no such character".into()));
+        assert_eq!(flight.wait().err().as_deref(), Some("no such character"));
     }
 }
