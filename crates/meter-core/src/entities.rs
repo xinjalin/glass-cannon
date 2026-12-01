@@ -134,6 +134,8 @@ pub enum Change {
 pub struct Registry {
     self_id: Option<u64>,
     self_name: Option<String>,
+    /// Your character's server, as your own spawn says it.
+    self_server: Option<u16>,
     players: HashMap<u64, String>,
     mobs: HashMap<u64, u32>,
     /// Summoned creatures and who summoned them.
@@ -220,6 +222,12 @@ impl Registry {
 
     pub fn self_name(&self) -> Option<&str> {
         self.self_name.as_deref()
+    }
+
+    /// Your character's server, once your own spawn has been seen (logging in, or any
+    /// load into a map): known without a party, whose roster says it too.
+    pub fn self_server(&self) -> Option<u16> {
+        self.self_server
     }
 
     pub fn is_self(&self, id: u64) -> bool {
@@ -408,6 +416,9 @@ impl Registry {
             OPCODE_SELF_SPAWN => {
                 let (id, name) = parse_named_spawn(payload)?;
                 let cp = parse_self_combat_power(payload);
+                if let Some(server) = parse_self_server(payload) {
+                    self.self_server = Some(server);
+                }
                 let change = self.set_self(id);
                 if let Some(cp) = cp {
                     self.combat_power.insert(id, cp);
@@ -679,6 +690,19 @@ pub fn parse_named_spawn(p: &[u8]) -> Option<(u64, String)> {
         return None;
     }
     Some((id, name.to_string()))
+}
+
+/// Your server in your own spawn (`0x3633`): a u16 straight after your name (seen in every
+/// one of our captures' own spawns, on one server; anything that isn't a server's number
+/// is taken as not there).
+pub fn parse_self_server(p: &[u8]) -> Option<u16> {
+    let mut i = 0;
+    read_varint(p, &mut i)?;
+    i += SPAWN_NAME_SKIP;
+    let len = *p.get(i)? as usize;
+    i += 1 + len;
+    let server = u16::from_le_bytes(p.get(i..i + 2)?.try_into().ok()?);
+    SERVER_RANGE.contains(&server).then_some(server)
 }
 
 /// Combat power as players have it now (level-cap characters 100K-400K; new ones less).
@@ -1384,6 +1408,24 @@ pub(crate) mod tests {
         );
         assert_eq!(r.label(3659), "NeneneTowawa");
         assert!(r.is_self(3659));
+    }
+
+    #[test]
+    fn self_spawn_says_our_server() {
+        // The start of our own spawn in the 2026-10-24 session capture: the name, then
+        // the server (2503).
+        let p = with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "c7 09 24 00 00 00 02 2d 00 00 00");
+        assert_eq!(parse_self_server(&p), Some(2503));
+        let mut r = Registry::default();
+        assert_eq!(r.self_server(), None);
+        r.observe(OPCODE_SELF_SPAWN, &p);
+        assert_eq!((r.self_name(), r.self_server()), (Some("NeneneTowawa"), Some(2503)));
+        // No server's number there, or the message ends at the name: not known, and
+        // what was known stays.
+        assert_eq!(parse_self_server(&with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "00 00 00 02")), None);
+        assert_eq!(parse_self_server(&with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "")), None);
+        r.observe(OPCODE_SELF_SPAWN, &with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "00 00 00 02"));
+        assert_eq!(r.self_server(), Some(2503));
     }
 
     #[test]

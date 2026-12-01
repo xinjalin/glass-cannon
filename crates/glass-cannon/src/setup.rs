@@ -52,6 +52,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "black_market_auto",
     "history_keep",
     "inspect_lookups",
+    "inspect_own",
     "inspect_grades",
     "inspect_grading",
     "legion_lookups",

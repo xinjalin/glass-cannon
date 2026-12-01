@@ -230,6 +230,10 @@ pub struct Settings {
     /// kisk.app grades, or as aion2index.com scores).
     #[serde(default = "default_inspect_grading")]
     pub inspect_grading: String,
+    /// The inspect window, opened with nobody named (the launcher's eye), looks your own
+    /// character up: see `inspect::own`.
+    #[serde(default)]
+    pub inspect_own: bool,
     /// The characters starred in the inspect window, to look up again with a click.
     #[serde(default)]
     pub inspect_favourites: Vec<crate::inspect::Target>,
@@ -241,12 +245,12 @@ pub struct Settings {
     /// the third thing the app goes online for, and only on a click of [find] there.
     #[serde(default = "default_true")]
     pub search_lookups: bool,
-    /// Where the legions window reads a legion's members from: "kisk" (its census) or
-    /// "aion2index" (its legion page). See `legions::SOURCES`.
+    /// Where the legions window reads a legion's members from: "aion2index" (its legion
+    /// page; the one to begin with) or "kisk" (its census). See `legions::SOURCES`.
     #[serde(default = "default_legion_members")]
     pub legion_members: String,
-    /// Your character's server, as a party roster last said it (the legions window opens
-    /// on it, and the inspect window's search starts there).
+    /// Your character's server, as a party roster or your own spawn last said it (the
+    /// legions window opens on it, and the inspect window's search starts there).
     #[serde(default)]
     pub home_server: Option<u16>,
     /// The meter's height fits what it shows (its rows, boss lines, open skill lists); off,
@@ -447,7 +451,7 @@ fn default_inspect_grading() -> String {
     crate::grades::SYSTEMS[0].into()
 }
 fn default_legion_members() -> String {
-    crate::legions::SOURCES[0].into()
+    crate::legions::SOURCE_FIRST.into()
 }
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()

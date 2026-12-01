@@ -14,7 +14,7 @@
 //! - the character, in two answers: profile, stats, titles and Daevanion, then gear,
 //!   skills, pet and wings;
 //! - a piece of gear's detail (its lines, stones and skills), asked piece by piece as the
-//!   window fills in, one at a time.
+//!   window fills in, a few at a time (see [`AT_ONCE`]).
 //!
 //! The answers are read leniently (the index says `null` for what a character lacks, and
 //! may add fields) into our own shapes: the pages never see the index's JSON. Icons are
@@ -23,7 +23,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -37,6 +37,11 @@ const SEARCH: &str = "https://api-search.plaync.com/aion2global/search/v2/charac
 /// The only hosts an icon's address may be on (the pages' image sources allow these, and
 /// the download host a portrait's address redirects to).
 const ICON_HOSTS: [&str; 2] = ["https://assets.playnccdn.com/", "https://profileimg.plaync.com/"];
+/// How many requests the index is asked at once. A character is some twenty pieces, a
+/// request each: one at a time they took seconds to fill in, and anything else asked
+/// meanwhile (someone to compare with, a board) waited behind them. Three is fewer than
+/// a browser on the index's own page asks at once, and still not a burst.
+const AT_ONCE: usize = 3;
 /// How long a character looked up is kept, so looking again doesn't ask again.
 const KEEP: Duration = Duration::from_secs(300);
 /// How many characters are kept at most (the oldest goes first).
@@ -837,13 +842,44 @@ struct Kept {
     boards: HashMap<u64, BoardDetail>,
 }
 
+/// Lets so many through at a time; the rest wait their turn.
+struct Gate {
+    free: Mutex<usize>,
+    turn: Condvar,
+}
+
+/// A place through the gate, given back when dropped.
+struct Pass<'a>(&'a Gate);
+
+impl Gate {
+    fn new(at_once: usize) -> Self {
+        Self { free: Mutex::new(at_once), turn: Condvar::new() }
+    }
+
+    fn enter(&self) -> Pass<'_> {
+        let mut free = lock(&self.free);
+        while *free == 0 {
+            free = self.turn.wait(free).unwrap_or_else(|e| e.into_inner());
+        }
+        *free -= 1;
+        Pass(self)
+    }
+}
+
+impl Drop for Pass<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.free) += 1;
+        self.0.turn.notify_one();
+    }
+}
+
 /// The lookups: the connection to the index and what it last said of each character.
 pub struct Inspect {
     agent: ureq::Agent,
     kept: Mutex<Vec<Kept>>,
-    /// One request at a time: a party looked through piece by piece is a trickle, not a
-    /// burst.
-    gate: Mutex<()>,
+    /// A few requests at a time ([`AT_ONCE`]): a party looked through piece by piece is
+    /// a trickle, not a burst.
+    gate: Gate,
     /// Who the window was last opened on (a party row's eye), for a page that loads late.
     target: Mutex<Option<Target>>,
 }
@@ -860,15 +896,18 @@ impl Default for Inspect {
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(6))
             .timeout(Duration::from_secs(12))
+            // (A connection kept for each request made at once: fewer, and the others
+            // each cost a new handshake.)
+            .max_idle_connections_per_host(AT_ONCE)
             .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
             .build();
-        Self { agent, kept: Mutex::new(Vec::new()), gate: Mutex::new(()), target: Mutex::new(None) }
+        Self { agent, kept: Mutex::new(Vec::new()), gate: Gate::new(AT_ONCE), target: Mutex::new(None) }
     }
 }
 
 impl Inspect {
     fn get(&self, url: &str) -> Result<Value, Failed> {
-        let _one = lock(&self.gate);
+        let _pass = self.gate.enter();
         // Uncompressed (the answers are a few kilobytes): a compressed one's connection
         // wasn't kept for the next request, and each piece then cost a new handshake.
         let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
@@ -903,8 +942,14 @@ impl Inspect {
         };
         let found = self.get(&search_url(name, server, code)).map_err(say)?;
         let key = pick(&found, name, server).ok_or_else(nobody)?;
-        let info = self.get(&character_url("info", &key, server, code)).map_err(say)?;
-        let equipment = self.get(&character_url("equipment", &key, server, code)).map_err(say)?;
+        // The character's two answers, asked for together (neither waits on the other).
+        let (info, equipment) = std::thread::scope(|s| {
+            let worn = s.spawn(|| self.get(&character_url("equipment", &key, server, code)));
+            let info = self.get(&character_url("info", &key, server, code));
+            (info, worn.join().unwrap_or_else(|_| Err(Failed::Other("couldn't read the character index's answer".into()))))
+        });
+        let info = info.map_err(say)?;
+        let equipment = equipment.map_err(say)?;
         let character = character_from(&info, &equipment, crate::hotkeys::now_ms()).ok_or_else(nobody)?;
         let mut kept = lock(&self.kept);
         kept.retain(|k| k.at.elapsed() < KEEP && !(k.character.server == character.server && k.character.key == character.key));
@@ -1020,13 +1065,15 @@ struct ServerRow {
     side: &'static str,
 }
 
-/// Your character's server: as your party's roster says it now, else as it last did (kept
-/// in the settings, since nothing else the meter reads says it while you're alone).
+/// Your character's server: as your party's roster says it now, else as your own spawn
+/// did (any login or load since the meter started), else as last known (kept in the
+/// settings, for when the meter starts after you're already in).
 pub(crate) fn your_server(app: &AppState) -> Option<u16> {
     let now = {
         let meter = app.engine.meter();
         let registry = meter.registry();
-        registry.self_name().and_then(|me| registry.party().iter().find(|m| m.name == me)).map(|m| m.server).filter(|s| region(*s).is_some())
+        let rostered = registry.self_name().and_then(|me| registry.party().iter().find(|m| m.name == me)).map(|m| m.server).filter(|s| region(*s).is_some());
+        rostered.or_else(|| registry.self_server().filter(|s| region(*s).is_some()))
     };
     let mut s = lock(&app.settings);
     match now {
@@ -1038,6 +1085,54 @@ pub(crate) fn your_server(app: &AppState) -> Option<u16> {
             Some(server)
         }
         None => s.home_server.filter(|s| region(*s).is_some()),
+    }
+}
+
+/// Your own character, as the meter knows them: the name it sees you under now (else
+/// the one it last did), on the server a party's roster last said. None until it
+/// knows both.
+pub(crate) fn own(app: &AppState) -> Option<Target> {
+    let seen = {
+        let meter = app.engine.meter();
+        let name = meter.registry().self_name().map(str::to_string);
+        name
+    };
+    let name = match seen {
+        Some(name) => name,
+        None => {
+            let kept = lock(&app.profile).name.clone();
+            kept?
+        }
+    };
+    let name = asked_name(&name).ok()?.to_string();
+    let server = your_server(app)?;
+    Some(Target { name, server })
+}
+
+/// The window was just opened with nobody named: with that setting on, it's opened on
+/// your own character (a lookup as any, asked for by opening the window), or told
+/// that the meter doesn't know who you are yet.
+fn open_on_own(handle: &AppHandle, app: &AppState) {
+    let Some(w) = handle.get_webview_window(INSPECT) else { return };
+    // (The toggle may have hidden it.)
+    if !crate::settings::showing(&w) {
+        return;
+    }
+    let wanted = {
+        let s = lock(&app.settings);
+        s.inspect_own && s.inspect_lookups
+    };
+    if !wanted {
+        return;
+    }
+    match own(app) {
+        Some(target) => {
+            *lock(&app.inspect.target) = Some(target.clone());
+            let _ = w.emit("inspect-select", target);
+        }
+        None => {
+            let _ = w.emit("inspect-own-unknown", ());
+        }
     }
 }
 
@@ -1081,17 +1176,27 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
 }
 
 /// Shows the inspect window on a character (a party row's eye), or with nobody named
-/// shows it, or hides it if it's already showing (as the history).
+/// shows it (on your own character, with that setting on), or hides it if it's already
+/// showing (as the history).
+///
+/// `from`: the window that asked. A list of people (the legions window) keeps the focus,
+/// so the next eye down the list is one click: with the focus gone to the inspect window,
+/// the next click only took the list's window back.
 #[tauri::command]
-pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Option<String>, server: Option<u16>) -> Result<(), String> {
+pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: tauri::WebviewWindow, name: Option<String>, server: Option<u16>) -> Result<(), String> {
     let (Some(name), Some(server)) = (name, server) else {
-        return crate::settings::toggle_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT);
+        crate::settings::toggle_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
+        open_on_own(&handle, &app);
+        return Ok(());
     };
     let target = Target { name: asked_name(&name)?.to_string(), server };
     *lock(&app.inspect.target) = Some(target.clone());
     crate::settings::show_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
     if let Some(w) = handle.get_webview_window(INSPECT) {
         let _ = w.emit("inspect-select", target);
+    }
+    if from.label() == crate::LEGIONS {
+        let _ = from.set_focus();
     }
     Ok(())
 }
@@ -1229,6 +1334,14 @@ pub fn set_inspect_grading(handle: AppHandle, app: State<'_, Arc<AppState>>, sys
 pub fn inspect_against(app: State<'_, Arc<AppState>>, class: String) -> Option<crate::grades::Against> {
     let mode = lock(&app.settings).inspect_grades.clone();
     lock(&app.data).line_shares().against(&mode, &class)
+}
+
+/// Whether the window, opened with nobody named, looks your own character up.
+#[tauri::command]
+pub fn set_inspect_own(app: State<'_, Arc<AppState>>, on: bool) {
+    let mut s = lock(&app.settings);
+    s.inspect_own = on;
+    s.save(&app.config_dir);
 }
 
 /// Whether characters can be looked up at all: off, the app asks nothing of anyone.
@@ -1488,5 +1601,29 @@ mod tests {
         assert_eq!(clip(&"x".repeat(300)).chars().count(), TEXT_MOST + 1);
         assert_eq!(icon(&json!({ "icon": "https://assets.playnccdn.com.evil.example/x.png" }), "icon"), None);
         assert_eq!(icon(&json!({ "icon": "https://assets.playnccdn.com/a b.png" }), "icon"), None);
+    }
+    /// The gate lets its number through at a time and no more, and everyone gets a turn.
+    #[test]
+    fn the_gate_lets_a_few_through_at_a_time() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let gate = Gate::new(3);
+        let inside = AtomicUsize::new(0);
+        let most = AtomicUsize::new(0);
+        let done = AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..12 {
+                s.spawn(|| {
+                    let _pass = gate.enter();
+                    let now = inside.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(now, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(15));
+                    inside.fetch_sub(1, Ordering::SeqCst);
+                    done.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+        });
+        assert_eq!(done.load(Ordering::SeqCst), 12);
+        assert_eq!(most.load(Ordering::SeqCst), 3);
+        assert_eq!(*lock(&gate.free), 3);
     }
 }

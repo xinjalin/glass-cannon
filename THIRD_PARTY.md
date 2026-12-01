@@ -83,7 +83,8 @@ The inspect window shows a character as NCSOFT's own character index
 (aion2.plaync.com) shows them to anyone: it asks the index's public pages' own JSON for
 one character at a time, when you look someone up, and shows the answer (with icons
 loaded from NCSOFT's image hosts). Nothing of it is stored or shipped. The index has no
-published terms for programs; lookups are made one request at a time, only on a click,
+published terms for programs; lookups are made a few requests at a time (three at most),
+only on a click,
 and can be turned off in the settings.
 
 The list of servers and their IDs built into the program (`crates/glass-cannon/data/servers.json`)
