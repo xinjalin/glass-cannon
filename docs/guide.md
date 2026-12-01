@@ -591,7 +591,11 @@ and the odd skin the game lists that no item in the data looks like isn't shown.
 (aion2.plaync.com) shows them to anyone. Type a name, pick the server and **[look up]**;
 or click one of **your group** under the search; or click the eye at the end of a row of
 the meter's party view, which opens the window on that member (your party, an expedition
-or Sanctuary group, or a party-finder post you're looking at before you join). It shows
+or Sanctuary group, or a party-finder post you're looking at before you join). Someone
+new always opens on their **[character]** tab. With **inspect opens on your own
+character** on (settings → general, off to begin with), the launcher's eye opens the
+window on you: your name and server as the meter last saw them (it learns both when
+you log in or load into a map with it running). It shows
 who they are (title, class, level, server, combat power and gear score), then:
 
 - **what they wear**, a card a piece (its lines, skills and stones two to a line): enchant and name in the grade's colour, how many

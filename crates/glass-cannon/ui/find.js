@@ -171,7 +171,6 @@ function drawFinder() {
       vs.addEventListener("click", () => {
         finderClose();
         tab = "compare";
-        store("inspect-tab", tab);
         drawTabs();
         compareWith(r.name, shown.server);
       });

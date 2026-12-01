@@ -1337,6 +1337,7 @@ fn main() {
             inspect::inspect_piece,
             inspect::inspect_board,
             inspect::set_inspect_lookups,
+            inspect::set_inspect_own,
             inspect::set_inspect_grades,
             inspect::set_inspect_grading,
             inspect::set_inspect_favourite,

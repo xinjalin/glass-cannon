@@ -22,7 +22,7 @@ let cmpQueued = false;
 const cmpNum = (n) => Number(n || 0).toLocaleString("en-US");
 const cmpSame = (a, b) => a && b && a.server === b.server && a.name.toLowerCase() === b.name.toLowerCase();
 
-// Looks B up and reads their pieces (one request at a time, as a look does).
+// Looks B up and reads their pieces (a few at a time, as a look does).
 async function compareWith(name, server, fresh = false) {
   name = String(name || "").trim();
   if (!name || !server || !setup || !setup.enabled) return;
@@ -45,18 +45,17 @@ async function compareWith(name, server, fresh = false) {
   other = c;
   otherPieces = {};
   cmpOpen.clear();
+  // The name typed is who's now shown: the box is free for the next.
+  if (cmpForm && cmpForm.name.value.trim().toLowerCase() === name.toLowerCase()) cmpForm.name.value = "";
   drawCompare();
-  for (const p of c.gear) {
-    let detail;
-    try {
-      detail = await invoke("inspect_piece", { key: c.key, server: c.server, slot: p.slot });
-    } catch (e) {
-      detail = { error: String(e) };
-    }
-    if (mine !== otherAsked) return;
-    otherPieces[p.slot] = detail;
-    compareRefresh();
-  }
+  await readPieces(
+    c,
+    () => mine === otherAsked,
+    (p, detail) => {
+      otherPieces[p.slot] = detail;
+      compareRefresh();
+    },
+  );
 }
 
 function compareClear() {
@@ -78,7 +77,7 @@ function compareSwap() {
   other = was;
   otherPieces = had;
   cmpOpen.clear();
-  look(to.name, to.server);
+  look(to.name, to.server, false, true);
 }
 
 // Something a comparison shows changed (a piece came in): draw again, once a frame.
@@ -189,30 +188,40 @@ function cmpBars(a, b) {
   return bars;
 }
 
+// The name and server to compare with: { wrap, form, name, server, go }. Made once and
+// left in the page through every redraw (a piece arriving draws the tab again): made
+// anew each time, the box lost what was being typed in it, and the caret.
+let cmpForm = null;
+
 function cmpPicker() {
-  const box = el("form", "cmp-pick");
-  box.autocomplete = "off";
-  const name = el("input", "side-search");
-  name.type = "search";
-  name.placeholder = "compare with…";
-  name.title = "Another character's exact name";
-  name.maxLength = 32;
-  name.spellcheck = false;
-  const server = $("server").cloneNode(true);
-  server.removeAttribute("id");
-  server.className = "in-server";
-  server.title = "Their server";
-  server.value = String((other && other.server) || (character && character.server) || $("server").value);
-  const go = el("button", "in-go", "[compare]");
-  go.type = "submit";
+  if (!cmpForm) {
+    const form = el("form", "cmp-pick");
+    form.autocomplete = "off";
+    const name = el("input", "side-search");
+    name.type = "search";
+    name.placeholder = "compare with…";
+    name.title = "Another character's exact name";
+    name.maxLength = 32;
+    name.spellcheck = false;
+    const server = $("server").cloneNode(true);
+    server.removeAttribute("id");
+    server.className = "in-server";
+    server.title = "Their server";
+    server.value = String((other && other.server) || (character && character.server) || $("server").value);
+    const go = el("button", "in-go", "[compare]");
+    go.type = "submit";
+    form.append(name, server, go);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      compareWith(name.value, Number(server.value));
+    });
+    const wrap = el("div", "cmp-picker");
+    wrap.append(form);
+    cmpForm = { wrap, form, name, server, go };
+  }
+  const { wrap, form, name, server, go } = cmpForm;
   for (const e of [name, server, go]) e.disabled = !setup.enabled;
-  box.append(name, server, go);
-  box.addEventListener("submit", (e) => {
-    e.preventDefault();
-    compareWith(name.value, Number(server.value));
-  });
-  const wrap = el("div", "cmp-picker");
-  wrap.append(box);
+  for (const k of [...wrap.children]) if (k !== form) k.remove();
   // Your group and your favourites, a click each (not the character already shown).
   const seen = [];
   const chips = el("div", "in-party");
@@ -449,9 +458,12 @@ function drawCompare() {
   const box = $("compare");
   if (!box || !setup) return;
   const scroll = $("view").scrollTop;
-  box.replaceChildren();
+  // All but the picker goes and is drawn again: the picker stays where it is (taken
+  // out and put back, its box would lose the caret mid-word).
+  const picker = character ? cmpPicker() : null;
+  for (const k of [...box.children]) if (k !== picker) k.remove();
   if (!character) return;
-  box.append(cmpPicker());
+  if (picker.parentNode !== box) box.prepend(picker);
   if (otherBusy) box.append(el("p", "note cmp-say", `looking ${otherBusy} up…`));
   else if (otherError) box.append(el("p", "note cmp-say", otherError));
   if (!other) {

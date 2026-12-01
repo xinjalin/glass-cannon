@@ -5,7 +5,7 @@
 // A look is asked for here and made by the app (inspect.rs): by a search (a name and a
 // server), a click on one of your party, or the eye on a row of the meter's party view,
 // which opens this window on them. Nothing is asked until then. The pieces' details come
-// one at a time after the character, and fill in as they arrive.
+// a few at a time after the character, and fill in as they arrive.
 //
 // A piece with lines of its own gets a grade (the app's grades.rs): how close its lines
 // come to what Korea's top players of the class carry on that slot, as kisk.app grades,
@@ -42,10 +42,14 @@ let pieces = {};
 let asked = 0;
 let busy = false;
 let lastLook = null;
+// Why nobody is shown, when there's a reason to give (a look that failed, your own
+// character not known yet): said in place of the hint, until the next look.
+let whyNobody = "";
 // How many of the class's top players the grades are counted over ({ mode, players }).
 let against = null;
-// Which of the views shows: the character ("sheet"), their upgrades or their Daevanion.
-let tab = ["upgrades", "daevanion", "compare"].includes(stored("inspect-tab")) ? stored("inspect-tab") : "sheet";
+// Which of the views shows: the character ("sheet"), their upgrades, their Daevanion or
+// them beside another. Someone new opens on their sheet (see look).
+let tab = "sheet";
 // Each Daevanion board's nodes by the board's ID: what the index said, or { error };
 // whether they've been asked for (for this character), and the board picked.
 let boards = {};
@@ -135,7 +139,7 @@ function drawSearch() {
   drawFinder();
   for (const id of ["name", "server", "go"]) $(id).disabled = !setup.enabled;
   if (!setup.enabled) say("character lookups are off · settings → general → character lookups");
-  else if (!character && !busy) say("look a character up by name, or click the eye on a row of the meter's party view");
+  else if (!character && !busy) say(whyNobody || "look a character up by name, or click the eye on a row of the meter's party view");
 }
 
 // The favourites: a chip each, the newest first until you drag them into an order of
@@ -336,13 +340,22 @@ async function load(first) {
 
 // ---------------------------------------------------------------- a look
 
-async function look(name, server, fresh = false) {
+// `keep`: the tab stays as it is, though it's someone else (compare's [swap]).
+async function look(name, server, fresh = false, keep = false) {
   name = String(name || "").trim();
   if (!name || !server) return;
+  // Someone other than the character shown opens on their sheet, wherever the last
+  // one was left; the same one asked for again (↻) stays where they are.
+  const same = character && character.server === Number(server) && character.name.toLowerCase() === name.toLowerCase();
+  if (!same && !keep) {
+    tab = "sheet";
+    $("view").scrollTop = 0;
+  }
   // (find.js: the search's list gives way to who was picked from it.)
   finderClose();
   const mine = ++asked;
   busy = true;
+  whyNobody = "";
   lastLook = { name, server };
   $("name").value = name;
   $("server").value = String(server);
@@ -357,7 +370,8 @@ async function look(name, server, fresh = false) {
     if (mine !== asked) return;
     busy = false;
     character = null;
-    say(String(e));
+    whyNobody = String(e);
+    say(whyNobody);
     return;
   }
   if (mine !== asked) return;
@@ -369,30 +383,48 @@ async function look(name, server, fresh = false) {
   boardsAsked = false;
   board = 0;
   against = null;
+  // (With the Daevanion tab up, this asks for the boards too: see drawTabs.)
   draw();
   loadAgainst(mine);
   await loadPieces(mine);
-  // After the pieces, so the gear isn't kept waiting: the app asks for one thing at a time.
-  if (mine === asked && tab === "daevanion") loadBoards();
 }
 
-// The pieces' details, one after another (the app asks the index for one at a time; the
-// ones it has already come at once, graded as now chosen).
-async function loadPieces(mine) {
-  const c = character;
-  for (const p of c.gear) {
-    let detail;
-    try {
-      detail = await invoke("inspect_piece", { key: c.key, server: c.server, slot: p.slot });
-    } catch (e) {
-      detail = { error: String(e) };
+// How many of a character's pieces are asked for at once (the app asks the index for
+// as many at a time, whoever asks: inspect.rs).
+const PIECES_AT_ONCE = 3;
+
+// A character's pieces' details, a few at a time in the order worn (the ones the app
+// has already come at once, graded as now chosen). `live()`: they're still wanted;
+// `got(piece, detail)`: one came, or { error }.
+async function readPieces(c, live, got) {
+  const queue = [...c.gear];
+  const one = async () => {
+    while (queue.length && live()) {
+      const p = queue.shift();
+      let detail;
+      try {
+        detail = await invoke("inspect_piece", { key: c.key, server: c.server, slot: p.slot });
+      } catch (e) {
+        detail = { error: String(e) };
+      }
+      if (!live()) return;
+      got(p, detail);
     }
-    if (mine !== asked) return;
-    pieces[p.slot] = detail;
-    drawPiece(p);
-    drawOverall();
-    drawUpgrades();
-  }
+  };
+  await Promise.all(Array.from({ length: PIECES_AT_ONCE }, one));
+}
+
+function loadPieces(mine) {
+  return readPieces(
+    character,
+    () => mine === asked,
+    (p, detail) => {
+      pieces[p.slot] = detail;
+      drawPiece(p);
+      drawOverall();
+      drawUpgrades();
+    },
+  );
 }
 
 async function loadAgainst(mine) {
@@ -525,8 +557,8 @@ function drawTabs() {
   if (tab === "compare") drawCompare();
   if (tab === "daevanion" && character) {
     drawDaevanion();
-    // Mid-look, the boards wait for the pieces (see look).
-    if (!busy && Object.keys(pieces).length >= character.gear.length) loadBoards();
+    // (Alongside the pieces, if those are still coming.)
+    if (!busy) loadBoards();
   }
 }
 
@@ -1281,7 +1313,6 @@ $("search").addEventListener("submit", (e) => {
 for (const b of $("tabs").querySelectorAll("button")) {
   b.addEventListener("click", () => {
     tab = b.dataset.tab;
-    store("inspect-tab", tab);
     drawTabs();
     $("view").scrollTop = 0;
   });
@@ -1291,6 +1322,11 @@ $("again").addEventListener("click", () => {
 });
 tauri.event.listen("inspect-select", (e) => {
   if (e.payload) look(e.payload.name, e.payload.server);
+});
+// Opened on your own character (that setting), before the meter knows who you are.
+tauri.event.listen("inspect-own-unknown", () => {
+  if (character || busy) return;
+  say((whyNobody = "the meter doesn't know your character yet: it learns your name and server when you log in or load into a map with it running, and the window opens on you from then on"));
 });
 tauri.event.listen("inspect-changed", () => load(false));
 // The character search went on or off (settings).
