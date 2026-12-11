@@ -117,6 +117,19 @@ from it only names, member counts, classes and combat power. Nothing of it is st
 shipped. The window says the data is kisk.app's and links to its page; the lists can be
 turned off in the settings, and the window will be removed on request.
 
+## kisk.app's battle reports (asked while running, never bundled)
+
+The battles window lists a server's battles and lays one out (where its deaths fell,
+when, and who scored them) as [kisk.app](https://kisk.app)'s battle reports have them,
+put together from what its users' addons saw. The reports are kisk's: the app reads its
+public battle pages (a server's list, a battle's coverage page and its list of people:
+ones its `robots.txt` leaves open, never its API, a single kill's page or its search) as
+a browser would, under its own name (`glass-cannon/<version>`), one request at a time
+and only when the window shows that list or battle, and keeps a page for 15 minutes.
+Nothing of it is stored or shipped. The window says the data is kisk.app's and that it
+isn't every kill, and links to kisk's page for the battle; battles can be turned off in
+the settings, and the window will be removed on request.
+
 ## aion2index.com's rankings (asked while running, never bundled)
 
 The inspect window's character search lists a server's characters by combat power, of

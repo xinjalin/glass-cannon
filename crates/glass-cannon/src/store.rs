@@ -245,6 +245,10 @@ pub struct Settings {
     /// second thing the app goes online for, and only when that window shows a list.
     #[serde(default = "default_true")]
     pub legion_lookups: bool,
+    /// Battles can be read from kisk.app's battle pages (the battles window): one more
+    /// thing the app goes online for, and only when that window shows a list or a battle.
+    #[serde(default = "default_true")]
+    pub battle_lookups: bool,
     /// The inspect window's character search can read aion2index.com's rankings pages:
     /// the third thing the app goes online for, and only on a click of [find] there.
     #[serde(default = "default_true")]

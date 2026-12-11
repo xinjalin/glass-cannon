@@ -15,7 +15,8 @@ colours whatever the theme:
   party's, and the history;
 - **the bar**: buttons for the analysis, the overlay's start/stop, the history, the pet
   map, the boss casts (the warning sign), inspect (the eye), legions (the two people),
-  arranging the overlay (again to save and finish) and the settings;
+  battles (the crossed swords), arranging the overlay (again to save and finish) and the
+  settings;
 - **the lights** at the top right: minimise, keep on top, and close (which closes the
   app).
 
@@ -761,8 +762,8 @@ A character comes in a couple of seconds and the pieces' lines fill in after, to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
 minutes behind the game, and knows nothing of a character who has never been listed.
 
-This is one of the three things Glass Cannon goes online for (legion lists and the
-character search are the others). A lookup asks the official index
+This is one of the four things Glass Cannon goes online for (legion lists, the
+character search and battles are the others). A lookup asks the official index
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in the settings
 (general → **character lookups (online)**): the eyes go, and nothing is asked at all.
@@ -814,6 +815,52 @@ with aion2index chosen the button at the foot opens aion2index's page for the se
 
 Turn the lists off in the
 settings (general → **legion lists (online, kisk.app)**) and nothing is asked. If kisk
+changes its pages, the window says it can't read them until Glass Cannon is updated.
+
+**Battles** (the crossed swords on the launcher): a server's big fights as
+[kisk.app](https://kisk.app) reports them (Artifact Sieges, Watcher Kaira, Nahma…), and
+any one of them laid out to look into. The window opens on your own server's list, the
+latest first, each with when it was, how long it ran, how many killmails and players
+kisk has of it, and each side's kills; **[another server]** picks a different one.
+Click a battle and it opens:
+
+- **the score**: each side's kills either end of a bar split between them, then the
+  killmails, players and legions, the busiest minute, and how many addons reported it;
+- **where they fell**: a map of the battleground with the deaths counted into squares,
+  brighter for more. The wheel zooms (the squares get finer as you go in, down to 5 m),
+  a drag moves, **[fit]** comes back. Rest the pointer on a square for its deaths, each
+  side's kills there and the legions that scored most; click it and the list beside
+  becomes that square's kills. **[who won here]** colours each square by which side
+  scored more of its kills, **[each death]** shows every death as a dot in the colour of
+  the side that scored it (click one for its kill), and **[addons' view]** shades the
+  ground no reporting addon was within 50 m of;
+- **kills a minute**: one side's up, the other's down. Drag across it to pick a stretch
+  of the battle; a click lets it go;
+- **[legions]**, **[players]**, **[who beat whom]** and **[kills]** beside them: the
+  legions and the players with their kills, deaths and damage (click a column's head to
+  sort, type to filter); a grid of one side's busiest legions against the other's, each
+  square saying how many each killed of the other; and the kills themselves, each
+  opening to the damage that did it, by legion.
+
+Everything you pick narrows everything else: a square of the map, a stretch of the
+battle, one side's kills (the tabs above the map), or a legion, a player or a pair of
+legions (click their row or square; a legion's row also opens to its players). The
+score, the map, the kills a minute and the lists are then of that alone. A chip for each
+thing picked sits above the map (**×** lets it go), and **[the whole battle]** lets go
+of it all. A player's assists and damage are kisk's own count over the whole battle, and
+stay so whatever is picked.
+
+The **eye** beside a player opens the inspect window on them, and the two people beside
+a legion open the legions window on it.
+
+The reports are kisk.app's, put together from what its users' addons saw and sent in,
+so a battle here is never every kill of it: the window says how many addons reported,
+and [addons' view] shows where they were. Glass Cannon reads kisk's own pages: one for a
+server's list and two requests for a battle, only when the window shows them, never by
+itself, kept for 15 minutes (**↻** asks again), and nothing of yours is sent. It never
+reads a single kill's own page (kisk asks automated readers to leave those alone).
+**[open on kisk.app]** opens its page for the battle in your browser. Turn battles off
+in the settings (general → **battles (online, kisk.app)**) and nothing is asked. If kisk
 changes its pages, the window says it can't read them until Glass Cannon is updated.
 
 **Checklist** (the checklist icon on the launcher): each character's Odyle energy (basic
@@ -877,7 +924,7 @@ capture. Reinstall Npcap with it unticked.
 
 ## Windows
 
-The launcher, settings, history, attempts, checklist, black market, collection, inspect, legions, map and analysis are windows, with the same lights at
+The launcher, settings, history, attempts, checklist, black market, collection, inspect, legions, battles, map and analysis are windows, with the same lights at
 the top right of their title bars (keep on top, and close; each with a small mark). The
 launcher also has minimise; the other windows don't, since they have no taskbar button to
 come back from: close one, and its button brings it back. Each opens where you last left it

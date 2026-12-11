@@ -282,12 +282,18 @@ pub struct Setup {
     servers: Vec<Known>,
 }
 
+/// A server we know, for a window to name servers with.
 #[derive(Serialize)]
-struct Known {
+pub(crate) struct Known {
     id: u16,
     name: &'static str,
     region: &'static str,
     side: &'static str,
+}
+
+/// Every server we know (the legions and battles windows' lists of them).
+pub(crate) fn known() -> Vec<Known> {
+    servers().iter().filter_map(|(id, name)| Some(Known { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect()
 }
 
 #[tauri::command]
@@ -303,7 +309,7 @@ pub fn legions_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup 
         your_server,
         members_from: s.legion_members.clone(),
         sources: SOURCES,
-        servers: servers().iter().filter_map(|(id, name)| Some(Known { id: *id, name: name.as_str(), region: region(*id)?.1, side: if *id < 2000 { "Elyos" } else { "Asmodian" } })).collect(),
+        servers: known(),
     }
 }
 

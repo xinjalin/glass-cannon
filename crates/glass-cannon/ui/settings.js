@@ -205,6 +205,7 @@ async function refresh() {
     setToggle("inspect-own", state.inspect_own);
     setToggle("inspect-ahead", state.inspect_ahead);
     setToggle("legion-lookups", state.legion_lookups);
+    setToggle("battle-lookups", state.battle_lookups);
     setToggle("search-lookups", state.search_lookups);
     for (const b of document.querySelectorAll("[data-legion-members]")) {
       b.setAttribute("role", "radio");
@@ -704,6 +705,11 @@ for (const b of document.querySelectorAll("[data-inspect-grades]")) {
 
 $("legion-lookups").addEventListener("click", async () => {
   await invoke("set_legion_lookups", { on: !(state && state.legion_lookups) });
+  refresh();
+});
+
+$("battle-lookups").addEventListener("click", async () => {
+  await invoke("set_battle_lookups", { on: !(state && state.battle_lookups) });
   refresh();
 });
 

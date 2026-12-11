@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon battles</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="legions.css">
+  <link rel="stylesheet" href="battles.css">
+  <link rel="stylesheet" href="window.css">
+</head>
+<!-- A server's battles as kisk.app lists them (sieges, Watcher Kaira, Nahma…), and one
+     battle laid out to look into: where its deaths fell (a heat map you can zoom, and
+     click a square of), when (kills a minute, with a stretch to drag out), which legions
+     and players scored them, who beat whom, and the kills themselves. Everything picked
+     narrows everything else. The inspect window's eye is beside every player, and every
+     legion opens in the legions window. The pages are read from kisk.app by the app when
+     this window shows a list or a battle, never by itself. -->
+<body data-panel="battles">
+  <main id="panel">
+    <header id="bar" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>battles</span>
+      <span class="lights">
+        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
+      </span>
+    </header>
+    <!-- Where you are: a server's battles, or one of them. -->
+    <div class="bt-top">
+      <nav id="crumbs" class="lg-crumbs bt-crumbs" aria-label="Where"></nav>
+      <button id="again" type="button" class="lg-again" title="Ask kisk.app again (a page is kept for 15 minutes)">↻</button>
+    </div>
+    <!-- Another server: its region, then the server. -->
+    <div id="picker" class="bt-picker" hidden></div>
+
+    <!-- A server's battles. -->
+    <div class="scroll" id="list-view" hidden>
+      <ol id="battles" class="list"></ol>
+    </div>
+
+    <!-- One battle. -->
+    <div id="dash" class="bt-dash" hidden>
+      <section id="score" class="bt-score" aria-label="The battle"></section>
+      <div id="filters" class="bt-filters" aria-label="What's shown"></div>
+      <div class="bt-grid">
+        <div class="bt-left">
+          <section class="bt-card bt-map-card" aria-label="Where they fell">
+            <div class="bt-card-head">
+              <h2>where they fell</h2>
+              <nav id="map-modes" class="tabs bt-modes" role="tablist" aria-label="What the map shows"></nav>
+              <span class="bt-tools">
+                <button id="fog" type="button" aria-pressed="false" title="Shade the ground no reporting addon was within 50 m of: kisk has only what its users' addons saw, so little can be said of what happened there">[addons' view]</button>
+                <button id="zoom-out" type="button" title="Zoom out (or the wheel)" aria-label="Zoom out">[−]</button>
+                <button id="zoom-in" type="button" title="Zoom in (or the wheel, or a double click)" aria-label="Zoom in">[+]</button>
+                <button id="zoom-fit" type="button" title="Back to all of what's shown">[fit]</button>
+              </span>
+            </div>
+            <div id="map" class="bt-map">
+              <canvas id="map-base"></canvas>
+              <canvas id="map-over"></canvas>
+            </div>
+            <div id="map-legend" class="bt-legend"></div>
+          </section>
+          <section class="bt-card bt-time-card" aria-label="Kills a minute">
+            <div class="bt-card-head">
+              <h2 id="time-title">kills a minute</h2>
+              <span id="time-legend" class="bt-legend"></span>
+              <span class="note bt-hint">drag across to pick a stretch</span>
+            </div>
+            <div id="time" class="bt-time"><canvas id="time-canvas"></canvas></div>
+          </section>
+        </div>
+        <section class="bt-card bt-right" aria-label="Who">
+          <div class="bt-card-head">
+            <nav id="tabs" class="tabs bt-tabs" role="tablist" aria-label="What the list shows"></nav>
+          </div>
+          <div class="lg-tools bt-list-tools">
+            <input id="filter" class="lg-filter" type="search" placeholder="filter" autocomplete="off" spellcheck="false" maxlength="48">
+            <span id="count" class="note"></span>
+          </div>
+          <div class="scroll" id="table-view">
+            <div id="table" class="bt-table"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <p id="empty" class="empty"></p>
+    <div id="tip" class="bt-tip" role="status" hidden></div>
+    <div class="history-foot">
+      <p class="note" id="credit">from kisk.app: what its users' addons saw and sent in, so not every kill · read from its pages when this window shows a list or a battle</p>
+      <span class="foot-buttons"><button id="site" type="button" title="Open kisk.app's own page for this in your browser">[open on kisk.app]</button></span>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="window.js"></script>
+  <script src="panel.js"></script>
+  <script src="eager.js"></script>
+  <script src="battles.js"></script>
+</body>
+</html>

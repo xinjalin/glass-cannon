@@ -1,5 +1,6 @@
 //! Reading a site's public pages for a window that lists what they say (kisk.app's
-//! census for the legions window, aion2index.com's rankings for the character search).
+//! census for the legions window and its battles for the battles window, aion2index.com's
+//! rankings for the character search).
 //!
 //! A page is asked for only when a window shows its list, under the app's own name, one
 //! request at a time, and its text is kept for a while so going back and forth asks
@@ -14,8 +15,9 @@ use crate::lock;
 
 /// How long a page read is kept.
 const KEEP: Duration = Duration::from_secs(900);
-/// The largest page read whole (a server's legions is about 140 KB, a ranking 210 KB).
-const PAGE_LIMIT: u64 = 2 << 20;
+/// The largest page read whole (a server's legions is about 140 KB, a ranking 210 KB, a
+/// two-hour siege's coverage 230 KB: a battle several times that still fits).
+const PAGE_LIMIT: u64 = 8 << 20;
 
 /// Why a page couldn't be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
