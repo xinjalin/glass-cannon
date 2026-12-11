@@ -50,8 +50,9 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   `Backend/src/data/aion2/skill_names.json` (commit 602d317). Its licence:
   `gamedata/LICENSE-MIT-AionDPSMeter.txt` (Copyright (c) 2026 SkeeveTV).
 - [Questlog](https://questlog.gg/aion-2/en/map)'s interactive map, **no licence**: the
-  pet map's pictures (`petmap_<map>.jpg`, its map images shrunk to 2 m a pixel; NCSOFT's
-  artwork) and the zones in `pet-map.json` (their outlines and where their names go); and
+  pet map's pictures (`petmap_<map>.jpg`, its map images shrunk to 2 m a pixel, and
+  Lower Reshanta's as it is, `petmap_Abyss_Reshanta_A.webp`, 1 m a pixel, which the
+  battles window lays a battle over; NCSOFT's artwork) and the zones in `pet-map.json` (their outlines and where their names go); and
   `gather-map.json` (where 23 materials and collectables are on the world and Abyss maps:
   13,584 spots, from its `map.getMarkers`) with 15 material icons (`gather_<icon>.png`,
   shrunk to 64 px; NCSOFT's artwork).
@@ -128,7 +129,8 @@ a browser would, under its own name (`glass-cannon/<version>`), one request at a
 and only when the window shows that list or battle, and keeps a page for 15 minutes.
 Nothing of it is stored or shipped. The window says the data is kisk.app's and that it
 isn't every kill, and links to kisk's page for the battle; battles can be turned off in
-the settings, and the window will be removed on request.
+the settings, and the window will be removed on request. The picture under a battle's
+map is not kisk's: it is the map window's own (the pet map's pictures, listed above), placed by the game's coordinates, which kisk's are too.
 
 ## aion2index.com's rankings (asked while running, never bundled)
 

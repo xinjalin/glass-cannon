@@ -822,44 +822,62 @@ changes its pages, the window says it can't read them until Glass Cannon is upda
 any one of them laid out to look into. The window opens on your own server's list, the
 latest first, each with when it was, how long it ran, how many killmails and players
 kisk has of it, and each side's kills; **[another server]** picks a different one.
-Click a battle and it opens:
+Click a battle and it opens round its map:
 
-- **the score**: each side's kills either end of a bar split between them, then the
-  killmails, players and legions, the busiest minute, and how many addons reported it;
-- **where they fell**: a map of the battleground with the deaths counted into squares,
-  brighter for more. The wheel zooms (the squares get finer as you go in, down to 5 m),
-  a drag moves, **[fit]** comes back. Rest the pointer on a square for its deaths, each
-  side's kills there and the legions that scored most; click it and the list beside
-  becomes that square's kills. **[who won here]** colours each square by which side
-  scored more of its kills, **[each death]** shows every death as a dot in the colour of
-  the side that scored it (click one for its kill), and **[addons' view]** shades the
-  ground no reporting addon was within 50 m of;
-- **kills a minute**: one side's up, the other's down. Drag across it to pick a stretch
-  of the battle; a click lets it go;
-- **[legions]**, **[players]**, **[who beat whom]** and **[kills]** beside them: the
+- **the score**, in a strip across the top: each side's kills either end of a bar split
+  between them, with the killmails, players and legions, the busiest minute, and how
+  many addons reported it;
+- **the map**, most of the window: the ground the battle was fought on (the game's own
+  picture of it, as in the map window, where the app has one; else its outline) with
+  the deaths counted into squares, brighter for more (**heat**). The wheel zooms (the
+  squares get finer as you go in, down to 5 m), a drag moves, a double click goes in,
+  **fit** comes back. Rest the pointer on a square for its deaths, each side's kills
+  there, the legions that scored most and when; click it and the list beside becomes
+  that square's kills. **who won** colours each square by which side scored more of its
+  kills, and **each death** shows every death as a mark where it fell (click one for its
+  kill). **lists** folds the lists away, and the map has the whole window;
+- **addons** (over the map): marks the players whose addons reported the battle, each
+  with their name, the way they came and a ring for the 50 m they could see, and shades
+  the ground none of them was near. kisk has only what they saw;
+- **the clock**, under the map, over kills a minute (one side's up, the other's down):
+  **play** (or Space) plays the fight back on the map. The deaths appear as they
+  happened, each with a ring opening where it fell, the reporting players move, and the
+  score and the lists count up with it, at 30 to 600 times its speed. Click the bars to
+  put the clock at a time, drag its line to take it along; the arrow keys step half a
+  minute (five with Shift), Home goes back to the start, and **whole battle** stops it.
+  Drag across the bars to pick a stretch of the battle: the clock then plays inside it;
+- **[legions]**, **[players]**, **[who beat whom]** and **[kills]** beside the map: the
   legions and the players with their kills, deaths and damage (click a column's head to
-  sort, type to filter); a grid of one side's busiest legions against the other's, each
-  square saying how many each killed of the other; and the kills themselves, each
-  opening to the damage that did it, by legion.
+  sort, type to filter; a legion's caret opens it to its players); a grid of one side's
+  busiest legions against the other's, each square saying how many each killed of the
+  other; and the kills themselves, each opening to the damage that did it, by legion.
+
+**Pinning legions to the map**: click a legion's row (or its name in [who beat whom])
+and it's pinned. Only the pinned legions' kills and deaths show, in every part of the
+window, and the map turns to each death with the first three pinned in a colour and a
+shape of their own: a filled mark for a kill of theirs, a ring for a death of theirs
+that none of the pinned scored. Pin as many as you like (those past three share a
+grey); click a row again, or its chip's **×**, to unpin it.
 
 Everything you pick narrows everything else: a square of the map, a stretch of the
-battle, one side's kills (the tabs above the map), or a legion, a player or a pair of
-legions (click their row or square; a legion's row also opens to its players). The
-score, the map, the kills a minute and the lists are then of that alone. A chip for each
-thing picked sits above the map (**×** lets it go), and **[the whole battle]** lets go
-of it all. A player's assists and damage are kisk's own count over the whole battle, and
-stay so whatever is picked.
+battle, the clock, one side's kills (over the map), the pinned legions, a player, or a
+pair of legions (a square of [who beat whom]). The score, the map, the kills a minute
+and the lists are then of that alone, the map moving to what's left and its old picture
+fading into the new. A chip for each thing picked sits over the map (**×** lets it go),
+and **whole battle** lets go of it all. A player's assists and damage are kisk's own
+count over the whole battle, and stay so whatever is picked.
 
 The **eye** beside a player opens the inspect window on them, and the two people beside
 a legion open the legions window on it.
 
 The reports are kisk.app's, put together from what its users' addons saw and sent in,
 so a battle here is never every kill of it: the window says how many addons reported,
-and [addons' view] shows where they were. Glass Cannon reads kisk's own pages: one for a
+and **addons** shows where they were. Glass Cannon reads kisk's own pages: one for a
 server's list and two requests for a battle, only when the window shows them, never by
 itself, kept for 15 minutes (**↻** asks again), and nothing of yours is sent. It never
 reads a single kill's own page (kisk asks automated readers to leave those alone).
-**[open on kisk.app]** opens its page for the battle in your browser. Turn battles off
+**[open on kisk.app]** opens its page for the battle in your browser. The map's picture
+is not read from anywhere: it is the one the map window has. Turn battles off
 in the settings (general → **battles (online, kisk.app)**) and nothing is asked. If kisk
 changes its pages, the window says it can't read them until Glass Cannon is updated.
 

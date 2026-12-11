@@ -105,6 +105,38 @@ pub struct Landmark {
     y: i32,
 }
 
+/// The picture of the ground a battle was fought on, where the app has one (the map
+/// window's, by the place's name): its file, and where it lies in the battle's own
+/// metres (the game's x and y, which kisk's are too).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Picture {
+    file: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// The map window's picture for a place ("Chaotic Lower Reshanta" is fought on Lower
+/// Reshanta's ground): the map whose name the place holds, the longest such name.
+fn picture_of(maps: &Value, place: &str) -> Option<Picture> {
+    let place = place.to_lowercase();
+    maps["maps"]
+        .as_array()?
+        .iter()
+        .filter_map(|m| {
+            let name = m["name"].as_str()?.to_lowercase();
+            if name.is_empty() || !place.contains(&name) {
+                return None;
+            }
+            let i = &m["image"];
+            let (w, h) = (i["w"].as_f64()?, i["h"].as_f64()?);
+            (w > 0.0 && h > 0.0).then_some((name.len(), Picture { file: i["file"].as_str()?.to_string(), x: i["x"].as_f64()?, y: i["y"].as_f64()?, w, h }))
+        })
+        .max_by_key(|(len, _)| *len)
+        .map(|(_, p)| p)
+}
+
 /// A battle's deaths, a list for each thing known of them (all as long as each other).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Deaths {
@@ -152,6 +184,8 @@ pub struct Battle {
     stood: Vec<Vec<Option<i32>>>,
     /// Each player's damage and assists were read too.
     people: bool,
+    /// The picture of its ground, where the app has one.
+    picture: Option<Picture>,
 }
 
 // ---------------------------------------------------------------- reading kisk's pages
@@ -508,6 +542,7 @@ fn battle_from(page: &str, people: Option<&str>, date: &str, key: &str) -> Resul
         step: whole(raw.step, 3600.0).max(1) as u32,
         stood,
         people: read,
+        picture: None,
     })
 }
 
@@ -620,7 +655,15 @@ pub async fn battle_read(app: State<'_, Arc<AppState>>, server: u16, date: Strin
     if !date_ok(&date) || !key_ok(&key) {
         return Err("no such battle".into());
     }
-    tauri::async_runtime::spawn_blocking(move || read(&app, server, &date, &key, fresh)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut battle = read(&app, server, &date, &key, fresh)?;
+        // (The game data is read once the battle is, never while anything else is held.)
+        let maps = lock(&app.data).pet_map();
+        battle.picture = maps.and_then(|m| picture_of(&m, &battle.place));
+        Ok(battle)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Opens kisk.app's own page for what the window shows (a server's battles, or one
@@ -762,6 +805,22 @@ mod tests {
         // No ground drawn: the battle without it.
         let b = broken("<path class=\"land\"", "<path class=\"sea\"").unwrap();
         assert!(b.land.is_empty() && b.deaths.at.len() == 3);
+    }
+
+    #[test]
+    fn a_battles_ground_is_the_map_its_place_names() {
+        let maps = serde_json::json!({ "maps": [
+            { "name": "Reshanta", "image": { "file": "petmap_r.jpg", "x": -1.0, "y": -1.0, "w": 2.0, "h": 2.0 } },
+            { "name": "Lower Reshanta", "image": { "file": "petmap_a.jpg", "x": -2040.0, "y": -2040.0, "w": 4080.0, "h": 4080.0 } },
+            { "name": "Upper Reshanta", "image": { "file": "petmap_d.jpg", "x": -1020.0, "y": -1020.0, "w": 2040.0, "h": 2040.0 } },
+            { "name": "Altgard" },
+        ] });
+        let p = picture_of(&maps, "Chaotic Lower Reshanta").unwrap();
+        assert_eq!((p.file.as_str(), p.x, p.w), ("petmap_a.jpg", -2040.0, 4080.0));
+        // A place the app has no picture of, or a map without one, has none.
+        assert_eq!(picture_of(&maps, "Nahma's Lair"), None);
+        assert_eq!(picture_of(&maps, "Altgard"), None);
+        assert_eq!(picture_of(&serde_json::json!({}), "Lower Reshanta"), None);
     }
 
     #[test]

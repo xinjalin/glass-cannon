@@ -220,8 +220,8 @@
       {
         "label": "battles",
         "title": "Glass Cannon battles",
-        "width": 1180,
-        "height": 780,
+        "width": 1320,
+        "height": 840,
         "minWidth": 760,
         "minHeight": 520,
         "url": "battles.html",
