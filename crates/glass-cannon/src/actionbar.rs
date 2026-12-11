@@ -486,6 +486,15 @@ fn setup_of(app: &AppState, class: Option<u32>, bar: u8) -> Option<BarSetup> {
     lock(&app.settings).bars.get(&class.to_string())?.get(&bar).cloned().map(BarSetup::sanitized)
 }
 
+/// An effect's time left and what that's out of, in milliseconds: its length as last
+/// cast. Topped up (cast again while it was on), it's out of the time from then to its
+/// end, so the slot fills again.
+fn left_of(s: &meter_core::buffs::EffectSpan, now: u64) -> (u32, u32) {
+    let ends = s.start_us + u64::from(s.duration_ms) * 1000;
+    let ms = |us: u64| u32::try_from(us / 1000).unwrap_or(u32::MAX);
+    (ms(ends.saturating_sub(now)), ms(ends.saturating_sub(s.renewed_us)))
+}
+
 /// An effect on you, as a slot: its longest-lasting instance, and how many there are.
 /// `remembered` is the skill it last came from, for its name and icon while it isn't on
 /// you (the game says the skill only with the effect).
@@ -493,10 +502,7 @@ fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32
     let (name, icon_key) = data.effect_meta(effect);
     let longest = on.iter().max_by_key(|s| s.start_us + u64::from(s.duration_ms) * 1000);
     let skill = longest.and_then(|s| s.skill).or(remembered).map(|s| data.skill_meta(s));
-    let (remaining_ms, duration_ms) = longest.map_or((0, 0), |s| {
-        let ends = s.start_us + u64::from(s.duration_ms) * 1000;
-        ((ends.saturating_sub(now) / 1000) as u32, s.duration_ms)
-    });
+    let (remaining_ms, duration_ms) = longest.map_or((0, 0), |s| left_of(s, now));
     Slot {
         kind,
         id: effect,
@@ -917,6 +923,31 @@ mod tests {
         assert!(!own_buff(16_257_000, 16_250_000));
         // Another skill's isn't either.
         assert!(!own_buff(16_190_020, 16_250_000));
+    }
+
+    #[test]
+    fn a_buff_cast_again_fills_its_slot_again() {
+        use meter_core::buffs::{EffectTracker, OPCODE_BUFF_ACTIVE, OPCODE_BUFF_APPLY};
+        // A 15 s buff, cast again 9 s in (a still-active message that ends 9 s later).
+        let mut apply = vec![0x9b, 0x46, 1, 0x13, 0x50];
+        apply.extend(140_900_171u32.to_le_bytes());
+        apply.extend(15_000u64.to_le_bytes());
+        apply.extend(1_000_015_000u64.to_le_bytes());
+        apply.extend([0x9b, 0x46, 1]);
+        apply.extend(14_090_137u32.to_le_bytes());
+        let mut active = apply.clone();
+        active.remove(2);
+        active[16..24].copy_from_slice(&1_000_024_000u64.to_le_bytes());
+        let mut t = EffectTracker::default();
+        t.feed(1_000_000, OPCODE_BUFF_APPLY, &apply);
+        let at = |t: &EffectTracker, now: u64| left_of(t.active_on(8987).next().unwrap(), now);
+        assert_eq!(at(&t, 1_000_000), (15_000, 15_000));
+        assert_eq!(at(&t, 9_000_000), (7_000, 15_000));
+        t.feed(10_000_000, OPCODE_BUFF_ACTIVE, &active);
+        // 15 s left of 15 s again, not 15 of the 24 since it was first cast, and not 6.
+        assert_eq!(at(&t, 10_000_000), (15_000, 15_000));
+        assert_eq!(at(&t, 20_000_000), (5_000, 15_000));
+        assert_eq!(at(&t, 26_000_000), (0, 15_000));
     }
 
     #[test]
