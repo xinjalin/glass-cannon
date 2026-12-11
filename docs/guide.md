@@ -844,8 +844,10 @@ Click a battle and it opens round its map:
   happened, each with a ring opening where it fell, the reporting players move, and the
   score and the lists count up with it, at 30 to 600 times its speed. Click the bars to
   put the clock at a time, drag its line to take it along; the arrow keys step half a
-  minute (five with Shift), Home goes back to the start, and **whole battle** stops it.
-  Drag across the bars to pick a stretch of the battle: the clock then plays inside it;
+  minute (five with Shift), and Home goes back to the start. Drag across the bars to
+  pick a stretch of the battle: the clock then plays inside it. A right click on the
+  bars lets the stretch go, and **reset timeline** puts the whole timeline back (the
+  clock stopped, the stretch let go; what else you picked stays);
 - **[legions]**, **[players]**, **[who beat whom]** and **[kills]** beside the map: the
   legions and the players with their kills, deaths and damage (click a column's head to
   sort, type to filter; a legion's caret opens it to its players); a grid of one side's
@@ -864,7 +866,8 @@ battle, the clock, one side's kills (over the map), the pinned legions, a player
 pair of legions (a square of [who beat whom]). The score, the map, the kills a minute
 and the lists are then of that alone, the map moving to what's left and its old picture
 fading into the new. A chip for each thing picked sits over the map (**×** lets it go),
-and **whole battle** lets go of it all. A player's assists and damage are kisk's own
+and **clear all** lets go of everything. Names are shown whole: in a narrow window a
+row's name takes a line of its own, with its numbers under it. A player's assists and damage are kisk's own
 count over the whole battle, and stay so whatever is picked.
 
 The **eye** beside a player opens the inspect window on them, and the two people beside

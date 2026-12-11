@@ -145,7 +145,7 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 .bt-body { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) clamp(23em, 33%, 31em); column-gap: 0.6em; min-height: 0; transition: grid-template-columns 0.32s var(--bt-ease), column-gap 0.32s var(--bt-ease); }
 .bt-body.wide { grid-template-columns: minmax(0, 1fr) 0em; column-gap: 0em; }
 .bt-stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; row-gap: 0.5em; min-width: 0; min-height: 0; }
-.bt-lists { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 0.45em 0.6em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.4em; transition: opacity 0.22s, padding 0.32s var(--bt-ease), border-color 0.22s; }
+.bt-lists { container: lists / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 0.45em 0.6em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.4em; transition: opacity 0.22s, padding 0.32s var(--bt-ease), border-color 0.22s; }
 .bt-body.wide .bt-lists { padding-left: 0; padding-right: 0; border-color: transparent; opacity: 0; pointer-events: none; }
 .bt-lists > * { min-width: 20em; }
 
@@ -170,8 +170,9 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 .bt-controls .bt-seg { background: none; backdrop-filter: none; }
 
 /* What's picked: a chip for each thing narrowing the battle. */
-.bt-chip { display: inline-flex; align-items: center; gap: 0.4em; max-width: 22em; padding: 0.14em 0.15em 0.14em 0.55em; border: 1px solid var(--line); border-radius: 0.45em; background: var(--bt-glass); backdrop-filter: blur(8px); white-space: nowrap; animation: bt-in 0.2s var(--bt-ease); }
-.bt-chip > span { overflow: hidden; text-overflow: ellipsis; }
+.bt-chip { display: inline-flex; align-items: center; gap: 0.4em; max-width: 100%; padding: 0.14em 0.15em 0.14em 0.55em; border: 1px solid var(--line); border-radius: 0.45em; background: var(--bt-glass); backdrop-filter: blur(8px); animation: bt-in 0.2s var(--bt-ease); }
+.bt-chip > span { min-width: 0; overflow-wrap: anywhere; }
+.bt-chip .bt-dot { flex: none; }
 .bt-chip button { padding: 0 0.35em; border-radius: 0.3em; color: var(--accent); }
 .bt-chip button:hover { background: var(--line-faint); }
 .bt-chip.all { padding: 0; border-color: var(--line-faint); }
@@ -182,6 +183,7 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 #map-legend { gap: 0.15em 0.8em; padding: 0.25em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.45em; background: var(--bt-glass); backdrop-filter: blur(8px); }
 #map-legend:empty { display: none; }
 .bt-key { display: inline-flex; align-items: center; gap: 0.35em; white-space: nowrap; }
+#map-legend .bt-key { white-space: normal; }
 .bt-swatch { display: inline-block; flex: none; width: 0.9em; height: 0.9em; border-radius: 0.14em; box-shadow: inset 0 0 0 1px var(--line-faint); }
 .bt-steps { display: inline-flex; align-items: center; gap: 2px; }
 .bt-steps .bt-key { gap: 0.25em; margin-right: 0.45em; }
@@ -222,12 +224,15 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 .bt-row.w1 { --bt-wash: color-mix(in srgb, var(--bt-b) 13%, transparent); }
 .bt-row:hover { box-shadow: inset 0 0 0 1px var(--line); }
 .bt-row.on { box-shadow: inset 0.2em 0 0 var(--accent), inset 0 0 0 1px var(--line); }
-.bt-row.on .bt-name > span:first-of-type { color: var(--accent); font-weight: 700; }
+.bt-row.on .bt-who > span:first-child { color: var(--accent); font-weight: 700; }
 .t-legions .bt-cols, .t-legions .bt-row { grid-template-columns: 1.9em minmax(0, 1fr) 3.1em 3.3em 4.3em; }
 .t-players .bt-cols, .t-players .bt-row { grid-template-columns: 1.9em minmax(0, 1fr) 2.7em 3em 3.1em 4.3em; }
+/* A name is never cut short: it wraps, and what it's of (a player's legion) goes under it
+   when there's no room beside. */
 .bt-name { display: flex; align-items: baseline; gap: 0.45em; min-width: 0; }
-.bt-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bt-name .bt-dot { align-self: center; }
+.bt-who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.45em; min-width: 0; }
+.bt-who > span { min-width: 0; overflow-wrap: anywhere; }
+.bt-name .bt-dot { position: relative; top: -0.05em; align-self: baseline; }
 .bt-of { flex: 0 1 auto; color: var(--faint); font-size: 0.85em; }
 .bt-whole { opacity: 0.55; }
 .bt-line { display: flex; align-items: center; }
@@ -245,13 +250,28 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 .bt-members .bt-row.head { color: var(--faint); font-size: 0.85em; }
 .bt-members .bt-row.head:hover { box-shadow: none; }
 
+/* A narrow box of lists: a row's name has a line to itself, its numbers under it (so the
+   numbers never take the name's room). */
+@container lists (max-width: 29em) {
+  .t-legions .bt-cols, .t-legions .bt-row { grid-template-columns: 1.9em repeat(3, minmax(0, 1fr)); }
+  .t-players .bt-cols, .t-players .bt-row { grid-template-columns: 1.9em repeat(4, minmax(0, 1fr)); }
+  .bt-members .bt-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .bt-row > .bt-name, .bt-cols > :nth-child(2) { grid-column: 2 / -1; }
+  .bt-row > .bt-name + .bt-num, .bt-cols > :nth-child(3) { grid-column-start: 2; }
+  .bt-members .bt-row > .bt-name, .bt-members .bt-row.head > :first-child { grid-column: 1 / -1; }
+  .bt-members .bt-row > .bt-name + .bt-num, .bt-members .bt-row.head > :nth-child(2) { grid-column-start: 1; }
+  .bt-row { row-gap: 0.05em; }
+  .bt-row > .bt-num { color: var(--muted); }
+}
+
 /* Who beat whom: the first side's legions down, the second's across; in each square
    which of the two killed more of the other. */
 .bt-matrix { display: grid; gap: 2px; align-items: stretch; margin: 0.2em 0 0.4em; font-variant-numeric: tabular-nums; }
 .bt-mx-corner { align-self: end; padding-bottom: 0.2em; color: var(--faint); font-size: 0.8em; }
-.bt-mx-col { display: flex; align-items: flex-end; justify-content: center; height: 7.5em; padding: 0; overflow: hidden; color: var(--muted); }
-.bt-mx-col span { max-height: 7.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.85em; }
-.bt-mx-row { min-width: 0; padding: 0 0.3em 0 0; overflow: hidden; color: var(--muted); font-size: 0.85em; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.bt-mx-col { display: flex; align-items: flex-end; justify-content: center; padding: 0 0 0.2em; color: var(--muted); }
+.bt-mx-col span { white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.85em; }
+.bt-mx-row { padding: 0 0.3em 0 0; color: var(--muted); font-size: 0.85em; text-align: right; white-space: nowrap; }
+.t-matchups #table-view { overflow-x: auto; }
 .bt-mx-col:hover, .bt-mx-row:hover, .bt-mx-col.on, .bt-mx-row.on { color: var(--accent); }
 .bt-mx-cell { display: grid; place-items: center; min-height: 2em; padding: 0; border-radius: 0.2em; background: var(--line-faint); color: var(--text); font-size: 0.78em; text-shadow: none; transition: box-shadow 0.15s, transform 0.15s var(--bt-ease); }
 .bt-mx-cell.strong { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
@@ -260,9 +280,10 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 .bt-mx-cell:not(.none):hover { box-shadow: 0 0 0 2px var(--accent); transform: scale(1.08); }
 
 /* The kills: when, who killed whom; a row opens to the damage that did it. */
-.t-kills .bt-row { grid-template-columns: 4.3em minmax(0, 1fr) auto minmax(0, 1fr); }
+/* (Two lines a kill: who, then whom, each name with the line's whole width.) */
+.t-kills .bt-row { grid-template-columns: 4.3em minmax(0, 1fr); row-gap: 0.05em; }
 .bt-kill-time { color: var(--muted); }
-.bt-arrow { color: var(--faint); font-size: 0.85em; }
+.bt-arrow { justify-self: end; color: var(--faint); font-size: 0.85em; }
 .bt-kill-more { margin: 0.1em 0 0.5em 1em; padding: 0.2em 0 0.2em 0.6em; border-left: 1px solid var(--line); animation: bt-in 0.2s var(--bt-ease); }
 .bt-hurt { display: grid; grid-template-columns: minmax(0, 11em) minmax(2em, 1fr) 4.2em; align-items: center; column-gap: 0.6em; padding: 0.08em 0; font-variant-numeric: tabular-nums; }
 .bt-hurt .bt-name { font-size: 0.9em; }
@@ -305,7 +326,8 @@ body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out 
 }
 .bt-tip.on { opacity: 1; visibility: visible; }
 .bt-tip b { font-weight: 700; }
-.bt-tip-line { display: flex; align-items: baseline; gap: 0.4em; white-space: nowrap; }
+.bt-tip-line { display: flex; align-items: baseline; gap: 0.4em; }
+.bt-tip-line span:last-child { white-space: nowrap; }
 .bt-tip-line .bt-dot { align-self: center; }
 .bt-tip-line span:last-child { margin-left: auto; padding-left: 1em; }
 .bt-tip .note { display: block; margin-top: 0.15em; white-space: normal; }
