@@ -6,9 +6,13 @@
 //!
 //! ```text
 //! u8 kind (0x13 with a skill, 0x11 without), varint instance, u32 effect,
-//! u64 duration_ms, u64 time_ms, varint source, u8,
+//! u64 duration_ms, u64 ends_ms, varint source, u8,
 //! [kind 0x13: u32 skill], …
 //! ```
+//!
+//! `ends_ms` is when the effect ends by the server's clock (ms since 1970): in an apply it
+//! is the server's time plus the duration (the two differ by the same amount, to a tenth of
+//! a second, through a whole recording).
 //!
 //! - `0x382a`: varint target, varint count (always 1 so far), entry.
 //! - `0x382b`: varint target, entry. Sent about once a second for long-running effects.
@@ -18,9 +22,15 @@
 //! `instance` identifies one application of an effect on one target; the remove message
 //! and heal-over-time ticks (`0x3805`) refer to it. Cast again while it's still on, an
 //! effect is often topped up rather than applied anew: a still-active message for the same
-//! instance carries a longer duration, counted from when it was first applied (the raid
-//! capture of 2026-11-13: a 30 s buff of yours recast 13.6 s in came back as 43,600 ms).
-//! So a still-active message's duration is taken, or the buff would run out early. `effect` is a 9-digit ID that starts
+//! instance, with a later end. Its duration can't be gone by: it is counted either from
+//! when the effect was first applied (the raid capture of 2026-11-13: a 30 s buff of yours
+//! recast 13.6 s in came back as 43,600 ms) or from the message itself (a Ranger's 15 s
+//! buff recast 9.65 s in came back as 15,000 ms, and was removed 15.0 s after that), and
+//! one effect is told both ways (43,600 ms, then 30,000 ms with the same end). Its end is
+//! always right: the effect ends later by as much as its end moved. Over our recordings
+//! that is right about when 7,307 refreshed effects were removed (within 0.6 s); reading
+//! the duration one way or the other is right about 42 more, debuffs in stacks that went
+//! together. `effect` is a 9-digit ID that starts
 //! with the skill's family (Recuperation 1812·00101, Earth's Promise 1878·00011). Worked out
 //! from our live dummy tests: Recuperation's three 8 s applications each ended 8.1 s later
 //! with a remove for the same instance, and Earth's Promise's 5 s debuffs 5.0 s later.
@@ -53,7 +63,7 @@ pub struct Effect {
     /// Who applied it.
     pub source: u64,
     pub duration_ms: u32,
-    /// Server time of the message, in milliseconds since the Unix epoch.
+    /// When it ends by the server's clock, in milliseconds since the Unix epoch.
     pub time_ms: u64,
 }
 
@@ -206,13 +216,24 @@ pub struct EffectSpan {
     /// Capture times, microseconds since the Unix epoch.
     pub start_us: u64,
     pub end_us: Option<u64>,
+    /// When it was last applied or topped up (its start, if never topped up): what's left
+    /// of it is out of the time from here to its end. Not saved with a fight.
+    #[serde(skip)]
+    pub renewed_us: u64,
 }
 
 /// Builds effect spans from the apply / still-active / remove messages.
 #[derive(Debug, Default, Clone)]
 pub struct EffectTracker {
     open: HashMap<(u64, u64), EffectSpan>,
+    /// When each open effect ends by the server's clock, as its last message said (ms).
+    ends: HashMap<(u64, u64), u64>,
     closed: Vec<EffectSpan>,
+}
+
+/// A duration that is a length of time (not none, and not "no end").
+fn timed(duration_ms: u32) -> bool {
+    duration_ms != 0 && duration_ms != NO_END_MS
 }
 
 impl EffectTracker {
@@ -233,6 +254,7 @@ impl EffectTracker {
             OPCODE_BUFF_REMOVE => {
                 if let Some((target, instances)) = parse_remove(payload) {
                     for instance in instances {
+                        self.ends.remove(&(target, instance));
                         if let Some(mut span) = self.open.remove(&(target, instance)) {
                             span.end_us = Some(ts_us);
                             self.closed.push(span);
@@ -269,6 +291,7 @@ impl EffectTracker {
                 Some(open) if open.effect == e.effect => {
                     let run_ms = u32::try_from(ts_us.saturating_sub(open.start_us) / 1000).unwrap_or(NO_END_MS);
                     open.duration_ms = e.duration_ms.saturating_add(run_ms);
+                    self.ends.insert((me, e.instance), e.time_ms);
                 }
                 _ => self.open(ts_us, me, e, true),
             }
@@ -285,18 +308,36 @@ impl EffectTracker {
             duration_ms: e.duration_ms,
             start_us: ts_us,
             end_us: None,
+            renewed_us: ts_us,
         };
         let key = (target, e.instance);
-        if restart || !self.open.contains_key(&key) {
-            if let Some(mut old) = self.open.insert(key, span) {
-                // Applied again without a remove: close the previous span here.
-                old.end_us = Some(ts_us);
-                self.closed.push(old);
+        let before = self.ends.insert(key, e.time_ms);
+        if !restart {
+            if let Some(open) = self.open.get_mut(&key).filter(|open| open.effect == e.effect) {
+                // Still active: if it was topped up (cast again while it was on), it ends
+                // later by as much as its end moved. Not by its duration, which is counted
+                // from when it was first applied or from this message, either way for the
+                // same effect: taken as the first, a buff recast ran out on the bar while
+                // it was still on.
+                open.duration_ms = match before {
+                    Some(before) if timed(open.duration_ms) && timed(e.duration_ms) => {
+                        let moved = i128::from(e.time_ms) - i128::from(before);
+                        if moved > 0 {
+                            open.renewed_us = ts_us;
+                        }
+                        u32::try_from((i128::from(open.duration_ms) + moved).clamp(1, i128::from(NO_END_MS - 1))).unwrap_or(open.duration_ms)
+                    }
+                    // No end before, or none now: as it says.
+                    _ => e.duration_ms,
+                };
+                return;
             }
-        } else if let Some(open) = self.open.get_mut(&key) {
-            // Still active: topped up (cast again while it was on), its duration from when
-            // it was first applied.
-            open.duration_ms = e.duration_ms;
+        }
+        if let Some(mut old) = self.open.insert(key, span) {
+            // Applied again without a remove (or the instance is another effect's now):
+            // close the previous span here.
+            old.end_us = Some(ts_us);
+            self.closed.push(old);
         }
     }
 
@@ -330,6 +371,7 @@ impl EffectTracker {
 
     pub fn clear(&mut self) {
         self.open.clear();
+        self.ends.clear();
         self.closed.clear();
     }
 }
@@ -411,17 +453,64 @@ mod tests {
 
     #[test]
     fn a_buff_topped_up_while_on_lasts_longer() {
-        // Recuperation (8 s) applied, then still active 5 s in with its duration from then
-        // on 13 s: cast again, and topped up.
+        // Recuperation (8 s) applied, then still active 5 s in, ending 5 s later than it
+        // was going to: cast again, and topped up. The message's duration is told either
+        // from when it was first applied (13 s) or from the message (8 s again).
         let apply = hex(RECUPERATION_APPLY);
-        let mut active = apply.clone();
-        active.remove(2); // no count in a still-active message
-        active[9..17].copy_from_slice(&13_000u64.to_le_bytes()); // its duration
+        let ends = u64::from_le_bytes(apply[18..26].try_into().unwrap());
+        let active = |duration_ms: u64, ends_ms: u64| {
+            let mut active = apply.clone();
+            active.remove(2); // no count in a still-active message
+            active[9..17].copy_from_slice(&duration_ms.to_le_bytes());
+            active[17..25].copy_from_slice(&ends_ms.to_le_bytes());
+            active
+        };
+        for said in [13_000, 8_000] {
+            let mut t = EffectTracker::default();
+            t.feed(1_000_000, OPCODE_BUFF_APPLY, &apply);
+            t.feed(6_000_000, OPCODE_BUFF_ACTIVE, &active(said, ends + 5_000));
+            let span = t.active_on(11792).next().unwrap();
+            assert_eq!((span.start_us, span.duration_ms), (1_000_000, 13_000), "the same start, 5 s more, told as {said}");
+            // Told again the other way with the same end: nothing changes.
+            t.feed(6_500_000, OPCODE_BUFF_ACTIVE, &active(21_000 - said, ends + 5_000));
+            assert_eq!(t.active_on(11792).next().unwrap().duration_ms, 13_000);
+        }
+        // Only said to be still on (the same end): as long as it was.
         let mut t = EffectTracker::default();
         t.feed(1_000_000, OPCODE_BUFF_APPLY, &apply);
-        t.feed(6_000_000, OPCODE_BUFF_ACTIVE, &active);
-        let span = t.active_on(11792).next().unwrap();
-        assert_eq!((span.start_us, span.duration_ms), (1_000_000, 13_000), "the same start, a longer duration");
+        t.feed(2_000_000, OPCODE_BUFF_ACTIVE, &active(8_000, ends));
+        assert_eq!(t.active_on(11792).map(|s| (s.duration_ms, s.renewed_us)).collect::<Vec<_>>(), [(8_000, 1_000_000)]);
+        // First seen still active (on since before the meter started): as it says.
+        let mut t = EffectTracker::default();
+        t.feed(2_000_000, OPCODE_BUFF_ACTIVE, &active(8_000, ends));
+        assert_eq!(t.active_on(11792).map(|s| (s.start_us, s.duration_ms)).collect::<Vec<_>>(), [(2_000_000, 8_000)]);
+    }
+
+    #[test]
+    fn a_buff_recast_before_it_ran_out_runs_from_the_recast() {
+        // A Ranger's 15 s buff (effect 140900171) from a player's recording of 2026-12-11,
+        // as the game sent it (but for where they stood, blanked): applied, cast again
+        // 9.65 s in (still active: 15,000 ms again, ending 9,651 ms later), and removed
+        // 15.0 s after that. Its duration taken from when it was first applied, their bar
+        // had it run out 9.65 s early.
+        let apply = hex("9b 46 01 13 50 4b f7 65 08 98 3a 00 00 00 00 00 00 da 91 2e 64 a2 01 00 00 9b 46 01 99 ff d6 00 00 00 00 00 00 00 00 00 00 00 00 00 00");
+        let active = hex("9b 46 13 50 4b f7 65 08 98 3a 00 00 00 00 00 00 8d b7 2e 64 a2 01 00 00 9b 46 01 99 ff d6 00 02 00 00 00 00 00 00 00 00 00 00 00 00");
+        let remove = hex("9b 46 01 00 50 01");
+        let mut t = EffectTracker::default();
+        t.feed(336_150_000, OPCODE_BUFF_APPLY, &apply);
+        let span = t.active_on(8987).next().unwrap();
+        assert_eq!((span.effect, span.skill, span.duration_ms), (140_900_171, Some(14_090_137), 15_000));
+        t.feed(345_803_000, OPCODE_BUFF_ACTIVE, &active);
+        let span = t.active_on(8987).next().unwrap().clone();
+        assert_eq!((span.start_us, span.duration_ms, span.renewed_us), (336_150_000, 24_651, 345_803_000));
+        // It runs out when the game removes it, to a hundredth of a second.
+        let out_us = span.start_us + u64::from(span.duration_ms) * 1000;
+        assert!(out_us.abs_diff(360_804_000) < 10_000, "{out_us}");
+        t.feed(360_804_000, OPCODE_BUFF_REMOVE, &remove);
+        assert_eq!(t.active_on(8987).count(), 0);
+        // Applied anew under the same instance: 15 s from then, whatever it was before.
+        t.feed(400_000_000, OPCODE_BUFF_APPLY, &apply);
+        assert_eq!(t.active_on(8987).map(|s| (s.start_us, s.duration_ms)).collect::<Vec<_>>(), [(400_000_000, 15_000)]);
     }
 
     #[test]

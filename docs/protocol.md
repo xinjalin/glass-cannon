@@ -800,7 +800,7 @@ entry:  u8 kind          0x13 (has a skill) or 0x11 (no skill: system effects)
         varint instance  one application on one target
         u32 effect       9 digits starting with the skill family (Recuperation 181200101)
         u64 duration_ms
-        u64 time_ms      server time, ms since the Unix epoch
+        u64 ends_ms      when it ends by the server's clock, ms since the Unix epoch
         varint source    who applied it
         u8
         [0x13] u32 skill
@@ -821,6 +821,13 @@ Evidence from the live tests (`packet-lab buffs <session> --on <entity>`):
   5000`. Another Chanter was hitting the same dummy: their applications show their
   entity as `source`, and yours didn't land while theirs was up (same debuff, one at a
   time).
+- A buff cast again while it's on is told by a still-active message for the same
+  instance with a later `ends_ms`. Its `duration_ms` is counted from when the effect was
+  first applied (a 30 s buff recast 13.6 s in: `43600`) or from the message itself (a
+  Ranger's 15 s buff recast 9.65 s in: `15000`, removed 15.0 s later), and one effect is
+  told both ways. So the meter goes by the end: the effect lasts longer by as much as
+  `ends_ms` moved. In an apply, `ends_ms − duration_ms` is the server's time: it differs
+  from the capture's by the same amount, to a tenth of a second, through a recording.
 
 ### Effect IDs and names
 

@@ -1253,18 +1253,26 @@ fn buffs_cmd(path: &Path, on: Option<u64>) -> Result<()> {
         .filter(|s| on.is_none_or(|id| s.target == id))
         .collect();
     println!("{} effect spans{}", spans.len(), on.map(|id| format!(" on {id}")).unwrap_or_default());
-    println!("{:>8} {:>8} {:>7}  {:>8} {:>10} {:>10} {:>8}", "start", "end", "length", "target", "skill", "effect", "source");
+    // "said": how long the game's messages said it would last (what a bar counts down),
+    // next to how long it did ("length": to its remove).
+    println!("{:>8} {:>8} {:>7} {:>8}  {:>8} {:>10} {:>10} {:>8}", "start", "end", "length", "said", "target", "skill", "effect", "source");
     let secs = |us: u64| format!("{:.2}s", us.saturating_sub(t0) as f64 / 1e6);
     for s in spans {
         let (end, len) = match s.end_us {
             Some(e) => (secs(e), format!("{:.2}s", (e - s.start_us) as f64 / 1e6)),
             None => ("(open)".into(), String::new()),
         };
+        let said = match s.duration_ms {
+            0 => "-".into(),
+            meter_core::buffs::NO_END_MS => "no end".into(),
+            ms => format!("{:.2}s", f64::from(ms) / 1e3),
+        };
         println!(
-            "{:>8} {:>8} {:>7}  {:>8} {:>10} {:>10} {:>8}",
+            "{:>8} {:>8} {:>7} {:>8}  {:>8} {:>10} {:>10} {:>8}",
             secs(s.start_us),
             end,
             len,
+            said,
             s.target,
             s.skill.map(|k| k.to_string()).unwrap_or_else(|| "-".into()),
             s.effect,

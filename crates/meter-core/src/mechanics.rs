@@ -392,7 +392,7 @@ mod tests {
     }
 
     fn span(target: u64, effect: u32, start: u64, end: Option<u64>, duration_ms: u32) -> EffectSpan {
-        EffectSpan { target, instance: start, effect, skill: None, source: BOSS, duration_ms, start_us: start, end_us: end }
+        EffectSpan { target, instance: start, effect, skill: None, source: BOSS, duration_ms, start_us: start, end_us: end, renewed_us: start }
     }
 
     fn alerts(m: &Mechanics, now_us: u64, effects: &[EffectSpan], casts: &[CastSeen]) -> Vec<Alert> {
