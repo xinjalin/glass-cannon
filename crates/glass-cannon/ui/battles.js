@@ -802,7 +802,7 @@ function drawFilters() {
   }
   if (filtered()) {
     const all = el("span", "bt-chip all");
-    all.append(button("", "whole battle", "Let go of everything picked", wholeBattle));
+    all.append(button("", "clear all", "Let go of everything picked (legions, players, the square, the side, the stretch and the clock): the whole battle again", wholeBattle));
     kids.push(all);
   }
   box.replaceChildren(...kids);
@@ -2020,7 +2020,8 @@ function drawControls() {
   $("play").title = P.on ? "Pause (Space)" : "Play the fight back on the map (Space)";
   $("play").setAttribute("aria-label", P.on ? "Pause" : "Play");
   if (!$("restart").firstChild) $("restart").append(icon(RESTART));
-  $("whole").hidden = P.at == null;
+  $("whole").hidden = P.at == null && F.from == null;
+  $("whole").title = F.from != null && P.at != null ? "The whole timeline again: stops the clock and lets go of the stretch picked" : F.from != null ? "The whole timeline again: lets go of the stretch picked (a right click on the bars does too)" : "The whole timeline again: stops the clock";
   const speeds = $("speeds");
   if (!speeds.firstChild) {
     for (const s of SPEEDS) {
@@ -2043,8 +2044,8 @@ function drawClock() {
   const box = $("clock");
   if (!box.firstChild) box.append(el("b"), el("span"));
   if (P.at == null) {
-    box.firstChild.textContent = "the whole battle";
-    box.lastChild.textContent = F.from != null ? "of the stretch picked" : `${whole(B.span / 60)} min · play, or click the bars`;
+    box.firstChild.textContent = F.from != null ? `${hm(B.start + F.from * 1000)} – ${hm(B.start + (F.to + 1) * 1000)}` : "whole timeline";
+    box.lastChild.textContent = F.from != null ? "the stretch picked · right-click the bars to clear" : `${whole(B.span / 60)} min · play, or click the bars`;
     return;
   }
   const t = Math.floor(P.at);
@@ -2074,11 +2075,20 @@ function play(on = !P.on) {
     refresh();
   }
 }
-// Stops the clock: the whole battle again.
+// Stops the clock: the time shown is the stretch's again, or all of it.
 function stopClock() {
   P.on = false;
   P.at = null;
   refresh();
+}
+// The whole timeline again: the clock stopped and the stretch let go. (What else is
+// picked stays: legions, a player, a square.)
+function resetTimeline() {
+  P.on = false;
+  P.at = null;
+  F.from = F.to = null;
+  openKill = -1;
+  changed();
 }
 
 (() => {
@@ -2096,6 +2106,7 @@ function stopClock() {
     });
   };
   box.addEventListener("pointerdown", (e) => {
+    // (Only the left button moves the clock or picks: the right one lets go.)
     if (e.button !== 0 || !B || !T.bars) return;
     const x = at(e);
     drag = { x, moved: false, scrub: onClock(x) };
@@ -2136,7 +2147,8 @@ function stopClock() {
     const from = B.start + j * T.every * 1000;
     const head = el("div");
     head.append(el("b", "", T.every === 60 ? hm(from) : `${hm(from)} – ${hm(from + T.every * 1000)}`));
-    showTip([head, tipLine(dot(0), `${sideOfs(0)} kills`, whole(T.up[j])), tipLine(dot(1), `${sideOfs(1)} kills`, whole(T.down[j])), el("span", "note", "click to move the clock here · drag for a stretch")], e.clientX, e.clientY);
+    const hint = F.from != null ? "click moves the clock · drag picks a stretch · right-click clears the stretch" : P.at != null ? "click moves the clock · drag picks a stretch · right-click stops the clock" : "click to move the clock here · drag for a stretch";
+    showTip([head, tipLine(dot(0), `${sideOfs(0)} kills`, whole(T.up[j])), tipLine(dot(1), `${sideOfs(1)} kills`, whole(T.down[j])), el("span", "note", hint)], e.clientX, e.clientY);
   });
   const up = (e) => {
     if (!drag) return;
@@ -2163,7 +2175,21 @@ function stopClock() {
   });
   $("play").addEventListener("click", () => play());
   $("restart").addEventListener("click", () => B && seek(timeFrom()));
-  $("whole").addEventListener("click", () => B && stopClock());
+  $("whole").addEventListener("click", () => B && resetTimeline());
+  // A right click lets go of the stretch picked (and, with none, of the clock).
+  box.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (!B || drag) return;
+    hideTip();
+    if (F.from != null) {
+      F.from = F.to = null;
+      if (P.at != null) P.at = clamp(P.at, 0, B.span);
+      openKill = -1;
+      changed();
+    } else if (P.at != null) {
+      stopClock();
+    }
+  });
   // Space plays, the arrows step half a minute (five with Shift), Home goes to the start.
   window.addEventListener("keydown", (e) => {
     if (!B || $("dash").hidden || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -2296,8 +2322,10 @@ const line = (row, ...go) => {
 };
 const nameCell = (mark, name, of) => {
   const cell = el("span", "bt-name");
-  cell.append(mark, el("span", "", name));
-  if (of) cell.append(el("span", "bt-of", of));
+  const who = el("span", "bt-who");
+  who.append(el("span", "", name));
+  if (of) who.append(el("span", "bt-of", of));
+  cell.append(mark, who);
   return cell;
 };
 // A legion's mark: its pin's, when it's pinned to the map, else its side's.
@@ -2482,7 +2510,7 @@ function matchRows() {
   const across = top(1);
   if (!down.length || !across.length) return { head: null, kids: [el("p", "empty", "nobody of one side killed anybody of the other in what's picked")], count: "" };
   const grid = el("div", "bt-matrix");
-  grid.style.gridTemplateColumns = `minmax(5em, 9em) repeat(${across.length}, minmax(1.6em, 1fr))`;
+  grid.style.gridTemplateColumns = `max-content repeat(${across.length}, minmax(1.7em, 1fr))`;
   const corner = el("span", "bt-mx-corner");
   corner.append(dot(0), ` ${sideName(0)} ↓`, el("br"), dot(1), ` ${sideName(1)} →`);
   grid.append(corner);
