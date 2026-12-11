@@ -50,8 +50,9 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   `Backend/src/data/aion2/skill_names.json` (commit 602d317). Its licence:
   `gamedata/LICENSE-MIT-AionDPSMeter.txt` (Copyright (c) 2026 SkeeveTV).
 - [Questlog](https://questlog.gg/aion-2/en/map)'s interactive map, **no licence**: the
-  pet map's pictures (`petmap_<map>.jpg`, its map images shrunk to 2 m a pixel; NCSOFT's
-  artwork) and the zones in `pet-map.json` (their outlines and where their names go); and
+  pet map's pictures (`petmap_<map>.jpg`, its map images shrunk to 2 m a pixel, and
+  Lower Reshanta's as it is, `petmap_Abyss_Reshanta_A.webp`, 1 m a pixel, which the
+  battles window lays a battle over; NCSOFT's artwork) and the zones in `pet-map.json` (their outlines and where their names go); and
   `gather-map.json` (where 23 materials and collectables are on the world and Abyss maps:
   13,584 spots, from its `map.getMarkers`) with 15 material icons (`gather_<icon>.png`,
   shrunk to 64 px; NCSOFT's artwork).
@@ -116,6 +117,20 @@ time and only when the window shows that list, keeps a page for 15 minutes, and 
 from it only names, member counts, classes and combat power. Nothing of it is stored or
 shipped. The window says the data is kisk.app's and links to its page; the lists can be
 turned off in the settings, and the window will be removed on request.
+
+## kisk.app's battle reports (asked while running, never bundled)
+
+The battles window lists a server's battles and lays one out (where its deaths fell,
+when, and who scored them) as [kisk.app](https://kisk.app)'s battle reports have them,
+put together from what its users' addons saw. The reports are kisk's: the app reads its
+public battle pages (a server's list, a battle's coverage page and its list of people:
+ones its `robots.txt` leaves open, never its API, a single kill's page or its search) as
+a browser would, under its own name (`glass-cannon/<version>`), one request at a time
+and only when the window shows that list or battle, and keeps a page for 15 minutes.
+Nothing of it is stored or shipped. The window says the data is kisk.app's and that it
+isn't every kill, and links to kisk's page for the battle; battles can be turned off in
+the settings, and the window will be removed on request. The picture under a battle's
+map is not kisk's: it is the map window's own (the pet map's pictures, listed above), placed by the game's coordinates, which kisk's are too.
 
 ## aion2index.com's rankings (asked while running, never bundled)
 

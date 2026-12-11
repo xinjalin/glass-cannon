@@ -346,6 +346,17 @@ enum Cmd {
         #[arg(long)]
         commit: String,
     },
+    /// Make one map's picture again from Questlog's image of it (as pet-map does), and
+    /// set its name in gamedata/pet-map.json: nothing else of the file changes
+    PetMapPicture {
+        /// The map: World_L_A, World_D_A, World_L_B, World_D_B, Abyss_Reshanta_A, _C or _D
+        key: String,
+        /// A folder with Questlog's image of it (<key>.webp, or tiles <key>_<x>_<y>.webp)
+        #[arg(long)]
+        images: PathBuf,
+        #[arg(long, default_value = "gamedata/pet-map.json")]
+        out: PathBuf,
+    },
     /// Build gamedata/pet-map.json (where the mobs that give each pet's souls spawn, on the
     /// world and Abyss maps, for the pet map window) from SkeeveAN's Aion DPS Meter (MIT)
     PetMap {
@@ -358,7 +369,8 @@ enum Cmd {
         #[arg(long)]
         regions: Option<PathBuf>,
         /// A folder with Questlog's map images (<key>.webp, or tiles <key>_<x>_<y>.webp),
-        /// for each map's picture (saved next to the output as petmap_<key>.jpg)
+        /// for each map's picture (saved next to the output as petmap_<key>.jpg; Lower
+        /// Reshanta's whole, as petmap_<key>.webp)
         #[arg(long)]
         images: Option<PathBuf>,
         #[arg(long, default_value = "gamedata/pet-map.json")]
@@ -620,6 +632,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Pets { pets, out, scraped } => pets::run(&pets, &out, &scraped),
         Cmd::PetSpawns { pets, regions, out, commit } => pet_spawns::run(&pets, &regions, &out, &commit),
         Cmd::BossSkills { names, skills, out, commit } => boss_skills::run(&names, &skills, &out, &commit),
+        Cmd::PetMapPicture { key, images, out } => pet_map::picture(&key, &images, &out),
         Cmd::PetMap { spawns, pet_spawns, regions, images, out, commit } => {
             pet_map::run(&spawns, &pet_spawns, regions.as_deref(), images.as_deref(), &out, &commit)
         }

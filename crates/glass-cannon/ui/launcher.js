@@ -53,6 +53,7 @@ const ACTIONS = {
   bossCasts: () => invoke("open_boss_casts").catch(() => {}),
   inspect: () => invoke("open_inspect", { name: null, server: null }).catch(() => {}),
   legions: () => invoke("open_legions").catch(() => {}),
+  battles: () => invoke("open_battles").catch(() => {}),
 };
 
 // The list's rows: "key - value" on the left, something short on the right. Each is only
@@ -191,6 +192,7 @@ $("collection").addEventListener("click", ACTIONS.collection);
 $("boss-casts").addEventListener("click", ACTIONS.bossCasts);
 $("inspect").addEventListener("click", ACTIONS.inspect);
 $("legions").addEventListener("click", ACTIONS.legions);
+$("battles").addEventListener("click", ACTIONS.battles);
 
 // The Shugo: one of its nyerks, at random (never the same twice running), and a wiggle.
 // An easter egg.

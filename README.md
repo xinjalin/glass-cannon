@@ -4,8 +4,9 @@ A DPS meter and overlay for **Aion 2** on Windows.
 
 Glass Cannon reads the game's network traffic passively through [Npcap](https://npcap.com).
 It never reads or writes the game's memory and needs no admin rights. It goes online for
-three things only, and only when you ask: looking a character up in the official character
-index (**Inspect**), listing a server's legions from kisk.app's census (**Legions**), and
+four things only, and only when you ask: looking a character up in the official character
+index (**Inspect**), listing a server's legions from kisk.app's census (**Legions**),
+reading a siege or another big fight from kisk.app's battle reports (**Battles**), and
 listing a server's characters by combat power from aion2index.com's rankings (Inspect's
 **[find]**). Settings can turn each off. (A character is looked up as your pointer rests
 on their eye, a moment ahead of the click; that has a switch of its own.)
@@ -39,6 +40,13 @@ on their eye, a moment ahead of the click; that has a switch of its own.)
 - **Legions**: a server's legions and who's in each, from
   [kisk.app](https://kisk.app/census)'s census, opening on your own server, with the
   inspect eye beside every member.
+- **Battles**: a server's sieges and other big fights as [kisk.app](https://kisk.app)
+  reports them, each laid out round a map of its ground: a heat map of where the deaths
+  fell (zoom in, click a square for its kills), a clock that plays the fight back on
+  the map, the players whose addons reported it, legions pinned to the map in colours
+  of their own, and the legions, the players, who beat whom and every kill beside it.
+  Whatever you pick narrows the rest; the inspect eye is beside every player, and every
+  legion opens in the legions window.
 - **Inspect**: anyone's gear (each piece with its lines, stones and skills), stats, titles,
   Daevanion, Arcana, pet, wings and skills, looked up in the official character index: by
   name, or with the eye beside each member of your party or a party-finder group. Each
@@ -69,6 +77,8 @@ on their eye, a moment ahead of the click; that has a switch of its own.)
 | --- | --- |
 | ![The inspect window's upgrades tab: the pieces with the most to gain, which lines to reroll, what to hope for and what each would add](docs/screenshots/upgrades.png) | ![The legions window: Triniel's legions by combat power, one opened to its members, each with the inspect eye](docs/screenshots/legions.png) |
 
+![The battles window: a siege's score, the map of Lower Reshanta with a heat map of where the deaths fell and one square's deaths under the pointer, the clock over kills a minute, and the legions with their kills, deaths and damage](docs/screenshots/battles.png)
+
 ![The map: Altgard with its zones, and where each pet's mobs spawn](docs/screenshots/petmap.png)
 
 ![Fight analysis: each player's DPS over the fight and their numbers](docs/screenshots/analysis-overview.png)
@@ -85,7 +95,8 @@ on their eye, a moment ahead of the click; that has a switch of its own.)
 
 <sub>Fights from a real dungeon run and a real raid night over a painted backdrop, the
 widgets on frosted glass. Other players' names in the fights are made up; the legions
-window shows a server's census as kisk.app lists it.</sub>
+window shows a server's census as kisk.app lists it; the battle is made up, legions and
+players too.</sub>
 
 ## Install
 

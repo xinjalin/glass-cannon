@@ -1288,7 +1288,7 @@ impl GameData {
         read_json(&self.dir.join(PET_MAP_FILE)).ok()
     }
 
-    /// A pet map picture (`petmap_<key>.jpg`), as a data URL.
+    /// A pet map picture (`petmap_<key>.jpg`, or `.webp` for one kept whole), as a data URL.
     pub fn pet_map_image(&self, file: &str) -> Option<String> {
         file.starts_with("petmap_").then(|| self.data_url(file, MAX_PICTURE_BYTES)).flatten()
     }

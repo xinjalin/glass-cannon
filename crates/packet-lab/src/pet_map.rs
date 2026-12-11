@@ -9,8 +9,13 @@
 //! interactive map (questlog.gg/aion-2/en/map): its `map.getRegions` (zone outlines and
 //! where their names go) and its map images (one picture per map, or a map's tiles as
 //! `<key>_<x>_<y>.webp`). The pictures are shrunk to about 2 m a pixel and saved as
-//! `petmap_<key>.jpg`. Questlog's y runs the other way (its y is minus the game's);
-//! with that turned round, its zones and pictures sit on the spawn points.
+//! `petmap_<key>.jpg`; Lower Reshanta's is kept as Questlog made it (1 m a pixel, saved
+//! as `petmap_<key>.webp`), for the battles window, which goes right in on it. Questlog's
+//! y runs the other way (its y is minus the game's); with that turned round, its zones
+//! and pictures sit on the spawn points.
+//!
+//! `packet-lab pet-map-picture` makes one map's picture again from its image, leaving
+//! the rest of the file as it is.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -65,6 +70,56 @@ const MIN_PX: u32 = 1024;
 const MAX_PX: u32 = 4096;
 /// A Questlog map tile's size.
 const TILE_PX: u32 = 1024;
+/// The maps whose picture is kept at Questlog's full size, as its own file: the ones the
+/// battles window lays a battle over.
+const FULL: [&str; 1] = ["Abyss_Reshanta_A"];
+
+/// Saves a map's picture beside the map file: shrunk to about 2 m a pixel as a JPEG, or
+/// (a map kept whole, with its one image there) Questlog's own file as it is. Its name.
+fn save_picture(images: &Path, dir: &Path, m: &Map) -> Result<String> {
+    let [_, _, cols, rows, size] = m.sectors;
+    let (w, h) = (cols * size / 100.0, rows * size / 100.0);
+    let whole = images.join(format!("{}.webp", m.key));
+    if FULL.contains(&m.key) && whole.exists() {
+        // (Read once, to know it's a picture and of the whole map.)
+        let (pw, ph) = image::image_dimensions(&whole).with_context(|| format!("reading {}", whole.display()))?;
+        if pw < MIN_PX || (f64::from(pw) / f64::from(ph) - w / h).abs() > 0.01 {
+            bail!("{} is {pw}x{ph}: not the whole of {}", whole.display(), m.name);
+        }
+        let file = format!("petmap_{}.webp", m.key);
+        let bytes = fs::read(&whole)?;
+        fs::write(dir.join(&file), &bytes)?;
+        println!("{}: {pw}x{ph} picture as Questlog has it ({} KB, {:.2} m a pixel)", m.name, bytes.len() / 1024, w / f64::from(pw));
+        return Ok(file);
+    }
+    let px = ((w / METRES_PER_PX).round() as u32).clamp(MIN_PX, MAX_PX);
+    let picture = load_picture(images, m)?;
+    let small = image::imageops::resize(&picture, px, (f64::from(px) * h / w).round() as u32, FilterType::Triangle);
+    let file = format!("petmap_{}.jpg", m.key);
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82).encode_image(&small)?;
+    fs::write(dir.join(&file), &bytes)?;
+    println!("{}: {}x{} picture ({} KB)", m.name, small.width(), small.height(), bytes.len() / 1024);
+    Ok(file)
+}
+
+/// `pet-map-picture`: one map's picture made again from its image, and its name in the
+/// map file set to it. Nothing else of the file changes.
+pub fn picture(key: &str, images: &Path, out: &Path) -> Result<()> {
+    let m = MAPS.iter().find(|m| m.key == key).with_context(|| format!("no map {key} (one of: {})", MAPS.map(|m| m.key).join(", ")))?;
+    let dir = out.parent().unwrap_or(Path::new("."));
+    let text = fs::read_to_string(out).with_context(|| format!("reading {}", out.display()))?;
+    let named = |ext: &str| format!("\"file\":\"petmap_{}.{ext}\"", m.key);
+    let was = ["jpg", "webp"].into_iter().find(|ext| text.matches(&named(ext)).count() == 1).with_context(|| format!("{} doesn't name a picture for {key}", out.display()))?;
+    let file = save_picture(images, dir, m)?;
+    let old = format!("petmap_{}.{was}", m.key);
+    if file != old {
+        fs::write(out, text.replace(&named(was), &format!("\"file\":\"{file}\""))).with_context(|| format!("writing {}", out.display()))?;
+        fs::remove_file(dir.join(&old)).ok();
+        println!("{}: {old} is now {file}", out.display());
+    }
+    Ok(())
+}
 
 fn read(path: &Path) -> Result<Value> {
     let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -158,16 +213,10 @@ pub fn run(spawns: &Path, pet_spawns: &Path, regions: Option<&Path>, images: Opt
         if let (Some(regions), Some(images)) = (&regions, images) {
             let [left, top, cols, rows, size] = m.sectors;
             let (w, h) = (cols * size / 100.0, rows * size / 100.0);
-            let px = ((w / METRES_PER_PX).round() as u32).clamp(MIN_PX, MAX_PX);
-            let picture = load_picture(images, m)?;
-            let small = image::imageops::resize(&picture, px, (f64::from(px) * h / w).round() as u32, FilterType::Triangle);
-            let file = format!("petmap_{}.jpg", m.key);
-            let mut bytes = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82).encode_image(&small)?;
-            fs::write(dir.join(&file), &bytes)?;
+            let file = save_picture(images, dir, m)?;
             entry["image"] = json!({ "file": file, "x": left / 100.0, "y": top / 100.0, "w": w, "h": h });
             entry["zones"] = Value::Array(zones(regions, m.id));
-            println!("{}: {}x{} picture ({} KB), {} zones", m.name, small.width(), small.height(), bytes.len() / 1024, entry["zones"].as_array().map_or(0, Vec::len));
+            println!("{}: {} zones", m.name, entry["zones"].as_array().map_or(0, Vec::len));
         }
         maps.push(entry);
     }

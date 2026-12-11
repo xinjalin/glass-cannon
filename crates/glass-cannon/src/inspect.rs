@@ -1311,7 +1311,7 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
 /// showing (as the history).
 ///
 /// `hint`: what the list they were clicked in says of them, for the window to show at once.
-/// `from`: the window that asked. A list of people (the legions window) keeps the focus,
+/// `from`: the window that asked. A list of people (the legions window, a battle) keeps the focus,
 /// so the next eye down the list is one click: with the focus gone to the inspect window,
 /// the next click only took the list's window back.
 #[tauri::command]
@@ -1327,7 +1327,7 @@ pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: taur
     if let Some(w) = handle.get_webview_window(INSPECT) {
         let _ = w.emit("inspect-select", selected(&target, hint));
     }
-    if from.label() == crate::LEGIONS {
+    if from.label() == crate::LEGIONS || from.label() == crate::BATTLES {
         let _ = from.set_focus();
     }
     Ok(())

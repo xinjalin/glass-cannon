@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon battles</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="legions.css">
+  <link rel="stylesheet" href="battles.css">
+  <link rel="stylesheet" href="window.css">
+</head>
+<!-- A server's battles as kisk.app lists them (sieges, Watcher Kaira, Nahma…), and one
+     battle laid out round its map: the ground it was fought on (the map window's picture
+     of it) with where the deaths fell, a clock under it that plays the fight back over
+     kills a minute, and beside them the legions, the players, who beat whom and the kills
+     themselves. Everything picked narrows everything else; legions can be pinned to the
+     map in colours of their own. The inspect window's eye is beside every player, and
+     every legion opens in the legions window. The pages are read from kisk.app by the app
+     when this window shows a list or a battle, never by itself. -->
+<body data-panel="battles">
+  <main id="panel">
+    <header id="bar" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>battles</span>
+      <span class="lights">
+        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
+      </span>
+    </header>
+    <!-- Where you are: a server's battles, or one of them. -->
+    <div class="bt-top">
+      <nav id="crumbs" class="lg-crumbs bt-crumbs" aria-label="Where"></nav>
+      <button id="again" type="button" class="lg-again" title="Ask kisk.app again (a page is kept for 15 minutes)">↻</button>
+    </div>
+    <!-- Another server: its region, then the server. -->
+    <div id="picker" class="bt-picker" hidden></div>
+
+    <!-- A server's battles. -->
+    <div class="scroll" id="list-view" hidden>
+      <ol id="battles" class="list"></ol>
+    </div>
+
+    <!-- One battle. -->
+    <div id="dash" class="bt-dash" hidden>
+      <header id="score" class="bt-score" aria-label="The battle"></header>
+      <div id="body" class="bt-body">
+        <section class="bt-stage" aria-label="The map and the clock">
+          <div id="map" class="bt-map">
+            <canvas id="map-base"></canvas>
+            <canvas id="map-over"></canvas>
+            <!-- What's picked: whose kills, and a chip for each thing narrowing the battle. -->
+            <div id="filters" class="bt-float tl" aria-label="What's shown"></div>
+            <div class="bt-float tr">
+              <nav id="map-modes" class="bt-seg" role="tablist" aria-label="What the map shows"></nav>
+              <span class="bt-seg bt-tools">
+                <button id="fog" type="button" aria-pressed="false" title="The players whose addons reported this battle: where each was, the ground within 50 m of them, and the rest shaded. kisk has only what they saw">addons</button>
+                <button id="zoom-out" type="button" title="Zoom out (or the wheel)" aria-label="Zoom out">−</button>
+                <button id="zoom-in" type="button" title="Zoom in (or the wheel, or a double click)" aria-label="Zoom in">+</button>
+                <button id="zoom-fit" type="button" title="Back to all of what's shown">fit</button>
+                <button id="lists" type="button" aria-pressed="true" title="Show or hide the lists beside the map">lists</button>
+              </span>
+            </div>
+            <div id="map-legend" class="bt-float bl bt-legend"></div>
+          </div>
+          <!-- The clock: play the fight back, over kills a minute. -->
+          <div class="bt-transport">
+            <div class="bt-controls">
+              <button id="restart" type="button" class="bt-round small" title="Back to the start (Home)" aria-label="Back to the start"></button>
+              <button id="play" type="button" class="bt-round" title="Play the fight back on the map (Space)" aria-label="Play"></button>
+              <span id="clock" class="bt-clock" title="The clock: the map, the score and the lists show the battle up to it"></span>
+              <nav id="speeds" class="bt-seg" aria-label="How fast it plays"></nav>
+              <button id="whole" type="button" class="bt-link" title="Stop the clock: the whole battle again" hidden>whole battle</button>
+              <span id="time-legend" class="bt-legend bt-time-legend"></span>
+            </div>
+            <div id="time" class="bt-time" title="Click to move the clock there · drag the clock's line to take it along · drag across the bars to pick a stretch · Space plays, the arrows step half a minute"><canvas id="time-canvas"></canvas></div>
+          </div>
+        </section>
+        <aside id="side" class="bt-lists" aria-label="Who">
+          <nav id="tabs" class="tabs bt-tabs" role="tablist" aria-label="What the list shows"></nav>
+          <div class="lg-tools bt-list-tools">
+            <input id="filter" class="lg-filter" type="search" placeholder="filter" autocomplete="off" spellcheck="false" maxlength="48">
+            <span id="count" class="note"></span>
+          </div>
+          <div class="scroll" id="table-view">
+            <div id="table" class="bt-table"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <p id="empty" class="empty"></p>
+    <div id="tip" class="bt-tip" role="status"></div>
+    <div class="history-foot">
+      <p class="note" id="credit">from kisk.app: what its users' addons saw and sent in, so not every kill · read from its pages when this window shows a list or a battle</p>
+      <span class="foot-buttons"><button id="site" type="button" title="Open kisk.app's own page for this in your browser">[open on kisk.app]</button></span>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="window.js"></script>
+  <script src="panel.js"></script>
+  <script src="eager.js"></script>
+  <script src="battles.js"></script>
+</body>
+</html>

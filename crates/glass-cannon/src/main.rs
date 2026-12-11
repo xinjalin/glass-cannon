@@ -48,6 +48,7 @@ mod hotkeys;
 mod hud;
 mod inspect;
 mod launcher;
+mod battles;
 mod legions;
 mod pages;
 mod ranks;
@@ -82,6 +83,7 @@ const COLLECTION: &str = "collection";
 const BOSS_CASTS: &str = "bosscasts";
 const INSPECT: &str = "inspect";
 const LEGIONS: &str = "legions";
+const BATTLES: &str = "battles";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -238,6 +240,7 @@ pub struct AppState {
     boss_casts_placed: AtomicBool,
     inspect_placed: AtomicBool,
     legions_placed: AtomicBool,
+    battles_placed: AtomicBool,
     /// kisk.app's legion lists, as last read (the legions window).
     legions: legions::Legions,
     /// aion2index's rankings pages, as read (the inspect window's character search).
@@ -1195,6 +1198,7 @@ fn main() {
         boss_casts_placed: AtomicBool::new(false),
         inspect_placed: AtomicBool::new(false),
         legions_placed: AtomicBool::new(false),
+        battles_placed: AtomicBool::new(false),
         legions: legions::Legions::default(),
         ranks: ranks::Ranks::default(),
         inspect: inspect::Inspect::default(),
@@ -1353,6 +1357,12 @@ fn main() {
             legions::open_kisk,
             legions::set_legion_lookups,
             legions::set_legion_members,
+            battles::open_battles,
+            battles::battles_setup,
+            battles::battles_list,
+            battles::battle_read,
+            battles::open_kisk_battle,
+            battles::set_battle_lookups,
             ranks::find_ranked,
             ranks::open_aion2index,
             ranks::set_search_lookups,
@@ -1478,7 +1488,7 @@ fn restyle_windows(handle: &AppHandle, appearance: &Appearance) {
 /// Restyles every window but `skip` (its page still gets the new appearance).
 fn restyle_windows_but(handle: &AppHandle, appearance: &Appearance, skip: Option<&str>) {
     // The launcher keeps its own look (styled once, at start).
-    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS] {
+    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS, BATTLES] {
         if Some(label) == skip {
             continue;
         }

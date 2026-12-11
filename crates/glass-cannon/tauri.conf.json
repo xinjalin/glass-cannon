@@ -218,6 +218,25 @@
         "center": false
       },
       {
+        "label": "battles",
+        "title": "Glass Cannon battles",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 760,
+        "minHeight": 520,
+        "url": "battles.html",
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "shadow": true,
+        "resizable": true,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": false
+      },
+      {
         "label": "hud",
         "title": "Glass Cannon overlay",
         "url": "hud.html",
