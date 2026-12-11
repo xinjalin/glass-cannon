@@ -875,6 +875,10 @@ function colours() {
     side: [read("--bt-a"), read("--bt-b")],
     heat: [1, 2, 3, 4, 5, 6].map((k) => read(`--bt-h${k}`)),
     won: [1, 2, 3, 4, 5].map((k) => read(`--bt-d${k}`)),
+    // (The same two over the ground's picture.)
+    heatOver: [1, 2, 3, 4, 5, 6].map((k) => read(`--bt-g${k}`)),
+    wonOver: [1, 2, 3, 4, 5].map((k) => read(`--bt-m${k}`)),
+    edge: getComputedStyle(document.documentElement).getPropertyValue("--bt-edge").trim() || "rgba(0, 0, 0, 0.5)",
     pin: [1, 2, 3].map((k) => read(`--bt-p${k}`)),
     land: read("--bt-land"),
     fog: read("--bt-fog"),
@@ -934,8 +938,21 @@ async function loadPicture() {
       canvas.height = h;
       const g = canvas.getContext("2d");
       g.imageSmoothingQuality = "high";
-      if (!levels.length) g.filter = key.endsWith("light") ? "saturate(0.9)" : "brightness(0.42) contrast(1.16) saturate(0.82)";
+      if (!levels.length) {
+        // Toned to stand back under the marks: on a dark window dimmed and greyed, on a
+        // light one washed half out into the window's own colour.
+        if (key.endsWith("light")) {
+          g.fillStyle = ink.surface;
+          g.fillRect(0, 0, w, h);
+          g.globalAlpha = 0.5;
+          g.filter = "saturate(0.85)";
+        } else {
+          g.filter = "brightness(0.3) contrast(1.1) saturate(0.6)";
+        }
+      }
       g.drawImage(from, 0, 0, w, h);
+      g.globalAlpha = 1;
+      g.filter = "none";
       levels.push({ canvas, w, h });
       if (Math.max(w, h) <= 640) break;
       from = canvas;
@@ -1355,22 +1372,38 @@ function drawFog(g, w, h) {
   g.restore();
 }
 
-// The squares, a hair apart.
+// The ground's picture is under the map's marks (and not its outline in spots).
+const onPicture = () => !!(B && B.raw.picture && pic && pic.key === picKey());
+// The squares' colours: over the picture, the sets made to stand out from it.
+const heatInk = () => (onPicture() ? ink.heatOver : ink.heat);
+const wonInk = () => (onPicture() ? ink.wonOver : ink.won);
+
+// The squares, a hair apart; over the ground's picture each has an edge, so the lowest
+// counts stand out from whatever is under them.
 function drawSquares(g, w, h) {
   const px = V.cell * V.scale;
   const gap = px >= 9 ? 1.5 : 0.75;
   const round = Math.min(3, px / 5);
-  // (Over the ground's picture they let a little of it through.)
-  const over = B.raw.picture && pic ? 0.9 : 1;
+  const edged = onPicture();
+  const heat = heatInk();
+  const won = wonInk();
+  g.lineWidth = 1;
+  g.strokeStyle = ink.edge;
   for (const sq of V.bins.values()) {
     const x = sx(sq.ix * V.cell);
     const y = sy(sq.iy * V.cell);
     if (x < -px || y < -px || x > w || y > h) continue;
-    g.globalAlpha = (mode === "won" ? wonSure(sq.n) : 1) * over;
-    g.fillStyle = mode === "won" ? ink.won[wonStep(sq)] : ink.heat[stepOf(sq.n)];
+    g.globalAlpha = mode === "won" ? Math.max(wonSure(sq.n), edged ? 0.6 : 0) : 1;
+    g.fillStyle = mode === "won" ? won[wonStep(sq)] : heat[stepOf(sq.n)];
     g.beginPath();
     g.roundRect(x + gap / 2, y + gap / 2, px - gap, px - gap, round);
     g.fill();
+    if (edged) {
+      g.globalAlpha = 1;
+      g.beginPath();
+      g.roundRect(x + gap / 2 - 0.5, y + gap / 2 - 0.5, px - gap + 1, px - gap + 1, round + 0.5);
+      g.stroke();
+    }
   }
   g.globalAlpha = 1;
 }
@@ -1575,7 +1608,7 @@ function key(mark, text) {
 let legendKey = "";
 function drawMapLegend() {
   const pins = [...F.legions].map(([l, slot]) => `${l}:${slot}`).join(",");
-  const now = `${mode}|${V.cell}|${V.breaks.join(",")}|${fog}|${pins}|${P.at != null}|${ink.light}`;
+  const now = `${mode}|${V.cell}|${V.breaks.join(",")}|${fog}|${pins}|${P.at != null}|${ink.light}|${onPicture()}`;
   if (now === legendKey) return;
   legendKey = now;
   const kids = [];
@@ -1583,12 +1616,12 @@ function drawMapLegend() {
     const steps = el("span", "bt-steps");
     let from = 1;
     for (const to of V.breaks) {
-      steps.append(key(swatch(ink.heat[stepOf(to)]), from === to ? String(to) : `${from}–${to}`));
+      steps.append(key(swatch(heatInk()[stepOf(to)]), from === to ? String(to) : `${from}–${to}`));
       from = to + 1;
     }
     if (V.breaks.length) kids.push(steps, el("span", "note", `deaths in ${square(V.cell)}`));
   } else if (mode === "won") {
-    kids.push(key(swatch(ink.won[0]), `${sideOfs(0)} kills`), key(swatch(ink.won[2]), "even"), key(swatch(ink.won[4]), `${sideOfs(1)} kills`), el("span", "note", `fainter under 4 deaths · ${V.cell} m squares`));
+    kids.push(key(swatch(wonInk()[0]), `${sideOfs(0)} kills`), key(swatch(wonInk()[2]), "even"), key(swatch(wonInk()[4]), `${sideOfs(1)} kills`), el("span", "note", `fainter under 4 deaths · ${V.cell} m squares`));
   } else if (F.legions.size) {
     for (const [l, slot] of F.legions) if (slot < PIN_MARKS) kids.push(key(pinDot(slot), legionName(l)));
     if ([...F.legions.values()].some((slot) => slot >= PIN_MARKS)) kids.push(key(pinDot(PIN_MARKS), "the others pinned"));

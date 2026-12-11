@@ -26,6 +26,22 @@ html {
   --bt-d3: #3d4046;
   --bt-d4: #885542;
   --bt-d5: #e76624;
+  /* The same two over the ground's picture, which is darker and busier than the window:
+     the count starts brighter (its lowest step 2.5 to 1 against the picture's palest
+     tone, measured, where the window's own lowest was 1.2 to 1), and "even" is a lighter
+     grey. */
+  --bt-g1: #1f8a70;
+  --bt-g2: #27a384;
+  --bt-g3: #33bc99;
+  --bt-g4: #55d3b2;
+  --bt-g5: #8ee6cd;
+  --bt-g6: #cdf8ea;
+  --bt-m1: #338ced;
+  --bt-m2: #6494c8;
+  --bt-m3: #969ba3;
+  --bt-m4: #be8064;
+  --bt-m5: #e76624;
+  --bt-edge: rgba(0, 0, 0, 0.55);
   /* Legions pinned to the map: aqua, yellow, violet (every pair told apart). */
   --bt-p1: #00a888;
   --bt-p2: #d28e05;
@@ -54,6 +70,18 @@ html.bt-light {
   --bt-d3: #c9d3d1;
   --bt-d4: #e2ab90;
   --bt-d5: #f47230;
+  --bt-g1: #2f9f83;
+  --bt-g2: #1b8b70;
+  --bt-g3: #0a775e;
+  --bt-g4: #00634d;
+  --bt-g5: #004e3d;
+  --bt-g6: #00382c;
+  --bt-m1: #257de0;
+  --bt-m2: #5283b5;
+  --bt-m3: #7f8a8a;
+  --bt-m4: #ba7e5d;
+  --bt-m5: #f47230;
+  --bt-edge: rgba(0, 45, 35, 0.4);
   --bt-p1: #00b894;
   --bt-p2: #f2a600;
   --bt-p3: #6a4ce2;
