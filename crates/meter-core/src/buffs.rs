@@ -487,6 +487,28 @@ mod tests {
     }
 
     #[test]
+    fn an_aura_kept_on_second_by_second_stays_on() {
+        // Another player's mantra reaching you: 2,400 ms, told again every second with
+        // the same 2,400 ms and an end a second later (as in the recording of 2026-12-11).
+        // Taken as 2,400 ms from when it was first applied, it was gone after 2.4 s.
+        let apply = hex(RECUPERATION_APPLY);
+        let ends = u64::from_le_bytes(apply[18..26].try_into().unwrap());
+        let mut first = apply.clone();
+        first[10..18].copy_from_slice(&2_400u64.to_le_bytes());
+        let mut t = EffectTracker::default();
+        t.feed(1_000_000, OPCODE_BUFF_APPLY, &first);
+        for second in 1..=20u64 {
+            let mut active = first.clone();
+            active.remove(2);
+            active[17..25].copy_from_slice(&(ends + second * 1000).to_le_bytes());
+            t.feed(1_000_000 + second * 1_000_000, OPCODE_BUFF_ACTIVE, &active);
+            let span = t.active_on(11792).next().unwrap();
+            let left_us = (span.start_us + u64::from(span.duration_ms) * 1000).saturating_sub(1_000_000 + second * 1_000_000);
+            assert_eq!(left_us, 2_400_000, "2.4 s left again, {second} s in");
+        }
+    }
+
+    #[test]
     fn a_buff_recast_before_it_ran_out_runs_from_the_recast() {
         // A Ranger's 15 s buff (effect 140900171) from a player's recording of 2026-12-11,
         // as the game sent it (but for where they stood, blanked): applied, cast again
