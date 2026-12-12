@@ -436,10 +436,44 @@ background, Windows lightly blurs the game behind each widget.
   colour can be your own (click its swatch); the text on it stays readable, dark or
   light by the colour. They show wherever class colours do; **[reset]** brings back the
   built-in ones.
-- The rows show each player's share as a strip of **blocks**, or as **bars**: the row
-  itself filled that far (settings → meter → rows, with the bars' colour, which rows are
-  filled, the party's order and combat power). **See-through highlight** makes the filled
-  rows as see-through as the tint.
+- **Row style** (settings → meter → rows, with the bars' colour, which rows are filled,
+  the party's order and combat power): how each row shows its player's share.
+  - **blocks**: a strip of blocks beside the numbers. **bars**: the row itself filled that
+    far. **See-through highlight** makes the filled rows as see-through as the tint.
+  - **cards**: every player a card of their own, filled as far as their share; when places
+    change, the cards slide to their new places and the one going up passes over the
+    others.
+  - **hairline**: names and numbers only, with one thin line in the row's colour under
+    each row: the calmest.
+  - **tower**: a race timing tower: each place in a box, how far each player is behind the
+    leader in place of the share (damage view), and a small arrow for a second when
+    someone gains or loses a place.
+  - **podium**: the top three on stepped plinths with big numerals, everyone else a
+    compact list under them.
+  - **rival**: everyone measured against you: a bar to the right of a centre line for
+    players ahead of you and to the left for those behind, and how far in percent; the
+    player just above you is the one to catch. (Not in the fight: against the leader.)
+  - **tiles**: players as small one-line cards, two or three to a line, so a raid takes
+    about half the height.
+  - **ladder**: the name on a line of its own, and under it the twelve blocks stretched
+    into a strip of lights as wide as the row.
+  - **stones**: six stigma stones beside each name, set, half-charged or empty, so they
+    show the same twelve steps as the blocks.
+  - **pulse**: the blocks become a small chart of each player's last minute, five seconds
+    a column, newest on the right, all rows on the same scale (fainter columns: stretches
+    the meter wasn't watching; a saved fight shows plain blocks).
+  - **ledger**: a small table with no bars: crit rate, back-attack rate and biggest hit
+    beside the damage (healing and taken: the total, the biggest and how many), the
+    highest in each column in bold.
+  - **terminal**: each row a line of text: place, name, a dotted leader, a gauge of
+    characters like [####=.], then the numbers.
+
+  Some styles show fewer columns on a narrow meter, so the names keep their room (the
+  share or combat power goes first). **Rows move when places change** (on by default):
+  in cards, tower and podium the rows slide to their new places, and in the others a row
+  settles a little into its new place. Off, or with Windows' setting for less animation,
+  rows change place at once, as blocks and bars always do. Nothing moves while places
+  hold, and a dozen rows or more changing at once just jump.
 - **Click a player** for their skills. Double-click a skill or the target to rename it.
 - A fight ends on the boss's kill (**✓**), when the boss resets (**✗ wipe**), when your
   party leaves combat, on a map change, or after 15 s of quiet; **▷|** ends it now. A **☠**

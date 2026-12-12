@@ -306,7 +306,13 @@ function applyAppearance(a) {
   // The meter's rows: blocks beside the numbers, or the row filled as far as its share;
   // the fill solid or as see-through as the tint; combat power by the names.
   root.dataset.rowStyle = a.row_style || "blocks";
+  // The meter's newer row styles' stylesheet (rowstyles.css), only while one of them is
+  // chosen: blocks and bars are all in style.css, and draw exactly as they did before it.
+  const rowStyleSheet = document.getElementById("row-styles");
+  if (rowStyleSheet) rowStyleSheet.disabled = root.dataset.rowStyle === "blocks" || root.dataset.rowStyle === "fill";
   root.classList.toggle("fill-tint", !!a.fill_tint);
+  // (The newer row styles: rows change place at once, with "rows move" off.)
+  root.classList.toggle("row-still", a.row_motion === false);
   root.classList.toggle("thin-fill", !!a.fill_tint && a.opacity < 50);
   root.classList.toggle("show-cp", a.combat_power !== false);
   root.style.setProperty("--fs", `${a.font_size}px`);

@@ -1,0 +1,2282 @@
+/* The meter's newer row styles (settings → row style, beyond blocks and bars). Each is a
+   set of rules that starts with its own name on the page's root, so blocks and bars match
+   nothing here and look exactly as they do without this file. What the styles share (how
+   rows move when places change, and each one's few lines of script) is rowstyles.js.
+
+   Rules every style keeps: only transform and opacity ever transition or animate (the
+   overlay's widgets share one thread on a 120 Hz screen, and those two cost it nothing);
+   nothing moves while the numbers hold; and nothing moves at all with reduced motion
+   (Windows' setting) or with "rows move when places change" off (html.row-still). */
+
+/* ---------------------------------------------------------------- cards */
+
+/* ---------------------------------------------------------------- cards
+
+   Every player is a rounded plate of its own with a gap between plates, so the list reads
+   as a stack of cards, not one table. The whole row is the plate, so an open skills list
+   sits on the same card and travels with it. A card is filled from the left as far as its
+   share of the top player's (--pct, as bars), the fill ending in a bright edge; a strip of
+   the row's colour runs down its left side. When places change the cards slide to their
+   new places (rowstyles.js, "slide"), the one going up passing over the others.
+
+   Sizes are sums of the meter's whole-pixel variables (--row-h, --row-gap, --seg), so every
+   card and gap is a whole number of device pixels. Only opacity ever animates here (the
+   backing under a sliding card); the fill, the ring and every colour change at once.
+   Nothing moves at rest.
+
+   Every rule names #rows: the id settles each tie with the highlight and see-through
+   rules of style.css (which reach five classes), hover included. */
+
+/* ---- the plate */
+[data-row-style="cards"] #rows .row {
+  /* How strong a fill may get: soft on every card, strong on a highlighted one. */
+  --soft: 32%;
+  --strong: 54%;
+  --fill: var(--soft);
+  /* The row's colour twice: --edge for the strip, the leading edge, your ring and your »;
+     --body for the fill under the text. (Both tuned just below.) */
+  --edge: var(--row);
+  --body: var(--row);
+  --ring: var(--line-faint);
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  border-radius: 0.45em;
+  /* On the tinted and frosted backdrops the panel is the card's ground, so the opacity and
+     frost settings mean what they do with blocks and bars; the card adds only a thin veil
+     of the text colour, enough to stand off the panel. */
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+/* On the clear backdrop there is no panel: the cards float straight on the game, on a
+   ground of their own (the theme's glass colour, following the opacity setting but never
+   under 40%, so text always has something behind it. Not --tint, which is transparent
+   here). */
+[data-row-style="cards"][data-backdrop="clear"] #rows .row { background: rgba(var(--tint-rgb), calc(0.4 + var(--alpha) * 0.5)); }
+/* Any bar colour has to work on dark glass under light text. One too dark to see (the teal
+   theme's fill, a dark colour of your own) is lightened for the strip, edge, ring and »;
+   and the fill under the text is never lighter than a mid tone, so pale class colours
+   keep the names and numbers readable at a strength that still says "highlighted". The
+   themes' own colours pass through unchanged or nearly so. */
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="cards"] #rows .row {
+    --strong: 60%;
+    --edge: oklch(from var(--row) max(l, 0.62) c h);
+    --body: oklch(from var(--row) clamp(0.52, l, 0.72) c h);
+  }
+}
+[data-row-style="cards"] #rows .row + .row { margin-top: calc(2 * var(--row-gap, 2px)); }
+
+/* The ring and the spine, one layer over the card's content: the fill never covers them
+   and nothing is laid out again when they change. */
+[data-row-style="cards"] #rows .row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(to right, var(--edge) 0 var(--seg, 3px), transparent 0);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+/* Under the pointer the ring steps up, at once. */
+[data-row-style="cards"] #rows .row:hover { --ring: var(--line); }
+
+/* ---- the strip: rank | icon + name + cp | dps | share (the blocks are hidden, not gone) */
+[data-row-style="cards"] #rows .meter { display: none; }
+[data-row-style="cards"][data-highlight] #rows .row .line,
+[data-row-style="cards"][data-highlight] #rows .row:hover .line {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  grid-template-columns: 1.3em minmax(0, 1fr) 4.2em 3.3em;
+  height: calc(var(--row-h, 1.95em) + 2 * var(--row-gap, 2px));
+  padding: 0 0.55em 0 calc(var(--seg, 3px) + 0.4em);
+  border-radius: inherit;
+  background: none;
+  color: var(--text);
+  text-shadow: var(--shadow);
+  filter: none;
+}
+/* Light text on a strong fill gets the firm shadow the bars style uses, whatever the text
+   edge setting says (it can be "none"). The light theme keeps its own halo. */
+[data-row-style="cards"][data-highlight="self"]:not([data-theme="seafoam-light"]) #rows .row.self .line,
+[data-row-style="cards"][data-highlight="all"]:not([data-theme="seafoam-light"]) #rows .row .line { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+[data-row-style="cards"][data-highlight="self"]:not([data-theme="seafoam-light"]) #rows .row.self .class-icon:not(.blank),
+[data-row-style="cards"][data-highlight="all"]:not([data-theme="seafoam-light"]) #rows .row .class-icon:not(.blank) { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)); }
+
+/* The party view: the same plates, each filled as far as its combat power against the
+   strongest (--pct, set once when the row is made), with the combat power and gear score
+   cells and the eye. A raid room's "party N" lines stay bare captions between the cards. */
+[data-row-style="cards"][data-highlight] #rows .row.party-row .line,
+[data-row-style="cards"][data-highlight] #rows .row.party-row:hover .line { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="cards"][data-highlight] #rows .row.party-row .line.with-eye,
+[data-row-style="cards"][data-highlight] #rows .row.party-row:hover .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+[data-row-style="cards"] #rows .party-head + .row { margin-top: calc(2 * var(--row-gap, 2px)); }
+[data-row-style="cards"] #rows .row + .party-head { margin-top: 0.45em; }
+
+/* The text keeps its own colours whatever the highlight. */
+[data-row-style="cards"] #rows .row .dps { color: var(--accent-2); }
+[data-row-style="cards"] #rows .row .share,
+[data-row-style="cards"] #rows .row .cp { color: var(--muted); opacity: 1; }
+/* (The place number always stands on the fill, where the faintest text sinks into the
+   colour: one step up from the bare rows' --faint.) */
+[data-row-style="cards"] #rows .row .rank { color: var(--muted); }
+[data-row-style="cards"] #rows .row .class-icon { filter: drop-shadow(var(--shadow)); }
+/* No class icon (yet): a plain sliver, not a second strip of the row's colour by the spine. */
+[data-row-style="cards"] #rows .row .class-icon.blank { background: color-mix(in srgb, var(--text) 28%, transparent); }
+[data-row-style="cards"] #rows .row .name[data-deaths]::after { color: var(--bad); }
+/* (On a strong fill the red mark gets a dark rim, so it reads on a yellow or pink card.) */
+[data-row-style="cards"][data-highlight="self"]:not([data-theme="seafoam-light"]) #rows .row.self .name[data-deaths]::after,
+[data-row-style="cards"][data-highlight="all"]:not([data-theme="seafoam-light"]) #rows .row .name[data-deaths]::after { text-shadow: 0 0 1px #000, 0 0 2px rgba(0, 0, 0, 0.9), 0 1px 2px rgba(0, 0, 0, 0.85); }
+/* The top card of a fight: its numeral in the numbers' colour. Position says the rest.
+   (Not in the party view, where the number is only a place in the roster.) */
+[data-row-style="cards"] #rows .row:not(.party-row):first-child .rank { color: var(--accent-2); font-weight: 700; }
+/* Yours: the » in the row's colour, the name bold (as everywhere). */
+[data-row-style="cards"] #rows .row.self .rank::before { color: var(--edge); font-weight: 700; }
+/* (On your strong fill the row's colour would stand on itself, so there it is the name's
+   colour; the ring in the row's colour says the rest.) */
+[data-row-style="cards"]:is([data-highlight="self"], [data-highlight="all"]):not([data-theme="seafoam-light"]) #rows .row.self .rank::before { color: var(--text); }
+
+/* On a narrow meter the name comes first: combat power gives way when the two would
+   leave the name only a few letters, and narrower still the number columns close up. */
+@container (max-width: 23em) {
+  [data-row-style="cards"] #rows .row .cp { display: none; }
+}
+@container (max-width: 21em) {
+  [data-row-style="cards"][data-highlight] #rows .row:not(.party-row) .line,
+  [data-row-style="cards"][data-highlight] #rows .row:not(.party-row):hover .line { grid-template-columns: 1.3em minmax(0, 1fr) 3.8em 2.8em; gap: 0.4em; }
+}
+
+/* ---- the fill: one painted layer behind the text, as wide as the card and set left by
+   what is missing. Its bright leading edge stands just past its end, so the top card,
+   filled across, shows none. Drawn in its new place at once, as the bars style's is. */
+[data-row-style="cards"] #rows .line::before {
+  --lead: var(--row-gap, 2px);
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--lead)) 0 0;
+  z-index: -1;
+  /* (The edge is softer across the middle, where the numbers stand, so a figure it
+     passes behind stays easy to read.) */
+  background:
+    linear-gradient(to bottom, var(--edge) 12%, color-mix(in srgb, var(--edge) 38%, transparent) 36% 64%, var(--edge) 88%) right / var(--lead) 100% no-repeat,
+    linear-gradient(color-mix(in srgb, var(--body) var(--fill), transparent), color-mix(in srgb, var(--body) var(--fill), transparent)) left / calc(100% - var(--lead)) 100% no-repeat;
+  transform: translateX(calc(var(--pct, 0%) - 100%));
+}
+/* Highlight keeps its meaning: "you" = your fill strong and your ring in the row's colour;
+   "all" = every fill strong, yours keeps the ring; "off" = all soft, no ring. With
+   see-through highlight the fills follow the opacity setting as the bars style's do, but
+   never past the strengths above: light text has to stay readable on them. */
+[data-row-style="cards"][data-highlight="self"] #rows .row.self,
+[data-row-style="cards"][data-highlight="all"] #rows .row { --fill: var(--strong); }
+[data-row-style="cards"].fill-tint #rows .row { --fill: min(var(--soft), calc(var(--alpha) * 50%)); }
+[data-row-style="cards"].fill-tint[data-highlight="self"] #rows .row.self,
+[data-row-style="cards"].fill-tint[data-highlight="all"] #rows .row { --fill: min(var(--strong), calc(var(--alpha) * 100%)); }
+[data-row-style="cards"][data-highlight="self"] #rows .row.self,
+[data-row-style="cards"][data-highlight="all"] #rows .row.self { --ring: var(--edge); }
+
+/* ---- an open skills list: on the same card, under the strip, with its indent and rule. */
+[data-row-style="cards"] #rows .line:not(:last-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: 0 1px 0 var(--line-faint); }
+[data-row-style="cards"] #rows .skills { margin: 0.45em 0 0.55em calc(var(--seg, 3px) + 1.75em); padding: 0.15em 0.6em 0.2em; }
+
+/* ---- places change. The card going up is on top, and its ring steps up; for the length
+   of the slide a backing under it fades quickly in and slowly out (opacity only): most of
+   the theme's glass colour, so the cards it passes over do not show through its text,
+   with a soft shadow, so it reads as lifted. A card going down passes under the ones
+   going up as it is, so a plain overtake darkens only the riser. Only when several places
+   change at once and a card going down passes a card that stays (or goes down less) does
+   it get the same backing, without the shadow, over that card (data-cards-cross, marked
+   by the style's lines in rowstyles.js), so two cards' text never lie on each other. The
+   shadow falls straight down (the list clips at its sides); it is drawn once, switched on
+   at once while the backing is still invisible, and never grows. The fade lasts as long
+   as the slide (--cards-ms, written by the same lines). */
+[data-row-style="cards"] #rows .row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(color-mix(in srgb, var(--text) 14%, transparent), color-mix(in srgb, var(--text) 14%, transparent)),
+    rgb(var(--tint-rgb));
+  opacity: 0;
+}
+[data-row-style="cards"] #rows .row[data-move="down"] { z-index: 1; }
+[data-row-style="cards"] #rows .row[data-move="down"][data-cards-cross] { z-index: 2; }
+[data-row-style="cards"] #rows .row[data-move="up"] { z-index: 3; --ring: var(--line); }
+[data-row-style="cards"] #rows .row[data-move="up"]::after { box-shadow: 0 0.55em 0.5em -0.4em rgba(0, 0, 0, 0.7); }
+@keyframes cards-lift {
+  0% { opacity: 0; }
+  10%, 78% { opacity: 0.85; }
+  100% { opacity: 0; }
+}
+/* Motion is only ever switched on here, and only when it is wanted: not with reduced
+   motion (Windows' setting) and not with "rows move when places change" off. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-row-style="cards"]:not(.row-still) #rows .row[data-move="up"]::after,
+  [data-row-style="cards"]:not(.row-still) #rows .row[data-move="down"][data-cards-cross]::after { animation: cards-lift var(--cards-ms, 220ms) linear; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="cards"] #rows .row::after,
+  [data-row-style="cards"] #rows .row[data-move]::after { animation: none; }
+}
+[data-row-style="cards"].row-still #rows .row::after,
+[data-row-style="cards"].row-still #rows .row[data-move]::after { animation: none; }
+
+/* ---- the light theme: mint on mint would not show, so the edge is the row's colour
+   deepened, and the strong fill is lighter under the dark text; the soft fill is softer
+   still, so a highlighted card stands apart from the rest with class colours too. */
+[data-row-style="cards"][data-theme="seafoam-light"] #rows .row { --soft: 24%; --strong: 46%; --edge: color-mix(in srgb, var(--row) 62%, var(--accent)); --body: var(--edge); }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="cards"][data-theme="seafoam-light"] #rows .row { --edge: oklch(from var(--row) calc(l - 0.2) calc(c + 0.05) h); }
+}
+/* (The class icons are pale: on a teal fill the theme's white halo washes them out, so
+   here they get a thin rim of the text colour.) */
+[data-row-style="cards"][data-theme="seafoam-light"] #rows .row .class-icon:not(.blank) { filter: drop-shadow(0 0 1px var(--muted)); }
+/* (Your », in the numbers' colour as the bars style has it: the deepened mint is too close
+   to the fill it stands on.) */
+[data-row-style="cards"][data-theme="seafoam-light"] #rows .row.self .rank::before { color: var(--accent-2); }
+[data-row-style="cards"][data-theme="seafoam-light"] #rows .row[data-move="up"]::after { box-shadow: 0 0.55em 0.5em -0.4em rgba(20, 50, 60, 0.45); }
+
+/* ---------------------------------------------------------------- hairline */
+
+/* Hairline: just names and numbers. No plates, no blocks, no row background: under each
+   row runs one thin line, a faint track with the row's colour laid over it as far as the
+   row's share of the top player's. The calmest meter over a busy fight.
+
+   The track is the row's own .meter (its blocks hidden), taken out of the columns and
+   pinned along the row's foot from where the name starts, so a heavier line never runs
+   under the class icon. It clips the coloured line, a full-width layer placed by a
+   transform (never a width). The line is as thick as the gap between rows (--row-gap, a
+   whole number of device pixels), so it is always sharp.
+
+   Highlight is shown by weight, not by a filled slab, so rows stay see-through:
+   "you" = your line one step thicker and the others' eased back, "all" = every line
+   thick, "off" = all the same. The text keeps the theme's usual colours and shadow, so
+   see-through highlight has nothing to act on here.
+
+   Nothing here transitions or animates, so there is nothing to switch off for reduced
+   motion or for "rows move" off: the line's length changes at once, and the only motion
+   is the shared "settle" when places change (which leaves itself out in both cases). */
+
+[data-row-style="hairline"] .row {
+  --hl-unit: var(--row-gap, 2px);
+  --hl-w: var(--hl-unit);
+  /* Where the name starts: edge, rank, gap, icon, gap. */
+  --hl-from: calc(0.35em + 1.3em + 0.5em + 1.55em + 0.5em);
+  /* The line's colour. A fallback first: the row's, pulled a little toward the text
+     colour, so a theme whose fills are dark on dark glass still shows its line. */
+  --hl-ink: color-mix(in oklab, var(--row) 80%, var(--text));
+}
+/* Where it can be had: the row's colour as it is, only never darker than a thin line on
+   dark glass can afford (the teal theme's fill is a deep teal). Same hue, same strength. */
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="hairline"] .row { --hl-ink: oklch(from var(--row) max(l, 0.72) c h); }
+}
+/* On the light theme the fills are pale, made to sit under dark text: the line takes the
+   same colour made darker and stronger, so each class keeps its own. */
+[data-row-style="hairline"][data-theme="seafoam-light"] .row { --hl-ink: color-mix(in oklab, var(--row) 50%, var(--text)); }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="hairline"][data-theme="seafoam-light"] .row { --hl-ink: oklch(from var(--row) calc(l * 0.68) calc(c * 1.45) h); }
+}
+
+/* The columns without the block strip: the name gains its room. */
+[data-row-style="hairline"] .line {
+  position: relative;
+  grid-template-columns: 1.3em minmax(0, 1fr) 4.2em 3.3em;
+}
+[data-row-style="hairline"] .party-row .line { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="hairline"] .party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+
+/* The track, and over it the line. */
+[data-row-style="hairline"] .meter {
+  position: absolute;
+  left: var(--hl-from);
+  right: 0.35em;
+  bottom: 0;
+  display: block;
+  height: var(--hl-w);
+  overflow: hidden;
+  background: var(--line-faint);
+  /* The theme's own text shadow (a dark edge, or a light halo on the light theme) keeps
+     a pale line readable over a bright scene. */
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+[data-row-style="hairline"] .seg { display: none; }
+/* The line is a pixel wider than the track, laid on it, and pulled wholly out to the left
+   (a pixel clear, so rounding never leaves a sliver at nothing); the row's share of its
+   width moves it back in, so at the top it fills the track to its last pixel. The pull is
+   its own property and the share the transform, so a --pct that isn't a length (a figure
+   missing from an old fight) drops only the move back: an empty line, never a full one. */
+[data-row-style="hairline"] .meter::before {
+  content: "";
+  position: absolute;
+  inset: 0 -1px 0 0;
+  background: var(--hl-ink);
+  translate: calc(-100% - 1px);
+  transform: translateX(var(--pct, 0%));
+}
+
+/* No filled rows in any highlight mode: the usual text, on nothing. */
+[data-row-style="hairline"][data-highlight] #rows .row .line,
+[data-row-style="hairline"][data-highlight] #rows .row:hover .line {
+  background: none;
+  color: var(--text);
+  text-shadow: var(--shadow);
+  filter: none;
+}
+[data-row-style="hairline"][data-highlight] #rows .row .dps { color: var(--accent-2); }
+[data-row-style="hairline"][data-highlight] #rows .row .share,
+[data-row-style="hairline"][data-highlight] #rows .row .cp { color: var(--muted); opacity: 1; }
+[data-row-style="hairline"][data-highlight] #rows .row .rank { color: var(--faint); }
+[data-row-style="hairline"][data-highlight] #rows .row.self .rank::before { color: var(--hl-ink); }
+[data-row-style="hairline"][data-highlight] #rows .row .class-icon { filter: drop-shadow(var(--shadow)); }
+[data-row-style="hairline"][data-highlight] #rows .row .class-icon.blank { background: var(--hl-ink); }
+[data-row-style="hairline"][data-highlight] #rows .row .name[data-deaths]::after { color: var(--bad); }
+/* Under the pointer: the faint wash every style has (at once), and a clearer track. */
+[data-row-style="hairline"][data-highlight] #rows .row:hover .line { background: var(--line-faint); }
+[data-row-style="hairline"][data-highlight] #rows .row:hover .meter { background: var(--line); }
+
+/* Highlight by weight: yours (or everyone's) one step thicker; with "you", the others'
+   eased back, but only in a list you are in (a saved fight without you keeps them full). */
+[data-row-style="hairline"][data-highlight="self"] .row.self,
+[data-row-style="hairline"][data-highlight="all"] .row { --hl-w: calc(var(--hl-unit) * 2); }
+[data-row-style="hairline"][data-highlight="self"] #rows:has(> .row.self) .row:not(.self) .meter::before { opacity: 0.65; }
+
+/* Until a class icon arrives its stand-in takes the icon's room, so the name still starts
+   where its line does. */
+[data-row-style="hairline"] .class-icon.blank { margin: 0 0.6em; }
+
+/* The name comes first (with its death mark, which is part of it): where the name and
+   the combat power don't both fit, the combat power drops out (onto a second line that is
+   never shown) before the name is cut. (The second line is kept well clear of the first,
+   and the clip has a little room round the first, given back by negative margins, so it
+   never takes the text's shadow or the clear backdrop's heavier outline.) */
+[data-row-style="hairline"] .who-text {
+  flex-wrap: wrap;
+  gap: 1.5em 0.5em;
+  padding: 0.25em 0.2em;
+  margin: -0.25em -0.2em;
+  max-height: calc(1.35em + 0.5em);
+  max-height: calc(1lh + 0.5em);
+  overflow: hidden;
+}
+/* And on a meter too narrow for a usual name, its death mark and its combat power, no
+   row shows it, so the list never has it on some rows and not on others for a few
+   letters' difference. */
+[data-row-style="hairline"] #rows { container-type: inline-size; }
+@container (max-width: 23em) {
+  [data-row-style="hairline"].show-cp .cp:not(:empty) { display: none; }
+}
+
+/* An open row's skills hang from the class icon, their numbers under the row's. */
+[data-row-style="hairline"] .skills {
+  margin: 0.3em 0 0.5em calc((0.35em + 1.3em + 0.5em) / 0.92);
+  padding: 0.1em calc(0.35em / 0.92) 0.2em 0.6em;
+}
+
+/* A raid room's parties: every row already ends in a line, so the line over a party's
+   heading would be a second one right under it. Its room stays. */
+[data-row-style="hairline"] .party-head:not(:first-child) { border-top-color: transparent; }
+
+/* ---------------------------------------------------------------- tower */
+
+/* ---------------------------------------------------------------- tower
+
+   Timing tower: the list as a race timing tower. Every place sits in a box at the left
+   edge, a strip of the row's colour beside it; no bar at all. In the damage view the last
+   cell is how far the player is behind the leader (written by the style's few lines of
+   script as data-tower-gap on .share; the leader keeps its share, and so does every row
+   of the healing and taken views). Rows are butted together with a one-pixel seam, so the
+   list is one slim column.
+
+   Motion: rows slide past each other when places change (the shared kit), the riser on
+   top with a darker ground under it for as long as it travels (set and taken away at
+   once), so the row it passes does not show through. For a moment after a change a small
+   triangle shows beside the box: up (green) for a place gained, down (red) for a place
+   lost (data-tower-arrow on the row, from the script). The triangles are two
+   pseudo-elements that are always there and only change opacity: shown at once, faded
+   out when their time is up. Nothing else moves; figures change at once.
+
+   Every rule names #rows, which out-ranks the meter's own highlight rules (and those of
+   see-through highlight) without repeating each of them. */
+
+[data-row-style="tower"] #rows { container: tower / inline-size; }
+[data-row-style="tower"] #rows .meter { display: none; }
+
+/* A row's ground: a thin veil of the text colour (so opacity and frost keep their
+   meaning), a wash of the row's colour when highlighted, and a ground of its own only on
+   the clear backdrop or while it passes over another row. --tw-mark is the row's colour
+   as your box and the wash show it, --tw-strip as the strip shows it (both shifted, at
+   the foot of this file, on the two themes whose fill is close to their ground). */
+[data-row-style="tower"] #rows .row {
+  position: relative;
+  --tw-mark: var(--row);
+  --tw-strip: var(--tw-mark);
+  --tw-lead: var(--accent-fill);
+  --tw-lead-ink: var(--ink);
+  --tw-full: 22%;
+  --tw-wash: var(--tw-full);
+  --tw-ground: color-mix(in srgb, var(--text) 7%, transparent);
+  --tw-base: transparent;
+}
+/* See-through highlight: the wash as see-through as the tint (the same at the usual 62%). */
+[data-row-style="tower"].fill-tint #rows .row { --tw-wash: calc(var(--alpha) * var(--tw-full) * 1.6); }
+[data-row-style="tower"] #rows .row:hover { --tw-ground: color-mix(in srgb, var(--text) 13%, transparent); }
+[data-row-style="tower"][data-highlight="self"] #rows .row.self,
+[data-row-style="tower"][data-highlight="all"] #rows .row { --tw-ground: color-mix(in srgb, var(--tw-mark) var(--tw-wash), transparent); }
+/* With every row washed, yours is washed a step deeper. */
+[data-row-style="tower"][data-highlight="all"] #rows .row.self { --tw-ground: color-mix(in srgb, var(--tw-mark) calc(var(--tw-wash) + 14%), transparent); }
+[data-row-style="tower"][data-highlight="self"] #rows .row.self:hover,
+[data-row-style="tower"][data-highlight="all"] #rows .row:hover { --tw-ground: color-mix(in srgb, var(--tw-mark) calc(var(--tw-wash) + 9%), transparent); }
+[data-row-style="tower"][data-highlight="all"] #rows .row.self:hover { --tw-ground: color-mix(in srgb, var(--tw-mark) calc(var(--tw-wash) + 23%), transparent); }
+[data-row-style="tower"][data-backdrop="clear"] #rows .row { --tw-base: rgba(var(--tint-rgb), calc(0.4 + var(--alpha) * 0.5)); }
+[data-row-style="tower"] #rows .row[data-move="up"] { z-index: 2; --tw-base: rgba(var(--tint-rgb), 0.5); }
+/* (On the clear backdrop every row already has a ground: the riser's is deeper still.) */
+[data-row-style="tower"][data-backdrop="clear"] #rows .row[data-move="up"] { --tw-base: rgba(var(--tint-rgb), calc(0.55 + var(--alpha) * 0.4)); }
+/* The seam: a border, not a margin, since a border is always a whole number of the
+   screen's pixels (every seam the same at any scaling). */
+[data-row-style="tower"] #rows .row + .row { margin-top: 0; border-top: 1px solid transparent; }
+
+/* The line: box and strip | arrow slot, icon, name, combat power | dps | gap. The box
+   (with its strip) is as wide as the row is tall, and the strip one block wide: both whole
+   numbers of the screen's pixels (set by the meter), so the strip is as crisp as the
+   blocks are and an open skills list hangs exactly under it. */
+[data-row-style="tower"] #rows .line {
+  position: relative;
+  grid-template-columns: var(--row-h, 1.95em) minmax(0, 1fr) 3.9em 3.2em;
+  gap: 0 0.4em;
+  height: var(--row-h, 1.95em);
+  padding: 0 0.35em 0 0;
+  border-radius: 0;
+  background: linear-gradient(var(--tw-ground), var(--tw-ground)), linear-gradient(var(--tw-base), var(--tw-base));
+  color: var(--text);
+  text-shadow: var(--shadow);
+  filter: none;
+}
+/* The party view keeps its own cells (combat power, gear score, the eye): no gap there. */
+[data-row-style="tower"] #rows .party-row .line { grid-template-columns: var(--row-h, 1.95em) minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="tower"] #rows .party-row .line.with-eye { grid-template-columns: var(--row-h, 1.95em) minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+/* The tower's own corners: the top of the first row, and the foot of the last unless its
+   skills hang open under it. */
+[data-row-style="tower"] #rows .row:first-child .line { border-top-left-radius: 0.3em; border-top-right-radius: 0.3em; }
+[data-row-style="tower"] #rows .row:last-child .line:last-child { border-bottom-left-radius: 0.3em; border-bottom-right-radius: 0.3em; }
+/* A raid room's party view: each party under its line is a tower of its own. */
+[data-row-style="tower"] #rows .party-head + .row .line { border-top-left-radius: 0.3em; border-top-right-radius: 0.3em; }
+[data-row-style="tower"] #rows .row:has(+ .party-head) .line { border-bottom-left-radius: 0.3em; border-bottom-right-radius: 0.3em; }
+
+/* The place, boxed. Sized by the grid cell and in the meter's pixels, never in the box's own em:
+   your row's .rank has font-size 0 (its "»" is drawn by ::before). */
+[data-row-style="tower"] #rows .rank {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  border-right: var(--seg, 3px) solid var(--tw-strip);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text);
+  font-weight: 700;
+  text-align: center;
+  text-shadow: none;
+}
+[data-row-style="tower"] #rows .row:first-child .rank { border-top-left-radius: calc(var(--fs) * 0.3); }
+[data-row-style="tower"] #rows .row:last-child .line:last-child .rank { border-bottom-left-radius: calc(var(--fs) * 0.3); }
+[data-row-style="tower"] #rows .party-head + .row .rank { border-top-left-radius: calc(var(--fs) * 0.3); }
+[data-row-style="tower"] #rows .row:has(+ .party-head) .rank { border-bottom-left-radius: calc(var(--fs) * 0.3); }
+/* The leader's box in the accent (not in the party view, where the number is a seat);
+   yours in your row's colour, "»" and all. */
+[data-row-style="tower"] #rows .row:not(.party-row, .self):first-child .rank {
+  background: var(--tw-lead);
+  color: var(--tw-lead-ink);
+}
+[data-row-style="tower"] #rows .row.self .rank { background: var(--tw-mark); }
+[data-row-style="tower"] #rows .row.self .rank::before { color: var(--row-ink); font-weight: 700; }
+
+/* The text keeps its usual colours on every ground (a wash is light, never a fill). */
+[data-row-style="tower"] #rows .who { gap: 0.4em; padding-left: 0.55em; }
+[data-row-style="tower"] #rows .dps { color: var(--accent-2); }
+[data-row-style="tower"] #rows .share,
+[data-row-style="tower"] #rows .cp { color: var(--muted); opacity: 1; }
+[data-row-style="tower"] #rows .name[data-deaths]::after { color: var(--bad); }
+[data-row-style="tower"] #rows .class-icon { filter: drop-shadow(var(--shadow)); }
+/* No class icon (yet): a plain tile its size, so names stay in one column and it is not
+   taken for a second strip. */
+[data-row-style="tower"] #rows .class-icon.blank {
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 0.25em;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  filter: none;
+}
+
+/* The gap to the leader, in place of the share: only where the script gave one. */
+[data-row-style="tower"] #rows .share[data-tower-gap] { font-size: 0; }
+[data-row-style="tower"] #rows .share[data-tower-gap]::after { content: attr(data-tower-gap); font-size: var(--fs); }
+
+/* A place gained or lost: a triangle in its own slot between the strip and the icon. */
+[data-row-style="tower"] #rows .line::before,
+[data-row-style="tower"] #rows .line::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--row-h, 1.95em) + 0.15em);
+  top: 50%;
+  width: 0.6em;
+  height: 0.5em;
+  margin-top: -0.25em;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-row-style="tower"] #rows .line::before { background: var(--ok); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+[data-row-style="tower"] #rows .line::after { background: var(--bad); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+[data-row-style="tower"] #rows .row[data-tower-arrow="up"] .line::before,
+[data-row-style="tower"] #rows .row[data-tower-arrow="down"] .line::after { opacity: 1; }
+/* The only transition: a triangle fades out when its time is up. It never fades in (a
+   row going up is put back into the list, which would cut a fade-in short on that row
+   and not on the one it passed). Off with reduced motion and with "rows move" off: the
+   triangle then shows and goes at once. */
+[data-row-style="tower"] #rows .row:not([data-tower-arrow="up"]) .line::before,
+[data-row-style="tower"] #rows .row:not([data-tower-arrow="down"]) .line::after { transition: opacity 0.2s linear; }
+[data-row-style="tower"].row-still #rows .row:not([data-tower-arrow="up"]) .line::before,
+[data-row-style="tower"].row-still #rows .row:not([data-tower-arrow="down"]) .line::after { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="tower"] #rows .row:not([data-tower-arrow="up"]) .line::before,
+  [data-row-style="tower"] #rows .row:not([data-tower-arrow="down"]) .line::after { transition: none; }
+}
+
+/* A narrow meter: combat power steps aside so the names stay whole. */
+@container tower (max-width: 23em) {
+  [data-row-style="tower"] #rows .row .cp:not(:empty) { display: none; }
+}
+
+/* The skills under a row: hung from the row's strip. */
+[data-row-style="tower"] #rows .skills {
+  margin: 0 0 0.3em calc(var(--row-h, 25px) - var(--seg, 3px));
+  padding: 0.3em calc(var(--fs) * 0.35) 0.4em 0.7em;
+  border-left: var(--seg, 3px) solid color-mix(in srgb, var(--tw-strip) 45%, transparent);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+/* The light theme: its pale fill colours would not show on the pale ground, so the strip,
+   your box, the leader's box and the wash take the colour deepened. */
+[data-row-style="tower"][data-theme="seafoam-light"] #rows .row {
+  --tw-mark: color-mix(in srgb, var(--row) 62%, var(--accent));
+  --tw-lead: color-mix(in srgb, var(--accent-fill) 62%, var(--accent));
+  --tw-full: 30%;
+}
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="tower"][data-theme="seafoam-light"] #rows .row {
+    --tw-mark: oklch(from var(--row) calc(l - 0.2) calc(c + 0.05) h);
+    --tw-lead: oklch(from var(--accent-fill) calc(l - 0.2) calc(c + 0.05) h);
+  }
+}
+/* The teal theme's fill is dark on a dark ground: its wash is laid on thicker and its
+   strip takes the colour lightened (class colours are bright enough as they are). */
+[data-row-style="tower"][data-theme="teal"][data-bars="theme"] #rows .row { --tw-full: 40%; }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="tower"][data-theme="teal"][data-bars="theme"] #rows .row { --tw-strip: oklch(from var(--row) calc(l + 0.25) calc(c + 0.03) h); }
+}
+
+/* ---------------------------------------------------------------- podium */
+
+/* Podium: size says place. The first three players stand on plinths of stepped height,
+   each with a numbered face at its left end, a big numeral and a fill as far as its share
+   of the top player's. Everyone below is the field: a compact list, names quieter, a thin
+   line of the row's colour at the left edge and no bar. Your own row is always findable:
+   a ring on a plinth; full-strength text, "»" and a soft fill in the field.
+
+   Every size depends on a row's place only (never on who is in it, nor on the view), all
+   of them sums of the meter's whole-pixel variables, so the list's height changes only
+   with the number of rows, which is when the meter fits its height again. Nothing here
+   transitions or animates: fills are placed, and the rows' slide when places change is
+   the shared one in rowstyles.js (not with reduced motion, nor with "rows move" off). */
+
+[data-row-style="podium"] .meter { display: none; }
+/* (So the rows can ask how wide the list is: see the combat power, below. And a row on its
+   way up passes over the other rows only, never over anything outside the list.) */
+[data-row-style="podium"] #rows { container-type: inline-size; isolation: isolate; }
+
+/* A row's measures by place. The field first: lower than a normal row (never under 16 px),
+   text at full size, a smaller class icon. The whole row is the plate, so an open skills
+   list sits on it and travels with it. */
+[data-row-style="podium"] .row {
+  --rank-w: 2em;
+  --edge: var(--row);
+  --body: var(--row);
+  --h: max(16px, calc(var(--row-h, 1.95em) - 2 * var(--row-gap, 2px)));
+  --num: 1;
+  --icon: 1.25em;
+  --fill: 24%;
+  /* (The fill's end marks: this much of the row at the top and at the bottom. A field
+     row's figures take more of its height than a plinth's, so its marks are shorter.) */
+  --tick: 13%;
+  --spine: var(--row-gap, 2px);
+  --plate: color-mix(in srgb, var(--text) 4%, transparent);
+  --under: transparent;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 0.2em;
+  /* (The thin line of the row's colour, on a ground that is barely there.) */
+  background: linear-gradient(var(--edge) 0 0) left / var(--spine) 100% no-repeat, linear-gradient(var(--plate) 0 0) var(--under);
+}
+/* A theme whose bar colour is dark (teal): rings, lines and end marks take a lighter shade
+   of it, so they show on the dark glass. The fill keeps the theme's own colour. */
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="podium"] .row { --edge: oklch(from var(--row) max(l, 0.64) c h); }
+}
+[data-row-style="podium"] .row:hover { --plate: color-mix(in srgb, var(--text) 10%, transparent); }
+/* The plinths: +6, +3 and +1 row gaps over a normal row. Fight views only: in the party
+   view the order is no ranking, so those rows stay field rows. */
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3) {
+  --fill: 30%;
+  --tick: 18%;
+  --spine: 0px;
+  --plate: var(--line-faint);
+  border-radius: 0.4em;
+}
+[data-row-style="podium"] .row:not(.party-row):nth-child(1) { --h: calc(var(--row-h, 1.95em) + 6 * var(--row-gap, 2px)); --num: 1.65; --icon: 1.9em; --shade: 100%; --ring: 50%; }
+[data-row-style="podium"] .row:not(.party-row):nth-child(2) { --h: calc(var(--row-h, 1.95em) + 3 * var(--row-gap, 2px)); --num: 1.38; --icon: 1.7em; --shade: 84%; --ring: 36%; }
+[data-row-style="podium"] .row:not(.party-row):nth-child(3) { --h: calc(var(--row-h, 1.95em) + 1 * var(--row-gap, 2px)); --num: 1.16; --icon: 1.55em; --shade: 70%; --ring: 26%; }
+/* Steps between plinths are two gaps; the field starts three gaps under the podium. */
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3):not(:first-child) { margin-top: calc(2 * var(--row-gap, 2px)); }
+[data-row-style="podium"] .row:not(.party-row):nth-child(4) { margin-top: calc(3 * var(--row-gap, 2px)); }
+/* On the light theme the row colours are pale, close to the glass: lines and fills take a
+   deeper shade of the same colour so they still show (mixed toward the accent where the
+   browser cannot work a shade out), and the numerals on the pale faces fade less. */
+[data-row-style="podium"][data-theme="seafoam-light"] .row { --edge: color-mix(in srgb, var(--row) 55%, var(--accent)); --body: var(--edge); }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="podium"][data-theme="seafoam-light"] .row { --edge: oklch(from var(--row) calc(l * 0.74) calc(c * 1.6) h); }
+}
+[data-row-style="podium"][data-theme="seafoam-light"] .row:not(.party-row):nth-child(2) { --shade: 92%; }
+[data-row-style="podium"][data-theme="seafoam-light"] .row:not(.party-row):nth-child(3) { --shade: 84%; }
+/* With no glass behind the meter the rows carry their own. */
+[data-row-style="podium"][data-backdrop="clear"] .row { --under: rgba(var(--tint-rgb), 0.5); }
+[data-row-style="podium"][data-backdrop="clear"] .row:not(.party-row):nth-child(-n+3) { --under: rgba(var(--tint-rgb), 0.66); }
+
+/* The line: place | icon, name, combat power | damage a second | share. Highlight never
+   recolours the text here (it strengthens fills and faces), so the base rules for a
+   filled row are undone in one place. */
+[data-row-style="podium"][data-highlight] #rows .row .line,
+[data-row-style="podium"][data-highlight] #rows .row:hover .line {
+  position: relative;
+  grid-template-columns: var(--rank-w) minmax(0, 1fr) 4.2em 2.8em;
+  gap: 0.45em;
+  height: var(--h);
+  padding: 0 0.5em 0 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  text-shadow: var(--shadow);
+  filter: none;
+}
+[data-row-style="podium"][data-highlight] #rows .party-row .line { grid-template-columns: var(--rank-w) minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="podium"][data-highlight] #rows .party-row .line.with-eye { grid-template-columns: var(--rank-w) minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+[data-row-style="podium"] .line > * { position: relative; z-index: 1; }
+[data-row-style="podium"][data-highlight] #rows .row .dps { color: var(--accent-2); }
+[data-row-style="podium"][data-highlight] #rows .row .share,
+[data-row-style="podium"][data-highlight] #rows .row .cp { color: var(--muted); opacity: 1; }
+[data-row-style="podium"][data-highlight] #rows .row .name[data-deaths]::after { color: var(--bad); }
+[data-row-style="podium"][data-highlight] #rows .row .class-icon { filter: drop-shadow(var(--shadow)); }
+[data-row-style="podium"][data-highlight] #rows .row .class-icon.blank { background: var(--edge); filter: none; }
+
+/* The place. In the field a quiet numeral; yours is "»", the same size as its neighbours. */
+[data-row-style="podium"][data-highlight] #rows .row .rank {
+  color: var(--faint);
+  text-align: center;
+  font-size: calc(var(--fs) * var(--num));
+  line-height: 1;
+}
+[data-row-style="podium"][data-highlight] #rows .row.self .rank { font-size: 0; }
+[data-row-style="podium"][data-highlight] #rows .row.self .rank::before { position: relative; top: 0.07em; font-size: calc(var(--fs) * var(--num)); color: var(--accent); }
+/* On a plinth: a face the height of the plinth with a big numeral in a shade of the
+   accent, first brightest. The face is solid, so the fill starts beside it and the
+   numeral reads whatever the fill does. */
+[data-row-style="podium"][data-highlight] #rows .row:not(.party-row):nth-child(-n+3) .rank {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--row) 16%, rgb(var(--tint-rgb)));
+  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--edge) var(--ring), transparent);
+  color: var(--numeral, var(--accent));
+  font-weight: var(--numeral-weight, 800);
+  text-shadow: none;
+}
+/* Damage taken: first there is no prize, so the numerals are quiet ones, as the field's
+   (rowstyles.js says which view a row is drawn for). The plinths stay: the list's height
+   must not depend on the view. */
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3) { --numeral: color-mix(in srgb, var(--accent) var(--shade), transparent); }
+[data-row-style="podium"] .row[data-podium-view="taken"]:not(.party-row):nth-child(-n+3) { --numeral: var(--muted); --numeral-weight: 400; }
+
+/* Who: the icon steps down with the place but keeps one slot, so every name starts on
+   the same line down the list. */
+[data-row-style="podium"] .class-icon { width: var(--icon); height: var(--icon); margin: 0 calc((1.9em - var(--icon)) / 2); }
+[data-row-style="podium"] .class-icon.blank { width: 0.35em; height: calc(var(--icon) * 0.7); margin: 0 0.775em; }
+/* The name comes first. A list too narrow for names and combat power shows names only;
+   in a wider one, a single long name still wins over its own combat power (that drops to
+   a second line, which is not shown). */
+[data-row-style="podium"] .who-text { flex-wrap: wrap; height: 1lh; overflow: hidden; }
+@container (max-width: 23em) {
+  [data-row-style="podium"] .row .cp { display: none; }
+}
+[data-row-style="podium"] .name { color: var(--muted); }
+[data-row-style="podium"] .row.self .name,
+[data-row-style="podium"] .party-row .name,
+[data-row-style="podium"][data-highlight="all"] .row .name,
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3) .name { color: var(--text); }
+/* The leader: larger and bold, the number too. */
+[data-row-style="podium"] .row:not(.party-row):nth-child(1) .who-text { font-size: 1.12em; }
+[data-row-style="podium"] .row:not(.party-row):nth-child(1) .name,
+[data-row-style="podium"] .row:not(.party-row):nth-child(1) .dps { font-weight: 700; }
+[data-row-style="podium"] .row:not(.party-row):nth-child(1) .dps { font-size: 1.12em; }
+[data-row-style="podium"] .row:not(.party-row):nth-child(2) .name { font-weight: 600; }
+
+/* The fill: one flat strip behind the text, as wide as the line and pushed left by what
+   is missing. Its end is marked in the full colour at the top and the bottom only: the
+   middle, where the figures stand, is left clear, so a mark that lands on a number can
+   never be read as one of its digits. The mark stands just past the end, so a row filled
+   right across (the leader) shows none. On a plinth always; in the field (and the party
+   view, where it is combat power against the strongest) only on your row, or on every row
+   with highlight "all". It does not glide: it is placed. */
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3) .line::before,
+[data-row-style="podium"] .row.self .line::before,
+[data-row-style="podium"][data-highlight="all"] .row .line::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--row-gap, 2px)) 0 0;
+  background:
+    linear-gradient(to bottom, var(--edge) var(--tick), transparent calc(var(--tick) + 5%) calc(95% - var(--tick)), var(--edge) calc(100% - var(--tick))) right / var(--row-gap, 2px) 100% no-repeat,
+    linear-gradient(color-mix(in srgb, var(--body) var(--fill), transparent) 0 0) left / calc(100% - var(--row-gap, 2px)) 100% no-repeat;
+  transform: translateX(calc(var(--pct, 0%) - 100%));
+}
+
+/* Highlight. "you": your row stronger (fill, and on a plinth the face in the row's colour
+   with the numeral in its ink). "all": every row so, yours a step above. The text on a
+   strong fill takes the hard shadow the bars style uses. */
+[data-row-style="podium"][data-highlight="all"] .row { --fill: 30%; }
+[data-row-style="podium"][data-highlight="all"] .row:not(.party-row):nth-child(-n+3) { --fill: 40%; }
+[data-row-style="podium"][data-highlight="self"] .row.self,
+[data-row-style="podium"][data-highlight="all"] .row.self { --fill: 46%; }
+/* (A plinth of yours has its solid face and thick ring to say so: its fill stays under
+   half, so the pale numbers keep their contrast on the light class colours.) */
+[data-row-style="podium"][data-highlight="self"] .row.self:not(.party-row):nth-child(-n+3),
+[data-row-style="podium"][data-highlight="all"] .row.self:not(.party-row):nth-child(-n+3) { --fill: 48%; }
+/* See-through highlight (settings): the fills never stronger than the tint is. */
+[data-row-style="podium"].fill-tint .row { --fill: min(24%, calc(var(--alpha) * 40%)); }
+[data-row-style="podium"].fill-tint .row:not(.party-row):nth-child(-n+3),
+[data-row-style="podium"].fill-tint[data-highlight="all"] .row { --fill: min(30%, calc(var(--alpha) * 48%)); }
+[data-row-style="podium"].fill-tint[data-highlight="all"] .row:not(.party-row):nth-child(-n+3) { --fill: min(40%, calc(var(--alpha) * 64%)); }
+[data-row-style="podium"].fill-tint[data-highlight="self"] .row.self,
+[data-row-style="podium"].fill-tint[data-highlight="all"] .row.self,
+[data-row-style="podium"].fill-tint[data-highlight="self"] .row.self:not(.party-row):nth-child(-n+3),
+[data-row-style="podium"].fill-tint[data-highlight="all"] .row.self:not(.party-row):nth-child(-n+3) { --fill: min(48%, calc(var(--alpha) * 76%)); }
+/* On a filled field row the quiet numeral would sink: one step stronger. */
+[data-row-style="podium"][data-highlight="all"] #rows .row .rank { color: var(--muted); }
+/* (And your "»" on your strong fill is the text's colour: the accent can sit close to a
+   class colour.) */
+[data-row-style="podium"][data-highlight="self"] #rows .row.self .rank::before,
+[data-row-style="podium"][data-highlight="all"] #rows .row.self .rank::before { color: var(--text); }
+[data-row-style="podium"][data-highlight="self"] #rows .row.self .line,
+[data-row-style="podium"][data-highlight="all"] #rows .row .line { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+[data-row-style="podium"][data-theme="seafoam-light"][data-highlight] #rows .row .line { text-shadow: var(--shadow); }
+[data-row-style="podium"][data-highlight="self"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank,
+[data-row-style="podium"][data-highlight="all"] #rows .row:not(.party-row):nth-child(-n+3) .rank {
+  background: var(--row);
+  box-shadow: none;
+  color: var(--row-ink);
+}
+[data-row-style="podium"][data-highlight="self"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank::before,
+[data-row-style="podium"][data-highlight="all"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank::before { color: var(--row-ink); }
+/* (See-through highlight: those faces as see-through as the tint; below half, the numeral
+   on them is the usual light text.) */
+[data-row-style="podium"].fill-tint[data-highlight="self"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank,
+[data-row-style="podium"].fill-tint[data-highlight="all"] #rows .row:not(.party-row):nth-child(-n+3) .rank { background: color-mix(in srgb, var(--row) calc(var(--alpha) * 100%), transparent); }
+[data-row-style="podium"].thin-fill[data-highlight="self"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank,
+[data-row-style="podium"].thin-fill[data-highlight="all"] #rows .row:not(.party-row):nth-child(-n+3) .rank,
+[data-row-style="podium"].thin-fill[data-highlight="self"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank::before,
+[data-row-style="podium"].thin-fill[data-highlight="all"] #rows .row.self:not(.party-row):nth-child(-n+3) .rank::before { color: var(--text); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+
+/* The ring round a plinth, drawn over its content so the fill never covers it: faint by
+   place, in the row's colour. Yours: the full colour, as thick as a row gap. A plinth
+   under the pointer, or on its way up, shows its ring at full strength (changed at once,
+   never faded). */
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge) var(--ring), transparent);
+  pointer-events: none;
+}
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3):hover::after,
+[data-row-style="podium"] .row:not(.party-row):nth-child(-n+3)[data-move="up"]::after { box-shadow: inset 0 0 0 1px var(--edge); }
+[data-row-style="podium"] .row.self:not(.party-row):nth-child(-n+3)::after { box-shadow: inset 0 0 0 var(--row-gap, 2px) var(--edge); }
+
+/* Changing places: the one going up passes over the others, with some of the glass's own
+   colour under it for as long as it travels, so the text it crosses does not show through. */
+[data-row-style="podium"] .row[data-move="up"] { z-index: 1; --under: rgba(var(--tint-rgb), 0.55); }
+
+/* The skills under a row: on the same plate, starting where the icons do. */
+[data-row-style="podium"] .skills { margin: 0.25em 0.5em 0.45em calc(var(--rank-w) + 0.3em); }
+
+/* (Said outright: nothing in this style transitions or animates of itself, and so it stays
+   with reduced motion (Windows' setting) and with "rows move when places change" off. The
+   slide is rowstyles.js's, which already holds still in both cases.) */
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="podium"] #rows .row,
+  [data-row-style="podium"] #rows .row::after,
+  [data-row-style="podium"] #rows .row .line::before,
+  [data-row-style="podium"] #rows .row .rank::before { transition: none; animation: none; }
+}
+[data-row-style="podium"].row-still #rows .row,
+[data-row-style="podium"].row-still #rows .row::after,
+[data-row-style="podium"].row-still #rows .row .line::before,
+[data-row-style="podium"].row-still #rows .row .rank::before { transition: none; animation: none; }
+
+/* ---------------------------------------------------------------- rival */
+
+/* ---------------------------------------------------------------- rival
+
+   Every row is measured against you. A thin line runs down the list, between the names
+   and the numbers; a player ahead of you has a bar growing right from it, a player behind
+   you a bar growing left, as long as the difference (the largest difference in the list is
+   a full bar). Your own row is the lit one (no bar: you are the line), and the last cell
+   says how far ahead or behind each player is. The player right above you has that number
+   in bold: it is what you need to gain. When you are not in the list (a saved fight you
+   were not in) or have no rate yet, everyone is measured against the leader and nobody
+   steps back.
+
+   The blocks' cell is taken out of the line and laid behind the whole row as the track, so
+   a bar has far more room to grow in than the cell had, and the names keep theirs. The bar
+   is one piece scaled from the line (a negative scale turns it left); it changes at once,
+   nothing glides. The track clips its own bar. The only thing that plays is one short
+   flash on your row when you gain a place (opacity only).
+
+   What the few lines of script write (rowstyles.js): --rel on a row's track (-1 to 1; on
+   the track, not the row, so nothing else in the row is styled again), data-gap on its
+   last cell ("+12%"), data-vs on a row ("you", "catch", "ahead", "behind", or "free" when
+   you are not in the list), data-gain on your row for half a second after you gain a
+   place. A row with none of them (the party view, the damage-taken view) is drawn with a
+   plain bar from the left, as long as its share of the top row's, and its own last cell. */
+
+[data-row-style="rival"] .row {
+  /* The row's colour, pulled toward the text colour so it shows on any plate, light or
+     dark: a little for the bar, more for your row's edge, most for your "»". */
+  --rv-fill: color-mix(in srgb, var(--row) 85%, var(--text));
+  --rv: color-mix(in srgb, var(--row) 68%, var(--text));
+  --rv-ink: color-mix(in srgb, var(--row) 55%, var(--text));
+  /* How strong a bar is at its far end, and how strongly your own row is lit. */
+  --rv-bar: 38%;
+  --rv-card: 20%;
+  --rv-plate: 10%;
+  /* Where the line stands: in the gap between the names and the numbers, so it never
+     crosses text. A bar has this much room on either side of it. */
+  --rv-w: 8.6em;
+  /* Text sits on the bars, so it carries a halo in the plate's own colour: dark on the
+     dark themes, light on the light one. */
+  --rv-halo: 0 1px 2px rgba(var(--tint-rgb), 0.9), 0 0 4px rgba(var(--tint-rgb), 0.6);
+}
+[data-row-style="rival"][data-highlight="all"] .row { --rv-bar: 50%; }
+/* On the light theme the bar colour is close to the plate's: darker, stronger bars there. */
+[data-row-style="rival"][data-theme="seafoam-light"] .row {
+  --rv-fill: color-mix(in srgb, var(--row) 70%, var(--text));
+  --rv-bar: 62%;
+  --rv-card: 30%;
+  --rv-plate: 22%;
+}
+[data-row-style="rival"][data-theme="seafoam-light"][data-highlight="all"] .row { --rv-bar: 74%; }
+/* See-through highlight: the bars and your row's fill as see-through as the tint. */
+[data-row-style="rival"].fill-tint .row { --rv-bar: calc(var(--alpha) * 62%); --rv-card: calc(var(--alpha) * 32%); --rv-plate: calc(var(--alpha) * 16%); }
+[data-row-style="rival"].fill-tint[data-highlight="all"] .row { --rv-bar: calc(var(--alpha) * 80%); }
+[data-row-style="rival"].fill-tint[data-theme="seafoam-light"] .row { --rv-bar: calc(var(--alpha) * 100%); --rv-card: calc(var(--alpha) * 48%); --rv-plate: calc(var(--alpha) * 35%); }
+/* With no glass at all, the text keeps the heavier outline it has over the game. */
+[data-row-style="rival"][data-backdrop="clear"] .row { --rv-halo: var(--shadow); }
+
+/* The line of a row: its own layer, so the track can lie under its text. */
+[data-row-style="rival"] .line {
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: 1.3em minmax(0, 1fr) 4.2em 3.3em;
+}
+[data-row-style="rival"] .party-row .line { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="rival"] .party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+
+/* The track: behind the whole row. */
+[data-row-style="rival"] .line > .meter {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  height: auto;
+  border-radius: inherit;
+  overflow: hidden;
+  contain: layout paint;
+  pointer-events: none;
+}
+[data-row-style="rival"] .seg { display: none; }
+/* The line (drawn first, under the bar): only on rows the script has measured. */
+[data-row-style="rival"] .row[data-vs] .meter::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--rv-w);
+  width: 1px;
+  background: var(--line);
+}
+/* The bar. Unmeasured (the party view, the damage-taken view): from the left edge, as
+   long as its share of the top row's. */
+[data-row-style="rival"] .meter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--pct, 0%);
+  background:
+    linear-gradient(color-mix(in srgb, var(--text) 10%, transparent), color-mix(in srgb, var(--text) 10%, transparent)),
+    linear-gradient(to right, color-mix(in srgb, var(--rv-fill) calc(var(--rv-bar) * 0.55), transparent), color-mix(in srgb, var(--rv-fill) var(--rv-bar), transparent));
+}
+/* (Unmeasured rows have the whole track faintly drawn, as the bars style does, so a row
+   with no bar at all, a party member whose combat power is not known yet, is still a row.) */
+[data-row-style="rival"] .row:not([data-vs]) .meter { background: var(--line-faint); }
+/* Measured: the part of the track right of the line, scaled from the line. */
+[data-row-style="rival"] .row[data-vs] .meter::after {
+  left: auto;
+  right: 0;
+  width: var(--rv-w);
+  transform-origin: left center;
+  transform: scaleX(var(--rel, 0));
+}
+
+/* Every row in the usual text colours, whatever the highlight (as the bars style does). */
+[data-row-style="rival"][data-highlight] .row .line,
+[data-row-style="rival"][data-highlight] .row:hover .line {
+  background: none;
+  color: var(--text);
+  text-shadow: var(--rv-halo);
+  filter: none;
+}
+/* Highlight "all": every row on a faint plate of its own colour (yours stays the lit one). */
+[data-row-style="rival"][data-highlight="all"] .row .line { background: color-mix(in srgb, var(--rv) var(--rv-plate), transparent); }
+[data-row-style="rival"][data-highlight] .row:hover .line { background: var(--line-faint); }
+[data-row-style="rival"][data-highlight] .row .dps { color: var(--accent-2); }
+[data-row-style="rival"][data-highlight] .row .share,
+[data-row-style="rival"][data-highlight] .row .cp { color: var(--muted); opacity: 1; }
+[data-row-style="rival"][data-highlight] .row .rank { color: var(--faint); }
+[data-row-style="rival"][data-highlight] .row .class-icon { filter: drop-shadow(var(--shadow)); }
+[data-row-style="rival"][data-highlight] .row .class-icon.blank { background: var(--row); filter: none; }
+[data-row-style="rival"][data-highlight] .row .name[data-deaths]::after { color: var(--bad); }
+
+/* The last cell: how far ahead of you or behind (your own row keeps its share). Only where
+   the script has written one: never the party view's gear score. */
+[data-row-style="rival"] .row[data-vs] .share[data-gap] { font-size: 0; }
+[data-row-style="rival"] .row[data-vs] .share[data-gap]::after { content: attr(data-gap); font-size: var(--fs); }
+
+/* The others step back a notch (not with highlight "all"): a little, because a long bar
+   runs under their names and the names must still read on it. */
+[data-row-style="rival"]:not([data-highlight="all"]) .row:is([data-vs="ahead"], [data-vs="behind"]) .name { color: color-mix(in srgb, var(--text) 40%, var(--muted)); }
+[data-row-style="rival"]:not([data-highlight="all"]) .row:is([data-vs="ahead"], [data-vs="behind"]) .class-icon { opacity: 0.75; }
+/* (On the light theme the icons are pale already.) */
+[data-row-style="rival"][data-theme="seafoam-light"]:not([data-highlight="all"]) .row:is([data-vs="ahead"], [data-vs="behind"]) .class-icon { opacity: 1; }
+/* Ahead of you: the differences that matter, in full ink. */
+[data-row-style="rival"][data-highlight] .row[data-vs="ahead"] .share { color: var(--text); }
+/* The one to catch: full ink, and the number you need to gain in bold. */
+[data-row-style="rival"][data-highlight] .row[data-vs="catch"] .share { color: var(--accent); font-weight: 700; }
+
+/* Yours: a card; with highlight "you" or "all" lit in its colour, with a ring. */
+[data-row-style="rival"][data-highlight] .row.self .line,
+[data-row-style="rival"][data-highlight] .row.self:hover .line {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+[data-row-style="rival"]:is([data-highlight="self"], [data-highlight="all"]) .row.self .line,
+[data-row-style="rival"]:is([data-highlight="self"], [data-highlight="all"]) .row.self:hover .line {
+  background: color-mix(in srgb, var(--rv) var(--rv-card), transparent);
+  box-shadow: inset 0 0 0 1px var(--rv);
+}
+[data-row-style="rival"][data-highlight] .row.self .rank::before { color: var(--rv-ink); }
+[data-row-style="rival"][data-highlight] .row.self .share { color: var(--text); }
+
+/* Combat power gives way to the name: where both do not fit, it drops to a second line
+   that is not shown, and the name has the room. */
+[data-row-style="rival"] .who-text {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 1.35em;
+  row-gap: 1em;
+  overflow: hidden;
+}
+
+/* You gained a place: one flash inside your row's edge (opacity only; the ring itself
+   never changes). */
+[data-row-style="rival"] .row.self[data-vs] .line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--rv), inset 0 0 0.9em var(--rv);
+  opacity: 0;
+  pointer-events: none;
+}
+@keyframes rival-gain {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+[data-row-style="rival"] .row.self[data-gain] .line::after { animation: rival-gain 0.5s ease-out; }
+/* Not with reduced motion (Windows' setting), and not with "rows move" off. */
+[data-row-style="rival"].row-still .row.self[data-gain] .line::after { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="rival"] .row.self[data-gain] .line::after { animation: none; }
+}
+
+/* ---------------------------------------------------------------- tiles */
+
+/* Tiles: the players as small one-line cards laid out in columns, read left to right and
+   then down, so a raid takes about half the height of a list. Each tile has its place
+   number, a class-coloured edge, the name and the damage, with a fill behind the text as
+   far as its share of the top player's.
+
+   How many columns (at the 13 px font): one under about 258 px; two from there up to about
+   490 px; three after that, never more. What a tile shows follows its own width: a narrow one (two
+   columns under about 315 px) has no class icon, the edge colour says the class; from
+   there the icon is back; a tile of 16em or more shows the share too, and one across the
+   whole meter (alone, or with its skills open) the combat power.
+
+   An open tile takes a line of its own. The tiles left on the line before it stretch to
+   fill that line (one alone runs across), so there is no hole and the order never changes.
+
+   Nothing here transitions or animates (so there is nothing to switch off for reduced
+   motion or "rows move" off): fills change at once, and the only movement is the shared
+   kit's short settle when a tile changes line, which keeps to both itself. */
+
+/* ------------------------------------------------------------------ the lines of tiles */
+
+[data-row-style="tiles"] #rows {
+  /* Whole pixels: both are sums of the sizes the meter already snaps. */
+  --tile-h: calc(var(--row-h, 2em) + var(--row-gap, 2px));
+  --tile-gap: calc(var(--row-gap, 2px) * 2);
+  /* The tile width option: a third column only when three tiles of this width fit. */
+  --tile-w: 12em;
+  /* What a tile asks for before it stretches: half the list as soon as two tiles of 9.3em
+     fit, --tile-w once three of those fit, and never under a third of the list, so there
+     are never more than three columns. (The half pixel keeps a rounding slip from costing
+     a column.) */
+  --tile-basis: max(9.3em, min(var(--tile-w), 50% - var(--tile-gap) / 2 - 0.5px), (100% - 2 * var(--tile-gap)) / 3 - 0.5px);
+  /* Wrapping lines, not a grid: a tile left alone on its line by an open one after it
+     stretches across, so opening a player's skills never leaves a hole. */
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: var(--tile-gap);
+  /* (A tile that settles never brings a sideways scrollbar.) */
+  overflow-x: hidden;
+}
+/* The space between lines is each tile's own foot margin. The last line's is taken back
+   here, which leaves the list that much taller than its place: that strip is cut off, so
+   a long list scrolled part-way ends where the other row styles' lists end. (Not with no
+   rows at all: the "waiting for a fight" line keeps its place.) */
+[data-row-style="tiles"] #rows:not(:empty) {
+  margin-bottom: calc(-1 * var(--tile-gap));
+  clip-path: inset(0 0 var(--tile-gap) 0);
+}
+/* Two empty places after the last tile, of no height: they keep the tiles of a short last
+   line as wide as the ones above it, and take a line of no height when it is full. */
+[data-row-style="tiles"] #rows::before,
+[data-row-style="tiles"] #rows::after {
+  content: "";
+  order: 1;
+  flex: 1 1 var(--tile-basis);
+  min-width: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ a tile */
+
+[data-row-style="tiles"] #rows .row {
+  --tile-fill: 32%;
+  /* The fill's colour and the edge's colour (the light theme deepens both, below). */
+  --tile-c: var(--row);
+  --tile-edge: var(--class, var(--row));
+  position: relative;
+  flex: 1 1 var(--tile-basis);
+  min-width: 0;
+  margin: 0 0 var(--tile-gap);
+  border-radius: 0.4em;
+  /* (So what a tile shows can follow its own width.) */
+  container-type: inline-size;
+  /* On the tinted and frosted backdrops the panel is the tile's ground, so the opacity and
+     frost settings keep the meaning they have with blocks and bars: the tile adds only a
+     thin veil of the text colour, enough to stand off the panel. */
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+/* On the clear backdrop there is no panel: the tiles float on the game, on a ground of their
+   own (the theme's glass colour, following the opacity setting but never under 40%, so the
+   text always has something behind it; not --tint, which is transparent here). */
+[data-row-style="tiles"][data-backdrop="clear"] #rows .row {
+  background:
+    linear-gradient(color-mix(in srgb, var(--text) 6%, transparent) 0 0),
+    rgba(var(--tint-rgb), calc(0.4 + var(--alpha, 0.62) * 0.5));
+}
+/* The ring, drawn over the fill so nothing covers it. */
+[data-row-style="tiles"] #rows .row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px solid var(--line-faint);
+  border-radius: inherit;
+  pointer-events: none;
+}
+[data-row-style="tiles"] #rows .row:hover::before { border-color: var(--line); }
+
+/* The strip: place, (icon,) name, damage. A fixed height and sealed off, so a change of
+   text inside one tile never re-measures the grid. */
+[data-row-style="tiles"] #rows .row .line {
+  position: relative;
+  contain: strict;
+  /* (A narrow tile is packed tight, so a seven-letter name fits whole at 260 px.) */
+  grid-template-columns: 0.92em minmax(0, 1fr) auto;
+  gap: 0.3em;
+  height: var(--tile-h);
+  padding: 0 0.4em 0 calc(var(--seg, 3px) + 0.2em);
+  border-radius: inherit;
+  overflow: hidden;
+}
+/* The text keeps its own colours whatever the highlight (the fill says it instead). */
+[data-row-style="tiles"] #rows .row .line,
+[data-row-style="tiles"] #rows .row:hover .line {
+  background: none;
+  color: var(--text);
+  text-shadow: var(--tile-shadow, var(--shadow));
+  filter: none;
+}
+/* The fill: one painted strip as wide as the tile, pushed left by what is missing. Its end
+   is marked by a tick at the top and one at the foot, clear of the text between them. */
+[data-row-style="tiles"] #rows .line::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(var(--tile-c) 0 var(--tile-gap), transparent 0 calc(100% - var(--tile-gap)), var(--tile-c) 0) right / var(--row-gap, 2px) 100% no-repeat,
+    color-mix(in srgb, var(--tile-c) var(--tile-fill), transparent);
+  transform: translateX(calc(var(--pct, 0%) - 100%));
+}
+/* (The top player's fill is always whole: no end to mark.) */
+[data-row-style="tiles"] #rows .row:first-child:not(.party-row) .line::before { background: color-mix(in srgb, var(--tile-c) var(--tile-fill), transparent); }
+/* The edge: the player's class colour (the bar colour when the class isn't known). */
+[data-row-style="tiles"] #rows .line::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--seg, 3px);
+  background: var(--tile-edge);
+}
+
+[data-row-style="tiles"] #rows .meter,
+[data-row-style="tiles"] #rows .share,
+[data-row-style="tiles"] #rows .cp,
+[data-row-style="tiles"] #rows .class-icon { display: none; }
+
+[data-row-style="tiles"] #rows .rank { color: var(--tile-rank, var(--muted)); font-size: 0.76em; text-align: center; }
+[data-row-style="tiles"] #rows .row:first-child:not(.party-row) .rank { color: var(--accent-2); font-weight: 700; }
+[data-row-style="tiles"] #rows .row.self .rank { font-size: 0; }
+[data-row-style="tiles"] #rows .row.self .rank::before { color: var(--accent-2); font-weight: 700; }
+/* (With highlight off your » is the bar colour, lifted a little toward the text: the teal
+   theme's bar colour is a dark teal that would all but vanish on its dark glass.) */
+[data-row-style="tiles"][data-highlight="off"] #rows .row.self .rank::before { color: color-mix(in srgb, var(--tile-c) 70%, var(--text)); }
+/* (In a narrow tile the name is set at the damage's size, and the room that saves stands
+   between the place number and the name, so a two-figure place doesn't run into it.) */
+[data-row-style="tiles"] #rows .who { gap: 0.35em; padding-left: 0.15em; }
+[data-row-style="tiles"] #rows .who-text { font-size: 0.96em; }
+[data-row-style="tiles"] #rows .class-icon { width: 1.3em; height: 1.3em; filter: drop-shadow(var(--shadow)); }
+/* (No class icon, or not loaded yet: a plain sliver, not a second strip of colour by the edge.) */
+[data-row-style="tiles"] #rows .class-icon.blank { width: 0.35em; height: 1.1em; background: color-mix(in srgb, var(--text) 28%, transparent); filter: none; }
+[data-row-style="tiles"] #rows .dps { color: var(--tile-num, var(--accent-2)); font-size: 0.96em; }
+[data-row-style="tiles"] #rows .share { color: var(--muted); }
+
+/* Deaths: the mark keeps a place of its own at the name's end, so a cut name still shows it. */
+[data-row-style="tiles"] #rows .name[data-deaths] { position: relative; padding-right: 1.15em; }
+[data-row-style="tiles"] #rows .name[data-deaths]:not([data-deaths=""]) { padding-right: 1.65em; }
+[data-row-style="tiles"] #rows .name[data-deaths]::after {
+  content: "☠" attr(data-deaths);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  color: var(--bad);
+  font-size: 0.85em;
+  font-weight: 400;
+  /* (Its thin strokes get a dark edge of their own: red on a class colour's fill is faint.) */
+  text-shadow: 0 0 1px rgba(0, 0, 0, 0.9), 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+
+/* A tile wide enough gets room to breathe and its class icon back; wider still, its share;
+   a tile across the whole meter (alone, or with its skills open) its combat power too. */
+@container (min-width: 11.5em) {
+  [data-row-style="tiles"] #rows .row .line { grid-template-columns: 1.05em minmax(0, 1fr) auto; gap: 0.35em; padding: 0 0.55em 0 calc(var(--seg, 3px) + 0.25em); }
+  [data-row-style="tiles"] #rows .rank { font-size: 0.82em; }
+  [data-row-style="tiles"] #rows .dps,
+  [data-row-style="tiles"] #rows .who-text { font-size: 1em; }
+  [data-row-style="tiles"] #rows .who { padding-left: 0; }
+  [data-row-style="tiles"] #rows .class-icon { display: block; }
+}
+@container (min-width: 16em) {
+  [data-row-style="tiles"] #rows .row .line { grid-template-columns: 1.05em minmax(0, 1fr) auto 2.6em; }
+  [data-row-style="tiles"] #rows .share { display: block; }
+}
+@container (min-width: 21em) {
+  [data-row-style="tiles"].show-cp #rows .cp:not(:empty) { display: inline; color: var(--muted); opacity: 1; }
+}
+
+/* ------------------------------------------------------------------ highlight */
+
+/* "You": your tile filled strongly, with a ring in its colour. "All": every tile strong,
+   yours keeps the ring. "Off": all soft, no ring (the bold name and the » remain). */
+[data-row-style="tiles"][data-highlight="self"] #rows .row.self,
+[data-row-style="tiles"][data-highlight="all"] #rows .row { --tile-fill: 54%; --tile-shadow: var(--shadow), var(--shadow); --tile-rank: var(--text); --tile-num: color-mix(in srgb, var(--accent-2) 60%, var(--text)); }
+/* Light text on a strong fill gets the firm shadow the bars style uses, whatever the text
+   edge setting says (it can be "none"); the light theme keeps its own halo. */
+[data-row-style="tiles"][data-highlight="self"]:not([data-theme="seafoam-light"]) #rows .row.self,
+[data-row-style="tiles"][data-highlight="all"]:not([data-theme="seafoam-light"]) #rows .row { --tile-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+[data-row-style="tiles"][data-highlight="self"]:not([data-theme="seafoam-light"]) #rows .row.self .class-icon:not(.blank),
+[data-row-style="tiles"][data-highlight="all"]:not([data-theme="seafoam-light"]) #rows .row .class-icon:not(.blank) { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85)); }
+[data-row-style="tiles"][data-highlight="self"] #rows .row.self::before,
+[data-row-style="tiles"][data-highlight="all"] #rows .row.self::before { border-color: var(--tile-c); box-shadow: inset 0 0 0 1px var(--tile-c); }
+/* See-through highlight: as the bars style does it, the strong fill held at the bars'
+   strength (the full row colour under light text would not read). */
+[data-row-style="tiles"].fill-tint #rows .row { --tile-fill: calc(var(--alpha) * 50%); }
+[data-row-style="tiles"].fill-tint[data-highlight="self"] #rows .row.self,
+[data-row-style="tiles"].fill-tint[data-highlight="all"] #rows .row { --tile-fill: min(62%, calc(var(--alpha) * 100%)); }
+
+/* The light theme: mint on mint would not show, so the fill and the edge are deepened. */
+[data-row-style="tiles"][data-theme="seafoam-light"] #rows .row {
+  --tile-c: color-mix(in srgb, var(--row) 62%, var(--accent));
+  --tile-edge: color-mix(in srgb, var(--class, var(--row)) 70%, var(--text));
+}
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="tiles"][data-theme="seafoam-light"] #rows .row {
+    --tile-c: oklch(from var(--row) calc(l - 0.2) calc(c + 0.05) h);
+    --tile-edge: oklch(from var(--class, var(--row)) calc(l - 0.2) calc(c + 0.05) h);
+  }
+}
+[data-row-style="tiles"][data-theme="seafoam-light"] #rows .name[data-deaths]::after { text-shadow: var(--shadow); }
+/* (Your » with highlight off is the bar colour: on mint it is darkened further.) */
+[data-row-style="tiles"][data-theme="seafoam-light"][data-highlight="off"] #rows .row.self .rank::before { color: color-mix(in srgb, var(--tile-c) 50%, var(--text)); }
+
+/* ------------------------------------------------------------------ skills, party view */
+
+/* An open tile takes a line of its own, its skills on the same plate under the strip. A
+   lone player's tile runs across too, and two players share the line whatever its width. */
+[data-row-style="tiles"] #rows .row:has(> .skills),
+[data-row-style="tiles"] #rows .row:only-child { flex-basis: 100%; }
+[data-row-style="tiles"] #rows .row:first-child:nth-last-child(2):not(:has(> .skills)),
+[data-row-style="tiles"] #rows .row:first-child:nth-last-child(2) + .row:not(:has(> .skills)) { flex-basis: max(9.3em, 50% - var(--tile-gap) / 2 - 0.5px); }
+[data-row-style="tiles"] #rows .row:has(> .skills) .line { border-radius: 0.4em 0.4em 0 0; }
+[data-row-style="tiles"] #rows .skills { margin: 0.25em 0.6em 0.4em 1.5em; }
+
+/* The party view stays a list: one full-width card a member, headings across the list. */
+[data-row-style="tiles"] #rows .party-row { flex-basis: 100%; }
+[data-row-style="tiles"] #rows .party-head { flex: none; width: 100%; margin-bottom: var(--tile-gap); }
+[data-row-style="tiles"] #rows .party-head:not(:first-child) { margin-top: 0; }
+[data-row-style="tiles"] #rows .party-row .line { grid-template-columns: 1.05em minmax(0, 1fr) 4.6em 4.4em; }
+/* (The eye's column as wide as the button: it never reaches into the tile's edge.) */
+[data-row-style="tiles"] #rows .party-row .line.with-eye { grid-template-columns: 1.05em minmax(0, 1fr) 4.6em 4.4em 1.75em; }
+[data-row-style="tiles"] #rows .party-row .share,
+[data-row-style="tiles"] #rows .party-row .class-icon { display: block; }
+
+/* ---------------------------------------------------------------- ladder */
+
+/* Ladder: the name gets a line to itself and, under it, the twelve blocks the meter
+   already has, stretched into one strip of lights as wide as the row: a level meter.
+   Every light is the row's colour, lit at full strength or dimmed, so even the unlit end
+   says whose row it is. Rows have no ground of their own.
+
+   Only opacity ever changes gradually, and only on the lights whose state changed: a
+   jump of several runs up the strip, a drop runs back down. Nothing moves at rest. The
+   script (rowstyles.js) says where a run starts and ends (--ladder-a, --ladder-b), turns
+   the run off when it would never rest (data-ladder-snap), and gives the size of one
+   screen pixel (--ladder-dp). */
+
+[data-row-style="ladder"] .row {
+  --ladder-lamp: var(--row);
+  /* How much of its colour an unlit light keeps. */
+  --ladder-dim: 20%;
+  --ladder-h: calc(var(--seg, 3px) * 2);
+  --ladder-g: var(--seg-gap, 2px);
+  --ladder-rg: var(--row-gap, 2px);
+  /* The step the lights' width is rounded to: one screen pixel (from the script on a
+     fight's rows; from the screen's scaling, below, on the party's). */
+  --ladder-u: var(--ladder-dp, var(--ladder-px, 1px));
+  /* The first tier's height: the meter's own row height less the spacing round the strip. */
+  --ladder-tier: calc(var(--row-h, 1.95em) - 4 * var(--ladder-rg));
+  /* From the class icon's left edge to the name's. */
+  --ladder-indent: 2.05em;
+  /* What a line's width goes to before the strip: its side padding, the place, a gap. */
+  --ladder-fixed: 2.5em;
+  /* Every light is one width, a whole number of screen pixels, so all twelve and their
+     gaps come out alike at any size and scaling. What the row's width leaves over
+     (--ladder-spare, under twelve screen pixels) goes to the row's two sides, so the strip
+     still runs from under the name's first letter to under the last figure. (100% here is
+     the row's width: these two are only used where a percentage means that.) */
+  --ladder-w: round(down, calc((100% - var(--ladder-fixed) - var(--ladder-indent) - 11 * var(--ladder-g)) / 12), var(--ladder-u));
+  --ladder-spare: calc(100% - var(--ladder-fixed) - var(--ladder-indent) - 11 * var(--ladder-g) - 12 * var(--ladder-w));
+}
+/* (A party row with the eye: its column and gap are not the strip's.) */
+[data-row-style="ladder"] .row.party-row:has(> .with-eye) { --ladder-fixed: 4.5em; }
+@media (min-resolution: 1.2dppx) { [data-row-style="ladder"] .row { --ladder-px: 0.8px; } }
+@media (min-resolution: 1.45dppx) { [data-row-style="ladder"] .row { --ladder-px: calc(1px / 1.5); } }
+@media (min-resolution: 1.7dppx) { [data-row-style="ladder"] .row { --ladder-px: calc(1px / 1.75); } }
+@media (min-resolution: 1.95dppx) { [data-row-style="ladder"] .row { --ladder-px: 0.5px; } }
+@media (min-resolution: 2.2dppx) { [data-row-style="ladder"] .row { --ladder-px: calc(1px / 2.25); } }
+@media (min-resolution: 2.45dppx) { [data-row-style="ladder"] .row { --ladder-px: 0.4px; } }
+@media (min-resolution: 2.95dppx) { [data-row-style="ladder"] .row { --ladder-px: calc(1px / 3); } }
+
+/* Two tiers on the children the line already has (their order untouched): the place and
+   the name's box span both, the figures sit on the first, the lights on the second. */
+[data-row-style="ladder"] #rows .row .line {
+  /* (The figures' columns a little narrower than the meter's usual: the name has the room.) */
+  grid-template-columns: 1.3em minmax(0, 1fr) 3.9em 2.9em;
+  grid-template-rows: var(--ladder-tier) var(--ladder-h);
+  row-gap: var(--ladder-rg);
+  height: auto;
+  padding: var(--ladder-rg) calc(0.35em + var(--ladder-spare) / 2) calc(var(--ladder-rg) * 2);
+  line-height: var(--ladder-tier);
+}
+[data-row-style="ladder"] #rows .row.party-row .line { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="ladder"] #rows .row.party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+[data-row-style="ladder"] .line > .rank { grid-area: 1 / 1 / 3 / 2; }
+[data-row-style="ladder"] .line > .who { grid-area: 1 / 2 / 3 / 3; align-self: stretch; align-items: flex-start; }
+[data-row-style="ladder"] .line > .dps { grid-area: 1 / 3 / 2 / 4; }
+[data-row-style="ladder"] .line > .share { grid-area: 1 / 4 / 2 / 5; }
+[data-row-style="ladder"] .line > .meter { grid-area: 2 / 2 / 3 / 5; }
+[data-row-style="ladder"] .line > .inspect-eye { grid-area: 1 / 5 / 3 / 6; align-self: center; }
+[data-row-style="ladder"] .line > .dps,
+[data-row-style="ladder"] .line > .share { white-space: nowrap; }
+/* The class icon stands across both tiers; the name keeps to the first. */
+[data-row-style="ladder"] .who > .class-icon { align-self: center; }
+[data-row-style="ladder"] .who > .class-icon.blank { margin-right: 1.2em; }
+/* The name comes first: combat power shows beside it when there is room for both, and
+   drops out of sight (onto a second line that is cut off) when there is not. */
+[data-row-style="ladder"] .who-text {
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: var(--ladder-tier);
+  overflow: hidden;
+}
+[data-row-style="ladder"] .who-text > .name { max-width: 100%; }
+
+/* The strip. A light is its colour dimmed; lit, the same colour whole lies over it, and
+   only that cover's opacity ever moves. */
+[data-row-style="ladder"] .line > .meter { height: var(--ladder-h); margin-left: var(--ladder-indent); gap: var(--ladder-g); }
+[data-row-style="ladder"] .seg {
+  position: relative;
+  flex: none;
+  /* (Here 100% is the strip's own width, already an exact fit.) */
+  width: round(nearest, calc((100% - 11 * var(--ladder-g)) / 12), var(--ladder-u));
+  height: 100%;
+  border-radius: 1px;
+}
+[data-row-style="ladder"] .seg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ladder-lamp);
+  opacity: 0;
+}
+[data-row-style="ladder"] .seg.on::after { opacity: 1; }
+/* The run, on a fight's rows: going out, from the last light that changed back toward the
+   name; coming on, from the first that changed outward. */
+[data-row-style="ladder"] .row:not(.party-row) .seg::after {
+  transition: opacity 140ms linear;
+  transition-delay: calc((var(--ladder-b, 11) - var(--ladder-i)) * 12ms);
+}
+[data-row-style="ladder"] .row:not(.party-row) .seg.on::after { transition-delay: calc((var(--ladder-i) - var(--ladder-a, 0)) * 12ms); }
+[data-row-style="ladder"] .seg:nth-child(1) { --ladder-i: 0; }
+[data-row-style="ladder"] .seg:nth-child(2) { --ladder-i: 1; }
+[data-row-style="ladder"] .seg:nth-child(3) { --ladder-i: 2; }
+[data-row-style="ladder"] .seg:nth-child(4) { --ladder-i: 3; }
+[data-row-style="ladder"] .seg:nth-child(5) { --ladder-i: 4; }
+[data-row-style="ladder"] .seg:nth-child(6) { --ladder-i: 5; }
+[data-row-style="ladder"] .seg:nth-child(7) { --ladder-i: 6; }
+[data-row-style="ladder"] .seg:nth-child(8) { --ladder-i: 7; }
+[data-row-style="ladder"] .seg:nth-child(9) { --ladder-i: 8; }
+[data-row-style="ladder"] .seg:nth-child(10) { --ladder-i: 9; }
+[data-row-style="ladder"] .seg:nth-child(11) { --ladder-i: 10; }
+[data-row-style="ladder"] .seg:nth-child(12) { --ladder-i: 11; }
+/* A browser without the rounding function: the lights share the width between them. */
+@supports not (width: round(down, 100%, 2px)) {
+  [data-row-style="ladder"] #rows .row .line { padding-inline: 0.35em; }
+  [data-row-style="ladder"] .seg { flex: 1 1 0; width: auto; }
+  [data-row-style="ladder"] #rows .row .skills { margin-left: calc(2.15em + var(--ladder-indent)); margin-right: 0; }
+}
+/* On the pale theme a pastel light is lost on the mint glass: deepen it, and dim less. */
+[data-row-style="ladder"][data-theme="seafoam-light"] .row { --ladder-lamp: color-mix(in oklab, var(--row) 74%, #0b2a3a); --ladder-dim: 30%; }
+/* The other way on the dark glass: a dark row colour (teal's own bars, a dark picked
+   colour) dimmed, as a wash or as your mark is lost on it, and the strip would seem to end
+   at its last lit light. What is drawn faint (the unlit lights, the wash, the glow, your
+   mark) takes that colour no darker than a pastel; the lit lights keep it as it is. (Every
+   class colour and the other themes' bars are lighter than that already: unchanged.) */
+[data-row-style="ladder"] .row { --ladder-tint: var(--ladder-lamp); }
+@supports (color: oklch(from red max(l, 0.5) c h)) {
+  [data-row-style="ladder"]:not([data-theme="seafoam-light"]) .row { --ladder-tint: oklch(from var(--ladder-lamp) max(l, 0.6) c h); }
+}
+
+/* Highlight: never a flood. The text keeps its own colours in every mode; a highlighted
+   row gets a thin wash of its colour behind both tiers (yours, or every row), and with
+   every row washed yours is washed deeper. See-through highlight thins the wash with the
+   glass. */
+[data-row-style="ladder"] .row { --ladder-wash: 15%; --ladder-wash-you: 34%; }
+[data-row-style="ladder"][data-highlight="all"] .row { --ladder-wash: 12%; }
+[data-row-style="ladder"].fill-tint .row { --ladder-wash: calc(var(--alpha) * 24%); --ladder-wash-you: calc(var(--alpha) * 55%); }
+[data-row-style="ladder"].fill-tint[data-highlight="all"] .row { --ladder-wash: calc(var(--alpha) * 20%); }
+[data-row-style="ladder"] #rows .row .line,
+[data-row-style="ladder"] #rows .row:hover .line {
+  background: none;
+  color: var(--text);
+  text-shadow: inherit;
+  filter: none;
+}
+[data-row-style="ladder"] #rows .row:hover .line { background: var(--line-faint); }
+[data-row-style="ladder"][data-highlight="self"] #rows .row.self .line,
+[data-row-style="ladder"][data-highlight="all"] #rows .row .line { background: color-mix(in srgb, var(--ladder-tint) var(--ladder-wash), transparent); }
+[data-row-style="ladder"][data-highlight="self"] #rows .row.self:hover .line,
+[data-row-style="ladder"][data-highlight="all"] #rows .row:hover .line { background: color-mix(in srgb, var(--ladder-tint) calc(var(--ladder-wash) + 7%), transparent); }
+[data-row-style="ladder"][data-highlight="all"] #rows .row.self .line { background: color-mix(in srgb, var(--ladder-tint) var(--ladder-wash-you), transparent); }
+[data-row-style="ladder"][data-highlight="all"] #rows .row.self:hover .line { background: color-mix(in srgb, var(--ladder-tint) calc(var(--ladder-wash-you) + 6%), transparent); }
+[data-row-style="ladder"] #rows .row .rank { color: var(--faint); }
+[data-row-style="ladder"] #rows .row.self .rank::before { color: var(--ladder-tint); }
+/* (Your mark stands in a place whose own text has no size: the mark alone makes the line,
+   so it sits mid-height as the others' numbers do.) */
+[data-row-style="ladder"] #rows .row.self .rank { line-height: 0; }
+[data-row-style="ladder"] #rows .row.self .rank::before { line-height: var(--ladder-tier); }
+/* (Your mark is two thin strokes: deeper still on the pale theme, or it fades into the glass.) */
+[data-row-style="ladder"][data-theme="seafoam-light"] #rows .row.self .rank::before { color: color-mix(in oklab, var(--row) 45%, #0b2a3a); }
+[data-row-style="ladder"] #rows .row .dps { color: var(--accent-2); }
+[data-row-style="ladder"] #rows .row .share,
+[data-row-style="ladder"] #rows .row .cp { color: var(--muted); opacity: 1; }
+[data-row-style="ladder"] #rows .row .name[data-deaths]::after { color: var(--bad); }
+[data-row-style="ladder"] #rows .row .class-icon { filter: drop-shadow(var(--shadow)); }
+[data-row-style="ladder"] #rows .row .class-icon.blank { background: var(--ladder-lamp); filter: none; }
+[data-row-style="ladder"] #rows .row .seg,
+[data-row-style="ladder"] #rows .row .seg.on { background: color-mix(in srgb, var(--ladder-tint) var(--ladder-dim), transparent); }
+/* Your lights burn a little brighter than the rest when rows are picked out (a glow that
+   is simply part of the lit cover: it never fades by itself). */
+[data-row-style="ladder"][data-highlight="self"] #rows .row.self .seg::after,
+[data-row-style="ladder"][data-highlight="all"] #rows .row.self .seg::after { box-shadow: 0 0 0.45em color-mix(in srgb, var(--ladder-tint) 70%, transparent); }
+/* (Not on the pale theme: a glow darker than the glass reads as a smudge.) */
+[data-row-style="ladder"][data-theme="seafoam-light"][data-highlight] #rows .row.self .seg::after { box-shadow: none; }
+
+/* The skills open under the strip, in line with its two ends. (The list keeps the row's
+   own text size so the same measures hold; its lines carry the smaller text.) */
+[data-row-style="ladder"] #rows .row .skills > * { font-size: 0.92em; }
+[data-row-style="ladder"] #rows .row .skills {
+  font-size: 1em;
+  margin-left: calc(2.15em + var(--ladder-indent) + var(--ladder-spare) / 2);
+  margin-right: calc(var(--ladder-spare) / 2);
+  padding-right: 0.35em;
+}
+
+/* No run: when the script says so (the fast update rates, where it would never rest; a
+   great many lights changing in one update; another fight or view over the same rows),
+   with "rows move when places change" off, and with reduced motion. */
+[data-row-style="ladder"] #rows .row[data-ladder-snap] .seg::after,
+[data-row-style="ladder"].row-still #rows .row .seg::after { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="ladder"] #rows .row .seg::after { transition: none; }
+}
+
+/* ---------------------------------------------------------------- stigma */
+
+/* ---------------------------------------------------------------- stigma stones
+
+   The blocks row, with the twelve blocks drawn as six sockets. A socket holds a set stone
+   (both of its blocks lit), a half-charged one (only the first lit: the lower half of the
+   stone) or nothing, so six stones still show all twelve levels. The top player's six are
+   joined by a thin line: a linked stigma.
+
+   A stone takes exactly the room of two blocks and the gap between them, and the gap
+   between stones is the blocks' gap, so the six fill the blocks' column to the pixel.
+   The shapes are cut with clip-path on boxes of whole pixels: nothing is rotated or
+   scaled. Only opacity ever moves, and only on the one stone at the edge of a row's
+   charge (the last rule here); every other change is at once. Nothing moves at rest.
+
+   From rowstyles.js: rows settle into a new place; and data-stigma-snap on the rows when
+   their stones must switch at once (a new fight or view, many rows changing together, the
+   fastest update rate). */
+
+/* ---- the sockets */
+[data-row-style="stigma"] .meter {
+  --stone-w: calc(2 * var(--seg, 3px) + var(--seg-gap, 2px));
+  --stone-h: calc(var(--seg-h, 8px) + 2 * var(--seg-gap, 2px));
+  position: relative;
+  align-items: center;
+  /* (Six stones and five gaps: the blocks' column exactly.) */
+  width: calc(6 * var(--stone-w) + 5 * var(--seg-gap, 2px));
+  height: var(--stone-h);
+}
+[data-row-style="stigma"] .seg:nth-child(odd) { display: none; }
+/* (#rows: these must out-rank every rule that paints a block, the see-through highlight's
+   included.) */
+[data-row-style="stigma"] #rows .seg {
+  position: relative;
+  width: var(--stone-w);
+  height: var(--stone-h);
+  background: none;
+}
+[data-row-style="stigma"] .seg::before,
+[data-row-style="stigma"] .seg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* The socket: a thin rim, over the stone. */
+[data-row-style="stigma"] .seg::after {
+  background: var(--socket);
+  clip-path: polygon(evenodd, 50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 16%, 16% 50%, 50% 84%, 84% 50%, 50% 16%);
+}
+/* The stone: four facets, lit from the upper left. Not there until its blocks are lit. */
+[data-row-style="stigma"] .seg::before {
+  background: conic-gradient(var(--gem-2) 0 25%, var(--gem-4) 0 50%, var(--gem-3) 0 75%, var(--gem-1) 0);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  opacity: 0;
+}
+
+/* ---- a row's colours: the stone's four facets, and the rims */
+[data-row-style="stigma"] .row {
+  --gem: var(--row);
+  --gem-1: color-mix(in srgb, var(--gem), #fff 55%);
+  --gem-2: color-mix(in srgb, var(--gem), #fff 18%);
+  --gem-3: var(--gem);
+  --gem-4: color-mix(in srgb, var(--gem), #000 30%);
+  /* (Rims lean toward the text colour: lighter on dark glass, darker on light glass, so a
+     pale stone still shows on a pale panel.) */
+  --rim: color-mix(in srgb, var(--gem), var(--text) 42%);
+  --socket: color-mix(in srgb, var(--rim) 38%, transparent);
+}
+
+/* (The light theme: pale stones on pale glass. There every facet is a deeper shade of the
+   stone's colour, so a set stone is a solid shape and a half one plainly half; an empty
+   socket's rim is firmer; and your » is the stone's deep shade: the row colour itself is
+   too pale to read on the panel.) */
+[data-row-style="stigma"][data-theme="seafoam-light"] .row {
+  --gem-1: color-mix(in srgb, var(--gem), #000 10%);
+  --gem-2: color-mix(in srgb, var(--gem), #000 20%);
+  --gem-3: color-mix(in srgb, var(--gem), #000 30%);
+  --gem-4: color-mix(in srgb, var(--gem), #000 44%);
+  --socket: color-mix(in srgb, var(--rim) 62%, transparent);
+}
+[data-row-style="stigma"][data-theme="seafoam-light"][data-highlight="off"] .row.self .rank::before { color: var(--gem-3); }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="stigma"][data-theme="seafoam-light"] .row {
+    --gem-1: oklch(from var(--gem) calc(l - 0.09) calc(c * 1.5) h);
+    --gem-2: oklch(from var(--gem) calc(l - 0.17) calc(c * 1.6) h);
+    --gem-3: oklch(from var(--gem) calc(l - 0.25) calc(c * 1.6) h);
+    --gem-4: oklch(from var(--gem) calc(l - 0.36) calc(c * 1.5) h);
+  }
+}
+
+/* ---- the three states */
+/* Half-charged (the block before it is lit, its own is not): the lower half, a little dim. */
+[data-row-style="stigma"] .seg.on + .seg:not(.on)::before {
+  clip-path: polygon(0 50%, 100% 50%, 50% 100%);
+  opacity: 0.8;
+}
+/* Set: the whole stone. */
+[data-row-style="stigma"] .seg.on::before { opacity: 1; }
+[data-row-style="stigma"] .seg.on::after,
+[data-row-style="stigma"] .seg.on + .seg:not(.on)::after { background: var(--rim); }
+
+/* ---- the leader's stones are linked: a line behind them, as thick as the gap between
+   blocks (whole pixels at any scaling). Only while all six are set, so a fight with no
+   damage yet (every row at its one block) shows no line through empty sockets; and never
+   in the party view (nor a raid room, whose first line is a party's heading). */
+[data-row-style="stigma"] .row:not(.party-row):first-child .meter:has(> .seg.on:last-child)::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--stone-w) / 2);
+  right: calc(var(--stone-w) / 2);
+  top: calc(50% - var(--seg-gap, 2px) / 2);
+  height: var(--seg-gap, 2px);
+  background: var(--rim);
+}
+
+/* ---- highlighted rows (filled with the row's colour): stones in the text colour on it */
+[data-row-style="stigma"][data-highlight="self"] .row.self,
+[data-row-style="stigma"][data-highlight="all"] .row {
+  --gem: var(--row-ink);
+  --gem-1: color-mix(in srgb, var(--row-ink) 50%, var(--row));
+  --gem-2: color-mix(in srgb, var(--row-ink) 72%, var(--row));
+  --gem-3: color-mix(in srgb, var(--row-ink) 90%, var(--row));
+  --gem-4: var(--row-ink);
+  --rim: var(--row-ink);
+  --socket: color-mix(in srgb, var(--row-ink) 30%, transparent);
+}
+/* (See-through highlight under half opacity: the usual light text, so light stones.) */
+[data-row-style="stigma"].thin-fill[data-highlight="self"] .row.self,
+[data-row-style="stigma"].thin-fill[data-highlight="all"] .row {
+  --gem: var(--text);
+  --gem-1: #fff;
+  --gem-2: var(--text);
+  --gem-3: color-mix(in srgb, var(--text), #000 12%);
+  --gem-4: color-mix(in srgb, var(--text), #000 34%);
+  --rim: var(--text);
+  --socket: color-mix(in srgb, var(--text) 34%, transparent);
+}
+/* (The light theme's text is dark: there the lit facet is a paler shade of it, not white,
+   which would be lost on the pale row.) */
+[data-row-style="stigma"][data-theme="seafoam-light"].thin-fill[data-highlight="self"] .row.self,
+[data-row-style="stigma"][data-theme="seafoam-light"].thin-fill[data-highlight="all"] .row {
+  --gem-1: color-mix(in srgb, var(--text), #fff 38%);
+  --gem-2: color-mix(in srgb, var(--text), #fff 18%);
+  --gem-3: var(--text);
+}
+/* (And there the deaths mark is red again, as on a plain row: the base rule leaves it in
+   the dark ink, which does not show on a see-through row.) */
+[data-row-style="stigma"].thin-fill[data-highlight="self"] .row.self .name[data-deaths]::after,
+[data-row-style="stigma"].thin-fill[data-highlight="all"] .row .name[data-deaths]::after { color: var(--bad); }
+
+/* ---- room for the name. Blocks gives the name what is left, which at a narrow meter is
+   nothing. Here the row lets go of a column as the meter narrows (measured on the list, in
+   the text's own size), the same for every row: the share first, since the stones
+   already say how a player stands, then the combat power. A fight row only: the party
+   view's rows keep their columns. (3.6em holds the longest figure, "999.9K".) */
+[data-row-style="stigma"] #rows { container: stigma / inline-size; }
+[data-row-style="stigma"] .who-text { overflow-x: clip; }
+@container stigma (max-width: 24em) {
+  [data-row-style="stigma"] .row:not(.party-row) .line { grid-template-columns: 1.3em minmax(0, 1fr) var(--meter-w, 4.5em) 3.6em; }
+  [data-row-style="stigma"] .row:not(.party-row) .share { display: none; }
+}
+@container stigma (max-width: 29em) {
+  [data-row-style="stigma"].show-cp .row:not(.party-row) .line { grid-template-columns: 1.3em minmax(0, 1fr) var(--meter-w, 4.5em) 3.6em; }
+  [data-row-style="stigma"].show-cp .row:not(.party-row) .share { display: none; }
+}
+@container stigma (max-width: 23.5em) {
+  [data-row-style="stigma"].show-cp .row:not(.party-row) .cp { display: none; }
+}
+@container stigma (max-width: 20.5em) {
+  [data-row-style="stigma"] .row:not(.party-row) .line { gap: 0.35em; padding: 0 0.25em; }
+  [data-row-style="stigma"] .row:not(.party-row) .who { gap: 0.4em; }
+}
+/* The party view's rows have nothing to let go of but the stones (there they show combat
+   power, which stands in figures beside them): so they go, where a name would otherwise be
+   cut to a letter or two, and the row is the bars style's party row without its fill. With
+   the eye at the row's end that is a little sooner. */
+@container stigma (max-width: 27.5em) {
+  [data-row-style="stigma"] .party-row .line:not(.with-eye) { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
+  [data-row-style="stigma"] .party-row .line:not(.with-eye) .meter { display: none; }
+}
+@container stigma (max-width: 29.5em) {
+  [data-row-style="stigma"] .party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+  [data-row-style="stigma"] .party-row .line.with-eye .meter { display: none; }
+}
+
+/* ---- the fade: the stone at the edge of a row's charge fades to its new state (opacity
+   only; its shape and rim change at once); every other stone switches at once, so one
+   update starts at most one fade a row. Motion is only ever switched on here, and only
+   when it is wanted: not with reduced motion (Windows' setting), not with "rows move when
+   places change" off, and not on rows marked data-stigma-snap (rowstyles.js). */
+@media (prefers-reduced-motion: no-preference) {
+  [data-row-style="stigma"]:not(.row-still) .row:not([data-stigma-snap]) .seg.on + .seg:not(.on)::before,
+  [data-row-style="stigma"]:not(.row-still) .row:not([data-stigma-snap]) .seg.on:not(:has(+ .seg.on))::before { transition: opacity 0.16s ease-out; }
+}
+/* (Said outright as well: with reduced motion, or rows that must not move, no stone fades.) */
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="stigma"] .seg::before { transition: none; }
+}
+[data-row-style="stigma"].row-still .seg::before { transition: none; }
+
+/* ---------------------------------------------------------------- pulse */
+
+/* Pulse: the twelve blocks become a small chart of each player's last minute. One column
+   is one 5 s stretch of the fight, the newest on the right and at full strength; a
+   stretch with nothing in it leaves a 1 px stub, so the foot of the chart is always
+   there. The heights share one scale across the rows shown, so a tall column means the
+   same on every row. Columns the meter did not watch (it only knows their sum: the fight
+   before this style was chosen, time spent in the party view) are fainter, as are those
+   from before the fight began.
+
+   Everything else is the blocks look: the same columns of text (on a narrow meter the
+   share, then the combat power, give way to the name), the same row height, the same
+   highlight (on a filled row the chart is drawn in the row's ink).
+
+   Nothing glides. A column's height is a transform (scaleY, set by the style's few lines
+   of script as --pulse-h on each block) that changes at once, for every row in the same
+   redraw, when a 5 s stretch closes. There is no transition and no animation in these
+   rules; the two guards at the end keep it so for the chart's parts under reduced motion
+   and html.row-still. (A change of places is the shared "settle" step, which leaves
+   itself out under both.)
+
+   A fight with no chart kept (no data-hist on its rows: a saved fight) and the party
+   view match none of the chart's rules and show the blocks as they are. */
+
+/* The chart's colour: the row's. */
+[data-row-style="pulse"] .row:not(.party-row) { --pulse-col: var(--row); }
+/* A dark fill (the teal theme's, a dark colour of your own) wouldn't show at part
+   strength on dark glass: the same colour, no darker than a mid tone. Lighter ones are
+   left as they are. */
+@supports (color: oklch(from red max(l, 0.5) c h)) {
+  [data-row-style="pulse"] .row:not(.party-row) { --pulse-col: oklch(from var(--row) max(l, 0.62) c h); }
+}
+/* On the light glass the pale fills don't show: the chart is the same colour, deepened. */
+[data-row-style="pulse"][data-theme="seafoam-light"] .row:not(.party-row) { --pulse-col: color-mix(in srgb, var(--row) 55%, var(--accent)); }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="pulse"][data-theme="seafoam-light"] .row:not(.party-row) { --pulse-col: oklch(from var(--row) calc(l - 0.3) calc(c * 1.5) h); }
+}
+/* (Your mark too, which is the row's colour when nothing is filled.) */
+[data-row-style="pulse"][data-highlight="off"] .row.self:not(.party-row) .rank::before { color: var(--pulse-col); }
+[data-row-style="pulse"][data-highlight="self"] .row.self:not(.party-row),
+[data-row-style="pulse"][data-highlight="all"] .row:not(.party-row) { --pulse-col: var(--row-ink); }
+[data-row-style="pulse"].thin-fill[data-highlight="self"] .row.self:not(.party-row),
+[data-row-style="pulse"].thin-fill[data-highlight="all"] .row:not(.party-row) { --pulse-col: var(--text); }
+
+/* The chart: two blocks and a gap tall (the meter's own whole-pixel sizes, so it is whole
+   pixels too), in the blocks' place and width, so nothing else in the row moves. It
+   stands a block's width (whole pixels again, and all but the middle) off the row's foot,
+   so its columns start on a pixel's edge. */
+[data-row-style="pulse"] .row[data-hist] .meter {
+  align-self: end;
+  height: calc(var(--seg-h, 8px) * 2 + var(--seg-gap, 2px));
+  margin-bottom: var(--seg, 3px);
+}
+/* Lit or not (the meter still marks blocks by share), every block is a column. */
+[data-row-style="pulse"] .row[data-hist] .line .meter .seg {
+  height: 100%;
+  background: color-mix(in srgb, var(--pulse-col) 55%, transparent);
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--pulse-h, 0.0625));
+}
+[data-row-style="pulse"] .row[data-hist] .line .meter .seg:last-child { background: var(--pulse-col); }
+/* Not watched, or before the fight. */
+[data-row-style="pulse"] .row[data-hist] .line .meter .seg[data-pulse] { background: color-mix(in srgb, var(--pulse-col) 34%, transparent); }
+
+/* Nothing may run under the chart: a name gives way first (ellipsis), then the rest is cut. */
+[data-row-style="pulse"] .row:not(.party-row) .who-text { overflow-x: clip; }
+/* A death mark outlives a cut name: the script copies the name's count onto the name's
+   box (data-pulse-deaths), where the mark stands between the name and its combat power,
+   and the letters give way before it ("Seli… ☠2", where the ellipsis used to swallow
+   the mark). Same mark, same place when nothing is cut; on a see-through fill it keeps its
+   red. (Without the copy, the meter's own mark after the name stays.) */
+[data-row-style="pulse"] .row:not(.party-row) .who-text[data-pulse-deaths] > .name::after { content: none; }
+[data-row-style="pulse"] .row:not(.party-row) .who-text[data-pulse-deaths]::after { content: "☠" attr(data-pulse-deaths); order: 1; flex: none; color: var(--bad); }
+[data-row-style="pulse"] .row:not(.party-row) .who-text[data-pulse-deaths] > .cp { order: 2; }
+[data-row-style="pulse"][data-highlight="self"] .row.self:not(.party-row) .who-text[data-pulse-deaths]::after,
+[data-row-style="pulse"][data-highlight="all"] .row:not(.party-row) .who-text[data-pulse-deaths]::after { color: var(--row-ink); }
+[data-row-style="pulse"].thin-fill[data-highlight="self"] .row.self:not(.party-row) .who-text[data-pulse-deaths]::after,
+[data-row-style="pulse"].thin-fill[data-highlight="all"] .row:not(.party-row) .who-text[data-pulse-deaths]::after { color: var(--bad); }
+
+/* A meter too narrow for everything: the name, the chart and the damage keep their room.
+   With the combat power shown beside the name the share goes first; narrower still (and
+   without combat power, from there) both go. Where the share is gone the columns close
+   up a little. Measured on the list itself, in its own font size; all rows change
+   together (a saved fight's too, which has the blocks in the chart's place), so the
+   columns stay in line. */
+[data-row-style="pulse"] #rows { container: pulse / inline-size; }
+@container pulse (max-width: 29em) {
+  [data-row-style="pulse"].show-cp .row:not(.party-row) .line { grid-template-columns: 1.3em minmax(0, 1fr) var(--meter-w, 4.5em) 3.9em; gap: 0.4em; }
+  [data-row-style="pulse"].show-cp .row:not(.party-row) .share { display: none; }
+  /* The party's rows (the blocks as they are, lit by combat power, which stands beside
+     them as a figure): there the blocks go, and the names have their room. */
+  [data-row-style="pulse"] .party-row .line .meter { display: none; }
+  [data-row-style="pulse"] .party-row .line { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
+  [data-row-style="pulse"] .party-row .line.with-eye { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+}
+@container pulse (max-width: 24em) {
+  [data-row-style="pulse"] .row:not(.party-row) .line { grid-template-columns: 1.3em minmax(0, 1fr) var(--meter-w, 4.5em) 3.9em; gap: 0.4em; }
+  [data-row-style="pulse"] .row:not(.party-row) .share { display: none; }
+  [data-row-style="pulse"].show-cp .row:not(.party-row) .cp:not(:empty) { display: none; }
+}
+/* Narrower than any sensible meter (large text on the narrowest one), a name has room for
+   a letter or two and the mark would be drawn over them: there it goes back to the end
+   of the name, as in the blocks style, and is cut with it. */
+@container pulse (max-width: 18em) {
+  [data-row-style="pulse"] .row:not(.party-row) .who-text[data-pulse-deaths]::after { content: none; }
+  [data-row-style="pulse"] .row:not(.party-row) .who-text[data-pulse-deaths] > .name::after { content: " ☠" attr(data-deaths); }
+}
+/* (The meter's own mark, where it shows: red on a see-through fill too.) */
+[data-row-style="pulse"].thin-fill[data-highlight="self"] .row.self:not(.party-row) .name[data-deaths]::after,
+[data-row-style="pulse"].thin-fill[data-highlight="all"] .row:not(.party-row) .name[data-deaths]::after { color: var(--bad); }
+
+/* Nothing of the chart's may glide (its heights step at once): kept so under reduced
+   motion and with "rows move when places change" off. */
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="pulse"] .row .meter,
+  [data-row-style="pulse"] .row .seg { transition: none; animation: none; }
+}
+[data-row-style="pulse"].row-still .row .meter,
+[data-row-style="pulse"].row-still .row .seg { transition: none; animation: none; }
+
+/* ---------------------------------------------------------------- ledger */
+
+/* Ledger: a table of numbers, for people who read them. No bar anywhere. Close rows with a
+   faint plate on every second one, a thin spine of the row's colour down the left edge,
+   and beside each player's damage three figures of their own: crit rate, back-attack rate
+   and biggest hit (healing and damage taken, which carry no such rates: the total, the
+   biggest, and how many). A small line of column names sits over the first row. How a row stands
+   against the top player is said by its ink: the leader's name and damage at full
+   strength, the rest fading toward the muted text (never past it).
+
+   Nothing moves and nothing transitions: every number, colour and plate changes at once,
+   in the repaint its changed text already causes.
+
+   The figures are the first three blocks of the strip the meter already draws (the other
+   nine are not shown); rowstyles.js writes each one's text as data-v and its column's name
+   as data-k. The column names are drawn by the first row's own cells, so they always sit
+   over their columns. */
+
+/* ------------------------------------------------------------------ the table */
+
+/* The list is asked how wide it is, so columns can be dropped as it narrows (em there
+   follows the meter's font size). */
+[data-row-style="ledger"] #rows { container: ledger / inline-size; }
+/* Room for the column names, and the rule under them. */
+[data-row-style="ledger"] #rows::before {
+  content: "";
+  display: block;
+  height: 1.3em;
+  border-bottom: 1px solid var(--line);
+}
+/* (None when there is no fight row to name the columns of: an empty list, the party view.) */
+[data-row-style="ledger"] #rows:not(:has(> .row:not(.party-row)))::before { display: none; }
+
+[data-row-style="ledger"] .row {
+  position: relative;
+  /* The spine's colour: the row's. */
+  --lg-spine: var(--row);
+  /* The plate behind the line, and how strong the ink is (the top player 100%, a player
+     at a third of that or less 0%). */
+  --lg-plate: transparent;
+  --lg-ink: clamp(0%, calc((var(--pct, 100%) - 34%) * 1.52), 100%);
+  /* A line's height: a row's less its two gaps (close rows, still whole pixels). */
+  --lg-h: calc(var(--row-h, 1.95em) - 2 * var(--row-gap, 2px));
+  /* The columns, at the list's narrowest: no figures, no combat power, packed a little
+     closer to keep whole names. (The steps at the end of this sheet bring them back.) */
+  --lg-line: 1.2em minmax(0, 1fr) 3.55em 2.4em;
+  --lg-gap: 0.4em;
+  --lg-cp: none;
+  --lg-cells: none;
+  --lg-second: none;
+  --lg-third: none;
+}
+/* Lifted where it is too dark to show on the dark glass (a dark picked colour, the teal
+   theme's fills); on the light glass the other way round, the pale row colours darkened. */
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="ledger"] .row { --lg-spine: oklch(from var(--row) clamp(0.62, l, 1) c h); }
+  [data-row-style="ledger"][data-theme$="-light"] .row { --lg-spine: oklch(from var(--row) clamp(0, l, 0.5) c h); }
+}
+[data-row-style="ledger"] .row + .row { margin-top: 0; }
+
+/* The spine: the only colour. On the row, not the line, so it runs down an open row's
+   skills too. */
+[data-row-style="ledger"] .row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--lg-spine);
+}
+
+[data-row-style="ledger"] .line {
+  grid-template-columns: var(--lg-line);
+  gap: var(--lg-gap);
+  height: var(--lg-h);
+  padding: 0 calc(var(--lg-gap) - 0.07em) 0 calc(var(--lg-gap) + 0.08em);
+  border-radius: 0;
+}
+
+/* Plates: every second row, the one under the pointer, and the highlighted ones. (All of
+   one weight, so the later line wins.) */
+[data-row-style="ledger"] .row:where(:not(.party-row):nth-child(even)) { --lg-plate: color-mix(in srgb, var(--text) 6%, transparent); }
+[data-row-style="ledger"]:where([data-highlight="all"]) .row { --lg-plate: color-mix(in srgb, var(--lg-spine) 11%, transparent); --lg-ink: 100%; }
+[data-row-style="ledger"]:where([data-highlight="all"]) .row:where(:not(.party-row):nth-child(even)) { --lg-plate: color-mix(in srgb, var(--lg-spine) 18%, transparent); }
+[data-row-style="ledger"] .row:where(:hover) { --lg-plate: color-mix(in srgb, var(--text) 12%, transparent); }
+[data-row-style="ledger"] .row:where(.self, .party-row) { --lg-ink: 100%; }
+[data-row-style="ledger"]:where([data-highlight="self"]) .row:where(.self) { --lg-plate: color-mix(in srgb, var(--lg-spine) 26%, transparent); }
+/* Highlight "you": your spine twice as wide. */
+[data-row-style="ledger"][data-highlight="self"] .row.self::before { width: 4px; }
+
+/* The line itself: never filled with the row colour, always the usual text (so see-through
+   highlight has nothing to thin: the plates are see-through as they are). */
+[data-row-style="ledger"][data-highlight] #rows .row .line,
+[data-row-style="ledger"][data-highlight] #rows .row:hover .line {
+  background: var(--lg-plate);
+  color: var(--text);
+  text-shadow: var(--shadow);
+  filter: none;
+}
+
+/* ------------------------------------------------------------------ the columns */
+
+[data-row-style="ledger"][data-highlight] #rows .rank { color: var(--faint); }
+[data-row-style="ledger"][data-highlight] #rows .row.self .rank::before { color: var(--lg-spine); }
+
+[data-row-style="ledger"] .who { align-self: stretch; gap: calc(var(--lg-gap) - 0.1em); --lg-icon: calc(0.7em + var(--lg-gap)); }
+[data-row-style="ledger"] .who-text { flex: 1; align-self: stretch; align-items: stretch; gap: var(--lg-gap); }
+[data-row-style="ledger"] .class-icon { width: var(--lg-icon); height: var(--lg-icon); }
+[data-row-style="ledger"] .class-icon.blank { width: 0.3em; height: 0.95em; margin: 0 calc((var(--lg-icon) - 0.3em) / 2); }
+[data-row-style="ledger"][data-highlight] #rows .class-icon { filter: drop-shadow(var(--shadow)); }
+[data-row-style="ledger"][data-highlight] #rows .class-icon.blank { background: var(--lg-spine); filter: none; }
+
+[data-row-style="ledger"][data-highlight] #rows .name {
+  flex: 0 1 auto;
+  align-content: center;
+  color: color-mix(in srgb, var(--text) var(--lg-ink), var(--muted));
+}
+/* A player's deaths: straight after the name as ever, but drawn at the end of the name's
+   box, where a long name's ellipsis cannot take it (the name is cut instead). */
+[data-row-style="ledger"][data-highlight] #rows .name[data-deaths]::after { content: none; }
+[data-row-style="ledger"][data-highlight] #rows .name[data-deaths]::before {
+  content: "\2620" attr(data-deaths);
+  float: right;
+  margin-left: 0.4em;
+  font-size: 0.9em;
+  font-weight: 400;
+  color: var(--bad);
+}
+
+/* The small figures: combat power and the three cells. Right-aligned, digits in columns. */
+[data-row-style="ledger"][data-highlight] #rows .cp,
+[data-row-style="ledger"][data-highlight] #rows .seg {
+  position: relative;
+  flex: none;
+  align-content: center;
+  /* (Small digits centred beside big ones sit a touch high: this puts both on one line.) */
+  padding-top: 0.17em;
+  font-size: 0.8em;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  opacity: 1;
+  background: none;
+}
+/* The highest figure in each column, at full strength. */
+[data-row-style="ledger"][data-highlight] #rows .seg[data-best] { color: var(--text); font-weight: 700; }
+/* Combat power is a column: a player whose is not known keeps the place, empty. */
+[data-row-style="ledger"].show-cp .cp { display: var(--lg-cp); }
+[data-row-style="ledger"] .cp { width: 3.55em; margin-left: auto; }
+[data-row-style="ledger"] .cp::after { content: none; }
+
+/* The cells: a rate's room ("100%") or, for a number ("1.23M"), a little more. */
+[data-row-style="ledger"] .meter { display: var(--lg-cells); align-self: stretch; height: auto; gap: 0.4em; }
+[data-row-style="ledger"] .seg { display: none; width: 2.45em; }
+[data-row-style="ledger"] .seg:is([data-k="max"], [data-k="total"]) { width: 3.05em; }
+[data-row-style="ledger"] .seg::before { content: attr(data-v); }
+[data-row-style="ledger"] .seg:nth-child(1) { display: block; }
+[data-row-style="ledger"] .seg:nth-child(2) { display: var(--lg-second); }
+[data-row-style="ledger"] .seg:nth-child(3) { display: var(--lg-third); }
+
+[data-row-style="ledger"][data-highlight] #rows .dps,
+[data-row-style="ledger"][data-highlight] #rows .share {
+  position: relative;
+  align-self: stretch;
+  align-content: center;
+}
+[data-row-style="ledger"][data-highlight] #rows .dps { color: color-mix(in srgb, var(--accent-2) var(--lg-ink), var(--muted)); }
+[data-row-style="ledger"][data-highlight] #rows .share { color: var(--muted); }
+
+/* ------------------------------------------------------------------ the column names */
+
+/* Drawn by the first row's cells, over the rule. */
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child :is(.cp, .seg, .dps, .share)::after {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.45em);
+  font-size: 0.7em;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  opacity: 1;
+  pointer-events: none;
+}
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child :is(.cp, .seg)::after { font-size: 0.875em; }
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child .cp::after { content: "cp"; }
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child .seg::after { content: attr(data-k); }
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child .dps::after { content: "dps"; }
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child .dps[data-k]::after { content: attr(data-k); }
+[data-row-style="ledger"] #rows > .row:not(.party-row):first-child .share::after { content: "share"; }
+
+/* ------------------------------------------------------------------ the party view */
+
+/* A party's rows keep their combat power, gear score and eye, each with its own label; no
+   figures, no column names, every name at full strength, its marks straight after it. */
+[data-row-style="ledger"] .party-row { --lg-gap: 0.5em; }
+[data-row-style="ledger"] .party-row .line { grid-template-columns: 1.2em minmax(0, 1fr) 4.6em 4.4em; }
+[data-row-style="ledger"] .party-row .line.with-eye { grid-template-columns: 1.2em minmax(0, 1fr) 4.6em 4.4em 1.5em; }
+[data-row-style="ledger"] .party-row .meter { display: none; }
+[data-row-style="ledger"][data-highlight] #rows .party-row .name { flex: 0 1 auto; }
+
+/* ------------------------------------------------------------------ an open row */
+
+/* The skills sit under the name, inside the row's spine. */
+[data-row-style="ledger"] .skills {
+  margin: 0 0 0 2.2em;
+  padding: 0.2em 0.38em 0.35em 0.6em;
+  border-left: 1px solid var(--line);
+}
+
+/* ------------------------------------------------------------------ the steps */
+
+/* Combat power comes back first, then the figures as the list widens: one, two, then all
+   three, each only once a name of nine letters or so still fits beside it (so at the
+   narrowest, about 260 px, a row is just place, name, damage and share). */
+@container ledger (min-width: 20em) {
+  [data-row-style="ledger"] .row { --lg-cp: block; }
+}
+@container ledger (min-width: 21.6em) {
+  [data-row-style="ledger"] .row { --lg-line: 1.2em minmax(0, 1fr) auto 3.55em 2.4em; --lg-gap: 0.42em; --lg-cells: flex; }
+}
+@container ledger (min-width: 23.9em) {
+  [data-row-style="ledger"] .row { --lg-second: block; }
+}
+@container ledger (min-width: 26.8em) {
+  [data-row-style="ledger"] .row { --lg-third: block; }
+}
+/* With combat power switched off its room goes to the figures: each comes back sooner. */
+@container ledger (min-width: 18.3em) {
+  [data-row-style="ledger"]:not(.show-cp) .row { --lg-line: 1.2em minmax(0, 1fr) auto 3.55em 2.4em; --lg-gap: 0.42em; --lg-cells: flex; }
+}
+@container ledger (min-width: 20.7em) {
+  [data-row-style="ledger"]:not(.show-cp) .row { --lg-second: block; }
+}
+@container ledger (min-width: 23.5em) {
+  [data-row-style="ledger"]:not(.show-cp) .row { --lg-third: block; }
+}
+
+/* ------------------------------------------------------------------ motion */
+
+/* None: this style has no transition or animation of its own, and keeps it that way with
+   reduced motion and with "rows move when places change" off. */
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="ledger"] #rows .row,
+  [data-row-style="ledger"] #rows .row :is(.line, .seg, .name, .dps, .share) { transition: none; animation: none; }
+}
+[data-row-style="ledger"].row-still #rows .row,
+[data-row-style="ledger"].row-still #rows .row :is(.line, .seg, .name, .dps, .share) { transition: none; animation: none; }
+
+/* ---------------------------------------------------------------- terminal */
+
+/* Terminal: each row reads like a line of a log.
+
+     04 Sabeth ········· 318.0K cp [#####=] 39.7K 14%
+
+   A two-digit place, the name, a dotted leader, the combat power (when shown), the gauge
+   as six characters between square brackets (# full, = half, . empty: twelve levels, the
+   same twelve the blocks show), then the numbers. No class icons: the name carries the
+   class colour instead. Your own place is in an inverse cell; with highlight "you" or
+   "all" the filled rows are plain inverse video.
+
+   Nothing moves, ever: there is no transition and no animation in this file, so there is
+   nothing to switch off for reduced motion or for "rows move" off. Characters change in
+   place and rows change line at once. */
+
+/* The colour of the gauge's characters and of a name. Thin strokes need more contrast than
+   a block does, so the row's (or the class's) colour is kept but made no darker than a
+   set lightness on the dark themes, and no lighter than one on the light theme (a dark
+   fill colour such as teal's, or a pastel on mint glass, would not read otherwise).
+   Where the browser can't do that, the colour is pulled toward the text colour instead. */
+[data-row-style="terminal"] .row {
+  --term-gauge: color-mix(in oklch, var(--row) 78%, var(--text));
+  --term-name: color-mix(in oklch, var(--class, var(--text)) 62%, var(--text));
+  --term-dim: var(--faint);
+}
+[data-row-style="terminal"][data-theme="seafoam-light"] .row {
+  --term-gauge: color-mix(in oklch, var(--row) 34%, var(--text));
+  --term-name: color-mix(in oklch, var(--class, var(--text)) 30%, var(--text));
+}
+@supports (color: oklch(from red max(l, 0.5) c h)) {
+  [data-row-style="terminal"] .row {
+    --term-gauge: oklch(from var(--row) max(l, 0.74) c h);
+    --term-name: color-mix(in oklch, oklch(from var(--class, var(--text)) max(l, 0.76) c h) 72%, var(--text));
+  }
+  [data-row-style="terminal"][data-theme="seafoam-light"] .row {
+    --term-gauge: oklch(from var(--row) min(l, 0.5) calc(c * 1.25) h);
+    --term-name: oklch(from var(--class, var(--text)) min(l, 0.45) calc(c * 1.25) h);
+  }
+}
+
+/* The place: a counter of the rows, two digits (01, 02 ...). The rank's own text is
+   hidden as the meter already hides yours. The party view's rows count the same way,
+   starting again under each party's line in a raid's room (as their own numbers do). */
+[data-row-style="terminal"] #rows { counter-reset: term-place; }
+[data-row-style="terminal"] .party-head { counter-reset: term-place; }
+[data-row-style="terminal"] .row { counter-increment: term-place; }
+[data-row-style="terminal"] .row .rank { font-size: 0; white-space: nowrap; }
+[data-row-style="terminal"] .row .rank::before {
+  content: counter(term-place, decimal-leading-zero);
+  font-size: var(--fs);
+}
+
+/* The line: columns counted in characters, a character between them; on a narrow meter
+   (under some 40 characters across) the space between them closes up to half a character,
+   so a name keeps its last letters and its deaths mark. Square corners, as inverse video
+   has. */
+[data-row-style="terminal"] .line {
+  grid-template-columns: 2ch minmax(0, 1fr) auto 6ch 4ch;
+  column-gap: clamp(0.5ch, calc(0.5ch + (100% - 32ch) * 0.0625), 1ch);
+  border-radius: 0;
+}
+/* (The party view's rows keep their own wider last columns, and the eye; they have more
+   on a line, so theirs close up sooner.) */
+[data-row-style="terminal"] .party-row .line {
+  grid-template-columns: 2ch minmax(0, 1fr) auto 4.6em 4.4em;
+  column-gap: clamp(0.5ch, calc(0.5ch + (100% - 42ch) * 0.0625), 1ch);
+}
+[data-row-style="terminal"] .party-row .line.with-eye { grid-template-columns: 2ch minmax(0, 1fr) auto 4.6em 4.4em 1.5em; }
+
+/* Name, leader, combat power. The leader takes whatever room is left, its dots anchored
+   to the right so they stand in columns from row to row. It is a long run of dots that
+   may break anywhere, of which only the first line shows: so it is always whole dots,
+   never one cut in half beside a name (the empty first character lets it be no dots at
+   all where there is not room for one). Names come first: where there is too little
+   room for a name of ordinary length beside it (a narrow meter, a big font), no row
+   shows its combat power; and on a wider meter, a row whose own long name leaves no room
+   drops its combat power to a second line that is never shown (a number cut in half
+   would be a wrong number). */
+[data-row-style="terminal"] .class-icon { display: none; }
+[data-row-style="terminal"] .who { gap: 0; container: term-who / inline-size; }
+@container term-who (max-width: 16ch) {
+  [data-row-style="terminal"] #rows .cp { display: none; }
+}
+[data-row-style="terminal"] .who-text {
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 1.5em 0.5ch;
+  height: 1.35em;
+  overflow: clip;
+  overflow-clip-margin: 0.2em;
+}
+[data-row-style="terminal"] .name { flex: 0 1 auto; max-width: 100%; color: var(--term-name); }
+[data-row-style="terminal"] .who-text::after {
+  content: "\200B································································";
+  order: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1.35em;
+  line-height: 1.35;
+  overflow: hidden;
+  line-break: anywhere;
+  text-align: right;
+  color: var(--term-dim);
+  opacity: 0.75;
+}
+/* (No combat power on the line: a leader of one dot is a stray mark, so it is two dots or
+   none. A leader with no room for two goes to the line that is never shown.) */
+@container term-who (max-width: 16ch) {
+  [data-row-style="terminal"] .who-text::after { flex-basis: 2.1ch; min-width: 2.1ch; }
+}
+[data-row-style="terminal"]:not(.show-cp) .who-text::after { flex-basis: 2.1ch; min-width: 2.1ch; }
+/* (On a very narrow meter most names leave no room for two dots, so a few rows would have
+   them and most not: there no row has a leader, and the names stand alone, tidily.) */
+@container term-who (max-width: 13ch) {
+  [data-row-style="terminal"] .who-text::after { display: none; }
+}
+[data-row-style="terminal"] .cp { order: 2; }
+/* (A little tighter, so a name with a deaths mark and the combat power both fit at 330 px.) */
+[data-row-style="terminal"] .cp::after { content: "cp"; margin-left: 0.4ch; }
+[data-row-style="terminal"] .name[data-deaths]::after { content: "☠" attr(data-deaths); margin-left: 0.6ch; }
+/* (On a see-through filled row the text is the light text, so the mark keeps its red.) */
+[data-row-style="terminal"].thin-fill[data-highlight] .row .name[data-deaths]::after { color: var(--bad); }
+
+/* The party view's rows: the name, the leader's star and the ready mark, then the dots.
+   Those marks must stay on the line whatever the name's length, so nothing wraps here:
+   the dots come in pairs that don't break (a space, then two dots, then two more ...), of
+   which the first line shows as many as fit, and none where there isn't room for the
+   space and a pair. */
+[data-row-style="terminal"] .party-row .who { gap: 0; }
+[data-row-style="terminal"] .party-row :is(.leader-mark, .ready-mark) { margin-left: 0.5ch; }
+[data-row-style="terminal"] .party-row .who::after {
+  content: "\200B\A0··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··\200B··";
+  flex: 1 1 0;
+  min-width: 0;
+  height: 1.35em;
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-align: right;
+  color: var(--term-dim);
+  opacity: 0.75;
+}
+
+/* The gauge. Six cells, each one character wide whatever the font: the even blocks are
+   the cells, the odd ones only say whether a cell is half lit. */
+[data-row-style="terminal"] .meter {
+  gap: 0;
+  height: auto;
+  align-items: baseline;
+  font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  color: var(--term-dim);
+}
+[data-row-style="terminal"] .meter::before,
+[data-row-style="terminal"] .meter::after { flex: none; width: 1ch; text-align: center; }
+[data-row-style="terminal"] .meter::before { content: "["; }
+[data-row-style="terminal"] .meter::after { content: "]"; }
+[data-row-style="terminal"] .seg:nth-child(odd) { display: none; }
+/* (#rows in the selector out-ranks every block background the meter sets: plain, lit,
+   highlighted and see-through.) */
+[data-row-style="terminal"] #rows .seg { width: 1ch; background: none; text-align: center; }
+[data-row-style="terminal"] .seg::before { content: "."; opacity: 0.6; }
+[data-row-style="terminal"] .seg.on + .seg:not(.on)::before { content: "="; opacity: 1; color: var(--term-gauge); }
+[data-row-style="terminal"] .seg.on::before { content: "#"; opacity: 1; color: var(--term-gauge); }
+
+/* Yours: your place stays a number (so you can read it), in an inverse cell: the gauge's
+   colour with the panel's colour on it, or, on a filled row, the row's ink with the row's
+   colour on it. */
+[data-row-style="terminal"] .row.self .rank::before {
+  display: inline-block;
+  width: 2ch;
+  text-align: center;
+  font-weight: 700;
+  background: var(--term-gauge);
+  color: rgb(var(--tint-rgb));
+  text-shadow: none;
+}
+[data-row-style="terminal"][data-highlight="self"] .row.self .rank::before,
+[data-row-style="terminal"][data-highlight="all"] .row.self .rank::before {
+  background: var(--row-ink);
+  color: var(--row);
+}
+
+/* (On a see-through filled row the meter gives the place the numbers' colour; here every
+   row has a place, so it stays quiet beside them.) */
+[data-row-style="terminal"].thin-fill[data-highlight] .row .rank { color: var(--muted); }
+
+/* Inverse video (highlight you / all): the base rules fill the row and set its ink; here
+   the name, the leader and the gauge take that ink too. */
+[data-row-style="terminal"][data-highlight="self"] .row.self,
+[data-row-style="terminal"][data-highlight="all"] .row {
+  --term-gauge: currentColor;
+  --term-name: currentColor;
+  --term-dim: currentColor;
+}
+
+/* (Nothing here moves. Even so, nothing on these rows may move with reduced motion or with
+   "rows move" off, should the base ever give a row a transition.) */
+@media (prefers-reduced-motion: reduce) {
+  [data-row-style="terminal"] #rows .row,
+  [data-row-style="terminal"] #rows .row * { transition: none; animation: none; }
+}
+[data-row-style="terminal"].row-still #rows .row,
+[data-row-style="terminal"].row-still #rows .row * { transition: none; animation: none; }
+
+/* The skills under a row: indented to the names, a dashed rule down their left. */
+[data-row-style="terminal"] .skills {
+  margin: 0 0 0.3em calc(0.35em + 3ch);
+  padding: 0.1em calc(0.35em / 0.92) 0.2em 1ch;
+  border-left: 1px dashed var(--line);
+}
