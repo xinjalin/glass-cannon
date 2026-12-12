@@ -518,9 +518,11 @@ pub const DEFAULT_REFRESH_MS: u32 = 500;
 pub const THEMES: [&str; 12] = ["night", "rose", "lavender", "mint", "sky", "amber", "mono", "seafoam", "seafoam-light", "scarlet", "teal", "indigo"];
 pub const HIGHLIGHTS: [&str; 3] = ["self", "all", "off"];
 pub const BACKDROPS: [&str; 3] = ["frosted", "tinted", "clear"];
-/// How the meter's rows show each player's share: a strip of blocks beside the numbers, or
-/// the row itself filled that far.
-pub const ROW_STYLES: [&str; 2] = ["blocks", "fill"];
+/// How the meter's rows show each player's share: a strip of blocks beside the numbers
+/// (the first, and what an unknown name falls back to), the row itself filled that far
+/// ("fill", shown as "bars"), or one of the newer looks, each a set of rules of its own in
+/// `ui/rowstyles.css` with a few lines in `ui/rowstyles.js`.
+pub const ROW_STYLES: [&str; 13] = ["blocks", "fill", "cards", "hairline", "tower", "podium", "rival", "tiles", "ladder", "stigma", "pulse", "ledger", "terminal"];
 /// Bar colours: follow the theme, each player's class, or one of the theme colours.
 pub const BAR_COLORS: [&str; 8] = ["theme", "class", "rose", "lavender", "mint", "sky", "amber", "mono"];
 pub const FONT_SIZES: std::ops::RangeInclusive<u8> = 10..=18;
@@ -569,6 +571,10 @@ pub struct Appearance {
     /// The rows' fill as see-through as the tint (else solid).
     #[serde(default)]
     pub fill_tint: bool,
+    /// Rows move to their new places when places change, in the row styles that have it
+    /// (off: they change place at once, as blocks and bars always do).
+    #[serde(default = "default_true")]
+    pub row_motion: bool,
     /// Each player's combat power by their name on the meter.
     #[serde(default = "default_true")]
     pub combat_power: bool,
@@ -676,6 +682,7 @@ impl Default for Appearance {
             quiet_notes: false,
             row_style: default_row_style(),
             fill_tint: false,
+            row_motion: true,
             combat_power: true,
             odyle: true,
             class_palette: BTreeMap::new(),
@@ -709,6 +716,7 @@ pub struct AppearanceChange {
     pub quiet_notes: Option<bool>,
     pub row_style: Option<String>,
     pub fill_tint: Option<bool>,
+    pub row_motion: Option<bool>,
     pub combat_power: Option<bool>,
     pub odyle: Option<bool>,
     /// The whole set of class colours of your own (an empty one: the built-in colours).
@@ -766,6 +774,9 @@ impl Appearance {
         }
         if let Some(v) = c.fill_tint {
             self.fill_tint = v;
+        }
+        if let Some(v) = c.row_motion {
+            self.row_motion = v;
         }
         if let Some(v) = c.combat_power {
             self.combat_power = v;
@@ -2361,6 +2372,7 @@ mod tests {
             quiet_notes: Some(true),
             row_style: Some("fill".into()),
             fill_tint: Some(true),
+            row_motion: Some(false),
             combat_power: Some(false),
             odyle: Some(false),
             class_palette: None,
@@ -2382,15 +2394,30 @@ mod tests {
         );
         assert_eq!((s.appearance.text_color.as_str(), s.appearance.text_opacity, s.appearance.text_edge.as_str(), s.appearance.edge_color.as_str()), ("#aabbcc", 40, "outline", "#000000"));
         assert_eq!((s.appearance.row_style.as_str(), s.appearance.fill_tint, s.appearance.combat_power, s.appearance.odyle), ("fill", true, false, false));
+        assert!(!s.appearance.row_motion);
         // Class colours: only real classes and colours are kept.
         s.appearance.update(AppearanceChange {
             class_palette: Some([("12", "#FF0000"), ("99", "#00ff00"), ("13", "blue")].map(|(k, v)| (k.to_string(), v.to_string())).into()),
             ..Default::default()
         });
         assert_eq!(s.appearance.class_palette, [("12".to_string(), "#ff0000".to_string())].into());
-        // An unknown row style is ignored.
-        s.appearance.update(AppearanceChange { row_style: Some("wavy".into()), ..Default::default() });
-        assert_eq!(s.appearance.row_style, "fill");
+        // An unknown row style is ignored ("bars" is fill's label, not a name).
+        for unknown in ["wavy", "bars", "Cards", ""] {
+            s.appearance.update(AppearanceChange { row_style: Some(unknown.into()), ..Default::default() });
+            assert_eq!(s.appearance.row_style, "fill", "{unknown}");
+        }
+        // Every row style there is can be chosen, and blocks is the first (what a file
+        // without one, or with one this version doesn't know, gets).
+        assert_eq!(ROW_STYLES[0], "blocks");
+        for name in ROW_STYLES {
+            s.appearance.update(AppearanceChange { row_style: Some(name.into()), ..Default::default() });
+            assert_eq!(s.appearance.row_style, name);
+        }
+        s.appearance.update(AppearanceChange { row_style: Some("fill".into()), ..Default::default() });
+        // A row style from a newer version, in a saved file: blocks, the rest kept.
+        let newer: Appearance = serde_json::from_str(r#"{"row_style":"hologram","fill_tint":true}"#).unwrap();
+        let fixed = newer.sanitized();
+        assert_eq!((fixed.row_style.as_str(), fixed.fill_tint), ("blocks", true));
         s.save(&dir);
         let again = Settings::load(&dir);
         assert!(again.record);
@@ -2398,6 +2425,7 @@ mod tests {
         // Older settings files: combat power and Odyle energy on, rows as blocks.
         let old: Appearance = serde_json::from_str("{}").unwrap();
         assert_eq!((old.row_style.as_str(), old.fill_tint, old.combat_power, old.odyle), ("blocks", false, true, true));
+        assert!(old.row_motion);
         fs::remove_dir_all(dir).ok();
     }
 

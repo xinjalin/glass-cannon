@@ -308,6 +308,8 @@ legend {
 
 .stepper,
 .choice { display: flex; align-items: center; gap: 0.2em; margin-left: auto; white-space: nowrap; }
+/* (A long choice, the row styles: on as many lines as it takes, from the right.) */
+.choice.wrap { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.1em; max-width: 21em; }
 .stepper button,
 .choice button { color: var(--accent); padding: 0 0.15em; border-radius: 0.25em; }
 .stepper button:hover,

@@ -928,15 +928,29 @@
                 <button type="button" data-highlight-choice="off" title="Fill no rows: the bars show the bar colour">[off]</button>
               </span>
             </div>
-            <div class="line" data-keywords="row bars blocks fill style meter">
+            <div class="line" data-keywords="row bars blocks fill style meter cards hairline tower podium rival tiles ladder stones stigma pulse ledger terminal look">
               <span class="key">row style</span>
-              <span class="choice" role="radiogroup" aria-label="How the meter's rows show each player's share">
+              <span class="choice wrap" role="radiogroup" aria-label="How the meter's rows show each player's share">
                 <button type="button" data-row-style-choice="blocks" title="A strip of blocks beside the numbers">[blocks]</button>
                 <button type="button" data-row-style-choice="fill" title="Each row filled as far as its share of the top player's, the highlighted ones stronger">[bars]</button>
+                <button type="button" data-row-style-choice="cards" title="Every player a card of their own; when someone overtakes, their card slides up over the others">[cards]</button>
+                <button type="button" data-row-style-choice="hairline" title="Names and numbers with one thin coloured line under each row: the calmest">[hairline]</button>
+                <button type="button" data-row-style-choice="tower" title="A race timing tower: every place in a box, how far behind the leader, an arrow when a place is won or lost">[tower]</button>
+                <button type="button" data-row-style-choice="podium" title="The top three on stepped plinths with big numerals, everyone else a compact list">[podium]</button>
+                <button type="button" data-row-style-choice="rival" title="Everything measured against you: bars to the right for players ahead of you, to the left for those behind">[rival]</button>
+                <button type="button" data-row-style-choice="tiles" title="Players as small cards side by side in two or three columns: a raid in about half the height">[tiles]</button>
+                <button type="button" data-row-style-choice="ladder" title="The name on a line of its own, a strip of twelve lights as wide as the row under it">[ladder]</button>
+                <button type="button" data-row-style-choice="stigma" title="Six stone sockets beside each name that fill with gems the closer they are to the leader">[stones]</button>
+                <button type="button" data-row-style-choice="pulse" title="The blocks become a small chart of each player's last minute">[pulse]</button>
+                <button type="button" data-row-style-choice="ledger" title="A tight table with nothing moving: crit rate, back-attack rate and biggest hit beside the damage">[ledger]</button>
+                <button type="button" data-row-style-choice="terminal" title="A plain text readout with a gauge made of characters; nothing ever moves">[terminal]</button>
               </span>
             </div>
             <button id="fill-tint" data-keywords="highlight opacity transparent see-through fill" type="button" class="opt" aria-pressed="false" title="The rows' fill as see-through as the tint (background → tint), not solid">
               <span class="key">see-through highlight</span><span class="state">[off]</span>
+            </button>
+            <button id="row-motion" data-keywords="rows move slide animate animation motion places rank" type="button" class="opt" aria-pressed="true" title="In the row styles that have it (cards, tower, podium and the ones whose rows settle), rows move to their new places when places change. Off: they change place at once, as blocks and bars always do. Windows' own setting for less animation turns it off too">
+              <span class="key">rows move when places change</span><span class="state">[on]</span>
             </button>
             <div class="line" data-keywords="party expedition sort order combat power cp gear score gs ascending descending">
               <span class="key">party order</span>

@@ -143,6 +143,7 @@ function drawAppearance(a) {
   setToggle("show-cp", a.combat_power !== false);
   setToggle("show-odyle", a.odyle !== false);
   setToggle("fill-tint", !!a.fill_tint);
+  setToggle("row-motion", a.row_motion !== false);
   for (const b of document.querySelectorAll("[data-row-style-choice]")) {
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(b.dataset.rowStyleChoice === (a.row_style || "blocks")));
@@ -627,6 +628,7 @@ $("quiet-notes").addEventListener("click", () => setAppearance({ quietNotes: !st
 $("show-cp").addEventListener("click", () => setAppearance({ combatPower: state.appearance.combat_power === false }));
 $("show-odyle").addEventListener("click", () => setAppearance({ odyle: state.appearance.odyle === false }));
 $("fill-tint").addEventListener("click", () => setAppearance({ fillTint: !state.appearance.fill_tint }));
+$("row-motion").addEventListener("click", () => setAppearance({ rowMotion: state.appearance.row_motion === false }));
 for (const b of document.querySelectorAll("[data-row-style-choice]")) {
   b.addEventListener("click", () => setAppearance({ rowStyle: b.dataset.rowStyleChoice }));
 }

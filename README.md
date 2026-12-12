@@ -16,7 +16,10 @@ on their eye, a moment ahead of the click; that has a switch of its own.)
 ## Features
 
 - **Meter**: damage, healing and damage taken for you, your party or everyone nearby, with
-  each player's skills and combat power.
+  each player's skills and combat power, in thirteen row styles: blocks and bars, floating
+  cards that slide past each other as places change, a race timing tower, a podium, rival
+  (everyone measured against you), tiles, a ladder of lights, stigma stones, a pulse chart
+  of each player's last minute, a stats ledger, a terminal readout and a calm hairline.
 - **Overlay**: the meter, target frame, a stagger bar, boss warnings and timers, player bars, party
   frames, action bars of your cooldowns, buffs and debuffs, world timers and timer pins as
   widgets over the game, each set up beside it. Arrange them freely; they step aside for

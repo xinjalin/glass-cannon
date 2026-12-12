@@ -10,6 +10,10 @@
 const tauri = window.parent.__TAURI__;
 const invoke = tauri.core.invoke;
 const toHud = (message) => window.parent.postMessage(message, "*");
+// The newer row styles' script (rowstyles.js: how rows move when places change, and each
+// style's few lines of its own). None of it runs for blocks or bars, and without it the
+// meter draws as it always has.
+const rowStyles = typeof RowStyles === "object" ? RowStyles : null;
 
 const DEFAULT_POLL_MS = 500;
 // The "live" update rate: redraw when new data arrives (the app says so), and once a
@@ -280,7 +284,7 @@ function rowFor(id) {
     e.preventDefault();
     openAnalysis(id);
   });
-  r = { row, rank, badge, name, cp, segs, dps, share, skills: null, shown: {} };
+  r = { row, line, rank, who, badge, name, cp, meter, segs, dps, share, skills: null, shown: {} };
   rowCache.set(id, r);
   return r;
 }
@@ -295,6 +299,8 @@ function update(r, key, value, apply) {
 function drawRows(enc) {
   const list = $("rows");
   const rows = rowsOf(enc);
+  // (A newer row style: where the rows are, before they're put in their new order.)
+  const motion = rowStyles ? rowStyles.before(list, rowCache, rows, `${mode}/${fightIndex}/${rowView()}/${enc.start_us}`) : null;
   // Deaths per player, marked after their name.
   const died = new Map();
   for (const d of enc.deaths || []) died.set(d.entity, (died.get(d.entity) || 0) + 1);
@@ -341,6 +347,24 @@ function drawRows(enc) {
   // Rows another view left behind (the party's) aren't in the cache.
   const kept = new Set([...rowCache.values()].map((r) => r.row));
   for (const child of [...list.children]) if (!kept.has(child)) child.remove();
+  // (A newer row style: its own few lines on the rows, and the rows' move to their places.)
+  if (motion) {
+    rowStyles.after(motion, {
+      enc,
+      rows,
+      list,
+      top,
+      view: rowView(),
+      live: mode === "live" && !!enc.active,
+      clock: enc.duration_s || 0,
+      interval: (lastView && lastView.refresh_ms) || DEFAULT_POLL_MS,
+      self: rows.find((p) => p.is_self) || null,
+      row: (id) => rowCache.get(id),
+      update,
+      fmt: fmtRate,
+      SEGMENTS,
+    });
+  }
 }
 
 // Opens or closes a player's skill list. The live meter only sends the skills of open
@@ -1226,7 +1250,7 @@ async function refresh() {
     // they are (switching to the party on its own was in the way when joining an
     // expedition).
     noticePartyChanges(view.meter.party || []);
-    applyAppearance(lastView.appearance);
+    restyle(lastView.appearance);
     fadeOutsideCombat(lastView);
     snapSizes();
     redraw();
@@ -1264,13 +1288,28 @@ tauri.event.listen("meter-changed", () => {
   if (lastView && lastView.refresh_ms === REALTIME) refreshSoon();
 });
 
+// Applies the appearance. Going to or from one of the newer row styles, the fight's rows
+// are made again (what such a style wrote on them goes with them): true then. Between
+// blocks and bars nothing is remade, as ever; nor while a name is being typed.
+function restyle(appearance) {
+  const was = document.documentElement.dataset.rowStyle;
+  applyAppearance(appearance);
+  const now = document.documentElement.dataset.rowStyle;
+  if (was === now || editing || !rowStyles || !rowStyles.switched(was, now)) return false;
+  $("rows").replaceChildren();
+  rowCache.clear();
+  return true;
+}
+
 // A theme or font change in the settings shows straight away, not on the next refresh.
 tauri.event.listen("appearance", (e) => {
   if (lastView) lastView.appearance = e.payload;
-  applyAppearance(e.payload);
+  const remade = restyle(e.payload);
   snapSizes();
   fitFor = null;
-  fitHeight();
+  // (Rows made again are drawn at once, not at the next change in the fight.)
+  if (remade) redraw();
+  else fitHeight();
 });
 
 // ---------------------------------------------------------------- controls
