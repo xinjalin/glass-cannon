@@ -81,6 +81,152 @@
       "type": "Passive",
       "weapon": "Bare Hands"
     },
+    "1101": {
+      "class": "Common",
+      "cooldown_s": 3.0,
+      "desc": "Descend forward rapidly for 2s.",
+      "max_level": 1,
+      "name": "Dash",
+      "required_level": 3,
+      "type": "Active",
+      "weapon": "Bare Hands"
+    },
+    "1102": {
+      "class": "Common",
+      "desc": "Hold the W Key to descend forward rapidly.\nAcceleration is applied to gradually increase gliding speed.\nAdjusting the camera downward applies greater acceleration.",
+      "max_level": 1,
+      "name": "Quick Gliding",
+      "required_level": 2,
+      "type": "Active",
+      "weapon": "Bare Hands"
+    },
+    "1201": {
+      "class": "Common",
+      "desc": "Increases Max Divine Power by 1,000.",
+      "max_level": 1,
+      "name": "Divine Power Increase",
+      "required_level": 10,
+      "type": "Passive",
+      "weapon": "Bare Hands"
+    },
+    "1202": {
+      "class": "Common",
+      "desc": "Undeveloped\nDivine Power Regen amount increases when attacking monsters with Divine Power.",
+      "max_level": 1,
+      "name": "Divine Heal Increase",
+      "required_level": 15,
+      "type": "Passive",
+      "weapon": "Bare Hands"
+    },
+    "1203": {
+      "class": "Common",
+      "desc": "Increases Max Divine Power by 500.",
+      "max_level": 1,
+      "name": "Divine Power Boost",
+      "required_level": 20,
+      "type": "Passive",
+      "weapon": "Bare Hands"
+    },
+    "4001": {
+      "class": "Gladiator",
+      "cooldown_s": 0.5,
+      "damage_type": "Physical",
+      "desc": "Evade by moving quickly in the desired direction.",
+      "max_level": 1,
+      "name": "Dodge",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Bare Hands"
+    },
+    "4020": {
+      "class": "Gladiator",
+      "desc": "Allows equipping Gladiator weapons.\n[Applicable weapons]\nGreatsword, Longsword, Dagger, Mace, Bow",
+      "max_level": 1,
+      "name": "Equip Gladiator Weapon",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Bare Hands"
+    },
+    "8000": {
+      "class": "Common",
+      "desc": "Test_PLATE Equippable",
+      "max_level": 1,
+      "name": "Test_PLATE Equippable",
+      "required_level": 1,
+      "type": "Passive",
+      "weapon": "Bare Hands"
+    },
+    "9079": {
+      "class": "Common",
+      "desc": "Increases Attack for 30s.",
+      "max_level": 1,
+      "name": "DP Nezekan's Blessing",
+      "required_level": 1,
+      "type": "Active",
+      "weapon": "Bare Hands"
+    },
+    "9865": {
+      "class": "Templar",
+      "cooldown_s": 1.0,
+      "damage_type": "Physical",
+      "desc": "Deals 79-79 damage to up to 4 enemies within 4m and increases Enmity. Restores 100 MP.",
+      "max_level": 1,
+      "name": "Vicious Strike",
+      "properties": "Nontarget | Mobile",
+      "range": "4m",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Longsword, Mace, Greatsword, Dagger"
+    },
+    "9868": {
+      "class": "Templar",
+      "cooldown_s": 1.0,
+      "damage_type": "Physical",
+      "desc": "Deals 93-93 damage to up to 4 enemies within 4m and increases Enmity.\n\n3 Stagger Gauge Damage",
+      "max_level": 1,
+      "mp": 200.0,
+      "name": "Pummel",
+      "properties": "Nontarget | Mobile",
+      "range": "4m",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Longsword, Mace, Greatsword, Dagger"
+    },
+    "9871": {
+      "class": "Templar",
+      "damage_type": "Physical",
+      "desc": "Increases the caster's Critical Hit by 100 and grants Punishing Benediction for 10s when landing an attack.\nPunishing Benediction: Has a 50% chance to deal 69-69 extra damage to the target when landing an attack.\n\nCooldown: 1s",
+      "max_level": 1,
+      "name": "Punishing Benediction",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Bare Hands"
+    },
+    "4900202": {
+      "class": "Common",
+      "desc": "Throw a net to dispel the fake Lugi's disguise. Try not to use it on the real Lugi, or they might get really angry!",
+      "max_level": 1,
+      "name": "Capture Lugi!",
+      "range": "11m",
+      "required_level": 1,
+      "type": "Active",
+      "weapon": "Bare Hands"
+    },
+    "4900220": {
+      "class": "Common",
+      "cooldown_s": 30.0,
+      "desc": "Spots fake Lugi within 15m. Able to reduce cooldown with Detection Power Regen Chest.",
+      "max_level": 1,
+      "name": "Fake Detector",
+      "required_level": 1,
+      "type": "Active",
+      "weapon": "Bare Hands"
+    },
     "11000000": {
       "class": "Gladiator",
       "damage_type": "Physical",
@@ -100,16 +246,6 @@
       "name": "Dodge",
       "required_level": 1,
       "subtype": "Mastery",
-      "type": "Active",
-      "weapon": "Bare Hands"
-    },
-    "1101": {
-      "class": "Common",
-      "cooldown_s": 3.0,
-      "desc": "Descend forward rapidly for 2s.",
-      "max_level": 1,
-      "name": "Dash",
-      "required_level": 3,
       "type": "Active",
       "weapon": "Bare Hands"
     },
@@ -154,15 +290,6 @@
       "subtype": "Mastery",
       "type": "Active",
       "weapon": "Greatsword"
-    },
-    "1102": {
-      "class": "Common",
-      "desc": "Hold the W Key to descend forward rapidly.\nAcceleration is applied to gradually increase gliding speed.\nAdjusting the camera downward applies greater acceleration.",
-      "max_level": 1,
-      "name": "Quick Gliding",
-      "required_level": 2,
-      "type": "Active",
-      "weapon": "Bare Hands"
     },
     "11020000": {
       "class": "Gladiator",
@@ -1476,15 +1603,6 @@
       "type": "Active",
       "weapon": "Bare Hands"
     },
-    "1201": {
-      "class": "Common",
-      "desc": "Increases Max Divine Power by 1,000.",
-      "max_level": 1,
-      "name": "Divine Power Increase",
-      "required_level": 10,
-      "type": "Passive",
-      "weapon": "Bare Hands"
-    },
     "12010000": {
       "class": "Templar",
       "damage_type": "Physical",
@@ -1526,15 +1644,6 @@
       "type": "Active",
       "weapon": "Longsword"
     },
-    "1202": {
-      "class": "Common",
-      "desc": "Undeveloped\nDivine Power Regen amount increases when attacking monsters with Divine Power.",
-      "max_level": 1,
-      "name": "Divine Heal Increase",
-      "required_level": 15,
-      "type": "Passive",
-      "weapon": "Bare Hands"
-    },
     "12020000": {
       "class": "Templar",
       "damage_type": "Physical",
@@ -1546,15 +1655,6 @@
       "range": "4m",
       "type": "Active",
       "weapon": "Longsword"
-    },
-    "1203": {
-      "class": "Common",
-      "desc": "Increases Max Divine Power by 500.",
-      "max_level": 1,
-      "name": "Divine Power Boost",
-      "required_level": 20,
-      "type": "Passive",
-      "weapon": "Bare Hands"
     },
     "12030000": {
       "class": "Templar",
@@ -10437,12 +10537,46 @@
       "type": "Active",
       "weapon": "Bare Hands"
     },
+    "19010000": {
+      "class": "Brawler",
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Flurry",
+      "range": "4m",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
+    "19040000": {
+      "class": "Brawler",
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Roundhouse",
+      "range": "4m",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
+    "19070000": {
+      "class": "Brawler",
+      "cooldown_s": 20.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Whirlwind",
+      "range": "20m",
+      "required_level": 3,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
     "19090000": {
       "class": "Brawler",
       "cooldown_s": 15.0,
       "damage_type": "Physical",
       "max_level": 40,
-      "name": "Smite Ground",
+      "name": "Ground Smash",
       "range": "4m",
       "required_level": 8,
       "specs": [
@@ -10483,12 +10617,130 @@
       "type": "Active",
       "weapon": "Gauntlet"
     },
+    "19160000": {
+      "class": "Brawler",
+      "cooldown_s": 30.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Ascending Blow",
+      "range": "10m",
+      "required_level": 14,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
+    "19170000": {
+      "class": "Brawler",
+      "cooldown_s": 10.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Sweeping Kick",
+      "range": "4m",
+      "required_level": 7,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
+    "19200000": {
+      "class": "Brawler",
+      "cooldown_s": 10.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Exploding Fist",
+      "range": "4m",
+      "required_level": 12,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
+    "19230000": {
+      "class": "Brawler",
+      "cooldown_s": 20.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Shoulder Tackle",
+      "range": "10m",
+      "required_level": 10,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
+    "19250000": {
+      "class": "Brawler",
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Typhoon Flurry",
+      "range": "4m",
+      "required_level": 5,
+      "subtype": "Mastery",
+      "type": "Active",
+      "weapon": "Gauntlet"
+    },
     "19280000": {
       "class": "Brawler",
       "cooldown_s": 90.0,
       "damage_type": "Physical",
       "max_level": 40,
-      "name": "Rage",
+      "name": "Ferocity",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19290000": {
+      "class": "Brawler",
+      "cooldown_s": 60.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Surging Cleave",
+      "range": "20m",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19300000": {
+      "class": "Brawler",
+      "cooldown_s": 30.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Quake",
+      "range": "10m",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19310000": {
+      "class": "Brawler",
+      "cooldown_s": 60.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Pulverize",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19320000": {
+      "class": "Brawler",
+      "cooldown_s": 30.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Sever Bloodstream",
+      "range": "4m",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19330000": {
+      "class": "Brawler",
+      "cooldown_s": 90.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Phantom",
+      "range": "4m",
       "required_level": 22,
       "subtype": "Stigma",
       "type": "Stigma",
@@ -10516,6 +10768,79 @@
       ],
       "subtype": "Stigma",
       "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19360000": {
+      "class": "Brawler",
+      "cooldown_s": [
+        180.0,
+        102.0
+      ],
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Unstoppable",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19370000": {
+      "class": "Brawler",
+      "cooldown_s": 90.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Full Force",
+      "range": "4m",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19380000": {
+      "class": "Brawler",
+      "cooldown_s": 120.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Assault Blow",
+      "range": "20m",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19390000": {
+      "class": "Brawler",
+      "cooldown_s": 45.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Discharge Energy",
+      "range": "20m",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19400000": {
+      "class": "Brawler",
+      "cooldown_s": 45.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Time Bomb",
+      "required_level": 22,
+      "subtype": "Stigma",
+      "type": "Stigma",
+      "weapon": "Gauntlet"
+    },
+    "19420000": {
+      "class": "Brawler",
+      "cooldown_s": 10.0,
+      "damage_type": "Physical",
+      "max_level": 40,
+      "name": "Chain Fist",
+      "range": "4m",
+      "required_level": 4,
+      "subtype": "Mastery",
+      "type": "Active",
       "weapon": "Gauntlet"
     },
     "19450000": {
@@ -10568,12 +10893,82 @@
       "type": "Stigma",
       "weapon": "Gauntlet"
     },
+    "19710000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Hold the Line",
+      "required_level": 6,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
+    "19720000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Shatter Frontline",
+      "required_level": 9,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
+    "19730000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Mental Conversion",
+      "required_level": 1,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
+    "19740000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Dominance",
+      "required_level": 11,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
+    "19750000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Rampage Boost",
+      "required_level": 13,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
     "19760000": {
       "class": "Brawler",
       "damage_type": "Magic",
       "max_level": 40,
       "name": "Impact Hit",
       "required_level": 15,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
+    "19770000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Massive Rage",
+      "required_level": 21,
+      "subtype": "Mastery",
+      "type": "Passive",
+      "weapon": "Gauntlet"
+    },
+    "19780000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Impact Blow",
+      "required_level": 17,
       "subtype": "Mastery",
       "type": "Passive",
       "weapon": "Gauntlet"
@@ -10588,110 +10983,20 @@
       "type": "Passive",
       "weapon": "Gauntlet"
     },
-    "4001": {
-      "class": "Gladiator",
-      "cooldown_s": 0.5,
-      "damage_type": "Physical",
-      "desc": "Evade by moving quickly in the desired direction.",
-      "max_level": 1,
-      "name": "Dodge",
-      "required_level": 1,
-      "subtype": "Mastery",
-      "type": "Active",
-      "weapon": "Bare Hands"
-    },
-    "4020": {
-      "class": "Gladiator",
-      "desc": "Allows equipping Gladiator weapons.\n[Applicable weapons]\nGreatsword, Longsword, Dagger, Mace, Bow",
-      "max_level": 1,
-      "name": "Equip Gladiator Weapon",
-      "required_level": 1,
+    "19800000": {
+      "class": "Brawler",
+      "damage_type": "Magic",
+      "max_level": 40,
+      "name": "Lightweight",
+      "required_level": 25,
       "subtype": "Mastery",
       "type": "Passive",
-      "weapon": "Bare Hands"
-    },
-    "4900202": {
-      "class": "Common",
-      "desc": "Throw a net to dispel the fake Lugi's disguise. Try not to use it on the real Lugi, or they might get really angry!",
-      "max_level": 1,
-      "name": "Capture Lugi!",
-      "range": "11m",
-      "required_level": 1,
-      "type": "Active",
-      "weapon": "Bare Hands"
-    },
-    "4900220": {
-      "class": "Common",
-      "cooldown_s": 30.0,
-      "desc": "Spots fake Lugi within 15m. Able to reduce cooldown with Detection Power Regen Chest.",
-      "max_level": 1,
-      "name": "Fake Detector",
-      "required_level": 1,
-      "type": "Active",
-      "weapon": "Bare Hands"
-    },
-    "8000": {
-      "class": "Common",
-      "desc": "Test_PLATE Equippable",
-      "max_level": 1,
-      "name": "Test_PLATE Equippable",
-      "required_level": 1,
-      "type": "Passive",
-      "weapon": "Bare Hands"
-    },
-    "9079": {
-      "class": "Common",
-      "desc": "Increases Attack for 30s.",
-      "max_level": 1,
-      "name": "DP Nezekan's Blessing",
-      "required_level": 1,
-      "type": "Active",
-      "weapon": "Bare Hands"
-    },
-    "9865": {
-      "class": "Templar",
-      "cooldown_s": 1.0,
-      "damage_type": "Physical",
-      "desc": "Deals 79-79 damage to up to 4 enemies within 4m and increases Enmity. Restores 100 MP.",
-      "max_level": 1,
-      "name": "Vicious Strike",
-      "properties": "Nontarget | Mobile",
-      "range": "4m",
-      "required_level": 1,
-      "subtype": "Mastery",
-      "type": "Active",
-      "weapon": "Longsword, Mace, Greatsword, Dagger"
-    },
-    "9868": {
-      "class": "Templar",
-      "cooldown_s": 1.0,
-      "damage_type": "Physical",
-      "desc": "Deals 93-93 damage to up to 4 enemies within 4m and increases Enmity.\n\n3 Stagger Gauge Damage",
-      "max_level": 1,
-      "mp": 200.0,
-      "name": "Pummel",
-      "properties": "Nontarget | Mobile",
-      "range": "4m",
-      "required_level": 1,
-      "subtype": "Mastery",
-      "type": "Active",
-      "weapon": "Longsword, Mace, Greatsword, Dagger"
-    },
-    "9871": {
-      "class": "Templar",
-      "damage_type": "Physical",
-      "desc": "Increases the caster's Critical Hit by 100 and grants Punishing Benediction for 10s when landing an attack.\nPunishing Benediction: Has a 50% chance to deal 69-69 extra damage to the target when landing an attack.\n\nCooldown: 1s",
-      "max_level": 1,
-      "name": "Punishing Benediction",
-      "required_level": 1,
-      "subtype": "Mastery",
-      "type": "Passive",
-      "weapon": "Bare Hands"
+      "weapon": "Gauntlet"
     }
   },
   "source": {
     "note": "Aion 2 game data as compiled by aion2.app, which sources it from NCSOFT. Not covered by Glass Cannon's MIT licence; game text and numbers belong to NCSOFT. Made with packet-lab skill-details.",
-    "scraped": "2026-10-20",
+    "scraped": "2026-10-20; the Brawler's skills 2026-12-17",
     "site": "https://aion2.app/db/skills"
   }
 }
