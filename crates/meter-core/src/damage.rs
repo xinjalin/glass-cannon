@@ -134,7 +134,26 @@ impl DamageEvent {
     pub fn is_heal(&self) -> bool {
         self.is_dot && self.flags & 0x01 != 0
     }
+
+    /// A tick that names a player's skill but comes from a mob's effect. A tick's
+    /// `unknown_a` is its effect and level: 10 digits for a player's (its skill's family
+    /// first), 9 for a mob's (a 7-digit effect). Vakron's Thamon has one (1604660): with
+    /// each player hit on him comes a tick of four times its damage that names that player
+    /// and skill, and his HP *rises* by it. Across his fight on 2026-12-17 every HP change
+    /// is exactly minus the hits plus these ticks, so they're him healing, not the
+    /// player's damage (4.1M of 29.4M there; Questlog leaves them out). In two expedition
+    /// recordings every other tick of a player's skill carries a 10-digit effect of its
+    /// own skill's family (886 and 943 of them). In game, he turns red or purple and then
+    /// heals from physical or magic damage.
+    pub fn is_mob_effect_tick(&self) -> bool {
+        self.is_dot
+            && MOB_EFFECTS.contains(&self.unknown_a)
+            && crate::classes::class_code_of_skill(self.skill).is_some()
+    }
 }
+
+/// A mob's effect and level as a tick carries it (see [`DamageEvent::is_mob_effect_tick`]).
+const MOB_EFFECTS: std::ops::Range<u32> = 100_000_000..1_000_000_000;
 
 /// Parses the payload of an opcode 0x3804 message (the bytes after the opcode).
 pub fn parse(p: &[u8]) -> Option<DamageEvent> {
@@ -416,6 +435,23 @@ mod tests {
         assert_eq!(ev.damage, Some(416));
         assert_eq!(ev.skill, 17_400_000);
         assert!(ev.is_dot && ev.fully_parsed);
+    }
+
+    #[test]
+    fn a_bosss_healing_named_after_a_player_is_not_their_damage() {
+        // Vakron, 2026-12-17: Thamon (101759) healing 523,976 off a Templar's (14837) hit,
+        // from his effect 1604660 (level 11) though it names their skill 12300340.
+        let heal = parse_dot(&hex("ff 9a 06 0a f5 73 b8 01 5b 84 90 09 c8 fd 1f 34 b0 bb 00")).unwrap();
+        assert_eq!((heal.target, heal.attacker, heal.damage, heal.skill), (101_759, 14_837, Some(523_976), 12_300_340));
+        assert_eq!(heal.unknown_a, 160_466_011);
+        assert!(heal.is_mob_effect_tick());
+        // The same Templar's own tick on Tiere: effect 1209002011, their skill's family.
+        let own = parse_dot(&hex("9d 95 0e 0a f5 73 06 1b e8 0f 48 94 11 76 7b b8 00")).unwrap();
+        assert_eq!((own.damage, own.skill, own.unknown_a), (Some(2196), 12_090_230, 1_209_002_011));
+        assert!(!own.is_mob_effect_tick());
+        // A tick of no player's skill isn't one either (a buff's on its owner).
+        let buff = parse_dot(&hex("f5 73 0b f5 73 7a 5f b2 fc 0b d2 0f f4 03 dd af 1e 00")).unwrap();
+        assert!(!buff.is_mob_effect_tick());
     }
 
     #[test]

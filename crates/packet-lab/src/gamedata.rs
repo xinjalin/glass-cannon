@@ -213,7 +213,9 @@ fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>) 
         }
         skills.insert(num, entry);
     }
-    // In English, RATmeter's names fill the gaps (spirit attacks, item effects, …).
+    // In English, RATmeter's names fill the gaps (spirit attacks, item effects, …), and
+    // replace NOIA2's English names that aren't English: its table has the Brawler's
+    // (Season 2, 2026-12) base skills in Chinese (19010000 连攻, RATmeter's Flurry).
     let mut extra = 0;
     if lang == "en" {
         let rat = get_json(&src.agent, &src.rat_raw(RAT_SKILLS))?;
@@ -221,7 +223,13 @@ fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>) 
             let (Ok(num), Some(name)) = (id.parse::<u32>(), name.as_str()) else {
                 continue;
             };
-            if name.is_empty() || skills.contains_key(&num) {
+            let untranslated = skills.get(&num).and_then(|e| e["name"].as_str()).is_some_and(is_cjk);
+            if name.is_empty() || is_cjk(name) || (skills.contains_key(&num) && !untranslated) {
+                continue;
+            }
+            if untranslated {
+                skills.get_mut(&num).expect("listed")["name"] = json!(name);
+                extra += 1;
                 continue;
             }
             let mut entry = json!({ "name": name });
@@ -497,8 +505,19 @@ fn get_json(agent: &ureq::Agent, url: &str) -> Result<Value> {
     serde_json::from_slice(bytes).with_context(|| format!("{url} isn't valid JSON"))
 }
 
+/// A name in Chinese, Japanese or Korean script: not an English one.
+fn is_cjk(name: &str) -> bool {
+    name.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}'))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn untranslated_names_are_told_apart() {
+        assert!(is_cjk("连攻") && is_cjk("疾风击[暴走]") && is_cjk("권성"));
+        assert!(!is_cjk("Flurry") && !is_cjk("Whirlwind [Rampage]") && !is_cjk("Kaisinel’s Blessing"));
+    }
+
     use super::*;
 
     #[test]

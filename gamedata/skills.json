@@ -11544,7 +11544,7 @@
     },
     "13000001": {
       "icon": "1300.png",
-      "name": "纹样"
+      "name": "Basic Attack"
     },
     "13000002": {
       "icon": "1300.png",
@@ -28168,7 +28168,7 @@
     },
     "19010000": {
       "icon": "1901.png",
-      "name": "连攻"
+      "name": "Flurry"
     },
     "19010010": {
       "icon": "1901.png",
@@ -28272,7 +28272,7 @@
     },
     "19020000": {
       "icon": "1902.png",
-      "name": "重击"
+      "name": "Torrent"
     },
     "19020010": {
       "icon": "1902.png",
@@ -28376,7 +28376,7 @@
     },
     "19030000": {
       "icon": "1903.png",
-      "name": "重锤"
+      "name": "Beatdown"
     },
     "19030010": {
       "icon": "1903.png",
@@ -28480,7 +28480,7 @@
     },
     "19040000": {
       "icon": "1904.png",
-      "name": "飞脚"
+      "name": "Roundhouse"
     },
     "19040010": {
       "icon": "1904.png",
@@ -28584,7 +28584,7 @@
     },
     "19050000": {
       "icon": "1905.png",
-      "name": "升降拳"
+      "name": "Cross Hook"
     },
     "19050010": {
       "icon": "1905.png",
@@ -28688,7 +28688,7 @@
     },
     "19060000": {
       "icon": "1906.png",
-      "name": "冲拳"
+      "name": "Haymaker"
     },
     "19060010": {
       "icon": "1906.png",
@@ -28792,7 +28792,7 @@
     },
     "19070000": {
       "icon": "1907.png",
-      "name": "疾风击"
+      "name": "Whirlwind"
     },
     "19070010": {
       "icon": "1907.png",
@@ -28896,7 +28896,7 @@
     },
     "19080000": {
       "icon": "1908.png",
-      "name": "疾风击[暴走]"
+      "name": "Whirlwind [Rampage]"
     },
     "19080010": {
       "icon": "1908.png",
@@ -29000,7 +29000,7 @@
     },
     "19090000": {
       "icon": "1909.png",
-      "name": "地面强击"
+      "name": "Ground Smash"
     },
     "19090010": {
       "icon": "1909.png",
@@ -29104,7 +29104,7 @@
     },
     "19100000": {
       "icon": "1910.png",
-      "name": "地面强击[暴走]"
+      "name": "Ground Smash [Rampage]"
     },
     "19100010": {
       "icon": "1910.png",
@@ -29292,15 +29292,15 @@
     },
     "19110000": {
       "icon": "1911.png",
-      "name": "不知道叫啥的技能"
+      "name": "Relentless Kick"
     },
     "19120000": {
       "icon": "1912.png",
-      "name": "不知道叫啥的技能[暴走]"
+      "name": "Relentless Kick [Rampage]"
     },
     "19130000": {
       "icon": "1913.png",
-      "name": "暴走"
+      "name": "Rampage"
     },
     "19130010": {
       "icon": "1913.png",
@@ -29404,7 +29404,7 @@
     },
     "19150000": {
       "icon": "1915.png",
-      "name": "升天拳[暴走]"
+      "name": "Ascending Blow [Rampage]"
     },
     "19150001": {
       "icon": "1915.png",
@@ -29520,7 +29520,7 @@
     },
     "19160000": {
       "icon": "1916.png",
-      "name": "升天拳"
+      "name": "Ascending Blow"
     },
     "19160001": {
       "icon": "1916.png",
@@ -29636,7 +29636,7 @@
     },
     "19170000": {
       "icon": "1917.png",
-      "name": "回旋脚"
+      "name": "Sweeping Kick"
     },
     "19170010": {
       "icon": "1917.png",
@@ -29740,7 +29740,7 @@
     },
     "19180000": {
       "icon": "1918.png",
-      "name": "回旋脚[暴走]"
+      "name": "Sweeping Kick [Rampage]"
     },
     "19180010": {
       "icon": "1918.png",
@@ -29844,7 +29844,7 @@
     },
     "19190000": {
       "icon": "1919.png",
-      "name": "爆裂拳[暴走]"
+      "name": "Exploding Fist [Rampage]"
     },
     "19190001": {
       "icon": "1919.png",
@@ -29960,7 +29960,7 @@
     },
     "19200000": {
       "icon": "1920.png",
-      "name": "爆裂拳"
+      "name": "Exploding Fist"
     },
     "19200001": {
       "icon": "1920.png",
@@ -30076,7 +30076,7 @@
     },
     "19220000": {
       "icon": "1922.png",
-      "name": "幻影脚[暴走]"
+      "name": "Phantom Kick [Rampage]"
     },
     "19220010": {
       "icon": "1922.png",
@@ -30180,7 +30180,7 @@
     },
     "19230000": {
       "icon": "1923.png",
-      "name": "铁山靠"
+      "name": "Shoulder Tackle"
     },
     "19230010": {
       "icon": "1923.png",
@@ -30284,7 +30284,7 @@
     },
     "19240000": {
       "icon": "1924.png",
-      "name": "铁山靠[暴走]"
+      "name": "Shoulder Tackle [Rampage]"
     },
     "19240010": {
       "icon": "1924.png",
@@ -30388,7 +30388,7 @@
     },
     "19250000": {
       "icon": "1925.png",
-      "name": "台风连击"
+      "name": "Typhoon Flurry"
     },
     "19250010": {
       "icon": "1925.png",
@@ -30492,7 +30492,7 @@
     },
     "19260000": {
       "icon": "1926.png",
-      "name": "台风连击[暴走]"
+      "name": "Typhoon Flurry [Rampage]"
     },
     "19260010": {
       "icon": "1926.png",
@@ -30596,7 +30596,7 @@
     },
     "19270000": {
       "icon": "1927.png",
-      "name": "旋风脚"
+      "name": "Hurricane Kick"
     },
     "19270010": {
       "icon": "1927.png",
@@ -30620,7 +30620,7 @@
     },
     "19280000": {
       "icon": "1928.png",
-      "name": "激怒"
+      "name": "Ferocity"
     },
     "19280010": {
       "icon": "1928.png",
@@ -30644,7 +30644,7 @@
     },
     "19290000": {
       "icon": "1929.png",
-      "name": "空破斩"
+      "name": "Surging Cleave"
     },
     "19290010": {
       "icon": "1929.png",
@@ -30668,7 +30668,7 @@
     },
     "19300000": {
       "icon": "1930.png",
-      "name": "震脚"
+      "name": "Quake"
     },
     "19300010": {
       "icon": "1930.png",
@@ -30692,7 +30692,7 @@
     },
     "19310000": {
       "icon": "1931.png",
-      "name": "破碎"
+      "name": "Pulverize"
     },
     "19310010": {
       "icon": "1931.png",
@@ -30716,7 +30716,7 @@
     },
     "19320000": {
       "icon": "1932.png",
-      "name": "血流阻断"
+      "name": "Sever Bloodstream"
     },
     "19320010": {
       "icon": "1932.png",
@@ -30740,7 +30740,7 @@
     },
     "19330000": {
       "icon": "1933.png",
-      "name": "分身"
+      "name": "Phantom"
     },
     "19330010": {
       "icon": "1933.png",
@@ -30767,7 +30767,7 @@
     },
     "19350000": {
       "icon": "1935.png",
-      "name": "集中格挡"
+      "name": "Focused Block"
     },
     "19350010": {
       "icon": "1935.png",
@@ -30791,7 +30791,7 @@
     },
     "19360000": {
       "icon": "1936.png",
-      "name": "不可阻挡"
+      "name": "Unstoppable"
     },
     "19360010": {
       "icon": "1936.png",
@@ -30815,7 +30815,7 @@
     },
     "19370000": {
       "icon": "1937.png",
-      "name": "全力"
+      "name": "Full Force"
     },
     "19370010": {
       "icon": "1937.png",
@@ -30857,7 +30857,7 @@
     },
     "19390000": {
       "icon": "1939.png",
-      "name": "拳气释放"
+      "name": "Discharge Energy"
     },
     "19390010": {
       "icon": "1939.png",
@@ -30881,7 +30881,7 @@
     },
     "19400000": {
       "icon": "1940.png",
-      "name": "召唤领域"
+      "name": "Time Bomb"
     },
     "19400010": {
       "icon": "1940.png",
@@ -30905,7 +30905,7 @@
     },
     "19410000": {
       "icon": "1941.png",
-      "name": "逆行"
+      "name": "Rewind"
     },
     "19410010": {
       "icon": "1941.png",
@@ -30929,7 +30929,7 @@
     },
     "19420000": {
       "icon": "1942.png",
-      "name": "连环拳"
+      "name": "Chain Fist"
     },
     "19420010": {
       "icon": "1942.png",
@@ -31033,7 +31033,7 @@
     },
     "19430000": {
       "icon": "1943.png",
-      "name": "连环拳[暴走]"
+      "name": "Chain Fist [Rampage]"
     },
     "19430010": {
       "icon": "1943.png",
@@ -31140,7 +31140,7 @@
     },
     "19450000": {
       "icon": "1945.png",
-      "name": "冲击解除"
+      "name": "Defiance"
     },
     "19450010": {
       "icon": "1945.png",
@@ -31244,7 +31244,7 @@
     },
     "19460000": {
       "icon": "1946.png",
-      "name": "瞬步"
+      "name": "Flash Step"
     },
     "19460010": {
       "icon": "1946.png",
@@ -31268,7 +31268,7 @@
     },
     "19470000": {
       "icon": "1947.png",
-      "name": "瞬步[暴走]"
+      "name": "Shadowslicer"
     },
     "19470010": {
       "icon": "1947.png",
@@ -31292,7 +31292,7 @@
     },
     "19510000": {
       "icon": "1951.png",
-      "name": "连攻[暴走]"
+      "name": "Flurry [Rampage]"
     },
     "19510010": {
       "icon": "1951.png",
@@ -31396,7 +31396,7 @@
     },
     "19520000": {
       "icon": "1952.png",
-      "name": "重击[暴走]"
+      "name": "Torrent [Rampage]"
     },
     "19520010": {
       "icon": "1952.png",
@@ -31500,7 +31500,7 @@
     },
     "19530000": {
       "icon": "1953.png",
-      "name": "重锤[暴走]"
+      "name": "Beatdown [Rampage]"
     },
     "19530010": {
       "icon": "1953.png",
@@ -31604,7 +31604,7 @@
     },
     "19540000": {
       "icon": "1954.png",
-      "name": "飞脚[暴走]"
+      "name": "Roundhouse [Rampage]"
     },
     "19540010": {
       "icon": "1954.png",
@@ -31708,7 +31708,7 @@
     },
     "19550000": {
       "icon": "1955.png",
-      "name": "升降拳[暴走]"
+      "name": "Cross Hook [Rampage]"
     },
     "19550010": {
       "icon": "1955.png",
@@ -31812,7 +31812,7 @@
     },
     "19560000": {
       "icon": "1956.png",
-      "name": "冲拳[暴走]"
+      "name": "Haymaker [Rampage]"
     },
     "19560010": {
       "icon": "1956.png",
@@ -31916,42 +31916,42 @@
     },
     "19710000": {
       "icon": "1971.png",
-      "name": "维持战线"
+      "name": "Hold the Line"
     },
     "19720000": {
       "icon": "1972.png",
-      "name": "正面突破"
+      "name": "Shatter Frontline"
     },
     "19730000": {
       "icon": "1973.png",
-      "name": "精神转换"
+      "name": "Mental Conversion"
     },
     "19740000": {
       "icon": "1974.png",
-      "name": "威势"
+      "name": "Dominance"
     },
     "19750000": {
       "icon": "1975.png",
-      "name": "暴走增幅"
+      "name": "Rampage Boost"
     },
     "19760000": {
       "icon": "1976.png",
-      "name": "冲击击中"
+      "name": "Impact Hit"
     },
     "19770000": {
       "icon": "1977.png",
-      "name": "巨大愤怒"
+      "name": "Massive Rage"
     },
     "19780000": {
       "icon": "1978.png",
-      "name": "冲击打"
+      "name": "Impact Blow"
     },
     "19790000": {
       "icon": "1979.png",
-      "name": "回生契约"
+      "name": "Revitalization Contract"
     },
     "19800000": {
-      "name": "轻量化"
+      "name": "Lightweight"
     },
     "1990000": {
       "name": "High HP"
@@ -35408,7 +35408,7 @@
   "source": {
     "commit": "00fa90340cd6e33710b7d9bca7f884a15278204a",
     "extra_names": {
-      "commit": "113a3a47e9dd726a825db48519fa1a366f1cd337",
+      "commit": "e7b8669007c2f436354aa1e68d39f024173c2b7a",
       "license": "GPL-3.0",
       "project": "https://github.com/Kuroukihime/AIon2-Dps-Meter"
     },

@@ -1952,6 +1952,10 @@ impl Meter {
 
     fn on_damage(&mut self, ts_us: u64, ev: &DamageEvent) {
         self.registry.observe_hit(ev.attacker, ev.target, ev.skill);
+        // A boss healing from a player's hit, though it names the player (Thamon's).
+        if ev.is_mob_effect_tick() {
+            return;
+        }
         if ev.is_avoided() {
             // A player's hit on a target of the fight that it avoided: a miss.
             if self.is_player(ev.attacker, ev.skill) {
@@ -3729,6 +3733,17 @@ mod tests {
         let e = m.snapshot().encounter.unwrap();
         assert_eq!(e.total_damage, 1250);
         assert!(e.players[0].skills.iter().any(|s| s.skill == 18_730_000));
+        // A boss healing from our hit, named after us and our skill but from his effect
+        // (Thamon's 1604660, level 11): not our damage.
+        let mut heal = encode_varint(DUMMY);
+        heal.push(0x0a);
+        heal.extend(encode_varint(ME));
+        heal.extend(encode_varint(2));
+        heal.extend(160_466_011u32.to_le_bytes());
+        heal.extend(encode_varint(4000));
+        heal.extend(18_010_340u32.to_le_bytes());
+        m.feed(3 * S, OPCODE_DOT, &heal);
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 1250);
     }
 
     #[test]
