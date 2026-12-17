@@ -344,7 +344,7 @@ const CLASSES = [
   [16, "Elementalist", "#f3a6d1"],
   [17, "Cleric", "#e8dd8c"],
   [18, "Chanter", "#abe39c"],
-  [19, "Fighter", "#f6aa6e"],
+  [19, "Brawler", "#f6aa6e"],
 ];
 
 // A colour picker's colour, saved as it's picked: the picker's "change" doesn't always come

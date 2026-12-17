@@ -623,7 +623,7 @@ Each attack also takes one Power Shard (533460001) off its stack while shards ar
 ### Classes (confirmed)
 
 The first two digits of a player's skill IDs give the class: 11 Gladiator, 12 Templar,
-13 Assassin, 14 Ranger, 15 Sorcerer, 16 Elementalist, 17 Cleric, 18 Chanter, 19 Fighter.
+13 Assassin, 14 Ranger, 15 Sorcerer, 16 Elementalist, 17 Cleric, 18 Chanter, 19 Brawler (Season 2; "Fighter" in the Korean data).
 (30xxxxxx are Theostone item effects, not a class.)
 
 ### Other messages (from NOIA2, not yet used)

@@ -150,7 +150,7 @@ pub fn parse_party_vitals(p: &[u8]) -> Option<(u64, Vitals)> {
 /// HP and max HP from a mob spawn (`0x3641`):
 ///
 /// ```text
-/// varint entity, 3 bytes, u32 type, u8 flags, u8, f32 × 4, u16,
+/// varint entity, u8, u16 (Season 2: u32), u32 type, u8 flags, u8, f32 × 4, u16,
 /// [flags 0x08] 12 bytes, u8 (1 alive, 0 a corpse), varint hp, varint max_hp, …
 /// ```
 ///
@@ -159,7 +159,7 @@ pub fn parse_party_vitals(p: &[u8]) -> Option<(u64, Vitals)> {
 pub fn parse_spawn_hp(p: &[u8]) -> Option<(u64, u64, u64)> {
     let mut i = 0;
     let entity = read_varint(p, &mut i)?;
-    i += 3 + 4; // unknown, type
+    i = crate::entities::mob_type_at(p, i) + 4; // unknown, type
     let flags = *p.get(i)?;
     if flags & !SPAWN_KNOWN_FLAGS != 0 {
         return None;
@@ -257,6 +257,22 @@ mod tests {
         assert_eq!(parse_spawn_hp(&p).map(|s| (s.1, s.2)), Some((0, 119_700)));
     }
 
+    /// The training dummy 33710 (type 2400032) in a Season 2 login (20261217-213414): two
+    /// more bytes before the type (`04 20 00 00 00`, was `04 20 00`), hurt to 110,898.
+    const SEASON_2_DUMMY_SPAWN: &str =
+        "ae 87 02 04 20 00 00 00 20 9f 24 00 40 02 e0 60 96 c7 f3 4e 01 c8 00 ed 0d 47 00 3c a5 43 \
+         00 eb 01 b2 e2 06 94 a7 07 64 00 00 00 64 00 00 00";
+
+    #[test]
+    fn season_2_mob_spawn() {
+        let p = hex(SEASON_2_DUMMY_SPAWN);
+        assert_eq!(parse_spawn_hp(&p), Some((33710, 110_898, 119_700)));
+        assert_eq!(crate::entities::parse_mob_spawn(&p), Some((33710, 2_400_032)));
+        // The older layout still reads (the dummy above, from before Season 2).
+        let old = hex("f9 f8 01 04 20 00 02 9f 24 00 00 02 7e 21 a2 c7 4c 22 b8 c7 00 fa e8 46 00 04 a1 43");
+        assert_eq!(crate::entities::parse_mob_spawn(&old), Some((31865, 2_400_002)));
+    }
+
     #[test]
     fn named_npc_spawn_is_not_read() {
         // A named NPC: the name comes before the type, so the layout doesn't fit.
@@ -265,6 +281,13 @@ mod tests {
              00 f0 e5 46 3c 9e 26 43 7c 76 01 d8 65 d8 65 cc 13 00 00",
         );
         assert_eq!(parse_spawn_hp(&p), None);
+        // Nor with Season 2's two more bytes.
+        let p = hex(
+            "d5 98 02 1f 00 01 00 00 07 52 61 66 61 65 6c 61 ca 90 2c 00 40 02 80 ae ad c7 80 8f ae c7 \
+             00 f0 e5 46 3c 9e 26 43 7c 76 01 d8 65 d8 65 cc 13 00 00",
+        );
+        assert_eq!(parse_spawn_hp(&p), None);
+        assert_eq!(crate::entities::parse_mob_spawn(&p), None);
     }
 
     #[test]
