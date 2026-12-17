@@ -89,8 +89,6 @@ const COMBAT_POWER: std::ops::RangeInclusive<u32> = 1_000..=10_000_000;
 /// Bytes between the entity ID and the name length in player/self spawns.
 const SPAWN_NAME_SKIP: usize = 5;
 const MAX_NAME_BYTES: usize = 64;
-/// Bytes between the entity ID and the type ID in mob spawns.
-const MOB_TYPE_SKIP: usize = 3;
 /// Mob type IDs seen so far are 7 digits. Anything far outside is a layout we don't know.
 const MOB_TYPE_RANGE: std::ops::RangeInclusive<u32> = 100_000..=99_999_999;
 /// Server IDs seen in rosters are 4 digits (1501..2507 so far).
@@ -753,8 +751,10 @@ pub fn parse_spawn_rank(p: &[u8]) -> Option<u32> {
 }
 
 /// The classes in a spawn's class byte, by (byte - 1) / 4 from 1 (its low bits are the
-/// player's faction and look).
-const SPAWN_CLASSES: [u32; 8] = [11, 12, 14, 13, 16, 15, 17, 18];
+/// player's faction and look); 0 a group no class has. Season 2's Brawler (class 19) came
+/// in at 45 to 48: on its first day, 10 players of 245 in a Season 2 login had 47 or 48,
+/// nobody 37 to 44, and none of our older recordings anything over 36.
+const SPAWN_CLASSES: [u32; 11] = [11, 12, 14, 13, 16, 15, 17, 18, 0, 0, 19];
 
 /// A player's class in their spawn (`0x3645`): the byte right after their name (see
 /// [`class_of_byte`]). On the Abyss capture, against the classes the meter learnt from 335
@@ -773,7 +773,7 @@ pub fn parse_spawn_class(p: &[u8]) -> Option<u32> {
 /// captures (2026-11-07 and 11-13: expedition groups and Ludra rooms).
 pub fn class_of_byte(b: u8) -> Option<u32> {
     let k = u32::from(b).checked_sub(1)? / 4;
-    SPAWN_CLASSES.get(usize::try_from(k.checked_sub(1)?).ok()?).copied()
+    SPAWN_CLASSES.get(usize::try_from(k.checked_sub(1)?).ok()?).copied().filter(|&c| c != 0)
 }
 
 /// Your combat power in your own spawn (`0x3633`): a u64 81 bytes from the end, then your
@@ -971,12 +971,14 @@ pub fn parse_player_copy(p: &[u8]) -> Option<(u64, String, u32)> {
     if p.get(i..i + 3)? != PLAYER_COPY_MARK {
         return None;
     }
-    let len = *p.get(i + 3)? as usize;
+    // Season 2's wider field, as in other spawns (not yet seen on a copy).
+    let at = mob_type_at(p, i);
+    let len = *p.get(at)? as usize;
     if !ROSTER_NAME_BYTES.contains(&len) {
         return None;
     }
-    let name = std::str::from_utf8(p.get(i + 4..i + 4 + len)?).ok()?;
-    let type_id = u32_at(p, i + 4 + len)?;
+    let name = std::str::from_utf8(p.get(at + 1..at + 1 + len)?).ok()?;
+    let type_id = u32_at(p, at + 1 + len)?;
     name.chars().all(char::is_alphanumeric).then(|| (id, name.to_string(), type_id))
 }
 
@@ -1003,11 +1005,24 @@ pub fn parse_self_stats(p: &[u8]) -> Option<u64> {
     read_varint(p, &mut i)
 }
 
-/// `0x3641`: varint entity ID, 3 bytes, u32 type ID, …
+/// Where a mob spawn's (`0x3641`) type ID starts (a player copy's name length, instead),
+/// its entity ID read up to `i`. Up to Season 2 a u8 and a u16 come first; Season 2
+/// (2026-12-16) made the u16 a u32, whose top two bytes are zero. They're zero in every
+/// spawn of a Season 2 login (165 of 165) and in none of our older recordings (0 of
+/// 14,820), so the two tell apart and old recordings still read.
+pub(crate) fn mob_type_at(p: &[u8], i: usize) -> usize {
+    if p.get(i + 3..i + 5) == Some(&[0, 0][..]) {
+        i + 5
+    } else {
+        i + 3
+    }
+}
+
+/// `0x3641`: varint entity ID, u8, u16 (Season 2: u32), u32 type ID, …
 pub fn parse_mob_spawn(p: &[u8]) -> Option<(u64, u32)> {
     let mut i = 0;
     let id = read_varint(p, &mut i)?;
-    i += MOB_TYPE_SKIP;
+    i = mob_type_at(p, i);
     let type_id = u32::from_le_bytes(p.get(i..i + 4)?.try_into().ok()?);
     MOB_TYPE_RANGE.contains(&type_id).then_some((id, type_id))
 }
@@ -1112,7 +1127,9 @@ pub(crate) mod tests {
         // Four values to a class, in the game's order.
         assert_eq!([5, 8, 9, 13, 17, 21, 25, 29, 36].map(|v| parse_spawn_class(&spawn(v))), [11, 11, 12, 14, 13, 16, 15, 17, 18].map(Some));
         assert_eq!(parse_spawn_class(&spawn(4)), None);
-        assert_eq!(parse_spawn_class(&spawn(37)), None);
+        // Season 2's Brawler: 45 to 48. Nothing has 37 to 44 or past 48.
+        assert_eq!([45, 47, 48].map(|v| parse_spawn_class(&spawn(v))), [Some(19); 3]);
+        assert_eq!([37, 40, 41, 44, 49].map(|v| parse_spawn_class(&spawn(v))), [None; 5]);
     }
 
     #[test]

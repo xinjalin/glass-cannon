@@ -28,7 +28,7 @@ use crate::{lock, AppState};
 
 const SITE: &str = "https://aion2index.com";
 /// The classes, as the rankings name them (lowercase in an address).
-pub const CLASSES: [&str; 8] = ["Gladiator", "Templar", "Ranger", "Assassin", "Sorcerer", "Spiritmaster", "Cleric", "Chanter"];
+pub const CLASSES: [&str; 9] = ["Gladiator", "Templar", "Ranger", "Assassin", "Sorcerer", "Spiritmaster", "Cleric", "Chanter", "Brawler"];
 /// How many characters a page of the rankings has, and how many pages it goes to.
 const PER_PAGE: u32 = 50;
 const PAGES_MOST: u32 = 200;

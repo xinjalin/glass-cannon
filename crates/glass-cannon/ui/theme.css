@@ -173,7 +173,7 @@
 .c16 { --class: var(--class-16, #f3a6d1); --class-ink: var(--class-ink-16, #1b0f11); } /* Elementalist */
 .c17 { --class: var(--class-17, #e8dd8c); --class-ink: var(--class-ink-17, #1b0f11); } /* Cleric */
 .c18 { --class: var(--class-18, #abe39c); --class-ink: var(--class-ink-18, #1b0f11); } /* Chanter */
-.c19 { --class: var(--class-19, #f6aa6e); --class-ink: var(--class-ink-19, #1b0f11); } /* Fighter */
+.c19 { --class: var(--class-19, #f6aa6e); --class-ink: var(--class-ink-19, #1b0f11); } /* Brawler */
 
 /* A list to choose a sound from (settings → sound, a boss cast's, an action bar's). */
 .sound-select {

@@ -33,8 +33,9 @@ const HIT_POS_AFTER_TARGET: usize = 4 + 5;
 /// An exact position isn't replaced by an estimate for this long.
 const EXACT_KEPT_US: u64 = 3_000_000;
 
-/// `0x3641`: varint entity, 3 bytes, u32 type, u8 flags, u8, then f32 × 3.
-const SPAWN_POS_AFTER_ENTITY: usize = 3 + 4 + 2;
+/// `0x3641`: varint entity, u8, u16 (Season 2: u32), u32 type, u8 flags, u8, then f32 × 3.
+/// After the type.
+const SPAWN_POS_AFTER_TYPE: usize = 4 + 2;
 
 /// A step's (dx, dy, dz) in cm, after the entity and the flag byte `f` at `i`: each axis
 /// only when its flag bit is set (per opcode, protocol.md).
@@ -121,7 +122,7 @@ impl Positions {
             }
             OPCODE_MOB_SPAWN => {
                 if let Some(id) = read_varint(p, &mut i) {
-                    if let Some(pos) = f32s(p, i + SPAWN_POS_AFTER_ENTITY) {
+                    if let Some(pos) = f32s(p, crate::entities::mob_type_at(p, i) + SPAWN_POS_AFTER_TYPE) {
                         self.at.insert(id, pos);
                     }
                 }
@@ -198,6 +199,20 @@ mod tests {
         assert_eq!(ps.of(7), Some([1515.0, 2011.0, 100.0]));
         ps.feed(3, OPCODE_MOB_GONE, &[7, 3], None);
         assert_eq!(ps.of(7), None);
+    }
+
+    #[test]
+    fn season_2_spawns_have_their_position() {
+        // The training dummy 33710 in a Season 2 login (20261217-213414): two more bytes
+        // before the type than before.
+        let p: Vec<u8> = "ae 87 02 04 20 00 00 00 20 9f 24 00 40 02 e0 60 96 c7 f3 4e 01 c8 00 ed 0d 47 00 3c a5 43"
+            .split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect();
+        let mut ps = Positions::default();
+        ps.feed(0, OPCODE_MOB_SPAWN, &p, None);
+        let at = |k: usize| f32::from_le_bytes(p[k..k + 4].try_into().unwrap());
+        assert_eq!(ps.of(33710), Some([at(14), at(18), at(22)]));
     }
 
     fn hit(attacker: u8, target: u8, x: f32) -> Vec<u8> {

@@ -1167,7 +1167,7 @@ pub struct Setup {
     /// The character search is on (its own switch): [find] lists a server's characters.
     search: bool,
     /// The classes a search can be of.
-    classes: [&'static str; 8],
+    classes: [&'static str; 9],
     servers: Vec<ServerRow>,
     grades: GradeSetup,
 }

@@ -411,7 +411,9 @@ impl LineShares {
     }
 
     fn class(&self, mode: &str, class: &str) -> Option<&Class> {
-        self.modes.get(mode)?.classes.iter().find(|(name, _)| name.eq_ignore_ascii_case(class.trim())).map(|(_, c)| c)
+        // Season 2's Brawler is the Korean game's Fighter (권성), whose counts these are.
+        let class = if class.trim().eq_ignore_ascii_case("Brawler") { "Fighter" } else { class.trim() };
+        self.modes.get(mode)?.classes.iter().find(|(name, _)| name.eq_ignore_ascii_case(class)).map(|(_, c)| c)
     }
 
     /// Whose gear a class is held against in this mode, if there are counts for it.
@@ -738,6 +740,9 @@ mod tests {
         let s: LineShares = serde_json::from_str(&text).unwrap();
         assert!(s.any() && s.taken().len() == 10);
         for mode in MODES {
+            // The global game's name for the Korean Fighter.
+            assert_eq!(s.against(mode, "Brawler"), s.against(mode, "Fighter"));
+            assert!(s.against(mode, "Brawler").is_some());
             for class in ["Gladiator", "Templar", "Assassin", "Ranger", "Sorcerer", "Spiritmaster", "Cleric", "Chanter", "Fighter"] {
                 assert!(s.against(mode, class).is_some_and(|a| a.players > 100), "{mode} {class}");
                 for slot in [1, 2, 3, 4, 5, 6, 7, 8, 19, 10, 11, 13] {

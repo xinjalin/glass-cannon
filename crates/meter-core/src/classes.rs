@@ -14,7 +14,8 @@ pub fn class_name(code: u32) -> Option<&'static str> {
         16 => "Elementalist",
         17 => "Cleric",
         18 => "Chanter",
-        19 => "Fighter",
+        // Season 2's new class (2026-12-16); the Korean game's data calls it Fighter.
+        19 => "Brawler",
         _ => return None,
     })
 }
@@ -32,6 +33,7 @@ mod tests {
     #[test]
     fn codes_and_skills() {
         assert_eq!(class_name(18), Some("Chanter"));
+        assert_eq!(class_name(19), Some("Brawler"));
         assert_eq!(class_code_of_skill(18_010_340), Some(18));
         assert_eq!(class_code_of_skill(30_000_071), None); // Theostone, not a class
         assert_eq!(class_code_of_skill(1_216_760), None); // a mob skill

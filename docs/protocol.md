@@ -163,6 +163,17 @@ tick, no amount) then `0x0b`, healing 976, 651, 326, 1 as your HP filled; the ti
 carry the buff's instance ID. Damage ticks use `0x0a`/`0x08`. Across all captures, flag
 `0x01` only appears on heals, so the meter doesn't count those ticks as damage.
 
+**The `u32` after the instance** is the effect and its level: 10 digits for a player's
+effect, whose first digits are its skill's family (`1209002011` with skill `12090230`),
+9 for a mob's (a 7-digit effect, `160466011` = effect 1604660, level 11). A damage tick
+can name a player and their skill yet carry a mob's effect: Vakron's Thamon (2320811,
+hard; 2300811, normal) heals from player hits while he glows red or purple, and each
+heal comes as a `0x0a` "damage" tick of four times the hit, naming that hit's player and
+skill, on him. His HP *rises* by it: across his fight on 2026-12-17, every HP change is
+exactly minus the hits plus these ticks (4.1M of 29.4M; 1.6M in October's normal mode).
+The meter drops a tick of a player's skill with a 9-digit effect; in two expeditions
+every other such tick carried a 10-digit effect of its own skill's family.
+
 The `attacker` of a heal tick is the entity the effect sits on, not always the healer.
 Chanter skill `18730002` is a debuff on the mob that heals whoever hits it: its ticks
 name the training dummy (37109) as attacker and the player as target. The meter credits a
@@ -623,7 +634,7 @@ Each attack also takes one Power Shard (533460001) off its stack while shards ar
 ### Classes (confirmed)
 
 The first two digits of a player's skill IDs give the class: 11 Gladiator, 12 Templar,
-13 Assassin, 14 Ranger, 15 Sorcerer, 16 Elementalist, 17 Cleric, 18 Chanter, 19 Fighter.
+13 Assassin, 14 Ranger, 15 Sorcerer, 16 Elementalist, 17 Cleric, 18 Chanter, 19 Brawler (Season 2; "Fighter" in the Korean data).
 (30xxxxxx are Theostone item effects, not a class.)
 
 ### Other messages (from NOIA2, not yet used)
