@@ -170,6 +170,8 @@ struct EffectFile {
     icons: BTreeMap<u32, String>,
     #[serde(default)]
     names: BTreeMap<u32, String>,
+    #[serde(default)]
+    descriptions: BTreeMap<u32, String>,
 }
 
 /// NPCs' names (quest givers, merchants…) by type, for those the mob lists don't name
@@ -495,6 +497,8 @@ pub struct GameData {
     effect_icons: BTreeMap<u32, String>,
     /// What the game calls each buff and debuff, by effect ID.
     effect_names: BTreeMap<u32, String>,
+    /// What each does, in the game's words, by effect ID.
+    effect_descriptions: BTreeMap<u32, String>,
     /// The skills (bases) that give a shield: their description grants a Protective
     /// Shield (and doesn't only break one).
     shield_bases: std::collections::HashSet<u32>,
@@ -541,6 +545,7 @@ impl GameData {
             official_icons: BTreeMap::new(),
             effect_icons: BTreeMap::new(),
             effect_names: BTreeMap::new(),
+            effect_descriptions: BTreeMap::new(),
             shield_bases: std::collections::HashSet::new(),
             groups: meter_core::skillgroups::SkillGroups::default(),
             theostones: TheostoneFile::default(),
@@ -647,6 +652,7 @@ impl GameData {
                         .filter(|(id, file)| *id < EFFECT_ICON && !file.contains(['/', '\\', ':']) && dir.join(file).is_file())
                         .collect();
                     self.effect_names = effects.names.into_iter().filter(|(_, name)| !name.trim().is_empty()).collect();
+                    self.effect_descriptions = effects.descriptions.into_iter().filter(|(_, text)| !text.trim().is_empty()).collect();
                     self.problem = None;
                     self.adopt_old_custom_names();
                     self.apply_names();
@@ -775,6 +781,11 @@ impl GameData {
             }
             None => (game_name(), own),
         }
+    }
+
+    /// What a buff or debuff does, in the game's words (`effects.json`), when it's known.
+    pub fn effect_desc(&self, effect: u32) -> Option<String> {
+        self.effect_descriptions.get(&effect).cloned()
     }
 
     /// A name for this exact effect ID (one you gave it, or a Theostone's), not its
@@ -1699,7 +1710,8 @@ mod tests {
             dir.join(EFFECTS_FILE),
             r#"{ "icons": { "181200101": "ICON_Abnormal_HpHealUp.png", "190900011": "ICON_Abnormal_HpHealUp.png", "16043901": "ICON_Abnormal_HpHealUp.png",
                             "183300071": "ICON_Not_There.png", "5": "../up.png" },
-                 "names": { "183300072": "Dark Mark", "190900011": "Not this", "16043901": "Metastasis", "231": " " } }"#,
+                 "names": { "183300072": "Dark Mark", "190900011": "Not this", "16043901": "Metastasis", "231": " " },
+                 "descriptions": { "183300072": "Takes more damage", "231": "" } }"#,
         )
         .unwrap();
         fs::write(
@@ -1744,6 +1756,9 @@ mod tests {
         assert_eq!(d.effect_meta(190_900_011).0.as_deref(), Some("Own picture"));
         assert_eq!(d.effect_meta(16_043_901).0.as_deref(), Some("Metastasis"));
         assert_eq!(d.effect_meta(231), (None, None));
+        // What it does, where the game says.
+        assert_eq!(d.effect_desc(183_300_072).as_deref(), Some("Takes more damage"));
+        assert_eq!((d.effect_desc(183_300_071), d.effect_desc(231)), (None, None));
         let theostone = (Some("Theostone: Santras's Secret".to_string()), Some(30_010_151));
         // From our captures: skill 3001015 applies effect 30010151.
         assert_eq!(d.skill_meta(3_001_015), theostone);

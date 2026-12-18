@@ -490,7 +490,7 @@ fn icon(v: &Value, key: &str) -> Option<String> {
 }
 
 /// The slots in the order they're shown: the index's number, our name, the group.
-const SLOTS: [(u64, &str, &str); 25] = [
+const SLOTS: [(u64, &str, &str); 26] = [
     (1, "weapon", "weapons"),
     (2, "guard", "weapons"),
     (3, "helmet", "armour"),
@@ -516,7 +516,21 @@ const SLOTS: [(u64, &str, &str); 25] = [
     (43, "arcana", "arcana"),
     (44, "arcana", "arcana"),
     (45, "arcana", "arcana"),
+    // Season 2's sixth card (the Scales, "Arcana6": 2026-12-16).
+    (46, "arcana", "arcana"),
 ];
+
+/// The slot's name and group: by its number, else, for an Arcana card, by what the index
+/// calls it ("Arcana6"). Season 2 added a sixth card, and it was filed under "other" for
+/// being a number we didn't know; a seventh, or one numbered out of line, is an Arcana
+/// card by its name all the same.
+fn slot_of(slot: u64, name: &str) -> (String, &'static str) {
+    match SLOTS.iter().find(|(n, ..)| *n == slot) {
+        Some((_, label, group)) => ((*label).to_string(), group),
+        None if name.starts_with("Arcana") => ("arcana".to_string(), "arcana"),
+        None => (name.to_lowercase(), "other"),
+    }
+}
 
 /// The character in the index's two answers, or none when the first names nobody.
 fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Character> {
@@ -566,11 +580,11 @@ fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Ch
         .iter()
         .map(|e| {
             let slot = number(e, "slotPos");
-            let known = SLOTS.iter().find(|(n, ..)| *n == slot);
+            let (label, group) = slot_of(slot, &text(e, "slotPosName"));
             Piece {
                 slot,
-                label: known.map_or_else(|| text(e, "slotPosName").to_lowercase(), |(_, label, _)| (*label).to_string()),
-                group: known.map_or("other", |(.., group)| group),
+                label,
+                group,
                 id: number(e, "id"),
                 name: text(e, "name"),
                 grade: text(e, "grade"),
@@ -581,7 +595,9 @@ fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Ch
         })
         .filter(|p| !p.name.is_empty())
         .collect();
-    gear.sort_by_key(|p| SLOTS.iter().position(|(n, ..)| *n == p.slot).unwrap_or(SLOTS.len()));
+    // In the slots' order; one we don't know by number after the rest, an Arcana card
+    // among those with its fellows.
+    gear.sort_by_key(|p| (SLOTS.iter().position(|(n, ..)| *n == p.slot).unwrap_or(SLOTS.len()), p.slot));
 
     let petwing = &equipment["petwing"];
     let pet = &petwing["pet"];
@@ -1579,7 +1595,9 @@ mod tests {
                 { "id": 210_630_053, "name": "Nuakum Boots", "grade": "Unique", "enchantLevel": 12, "exceedLevel": 0, "slotPos": 8, "slotPosName": "Boots", "icon": "https://assets.playnccdn.com/static-aion2-gamedata/resources/b.png" },
                 { "id": 110_830_051, "name": "Enraged Kromede Rod", "grade": "Unique", "enchantLevel": 15, "exceedLevel": 3, "slotPos": 1, "slotPosName": "MainHand", "icon": "https://evil.example/x.png" },
                 { "id": 810_130_001, "name": "Chalice of Vigor", "grade": "Unique", "enchantLevel": 5, "exceedLevel": 0, "slotPos": 41, "slotPosName": "Arcana1", "icon": null },
-                { "id": 1, "name": "Something New", "grade": "Rare", "enchantLevel": 0, "exceedLevel": 0, "slotPos": 77, "slotPosName": "NewSlot" }
+                { "id": 1, "name": "Something New", "grade": "Rare", "enchantLevel": 0, "exceedLevel": 0, "slotPos": 77, "slotPosName": "NewSlot" },
+                { "id": 810_630_005, "name": "Scales of Vigor", "grade": "Unique", "enchantLevel": 5, "exceedLevel": 0, "slotPos": 46, "slotPosName": "Arcana6", "icon": null },
+                { "id": 810_730_005, "name": "A Seventh", "grade": "Unique", "enchantLevel": 0, "exceedLevel": 0, "slotPos": 90, "slotPosName": "Arcana7", "icon": null }
             ], "skinList": [] },
             "petwing": { "pet": { "id": 1245, "level": 3, "name": "Azure Flame Kumiho", "icon": "https://assets.playnccdn.com/p.png" }, "wing": null },
             "skill": { "skillList": [
@@ -1610,7 +1628,12 @@ mod tests {
         assert_eq!((c.titles.owned, c.titles.total, c.titles.worn[0].effects.len(), c.titles.worn[1].effects.len()), (228, 307, 2, 0));
         assert_eq!((c.boards[0].id, c.boards[0].name.as_str(), c.boards[0].open, c.boards[0].total), (81, "Nezekan", 63, 88));
         // Gear in our order, a slot we don't know last; an icon from elsewhere is dropped.
-        assert_eq!(c.gear.iter().map(|p| (p.label.as_str(), p.group)).collect::<Vec<_>>(), [("weapon", "weapons"), ("boots", "armour"), ("arcana", "arcana"), ("newslot", "other")]);
+        // Season 2's sixth Arcana card is one of the Arcana, and so is one we don't know
+        // the number of yet, by its name; anything else unknown is "other".
+        assert_eq!(
+            c.gear.iter().map(|p| (p.label.as_str(), p.group, p.slot)).collect::<Vec<_>>(),
+            [("weapon", "weapons", 1), ("boots", "armour", 8), ("arcana", "arcana", 41), ("arcana", "arcana", 46), ("newslot", "other", 77), ("arcana", "arcana", 90)]
+        );
         assert_eq!((c.gear[0].enchant, c.gear[0].exceed, c.gear[0].icon.as_deref()), (15, 3, None));
         assert!(c.gear[1].icon.as_deref().is_some_and(|i| i.ends_with("/b.png")));
         assert_eq!((c.pet.as_ref().map(|p| p.level), c.wings.is_none()), (Some(3), true));

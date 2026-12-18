@@ -270,9 +270,9 @@ pub fn slot_key(slot: u64) -> Option<&'static str> {
     })
 }
 
-/// The Arcana slots, by the index's slot number.
+/// The Arcana slots, by the index's slot number (the sixth is Season 2's).
 pub fn is_arcana(slot: u64) -> bool {
-    (41..=45).contains(&slot)
+    (41..=46).contains(&slot)
 }
 
 /// A roll as a number: "9.7%", "+31", "1,204".
@@ -707,7 +707,7 @@ mod tests {
         assert!(s.grade_arcana("pve", "Chanter", &[], 5).is_none());
         assert!(s.grade_arcana("pve", "Templar", &[(18_760_000, 1)], 5).is_none());
         assert!(s.grade_arcana("pvp", "Chanter", &[(18_760_000, 1)], 5).is_none());
-        assert!(is_arcana(41) && is_arcana(45) && !is_arcana(8) && !is_arcana(46));
+        assert!(is_arcana(41) && is_arcana(46) && !is_arcana(8) && !is_arcana(47));
     }
 
     #[test]

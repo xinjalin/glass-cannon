@@ -656,6 +656,8 @@ pub struct Choice {
     /// An effect: where it comes from, as far as the game has said (the skill behind
     /// it, and who put it on you), to tell apart effects that look alike.
     pub source: Option<String>,
+    /// An effect: what it does, in the game's words, when the data has it.
+    pub desc: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -699,7 +701,7 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
             let (name, icon_key) = data.skill_meta(id);
             // A stigma: equipped (once that's known), else learned.
             let has = if is_stigma { equipped.as_ref().map_or(learned.contains(&id), |e| e.contains(&id)) } else { learned.contains(&id) };
-            let choice = Choice { id, name, icon_key, chosen: setup.skills.contains(&id), learned: has, source: None };
+            let choice = Choice { id, name, icon_key, chosen: setup.skills.contains(&id), learned: has, source: None, desc: None };
             if is_stigma {
                 stigma.push(choice);
             } else {
@@ -721,7 +723,7 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
         // (An effect's own icon alone doesn't list it: the game's effects include tests and
         // inner workings with a picture and nothing a player would know them by.)
         let skills_icon = icon_key.is_some_and(|k| k & crate::gamedata::EFFECT_ICON == 0);
-        (name.is_some() || skills_icon || chosen).then_some(Choice { id, name, icon_key, chosen, learned: true, source })
+        (name.is_some() || skills_icon || chosen).then_some(Choice { id, name, icon_key, chosen, learned: true, source, desc: data.effect_desc(id) })
     };
     let mut buffs = Vec::new();
     let mut debuffs = Vec::new();

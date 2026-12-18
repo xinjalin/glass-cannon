@@ -67,8 +67,11 @@ function pick(choice, extra) {
   const b = el("button", `bs-pick${extra ? ` ${extra}` : ""}`);
   b.type = "button";
   b.append(iconFor(choice.icon_key, choice.name || "?", draw));
-  // An effect says where it comes from, to tell apart ones that look alike.
+  // An effect says where it comes from, to tell apart ones that look alike, and, on a
+  // line of its own, what it does (the game's words), when that's known.
   b.title = (choice.name || `#${choice.id}`) + (choice.source ? ` · ${choice.source}` : "");
+  b.dataset.desc = choice.desc || "";
+  describe(b);
   return b;
 }
 
@@ -76,14 +79,22 @@ function pick(choice, extra) {
 // setup's list ("skills" or "effects"). Dragged with the pointer (the app's window takes
 // the page's own drag and drop for files): a click takes one off, a drag puts it before or
 // after the one it's dropped on.
+// A pick's tooltip with what it does under it: put on again after the tooltip's first line
+// is changed ("· click to add"), so the description stays last.
+function describe(b) {
+  const head = b.title.split("\n")[0];
+  b.title = b.dataset.desc ? `${head}\n${b.dataset.desc}` : head;
+}
+
 let dragging = false;
 function onBar(ids, meta, key, marks) {
   const out = ids.map((id, i) => {
     const mark = id === GAP || id === ROW;
     const b = mark ? el("button", `bs-pick bs-mark ${id === ROW ? "row" : "gap"}`, id === ROW ? "↵" : "␣") : pick(meta.get(id) || { id, name: null, icon_key: null });
     b.type = "button";
-    const what = mark ? (id === ROW ? "a new row" : "a gap") : b.title;
+    const what = mark ? (id === ROW ? "a new row" : "a gap") : b.title.split("\n")[0];
     b.title = `${what} · drag to move it · click to take it off`;
+    if (!mark) describe(b);
     const takeOff = () => change({ [key]: ids.filter((_, j) => j !== i) });
     // From the keyboard (Enter or Space): off.
     b.addEventListener("click", (e) => e.detail === 0 && takeOff());
@@ -210,7 +221,8 @@ function drawSkills() {
       ...(left.length
         ? left.map((c) => {
             const b = pick(c);
-            b.title = `${b.title} · click to add`;
+            b.title = `${b.title.split("\n")[0]} · click to add`;
+            describe(b);
             b.addEventListener("click", () => change({ effects: [...s.effects, c.id] }));
             return b;
           })
