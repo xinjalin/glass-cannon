@@ -1510,18 +1510,32 @@ fn appearance(app: State<'_, Arc<AppState>>) -> Appearance {
     lock(&app.settings).appearance.clone()
 }
 
-/// With the update rate on "as it happens", tells the meter whenever new game messages
-/// arrive (at most every [`store::REALTIME`] ms), instead of it asking on a timer.
+/// As new game messages arrive: sends the overlay the combat text's new events at once
+/// ([`combattext::push`]), and, with the update rate on "as it happens", tells the meter
+/// (at most every [`store::REALTIME`] ms), instead of it asking on a timer.
 fn notify_changes(handle: AppHandle, app: Arc<AppState>) {
     thread::Builder::new()
         .name("notify".into())
-        .spawn(move || loop {
-            if !app.engine.wait_changed(Duration::from_secs(1)) {
-                continue;
-            }
-            if lock(&app.settings).refresh_ms == store::REALTIME {
-                let _ = handle.emit_to(hud::HUD, "meter-changed", ());
-                thread::sleep(Duration::from_millis(store::REALTIME.into()));
+        .spawn(move || {
+            let pace = Duration::from_millis(store::REALTIME.into());
+            // The combat text's last event sent, and the meter's last telling and next
+            // (a change that came sooner than the pace allows waits for its turn).
+            let mut sent = 0;
+            let mut told = Instant::now();
+            let mut due: Option<Instant> = None;
+            loop {
+                let wait = due.map_or(Duration::from_secs(1), |d| d.saturating_duration_since(Instant::now()));
+                if app.engine.wait_changed(wait) {
+                    combattext::push(&handle, &app, &mut sent);
+                    if lock(&app.settings).refresh_ms == store::REALTIME {
+                        due.get_or_insert((told + pace).max(Instant::now()));
+                    }
+                }
+                if due.is_some_and(|d| Instant::now() >= d) {
+                    let _ = handle.emit_to(hud::HUD, "meter-changed", ());
+                    told = Instant::now();
+                    due = None;
+                }
             }
         })
         .expect("starting the notify thread");

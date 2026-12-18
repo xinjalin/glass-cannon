@@ -202,7 +202,7 @@ pub fn export_setup(app: State<'_, Arc<AppState>>, parts: Vec<String>) -> Result
     if parts.is_empty() {
         return Err("pick something to export".into());
     }
-    let class = lock(&app.profile).class_code;
+    let class = crate::actionbar::class(&app);
     let setup = shared(&lock(&app.settings), crate::hud::read_layout(&app.config_dir), &parts, class);
     let dir = app.exe_dir.join("exports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
@@ -219,7 +219,7 @@ pub fn export_setup(app: State<'_, Arc<AppState>>, parts: Vec<String>) -> Result
 #[tauri::command]
 pub fn import_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, json: String, parts: Vec<String>) -> Result<Vec<String>, String> {
     let setup: SharedSetup = serde_json::from_str(&json).map_err(|_| "that isn't a setup (a file exported from Glass Cannon)".to_string())?;
-    let class = lock(&app.profile).class_code;
+    let class = crate::actionbar::class(&app);
     let (merged, hud, taken) = merged(&lock(&app.settings), &setup, &parts, class)?;
     merged.save(&app.config_dir);
     // Read back as a start would, so anything out of range is put right.

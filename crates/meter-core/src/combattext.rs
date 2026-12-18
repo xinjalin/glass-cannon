@@ -71,6 +71,8 @@ pub struct TextEvent {
     /// How many hits it stands for (a multi-hit's parts), 1 otherwise.
     pub hits: u32,
     pub miss: Option<Miss>,
+    /// Damage from a fall (no skill, nobody else).
+    pub fall: bool,
     /// Who else: the one hit or healed for [`Kind::Dealt`] and [`Kind::Heal`], the one who
     /// hit or healed you for the others.
     pub other: u64,
@@ -89,13 +91,14 @@ pub struct Event {
     pub tick: bool,
     pub hits: u32,
     pub miss: Option<Miss>,
+    pub fall: bool,
     pub other: u64,
 }
 
 impl Event {
     /// A plain one: an amount from a skill, nothing else said of it.
     pub fn plain(kind: Kind, amount: u64, skill: u32, other: u64) -> Self {
-        Event { kind, amount, skill, crit: false, back: false, perfect: false, double: false, tick: false, hits: 1, miss: None, other }
+        Event { kind, amount, skill, crit: false, back: false, perfect: false, double: false, tick: false, hits: 1, miss: None, fall: false, other }
     }
 }
 
@@ -122,6 +125,7 @@ impl Feed {
             tick: e.tick,
             hits: e.hits.max(1),
             miss: e.miss,
+            fall: e.fall,
             other: e.other,
         });
         while self.events.len() > KEPT {

@@ -1291,7 +1291,7 @@ fn text_cmd(path: &Path, limit: usize) -> Result<()> {
     }
     for e in &all[all.len().saturating_sub(limit)..] {
         let mut marks = Vec::new();
-        for (on, mark) in [(e.crit, "crit"), (e.back, "back"), (e.perfect, "perfect"), (e.double, "double"), (e.tick, "tick")] {
+        for (on, mark) in [(e.crit, "crit"), (e.back, "back"), (e.perfect, "perfect"), (e.double, "double"), (e.tick, "tick"), (e.fall, "fall")] {
             if on {
                 marks.push(mark.to_string());
             }

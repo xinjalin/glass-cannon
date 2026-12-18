@@ -135,7 +135,7 @@ pub fn cooldowns_look_of(s: &crate::store::Settings, class: Option<u32>) -> Cool
 
 #[tauri::command]
 pub fn cooldowns_look(app: State<'_, Arc<AppState>>) -> CooldownsLook {
-    let class = lock(&app.profile).class_code;
+    let class = crate::actionbar::class(&app);
     cooldowns_look_of(&lock(&app.settings), class)
 }
 
@@ -169,7 +169,7 @@ pub fn set_cooldowns_look(
     s.cooldowns_look = look;
     s.cooldowns_ready_right = ready_right;
     s.save(&app.config_dir);
-    let class = lock(&app.profile).class_code;
+    let class = crate::actionbar::class(&app);
     let out = cooldowns_look_of(&s, class);
     drop(s);
     let _ = tauri::Emitter::emit(&handle, "cooldowns-look", out.clone());

@@ -20,7 +20,7 @@ html.widget, html.widget body { background: transparent; overflow: hidden; }
 .ct[data-align="left"] .ct-pop { transform-origin: left center; }
 .ct[data-align="right"] .ct-pop { transform-origin: right center; }
 .ct-line.crit .ct-pop { color: var(--ct-crit); font-size: calc(27px * var(--ct-size)); }
-.ct-line.tick .ct-pop { font-size: calc(15px * var(--ct-size)); font-weight: 600; opacity: 0.92; }
+.ct-line.tick .ct-pop { font-size: calc(15px * var(--ct-size)); font-weight: 600; }
 .ct-line.miss .ct-pop { font-size: calc(16px * var(--ct-size)); font-weight: 600; font-style: italic; color: color-mix(in srgb, var(--ct-colour) 70%, #9aa0aa); }
 .ct-icon { width: 1.15em; height: 1.15em; border-radius: 0.18em; object-fit: cover; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); flex: none; }
 .ct-x { font-size: 0.72em; opacity: 0.85; }

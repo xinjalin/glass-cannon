@@ -1433,6 +1433,24 @@ impl Meter {
         &self.positions
     }
 
+    /// Your class, as the game shows it now: your skill list's (sent as you log in), else
+    /// the class of the skills whose cooldowns the game has told you of or that you've
+    /// cast (it sends those for you alone), else what your hits said. None until one of
+    /// those has come.
+    ///
+    /// Not from who logged in: started while you're already in game, the meter never sees
+    /// your login, only your ID (from your stats) and what you do. An action bar that went
+    /// by the last login it saw showed the last character's class, or none: on Season 2's
+    /// first days, everyone's new Brawler (a Brawler's recording of 2026-12-18 has no
+    /// login for its first 15 minutes, and 112 cooldown messages for Brawler skills).
+    pub fn your_class(&self) -> Option<u32> {
+        let of = |skill: u32| classes::class_code_of_skill(skill);
+        let listed = self.cooldowns.known().first().copied().and_then(of);
+        let cast = || self.cooldowns.cast_skills().find_map(of);
+        let hit = || self.registry.self_id().and_then(|me| self.classes.get(&me).copied());
+        listed.or_else(cast).or_else(hit)
+    }
+
     /// The scrolling combat text's events: what you deal, take and heal, as it happens.
     pub fn combat_text(&self) -> &combattext::Feed {
         &self.text
@@ -1698,6 +1716,13 @@ impl Meter {
             if let Some((mob, mob_type)) = crate::entities::parse_mob_spawn(payload) {
                 self.mechanics.on_spawn(ts_us, mob, mob_type);
             }
+        }
+        if opcode == damage::OPCODE_FALL {
+            // A fall of yours: damage taken, for the combat text (no hit comes with it).
+            if let Some((entity, amount)) = damage::parse_fall(payload).filter(|(e, a)| self.registry.is_self(*e) && *a > 0) {
+                self.text.push(ts_us, combattext::Event { fall: true, ..combattext::Event::plain(Kind::Taken, amount, 0, entity) });
+            }
+            return;
         }
         if opcode == OPCODE_DOT {
             if let Some(ev) = damage::parse_dot(payload) {
@@ -2184,6 +2209,7 @@ impl Meter {
             tick: ev.is_dot,
             hits: ev.hit_count(),
             miss: None,
+            fall: false,
             other,
         };
         if ev.is_avoided() {
@@ -3928,6 +3954,42 @@ mod tests {
         p
     }
 
+    #[test]
+    fn your_class_is_what_you_are_playing_now() {
+        // Started while you're in game: no login, no skill list. Your ID comes from your
+        // stats, and nothing says your class yet.
+        let mut m = Meter::default();
+        let mut stats = encode_varint(ME);
+        stats.extend([0, 0]);
+        m.feed(0, OPCODE_SELF_STATS, &stats);
+        assert_eq!((m.registry().self_id(), m.your_class()), (Some(ME), None));
+        // The game tells you (and only you) of a cooldown: Chain Fist, a Brawler's.
+        let mut cd = vec![1];
+        cd.extend(19_420_000u32.to_le_bytes());
+        cd.extend(encode_varint(9_400));
+        m.feed(S, crate::cooldowns::OPCODE_COOLDOWN, &cd);
+        assert_eq!(m.your_class(), Some(19));
+        // Or you hit something, before any cooldown.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &stats);
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, 19_010_140, 1000));
+        assert_eq!(m.your_class(), Some(19));
+        // Someone else's skills say nothing of you.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &stats);
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, 15772, 12_010_340, 1000));
+        assert_eq!(m.your_class(), None);
+        // A skill list (a login, or another character): its class, whatever came before.
+        let mut list = vec![2, 0];
+        for id in [13_010_000u32, 13_030_000] {
+            list.extend(id.to_le_bytes());
+            list.push(0);
+        }
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 19_010_140, 1000));
+        m.feed(3 * S, crate::cooldowns::OPCODE_SKILL_LIST, &list);
+        assert_eq!(m.your_class(), Some(13));
+    }
+
     /// What the combat text has, as (kind, amount, skill) and whatever else is asked.
     fn text(m: &Meter) -> Vec<(Kind, u64, u32)> {
         m.combat_text().since(0, usize::MAX).iter().map(|e| (e.kind, e.amount, e.skill)).collect()
@@ -3988,6 +4050,17 @@ mod tests {
         assert!(all[5].tick && !all[0].tick);
         // A widget that has seen the first four gets the rest.
         assert_eq!(m.combat_text().since(4, 50).len(), 2);
+    }
+
+    #[test]
+    fn combat_text_has_your_falls() {
+        let mut m = meter_as_me();
+        let fall = |who: u64, amount: u64| [encode_varint(who), encode_varint(amount)].concat();
+        m.feed(S, damage::OPCODE_FALL, &fall(ME, 2520));
+        // Someone else's fall isn't yours.
+        m.feed(S, damage::OPCODE_FALL, &fall(15772, 900));
+        let all = m.combat_text().since(0, usize::MAX);
+        assert_eq!(all.iter().map(|e| (e.kind, e.amount, e.skill, e.fall)).collect::<Vec<_>>(), [(Kind::Taken, 2520, 0, true)]);
     }
 
     #[test]

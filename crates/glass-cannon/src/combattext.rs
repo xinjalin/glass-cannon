@@ -30,12 +30,18 @@ pub const MOTIONS: [&str; 3] = ["arc", "straight", "static"];
 pub const DIRECTIONS: [&str; 2] = ["up", "down"];
 /// Which way an arc bows.
 pub const SIDES: [&str; 2] = ["left", "right"];
-/// Where in its area a number starts.
+/// Where across its area a number starts, and which of its edges that is.
 pub const ALIGNS: [&str; 3] = ["left", "center", "right"];
+/// Where critical hits go: in line with the rest, or in a column of their own to the
+/// left or the right of them.
+pub const CRIT_PLACES: [&str; 3] = ["inline", "left", "right"];
 /// The text's size and the scrolling's speed, in percent of their own; how solid it is.
 pub const SIZES: RangeInclusive<u16> = 50..=300;
 pub const SPEEDS: RangeInclusive<u16> = 50..=200;
 pub const OPACITIES: RangeInclusive<u16> = 20..=100;
+/// With critical hits in a column of their own: how far apart the two columns are moved
+/// (px), so one's numbers (and their "×3") don't run under the other's.
+pub const CRIT_GAPS: RangeInclusive<u16> = 0..=400;
 /// The smallest amount shown, at most.
 pub const MINIMUM_MOST: u32 = 1_000_000;
 /// How many events a widget is given at once: more have come than it could show.
@@ -49,6 +55,13 @@ pub struct AreaSetup {
     pub direction: String,
     pub side: String,
     pub align: String,
+    /// See [`CRIT_PLACES`].
+    pub crits: String,
+    /// See [`CRIT_GAPS`].
+    pub crit_gap: u16,
+    /// Numbers move at one speed whatever the area's height, critical hits too; off: every
+    /// number crosses its area in the same time (a taller area's go faster), a crit slower.
+    pub steady: bool,
     pub size: u16,
     pub speed: u16,
     pub opacity: u16,
@@ -95,6 +108,9 @@ impl AreaSetup {
             direction: if taken { DIRECTIONS[1] } else { DIRECTIONS[0] }.into(),
             side: if taken || heals { SIDES[0] } else { SIDES[1] }.into(),
             align: ALIGNS[1].into(),
+            crits: CRIT_PLACES[0].into(),
+            crit_gap: 60,
+            steady: true,
             size: 100,
             speed: 100,
             opacity: 100,
@@ -118,7 +134,8 @@ impl AreaSetup {
         pick(&DIRECTIONS, c.direction, &mut self.direction);
         pick(&SIDES, c.side, &mut self.side);
         pick(&ALIGNS, c.align, &mut self.align);
-        for (range, v, now) in [(&SIZES, c.size, &mut self.size), (&SPEEDS, c.speed, &mut self.speed), (&OPACITIES, c.opacity, &mut self.opacity)] {
+        pick(&CRIT_PLACES, c.crits, &mut self.crits);
+        for (range, v, now) in [(&SIZES, c.size, &mut self.size), (&SPEEDS, c.speed, &mut self.speed), (&OPACITIES, c.opacity, &mut self.opacity), (&CRIT_GAPS, c.crit_gap, &mut self.crit_gap)] {
             if let Some(v) = v {
                 *now = v.clamp(i64::from(*range.start()), i64::from(*range.end())) as u16;
             }
@@ -132,6 +149,7 @@ impl AreaSetup {
             (c.misses, &mut self.misses),
             (c.crit_pop, &mut self.crit_pop),
             (c.who, &mut self.who),
+            (c.steady, &mut self.steady),
         ] {
             if let Some(v) = v {
                 *now = v;
@@ -157,7 +175,8 @@ impl AreaSetup {
         self.direction = keep(&DIRECTIONS, self.direction, fixed.direction);
         self.side = keep(&SIDES, self.side, fixed.side);
         self.align = keep(&ALIGNS, self.align, fixed.align);
-        for (range, now, d) in [(&SIZES, &mut self.size, fixed.size), (&SPEEDS, &mut self.speed, fixed.speed), (&OPACITIES, &mut self.opacity, fixed.opacity)] {
+        self.crits = keep(&CRIT_PLACES, self.crits, fixed.crits);
+        for (range, now, d) in [(&SIZES, &mut self.size, fixed.size), (&SPEEDS, &mut self.speed, fixed.speed), (&OPACITIES, &mut self.opacity, fixed.opacity), (&CRIT_GAPS, &mut self.crit_gap, fixed.crit_gap)] {
             if !range.contains(now) {
                 *now = d;
             }
@@ -177,6 +196,9 @@ pub struct AreaChange {
     pub direction: Option<String>,
     pub side: Option<String>,
     pub align: Option<String>,
+    pub crits: Option<String>,
+    pub crit_gap: Option<i64>,
+    pub steady: Option<bool>,
     /// Any number: clamped.
     pub size: Option<i64>,
     pub speed: Option<i64>,
@@ -267,6 +289,8 @@ pub fn reset_combat_text(handle: AppHandle, app: State<'_, Arc<AppState>>, area:
 /// An event for a widget: the meter's, with its skill's name and icon.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Line {
+    /// Which area it's for (see [`area_of`]).
+    pub area: &'static str,
     #[serde(flatten)]
     pub event: TextEvent,
     pub name: Option<String>,
@@ -292,19 +316,18 @@ pub fn area_of(kind: Kind) -> &'static str {
     }
 }
 
-/// An area's events after number `after` (the widgets poll it). Without `after` (a widget
-/// that has just loaded), none: only where the numbering stands, so it starts from now.
-#[tauri::command]
-pub fn combat_text(app: State<'_, Arc<AppState>>, area: String, after: Option<u64>) -> Lines {
+/// The events after number `after`, of one area or (with none named) of all, with their
+/// skills' names and icons, and where the numbering stands. A number ahead of the feed's
+/// means the meter began again: from its start.
+fn lines(app: &AppState, area: Option<&str>, after: Option<u64>) -> Lines {
     let (last, events) = {
         let m = app.engine.meter();
         let feed = m.combat_text();
         let mut events: Vec<TextEvent> = match after {
-            // (A number ahead of the feed's: the meter began again; from its start.)
             Some(seen) => feed.since(if seen > feed.last() { 0 } else { seen }, usize::MAX),
             None => Vec::new(),
         };
-        events.retain(|e| area_of(e.kind) == area);
+        events.retain(|e| area.is_none_or(|a| area_of(e.kind) == a));
         events.drain(..events.len().saturating_sub(MOST));
         // Who else, when they're a player other than you (a heal of your own on you has
         // nobody to name).
@@ -322,11 +345,47 @@ pub fn combat_text(app: State<'_, Arc<AppState>>, area: String, after: Option<u6
     let events = events
         .into_iter()
         .map(|(event, who)| {
-            let (name, icon_key) = if event.skill == 0 { (None, None) } else { data.skill_meta(event.skill) };
-            Line { event, name, icon_key, who }
+            let (name, icon_key) = if event.fall {
+                (Some("Fall".to_string()), None)
+            } else if event.skill == 0 {
+                (None, None)
+            } else {
+                data.skill_meta(event.skill)
+            };
+            Line { area: area_of(event.kind), event, name, icon_key, who }
         })
         .collect();
     Lines { last, events }
+}
+
+/// An area's events after number `after`: what a widget asks as it loads (without
+/// `after`: none, only where the numbering stands, so it starts from now) and now and
+/// then after, in case something sent to it ([`push`]) didn't arrive.
+#[tauri::command]
+pub fn combat_text(app: State<'_, Arc<AppState>>, area: String, after: Option<u64>) -> Lines {
+    lines(&app, Some(&area), after)
+}
+
+/// Sends the overlay the events that have come since the last time (`sent`: the last
+/// event's number then), if a combat text area is showing. Called as game messages arrive,
+/// so a number shows as soon as its hit is read: asked for on the widgets' tick, it came
+/// up to a tenth of a second later, and felt late beside the game's own.
+pub fn push(handle: &AppHandle, app: &AppState, sent: &mut u64) {
+    let last = app.engine.meter().combat_text().last();
+    if last == *sent {
+        return;
+    }
+    let showing = {
+        let s = lock(&app.settings);
+        s.overlay_on && s.widgets.iter().any(|w| w.starts_with("combat-text"))
+    };
+    if showing {
+        let new = lines(app, None, Some(*sent));
+        if !new.events.is_empty() {
+            let _ = handle.emit_to(crate::hud::HUD, "combat-text", &new);
+        }
+    }
+    *sent = last;
 }
 
 #[cfg(test)]
@@ -358,6 +417,17 @@ mod tests {
         // Unknown choices are ignored; what isn't named stays.
         a.update(AreaChange { motion: Some("spiral".into()), side: Some("up".into()), align: Some("left".into()), icon: Some(false), merge: Some(false), ..Default::default() });
         assert_eq!((a.motion.as_str(), a.side.as_str(), a.align.as_str(), a.icon, a.merge, a.short, a.crit_pop), ("static", "right", "left", false, false, true, true));
+        // Crits in a column of their own, and each number crossing in the same time.
+        assert_eq!((a.crits.as_str(), a.steady), ("inline", true));
+        a.update(AreaChange { crits: Some("left".into()), steady: Some(false), ..Default::default() });
+        a.update(AreaChange { crits: Some("above".into()), ..Default::default() });
+        assert_eq!((a.crits.as_str(), a.steady), ("left", false));
+        // The two columns moved apart, by any number: clamped.
+        assert_eq!(a.crit_gap, 60);
+        a.update(AreaChange { crit_gap: Some(9000), ..Default::default() });
+        assert_eq!(a.crit_gap, 400);
+        a.update(AreaChange { crit_gap: Some(-3), ..Default::default() });
+        assert_eq!(a.crit_gap, 0);
         // Colours of your own, a bad one ignored, an empty one the area's again.
         a.update(AreaChange { colour: Some("#FFAA00".into()), crit_colour: Some("red".into()), ..Default::default() });
         assert_eq!((a.colour.as_deref(), a.crit_colour.as_deref()), (Some("#ffaa00"), None));
@@ -368,7 +438,7 @@ mod tests {
     #[test]
     fn a_hand_edited_file_is_repaired() {
         let saved: BTreeMap<String, AreaSetup> = serde_json::from_str(
-            r##"{ "taken": { "motion": "wobble", "side": "top", "size": 4, "speed": 9000, "minimum": 4000000000, "colour": "url(x)", "name": false, "ticks": false },
+            r##"{ "taken": { "motion": "wobble", "crits": "behind", "side": "top", "size": 4, "speed": 9000, "minimum": 4000000000, "colour": "url(x)", "name": false, "ticks": false },
                  "mystery": { "motion": "arc" } }"##,
         )
         .unwrap();
@@ -379,6 +449,7 @@ mod tests {
         assert_eq!((t.motion.as_str(), t.side.as_str(), t.size, t.speed, t.minimum, t.colour.as_deref()), (d.motion.as_str(), d.side.as_str(), 100, 100, 1_000_000, None));
         // What's fine stays, and what the file left out is as an area has it at first...
         assert!(!t.name && !t.ticks && t.merge);
+        assert_eq!(t.crits, "inline");
         // ...which for the fields a file can't know the area of is the first area's.
         let fine = AreaSetup { motion: "straight".into(), size: 180, colour: Some("#12abef".into()), ..AreaSetup::of("healed") };
         assert_eq!(fine.clone().sanitized("healed"), fine);

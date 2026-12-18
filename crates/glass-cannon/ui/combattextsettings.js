@@ -96,10 +96,13 @@ function draw() {
   for (const r of document.querySelectorAll("input[type='range'][data-key]")) {
     // (Not while it's being dragged: the answer to an earlier step would pull it back.)
     if (document.activeElement !== r) r.value = view[r.dataset.key];
-    setText(document.querySelector(`.bs-value[data-for="${r.dataset.key}"]`), `${view[r.dataset.key]}%`);
+    setText(document.querySelector(`.bs-value[data-for="${r.dataset.key}"]`), `${view[r.dataset.key]}${r.dataset.unit || "%"}`);
   }
   // A setting with no effect as the area is: greyed.
-  for (const line of document.querySelectorAll(".bs-line[data-only]")) line.classList.toggle("off", view.motion !== line.dataset.only);
+  // (The arc's side: with crits in a column of their own, each column bows away from the other.)
+  for (const line of document.querySelectorAll(".bs-line[data-only]")) line.classList.toggle("off", view.motion !== line.dataset.only || view.crits !== "inline");
+  for (const line of document.querySelectorAll(".bs-line[data-split]")) line.classList.toggle("off", view.crits === "inline");
+  for (const line of document.querySelectorAll(".bs-line[data-not-motion]")) line.classList.toggle("off", view.motion === line.dataset.notMotion);
   for (const line of document.querySelectorAll(".bs-line[data-not]")) line.hidden = line.dataset.not.split(" ").includes(AREA);
   setText($("cs-who-label"), AREA === "heals" ? "who you healed" : AREA === "healed" ? "who healed you" : AREA === "taken" ? "who hit you (a player)" : "who you hit (a player)");
   setText($("cs-note"), AREA === "healed" || AREA === "heals" ? "A heal counts what it restored: healing someone at full HP shows nothing." : "");

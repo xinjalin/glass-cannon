@@ -10605,16 +10605,6 @@
       "type": "Active",
       "weapon": "Gauntlet"
     },
-    "19140000": {
-      "class": "Brawler",
-      "cooldown_s": 20.0,
-      "damage_type": "Physical",
-      "max_level": 40,
-      "name": "Rampage",
-      "properties": "Mobile",
-      "type": "Active",
-      "weapon": "Gauntlet"
-    },
     "19160000": {
       "class": "Brawler",
       "cooldown_s": 30.0,

@@ -489,9 +489,13 @@ impl Watch {
     }
 }
 
-/// Your class, as last seen (your profile).
-fn class(app: &AppState) -> Option<u32> {
-    lock(&app.profile).class_code
+/// Your class: what you're playing now, as far as the game has shown it
+/// ([`meter_core::meter::Meter::your_class`]), else as last seen at a login (your
+/// profile). Going by the profile alone, the bars of someone who started the app while
+/// already in game were their last character's, or none: no Brawler's skills to pick.
+pub fn class(app: &AppState) -> Option<u32> {
+    let now = app.engine.meter().your_class();
+    now.or_else(|| lock(&app.profile).class_code)
 }
 
 fn setup_of(app: &AppState, class: Option<u32>, bar: u8) -> Option<BarSetup> {
