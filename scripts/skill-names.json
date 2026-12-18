@@ -1,5 +1,5 @@
 {
-  "note": "Skill names of our own, for what the upstream lists lack or have had wrong since a patch. packet-lab update-data --pins scripts/gamedata-pins.json applies them last (English only). families: every listed ID of a skill family (an ID's first four digits) takes the name. skills: one ID each.",
+  "note": "Skill names of our own, for what the upstream lists lack or have had wrong since a patch. packet-lab update-data --pins scripts/gamedata-pins.json applies them last (English only). families: every listed ID of a skill family (an ID's first four digits) takes the name. skills: one ID each; an effect's ID (a skill's and one more digit) names a buff the game calls something else than its skill.",
   "families": {
     "1816": {
       "name": "Tempest's Call",
@@ -10,6 +10,10 @@
     "19000002": {
       "name": "Basic Attack",
       "why": "The Brawler's (Season 2): cast 173 times by three Brawlers on 2026-12-17, with no cooldown. Each other class's 00000x skills that aren't Dodge are its basic attacks."
+    },
+    "190900001": {
+      "name": "Martial Spirit",
+      "why": "The Brawler's buff from Ground Smash, which the game calls Martial Spirit, not Ground Smash: its part 19090001 puts effect 190900001 on the caster for 3 s, and after a Focused Block parry the game casts that part twice more, refreshing it. The same ID in two Brawlers' recordings of 2026-12-18 (25 spans), whatever specialties or stance Ground Smash was cast with. A player looked for it by the game's name among an action bar's buffs and didn't find it."
     }
   }
 }
