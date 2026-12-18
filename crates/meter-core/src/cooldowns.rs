@@ -86,8 +86,14 @@ pub struct Cooldowns {
     known: Vec<u32>,
 }
 
-/// Skill variants (a chosen specialty changes the last digits) share one cooldown.
-fn base(skill: u32) -> u32 {
+/// The skill a cooldown is kept under. A skill's variants (a chosen specialty changes the
+/// last digits) share one cooldown. A Brawler's skill and its Rampage form are one button
+/// in game and kept as one here too (see [`crate::classes::normal_form`]): whichever was
+/// cast last is what's cooling. (That the two share a cooldown is taken from the game
+/// showing one button: we have no Brawler's own recording yet, and others' casts on
+/// 2026-12-17 don't settle it.)
+pub fn base(skill: u32) -> u32 {
+    let skill = crate::classes::normal_form(skill);
     skill - skill % 10_000
 }
 
@@ -283,6 +289,42 @@ mod tests {
     }
 
     const S: u64 = 1_000_000;
+
+    /// A cast by `caster` of `skill` with a cooldown, as `0x3802` lays it out (no target
+    /// position, attack speed 0).
+    fn cast_of(caster: u64, skill: u32, cooldown_ms: u32) -> Vec<u8> {
+        use crate::protocol::tests::encode_varint;
+        let mut p = encode_varint(caster);
+        p.push(0);
+        p.extend(skill.to_le_bytes());
+        p.extend([1, 0]);
+        p.extend(encode_varint(caster));
+        p.extend(0f32.to_le_bytes());
+        p.extend([0, 0]);
+        p.extend(encode_varint(u64::from(cooldown_ms)));
+        p
+    }
+
+    #[test]
+    fn a_brawlers_rampage_form_is_its_skills_cooldown() {
+        let me = Some(700);
+        let mut c = Cooldowns::default();
+        // Ascending Blow cast in Rampage (family 1915): the cooldown of Ascending Blow
+        // (1916), shown as what was cast.
+        c.feed(S, OPCODE_CAST, &cast_of(700, 19_150_240, 9_250), me);
+        assert_eq!(c.active(S).iter().map(|v| (v.skill, v.remaining_ms)).collect::<Vec<_>>(), [(19_150_240, 9_250)]);
+        assert_eq!(c.cast_skills().collect::<Vec<_>>(), [19_160_000]);
+        assert_eq!(base(c.active(S)[0].skill), 19_160_000);
+        // Cast again out of Rampage: the same cooldown, not a second one.
+        c.feed(12 * S, OPCODE_CAST, &cast_of(700, 19_160_240, 30_000), me);
+        assert_eq!(c.active(12 * S).iter().map(|v| (v.skill, v.remaining_ms)).collect::<Vec<_>>(), [(19_160_240, 30_000)]);
+        // Everyone's casts, for the party window: one skill a caster, too.
+        let mut all = CastCooldowns::default();
+        all.cast(S, 9, 19_280_030, 84_150);
+        all.cast(S, 9, 19_150_240, 25_000);
+        all.cast(2 * S, 9, 19_160_240, 30_000);
+        assert_eq!(all.of(2 * S, |_| true).iter().map(|v| (v.skill, v.remaining_ms)).collect::<Vec<_>>(), [(19_280_030, 83_150), (19_160_240, 30_000)]);
+    }
 
     #[test]
     fn casts_start_cooldowns_and_updates_change_them() {

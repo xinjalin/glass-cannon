@@ -811,6 +811,7 @@ impl GameData {
 
     /// Whether a skill (any variant) is a stigma.
     pub fn is_stigma(&self, skill: u32) -> bool {
+        let skill = meter_core::classes::normal_form(skill);
         self.details.skills.get(&(skill - skill % 10_000)).and_then(|v| v.get("type")).and_then(|t| t.as_str()) == Some("Stigma")
     }
 
@@ -859,6 +860,8 @@ impl GameData {
         if !(10_000_000..100_000_000).contains(&skill) {
             return None;
         }
+        // A Brawler's Rampage form: its skill's details (the data has one entry a button).
+        let skill = meter_core::classes::normal_form(skill);
         let base = skill - skill % 10_000;
         let mut info = self.details.skills.get(&base)?.clone();
         let tail = skill % 10_000;

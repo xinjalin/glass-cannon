@@ -20,6 +20,7 @@ pub mod gear;
 pub mod hp;
 pub mod inventory;
 pub mod collection;
+pub mod combattext;
 pub mod join;
 pub mod decode;
 pub mod live;

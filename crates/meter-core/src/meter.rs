@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::buffs::{EffectSpan, EffectTracker};
 use crate::classes;
+use crate::combattext::{self, Kind, Miss};
 use crate::damage::{self, DamageEvent, Position};
 use crate::dungeon::{Instance, Maps, OPCODE_MAP_ENTERED};
 use crate::entities::{parse_death, Change, Death, PartyMember, Registry, OPCODE_DEATH};
@@ -1059,6 +1060,11 @@ pub struct Meter {
     hp: HpLog,
     /// Self-heals (or shields: they look the same) waiting for an HP update.
     pending_heals: VecDeque<Hit>,
+    /// The scrolling combat text's events.
+    text: combattext::Feed,
+    /// Hits between you and another player, waiting for the HP of whoever was hit to say
+    /// what they were ([`Meter::settle_text`]): when, whose HP, and the event if it falls.
+    pending_text: VecDeque<(u64, u64, combattext::Event)>,
     completed: u32,
     /// The map you're on (a dungeon run, when it's a dungeon's).
     maps: Maps,
@@ -1168,6 +1174,8 @@ impl Meter {
             effects: EffectTracker::default(),
             hp: HpLog::default(),
             pending_heals: VecDeque::new(),
+            text: combattext::Feed::default(),
+            pending_text: VecDeque::new(),
             completed: 0,
             maps: Maps::default(),
             instance_changes: Vec::new(),
@@ -1425,6 +1433,29 @@ impl Meter {
         &self.positions
     }
 
+    /// Your class, as the game shows it now: your skill list's (sent as you log in), else
+    /// the class of the skills whose cooldowns the game has told you of or that you've
+    /// cast (it sends those for you alone), else what your hits said. None until one of
+    /// those has come.
+    ///
+    /// Not from who logged in: started while you're already in game, the meter never sees
+    /// your login, only your ID (from your stats) and what you do. An action bar that went
+    /// by the last login it saw showed the last character's class, or none: on Season 2's
+    /// first days, everyone's new Brawler (a Brawler's recording of 2026-12-18 has no
+    /// login for its first 15 minutes, and 112 cooldown messages for Brawler skills).
+    pub fn your_class(&self) -> Option<u32> {
+        let of = |skill: u32| classes::class_code_of_skill(skill);
+        let listed = self.cooldowns.known().first().copied().and_then(of);
+        let cast = || self.cooldowns.cast_skills().find_map(of);
+        let hit = || self.registry.self_id().and_then(|me| self.classes.get(&me).copied());
+        listed.or_else(cast).or_else(hit)
+    }
+
+    /// The scrolling combat text's events: what you deal, take and heal, as it happens.
+    pub fn combat_text(&self) -> &combattext::Feed {
+        &self.text
+    }
+
     /// Your skills (base ids), once the game has sent their list.
     pub fn your_skills(&self) -> &[u32] {
         self.cooldowns.known()
@@ -1666,6 +1697,9 @@ impl Meter {
             if let Some(u) = hp::parse_hp(payload) {
                 let before = self.hp.last(u.entity);
                 self.hp.record(ts_us, u.entity, u.hp, None);
+                if let Some(before) = before.filter(|b| *b != u.hp) {
+                    self.settle_text(ts_us, u.entity, u.hp < before);
+                }
                 if let Some(rise) = before.and_then(|b| u.hp.checked_sub(b)).filter(|r| *r > 0) {
                     self.settle_self_heal(ts_us, u.entity, rise);
                     if self.boss_reset(u.entity, u.hp) {
@@ -1682,6 +1716,13 @@ impl Meter {
             if let Some((mob, mob_type)) = crate::entities::parse_mob_spawn(payload) {
                 self.mechanics.on_spawn(ts_us, mob, mob_type);
             }
+        }
+        if opcode == damage::OPCODE_FALL {
+            // A fall of yours: damage taken, for the combat text (no hit comes with it).
+            if let Some((entity, amount)) = damage::parse_fall(payload).filter(|(e, a)| self.registry.is_self(*e) && *a > 0) {
+                self.text.push(ts_us, combattext::Event { fall: true, ..combattext::Event::plain(Kind::Taken, amount, 0, entity) });
+            }
+            return;
         }
         if opcode == OPCODE_DOT {
             if let Some(ev) = damage::parse_dot(payload) {
@@ -1912,6 +1953,8 @@ impl Meter {
                 self.last = None;
                 self.lookback.clear();
                 self.pending_heals.clear();
+                self.text.clear();
+                self.pending_text.clear();
                 self.effects.clear();
                 self.hp = HpLog::default();
                 self.combat.clear();
@@ -1956,6 +1999,7 @@ impl Meter {
         if ev.is_mob_effect_tick() {
             return;
         }
+        self.text_of(ts_us, ev);
         if ev.is_avoided() {
             // A player's hit on a target of the fight that it avoided: a miss.
             if self.is_player(ev.attacker, ev.skill) {
@@ -2126,6 +2170,94 @@ impl Meter {
         }
     }
 
+    /// The scrolling combat text's events for a hit or a tick (see [`crate::combattext`]):
+    /// what you (or a summon of yours) do to something else, and what's done to you.
+    /// Whether a fight is being counted or not.
+    ///
+    /// A hit between you and another player that isn't in your party may be a heal (a
+    /// stranger's Cleric) or damage (an enemy): it waits for the HP of whoever was hit
+    /// ([`Meter::settle_text`]). One from your party is never damage. Healing you cast on
+    /// yourself, and a player's on another, show when the HP rises
+    /// ([`Meter::settle_self_heal`]).
+    fn text_of(&mut self, ts_us: u64, ev: &DamageEvent) {
+        let Some(me) = self.registry.self_id() else { return };
+        if ev.is_heal() {
+            // A tick of healing names the entity the effect sits on, not who's healed or
+            // who heals: it's from whoever applied the effect (see `on_damage`).
+            let Some(amount) = ev.damage else { return };
+            let healer = ev.instance.and_then(|i| self.effects.source_of(i, [ev.attacker, ev.target])).unwrap_or(ev.attacker);
+            let kind = if ev.target == me { Some((Kind::Healed, healer)) } else if healer == me { Some((Kind::Heal, ev.target)) } else { None };
+            if let Some((kind, other)) = kind {
+                self.text.push(ts_us, combattext::Event { tick: true, ..combattext::Event::plain(kind, amount, ev.skill, other) });
+            }
+            return;
+        }
+        let by = self.registry.credited(ev.attacker);
+        let (mine, on_me) = (by == me, ev.target == me);
+        // Nothing of yours, or yours on yourself (a heal: it shows when your HP rises).
+        if mine == on_me {
+            return;
+        }
+        let event = |kind: Kind, amount: u64, other: u64| combattext::Event {
+            kind,
+            amount,
+            skill: ev.skill,
+            crit: ev.is_crit(),
+            back: ev.position() == Position::Back,
+            perfect: ev.is_perfect(),
+            double: ev.is_double(),
+            tick: ev.is_dot,
+            hits: ev.hit_count(),
+            miss: None,
+            fall: false,
+            other,
+        };
+        if ev.is_avoided() {
+            let (kind, other) = if mine { (Kind::Dealt, ev.target) } else { (Kind::Taken, ev.attacker) };
+            self.text.push(ts_us, combattext::Event { miss: Miss::of(ev.result), crit: false, ..event(kind, 0, other) });
+            return;
+        }
+        let Some(amount) = ev.damage else { return };
+        // HP a hit of yours gave back to you (a drain).
+        if ev.attacker == me && ev.healed > 0 && !ev.is_dot {
+            self.text.push(ts_us, combattext::Event::plain(Kind::Healed, ev.healed, ev.skill, me));
+        }
+        if amount == 0 || self.registry.credited(ev.target) == by {
+            return;
+        }
+        let (kind, other) = if mine { (Kind::Dealt, ev.target) } else { (Kind::Taken, ev.attacker) };
+        // Between you and another player: your party's is no damage; anyone else's waits.
+        let other_player = if mine {
+            self.registry.player_name(ev.target).is_some()
+        } else {
+            by != ev.attacker || self.is_player(ev.attacker, ev.skill)
+        };
+        if other_player {
+            let them = if mine { ev.target } else { by };
+            if !self.registry.in_party(them) {
+                while self.pending_text.front().is_some_and(|(at, _, _)| ts_us.saturating_sub(*at) > SELF_HEAL_WAIT_US) {
+                    self.pending_text.pop_front();
+                }
+                self.pending_text.push_back((ts_us, ev.target, event(kind, amount, other)));
+            }
+            return;
+        }
+        self.text.push(ts_us, event(kind, amount, other));
+    }
+
+    /// `entity`'s HP changed: a hit between you and another player that was waiting on it
+    /// was damage if it fell (it's shown), and a heal if it rose (shown, by its amount, in
+    /// [`Meter::settle_self_heal`]).
+    fn settle_text(&mut self, ts_us: u64, entity: u64, fell: bool) {
+        let Some(i) = self.pending_text.iter().position(|(at, e, _)| *e == entity && ts_us.saturating_sub(*at) <= SELF_HEAL_WAIT_US) else {
+            return;
+        };
+        let (_, _, event) = self.pending_text.remove(i).expect("index from position");
+        if fell {
+            self.text.push(ts_us, event);
+        }
+    }
+
     /// A player's skill on a player, waiting for their HP to rise ([`Meter::settle_self_heal`]).
     fn queue_heal(&mut self, heal: Hit) {
         while self.pending_heals.front().is_some_and(|h| heal.ts_us.saturating_sub(h.ts_us) > SELF_HEAL_WAIT_US) {
@@ -2145,6 +2277,13 @@ impl Meter {
         };
         let mut heal = self.pending_heals.remove(i).expect("index from position");
         heal.damage = heal.damage.min(rise);
+        // The combat text: healing you got (your own too), or gave.
+        if let Some(me) = self.registry.self_id() {
+            let kind = if heal.target == me { Some((Kind::Healed, heal.attacker)) } else if heal.attacker == me { Some((Kind::Heal, heal.target)) } else { None };
+            if let Some((kind, other)) = kind {
+                self.text.push(ts_us, combattext::Event::plain(kind, heal.damage, heal.skill, other));
+            }
+        }
         if let Some(enc) = self.current.as_mut() {
             enc.heals.push(heal);
         }
@@ -3813,6 +3952,168 @@ mod tests {
         p.extend(encode_varint(0));
         p.extend(skill.to_le_bytes());
         p
+    }
+
+    #[test]
+    fn your_class_is_what_you_are_playing_now() {
+        // Started while you're in game: no login, no skill list. Your ID comes from your
+        // stats, and nothing says your class yet.
+        let mut m = Meter::default();
+        let mut stats = encode_varint(ME);
+        stats.extend([0, 0]);
+        m.feed(0, OPCODE_SELF_STATS, &stats);
+        assert_eq!((m.registry().self_id(), m.your_class()), (Some(ME), None));
+        // The game tells you (and only you) of a cooldown: Chain Fist, a Brawler's.
+        let mut cd = vec![1];
+        cd.extend(19_420_000u32.to_le_bytes());
+        cd.extend(encode_varint(9_400));
+        m.feed(S, crate::cooldowns::OPCODE_COOLDOWN, &cd);
+        assert_eq!(m.your_class(), Some(19));
+        // Or you hit something, before any cooldown.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &stats);
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, 19_010_140, 1000));
+        assert_eq!(m.your_class(), Some(19));
+        // Someone else's skills say nothing of you.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &stats);
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, 15772, 12_010_340, 1000));
+        assert_eq!(m.your_class(), None);
+        // A skill list (a login, or another character): its class, whatever came before.
+        let mut list = vec![2, 0];
+        for id in [13_010_000u32, 13_030_000] {
+            list.extend(id.to_le_bytes());
+            list.push(0);
+        }
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 19_010_140, 1000));
+        m.feed(3 * S, crate::cooldowns::OPCODE_SKILL_LIST, &list);
+        assert_eq!(m.your_class(), Some(13));
+    }
+
+    /// What the combat text has, as (kind, amount, skill) and whatever else is asked.
+    fn text(m: &Meter) -> Vec<(Kind, u64, u32)> {
+        m.combat_text().since(0, usize::MAX).iter().map(|e| (e.kind, e.amount, e.skill)).collect()
+    }
+
+    #[test]
+    fn combat_text_has_what_you_deal_take_and_heal() {
+        const MOB: u64 = 31865;
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        // Your hit, a crit from behind, a multi-hit, and one the mob evaded.
+        m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
+        m.feed(S, OPCODE_DAMAGE, &hit_full(18_040_350, 7000, 5, 3, Some((0, 1)), 0));
+        m.feed(S, OPCODE_DAMAGE, &hit_full(18_050_000, 900, 6, 2, None, 3));
+        // (No damage flag, result 1: evaded.)
+        let mut evaded = encode_varint(DUMMY);
+        evaded.extend(0u16.to_le_bytes());
+        evaded.extend(encode_varint(ME));
+        evaded.extend(18_050_000u32.to_le_bytes());
+        evaded.extend([7, 1]);
+        evaded.extend(0u32.to_le_bytes());
+        evaded.extend(1u32.to_le_bytes());
+        evaded.extend(encode_varint(0));
+        evaded.extend(1u16.to_le_bytes());
+        m.feed(S, OPCODE_DAMAGE, &evaded);
+        // Someone else's hit on it isn't yours; the mob's on you is taken, its on them isn't.
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(MOB, 15772, 12_010_340, 9000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, MOB, 100_018, 500));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(15772, MOB, 100_018, 999));
+        // Your tick on the mob, and a boss's healing named after you (not yours).
+        let tick = |effect: u32, amount: u64| {
+            let mut p = encode_varint(MOB);
+            p.push(0x0a);
+            p.extend(encode_varint(ME));
+            p.extend(encode_varint(1));
+            p.extend(effect.to_le_bytes());
+            p.extend(encode_varint(amount));
+            p.extend(18_730_002u32.to_le_bytes());
+            p
+        };
+        m.feed(3 * S, OPCODE_DOT, &tick(1_873_000_211, 250));
+        m.feed(3 * S, OPCODE_DOT, &tick(160_466_011, 4000));
+        let all = m.combat_text().since(0, usize::MAX);
+        assert_eq!(
+            all.iter().map(|e| (e.kind, e.amount, e.skill, e.other)).collect::<Vec<_>>(),
+            [
+                (Kind::Dealt, 1000, 18_010_340, MOB),
+                (Kind::Dealt, 7000, 18_040_350, DUMMY),
+                (Kind::Dealt, 900, 18_050_000, DUMMY),
+                (Kind::Dealt, 0, 18_050_000, DUMMY),
+                (Kind::Taken, 500, 100_018, MOB),
+                (Kind::Dealt, 250, 18_730_002, MOB),
+            ]
+        );
+        assert_eq!(all.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+        assert!(all[1].crit && all[1].back && !all[0].crit && !all[0].back);
+        assert_eq!((all[2].hits, all[3].miss, all[3].crit), (3, Some(Miss::Evaded), false));
+        assert!(all[5].tick && !all[0].tick);
+        // A widget that has seen the first four gets the rest.
+        assert_eq!(m.combat_text().since(4, 50).len(), 2);
+    }
+
+    #[test]
+    fn combat_text_has_your_falls() {
+        let mut m = meter_as_me();
+        let fall = |who: u64, amount: u64| [encode_varint(who), encode_varint(amount)].concat();
+        m.feed(S, damage::OPCODE_FALL, &fall(ME, 2520));
+        // Someone else's fall isn't yours.
+        m.feed(S, damage::OPCODE_FALL, &fall(15772, 900));
+        let all = m.combat_text().since(0, usize::MAX);
+        assert_eq!(all.iter().map(|e| (e.kind, e.amount, e.skill, e.fall)).collect::<Vec<_>>(), [(Kind::Taken, 2520, 0, true)]);
+    }
+
+    #[test]
+    fn combat_text_has_healing_by_what_it_restored() {
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        // Your Recuperation's tick on you, Pingu's chant on you, yours on Pingu; a
+        // stranger's on a stranger is nothing of yours.
+        m.feed(S, OPCODE_DOT, &heal(ME, ME, 18_120_120, 976));
+        m.feed(S, OPCODE_DOT, &heal(ME, 15772, 18_730_002, 200));
+        m.feed(S, OPCODE_DOT, &heal(15772, ME, 18_120_120, 300));
+        m.feed(S, OPCODE_DOT, &heal(2787, 2787, 17_090_140, 700));
+        assert_eq!(text(&m), [(Kind::Healed, 976, 18_120_120), (Kind::Healed, 200, 18_730_002), (Kind::Heal, 300, 18_120_120)]);
+        // A heal you cast on yourself: what your HP rose by, not what it said (the rest
+        // was overheal). A shield looks the same, and your HP doesn't rise: nothing.
+        m.feed(2 * S, hp::OPCODE_HP, &hp_update(ME, 5000));
+        m.feed(2 * S + 10, OPCODE_DAMAGE, &hit(ME, ME, 18_170_010, 1000));
+        m.feed(2 * S + 10, hp::OPCODE_HP, &hp_update(ME, 5600));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(ME, ME, 18_720_001, 700));
+        // Your heal on Pingu, when their HP rises.
+        m.feed(4 * S, hp::OPCODE_HP, &hp_update(15772, 3000));
+        m.feed(4 * S + 10, OPCODE_DAMAGE, &hit(15772, ME, 18_170_010, 800));
+        m.feed(4 * S + 10, hp::OPCODE_HP, &hp_update(15772, 3800));
+        assert_eq!(text(&m)[3..], [(Kind::Healed, 600, 18_170_010), (Kind::Heal, 800, 18_170_010)]);
+    }
+
+    #[test]
+    fn combat_text_tells_a_strangers_heal_from_an_enemys_hit() {
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(2787, "Stranger"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(S, hp::OPCODE_HP, &hp_update(ME, 5000));
+        // A stranger's skill on you, and your HP falls: damage taken.
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, 2787, 13_010_000, 400));
+        assert!(text(&m).is_empty(), "not until your HP says which");
+        m.feed(2 * S + 10, hp::OPCODE_HP, &hp_update(ME, 4600));
+        assert_eq!(text(&m), [(Kind::Taken, 400, 13_010_000)]);
+        // A stranger's skill on you, and your HP rises: their heal.
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(ME, 2787, 17_100_010, 300));
+        m.feed(3 * S + 10, hp::OPCODE_HP, &hp_update(ME, 4900));
+        assert_eq!(text(&m)[1..], [(Kind::Healed, 300, 17_100_010)]);
+        // Your party's skill on you is never damage, whatever your HP does next.
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(ME, 15772, 18_170_010, 250));
+        m.feed(4 * S + 10, hp::OPCODE_HP, &hp_update(ME, 4000));
+        assert_eq!(text(&m).len(), 2);
+        // Yours on a stranger: damage when their HP falls, and nothing if it never says.
+        m.feed(5 * S, hp::OPCODE_HP, &hp_update(2787, 9000));
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(2787, ME, 18_010_340, 1200));
+        m.feed(6 * S + 10, hp::OPCODE_HP, &hp_update(2787, 7800));
+        m.feed(7 * S, OPCODE_DAMAGE, &hit(2787, ME, 18_010_340, 1300));
+        m.feed(9 * S, hp::OPCODE_HP, &hp_update(2787, 6500));
+        assert_eq!(text(&m)[2..], [(Kind::Dealt, 1200, 18_010_340)]);
     }
 
     #[test]

@@ -598,7 +598,6 @@
     },
     "11170000": {
       "class": "Gladiator",
-      "cooldown_s": 5.0,
       "damage_type": "Physical",
       "desc": "Deals 174-174 damage to a target afflicted with Knockdown within 4m and increases Enmity.\nHas a 7% chance to trigger when attacking a target with Incapacitated Immunity.\n\n5 Stagger Gauge Damage",
       "desc_max": "Deals 3744-3744 damage to a target afflicted with Knockdown within 4m and increases Enmity.\nHas a 7% chance to trigger when attacking a target with Incapacitated Immunity.\n\n5 Stagger Gauge Damage",
@@ -802,7 +801,7 @@
     },
     "11250000": {
       "class": "Gladiator",
-      "cooldown_s": 120.0,
+      "cooldown_s": 60.0,
       "damage_type": "Magic",
       "desc": "Increases the caster's Attack by 20% and Accuracy by 100 for 10s.",
       "desc_max": "Increases the caster's Attack by 20% and Accuracy by 100 for 22.5s.",
@@ -1275,7 +1274,7 @@
     },
     "11410000": {
       "class": "Gladiator",
-      "cooldown_s": 60.0,
+      "cooldown_s": 30.0,
       "damage_type": "Physical",
       "desc": "Deals 207-207 Damage over Time to up to 4 enemies within 3m of the caster for 10s.",
       "desc_max": "Deals 655-655 Damage over Time to up to 4 enemies within 3m of the caster for 22.5s.",
@@ -1725,7 +1724,7 @@
     },
     "12070000": {
       "class": "Templar",
-      "cooldown_s": 30.0,
+      "cooldown_s": 45.0,
       "damage_type": "Physical",
       "desc": "Rushes to a target within 20m and deals 1254-1254 damage. Has a 75% chance to inflict Knockdown for 3s. Grants a Protective Shield that blocks damage equaling 5% Max HP for 5s on hit. Triggers [Judgment] for 3s.\n100% chance to inflict Knockdown on NPC targets.\n\n20 Stagger Gauge Damage",
       "desc_max": "Rushes to a target within 20m and deals 3974-3974 damage. Has a 75% chance to inflict Knockdown for 3s. Grants a Protective Shield that blocks damage equaling 5% Max HP for 5s on hit. Triggers [Judgment] for 3s.\n100% chance to inflict Knockdown on NPC targets.\n\n20 Stagger Gauge Damage",
@@ -1804,7 +1803,7 @@
     },
     "12100000": {
       "class": "Templar",
-      "cooldown_s": 10.0,
+      "cooldown_s": 7.0,
       "damage_type": "Physical",
       "desc": "Deals 145-145 damage to up to 4 enemies within 4m. Has a 60% chance to inflict Stun on the target for 3s. Triggers [Judgment] for 2s.\n100% chance to inflict Stun on NPC targets.\n\n10 Stagger Gauge Damage",
       "desc_max": "Deals 3151-3151 damage to up to 4 enemies within 4m. Has a 60% chance to inflict Stun on the target for 3s. Triggers [Judgment] for 2s.\n100% chance to inflict Stun on NPC targets.\n\n10 Stagger Gauge Damage",
@@ -2106,7 +2105,7 @@
     },
     "12240000": {
       "class": "Templar",
-      "cooldown_s": 5.0,
+      "cooldown_s": 7.0,
       "damage_type": "Physical",
       "desc": "Deals 227-227 damage to a target within 4m and increases Enmity.\n\n5 Stagger Gauge Damage",
       "desc_max": "Deals 4936-4936 damage to a target within 4m and increases Enmity.\n\n5 Stagger Gauge Damage",
@@ -2435,7 +2434,7 @@
     },
     "12350000": {
       "class": "Templar",
-      "cooldown_s": 30.0,
+      "cooldown_s": 45.0,
       "damage_type": "Physical",
       "desc": "Deals 353-353 damage to up to 4 enemies within 5m of the caster. Immediately restores 180-198 HP and grants Warding to the caster for 10s. Triggers [Judgment] for 2s.\nWarding: Increases PvE Damage Tolerance by 20% and PvP Damage Tolerance by 10%\n\n5 Stagger Gauge Damage",
       "desc_max": "Deals 4313-4313 damage to up to 4 enemies within 5m of the caster. Immediately restores 3161-3477 HP and grants Warding to the caster for 10s. Triggers [Judgment] for 2s.\nWarding: Increases PvE Damage Tolerance by 20% and PvP Damage Tolerance by 10%\n\n5 Stagger Gauge Damage",
@@ -2927,7 +2926,7 @@
     },
     "13060000": {
       "class": "Assassin",
-      "cooldown_s": 10.0,
+      "cooldown_s": 15.0,
       "damage_type": "Physical",
       "desc": "Deals 126-126 damage to a target within 4m. Increases damage by 30% on landing as a Back attack.\n\n7 Stagger Gauge Damage",
       "desc_max": "Deals 2777-2777 damage to a target within 4m. Increases damage by 30% on landing as a Back attack.\n\n7 Stagger Gauge Damage",
@@ -3011,7 +3010,7 @@
     },
     "13080000": {
       "class": "Assassin",
-      "cooldown_s": 20.0,
+      "cooldown_s": 10.0,
       "damage_type": "Physical",
       "desc": "Grants guaranteed evasion of all damage for a brief duration. Restores 110 MP and Stamina once on Evasion.",
       "desc_max": "Grants guaranteed evasion of all damage for a brief duration. Restores 500 MP and Stamina once on Evasion.",
@@ -3126,7 +3125,7 @@
     },
     "13130000": {
       "class": "Assassin",
-      "cooldown_s": 10.0,
+      "cooldown_s": 5.0,
       "damage_type": "Physical",
       "desc": "$2d",
       "max_level": 40,
@@ -4166,7 +4165,7 @@
     },
     "14050000": {
       "class": "Ranger",
-      "cooldown_s": 5.0,
+      "cooldown_s": 4.0,
       "damage_type": "Physical",
       "desc": "Selects a target within 20m and deals 112-112 damage to up to 4 enemies within 4m of the target and restores 100 MP on landing a Critical Hit. Inflicts Bleed on targets, dealing 43-43 damage every 1s for 6s and reducing Incoming Heal by 60%.\n\nIncoming Heal reduction from [Drill Dart], [Debilitating Smash], and [Firestorm] does not stack.\n\n5 Stagger Gauge Damage",
       "desc_max": "Selects a target within 20m and deals 2444-2444 damage to up to 4 enemies within 4m of the target and restores 100 MP on landing a Critical Hit. Inflicts Bleed on targets, dealing 952-952 damage every 1s for 6s and reducing Incoming Heal by 60%.\n\nIncoming Heal reduction from [Drill Dart], [Debilitating Smash], and [Firestorm] does not stack.\n\n5 Stagger Gauge Damage",
@@ -4298,7 +4297,7 @@
     },
     "14080000": {
       "class": "Ranger",
-      "cooldown_s": 20.0,
+      "cooldown_s": 15.0,
       "damage_type": "Physical",
       "desc": "Selects a target afflicted with Slow or Root within 20m and deals 544-544 damage to up to 4 enemies within 4m of the target.\n\n15 Stagger Gauge Damage",
       "desc_max": "Selects a target afflicted with Slow or Root within 20m and deals 5051-5051 damage to up to 4 enemies within 4m of the target.\n\n15 Stagger Gauge Damage",
@@ -4735,7 +4734,7 @@
     },
     "14220000": {
       "class": "Ranger",
-      "cooldown_s": 120.0,
+      "cooldown_s": 60.0,
       "damage_type": "Magic",
       "desc": "Increases the caster's Critical Hit by 200 and Accuracy by 100 for 10s.",
       "desc_max": "Increases the caster's Critical Hit by 200 and Accuracy by 100 for 30s.",
@@ -6879,7 +6878,7 @@
     },
     "16100000": {
       "class": "Elementalist",
-      "cooldown_s": 15.0,
+      "cooldown_s": 10.0,
       "damage_type": "Magic",
       "desc": "Summons a Fire Spirit.\nThe Fire Spirit rushes towards a target within 20m and uses a skill that deals 68-68 damage to up to 4 enemies within 5m.\nThe Fire Spirit fights alongside the caster using basic attacks, with a 15% chance to use its skill each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Fire Spirit's Attack and Defense by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
       "desc_max": "Summons a Fire Spirit.\nThe Fire Spirit rushes towards a target within 20m and uses a skill that deals 2530-2530 damage to up to 4 enemies within 5m.\nThe Fire Spirit fights alongside the caster using basic attacks, with a 15% chance to use its skill each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Fire Spirit's Attack and Defense by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
@@ -6930,7 +6929,7 @@
     },
     "16110000": {
       "class": "Elementalist",
-      "cooldown_s": 15.0,
+      "cooldown_s": 10.0,
       "damage_type": "Magic",
       "desc": "Summons a Water Spirit.\nThe Water Spirit uses a skill that deals 143-143 Water damage to a target within 20m.\nThe Water Spirit fights alongside the caster using basic attacks, with a 15% chance to use its skill and restoring 20 of the Spiritmaster's MP each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Water Spirit's Attack and Critical Hit by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
       "desc_max": "Summons a Water Spirit.\nThe Water Spirit uses a skill that deals 3118-3118 Water damage to a target within 20m.\nThe Water Spirit fights alongside the caster using basic attacks, with a 15% chance to use its skill and restoring 20 of the Spiritmaster's MP each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Water Spirit's Attack and Critical Hit by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
@@ -6973,7 +6972,7 @@
     },
     "16120000": {
       "class": "Elementalist",
-      "cooldown_s": 15.0,
+      "cooldown_s": 10.0,
       "damage_type": "Magic",
       "desc": "Summons a Wind Spirit.\nThe Wind Spirit selects a target within 20m and uses a skill that deals 273-273 Wind damage to up to 4 enemies within 5m of the target and restores 134-147 HP to the Spiritmaster.\nThe Wind Spirit fights alongside the caster using basic attacks, with a 10% chance to use its skill and restores 1.5% of the Spiritmaster's HP each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Wind Spirit's Accuracy and Critical Hit by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
       "desc_max": "Summons a Wind Spirit.\nThe Wind Spirit selects a target within 20m and uses a skill that deals 2527-2527 Wind damage to up to 4 enemies within 5m of the target and restores 1831-2014 HP to the Spiritmaster.\nThe Wind Spirit fights alongside the caster using basic attacks, with a 10% chance to use its skill and restores 1.5% of the Spiritmaster's HP each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Wind Spirit's Accuracy and Critical Hit by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
@@ -7016,7 +7015,7 @@
     },
     "16130000": {
       "class": "Elementalist",
-      "cooldown_s": 15.0,
+      "cooldown_s": 10.0,
       "damage_type": "Magic",
       "desc": "Summons an Earth Spirit.\nThe Earth Spirit uses a skill that deals 247-247 Earth damage to a target within 20m and increases Enmity by 3750. Has a 30% chance to inflict Taunt for 2s if the target is a player.\nThe Earth Spirit fights alongside the caster using basic attacks, with a 10% chance to use its skill and increasing Enmity each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Earth Spirit's Defense and HP by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
       "desc_max": "Summons an Earth Spirit.\nThe Earth Spirit uses a skill that deals 3017-3017 Earth damage to a target within 20m and increases Enmity by 33000. Has a 30% chance to inflict Taunt for 2s if the target is a player.\nThe Earth Spirit fights alongside the caster using basic attacks, with a 10% chance to use its skill and increasing Enmity each time an attack lands. It is dismissed upon selecting the summon icon.\nEach skill level increases the Earth Spirit's Defense and HP by 2%.\n\n7 Stagger Gauge Damage\nSpirit Skill Cooldown: 3s",
@@ -7872,7 +7871,8 @@
       ],
       "subtype": "Mastery",
       "type": "Active",
-      "weapon": "Orb"
+      "weapon": "Orb",
+      "cooldown_s": 30.0
     },
     "16340000": {
       "class": "Elementalist",
@@ -8521,7 +8521,7 @@
           "unlock": 8
         },
         {
-          "desc": "-3s cooldown",
+          "desc": "-4s cooldown",
           "id": 17120030,
           "unlock": 8
         },
@@ -9667,7 +9667,7 @@
           "unlock": 12
         },
         {
-          "desc": "-3s cooldown",
+          "desc": "-4s cooldown",
           "id": 18120050,
           "unlock": 16
         }
@@ -9792,32 +9792,30 @@
     },
     "18160000": {
       "class": "Chanter",
-      "cooldown_s": 5.0,
-      "damage_type": "Magic",
-      "desc": "Increases Move Speed by 10.5% and grants a 15% chance to restore 127-140 HP on landing an attack to the caster and nearby party members.\n\nHealing Cooldown: 1s",
-      "desc_max": "Increases Move Speed by 22.5% and grants a 15% chance to restore 310-341 HP on landing an attack to the caster and nearby party members.\n\nHealing Cooldown: 1s",
+      "cooldown_s": 45.0,
+      "desc": "Increases your Attack by 10% for 10s. Your Heal Boost becomes 0% for the same duration.",
+      "desc_max": "Increases your Attack by 10% for 20s. Your Heal Boost becomes 0% for the same duration.",
       "max_level": 25,
-      "name": "Sprint Mantra",
-      "properties": "Toggle Skill",
+      "name": "Tempest's Call",
       "required_level": 22,
       "specs": [
         {
-          "desc": "+10% Incoming Heal",
+          "desc": "+100 Accuracy",
           "id": 18160010,
           "unlock": 5
         },
         {
-          "desc": "+30% Natural Stamina Regen",
+          "desc": "+10% Perfect Chance",
           "id": 18160020,
           "unlock": 10
         },
         {
-          "desc": "+50% amount restored when HP is 50% or less",
+          "desc": "+10% Weapon Damage Boost",
           "id": 18160030,
           "unlock": 15
         },
         {
-          "desc": "+10% Restoration",
+          "desc": "+10% Attack",
           "id": 18160040,
           "unlock": 20
         }
@@ -10607,16 +10605,6 @@
       "type": "Active",
       "weapon": "Gauntlet"
     },
-    "19140000": {
-      "class": "Brawler",
-      "cooldown_s": 20.0,
-      "damage_type": "Physical",
-      "max_level": 40,
-      "name": "Rampage",
-      "properties": "Mobile",
-      "type": "Active",
-      "weapon": "Gauntlet"
-    },
     "19160000": {
       "class": "Brawler",
       "cooldown_s": 30.0,
@@ -10997,6 +10985,7 @@
   "source": {
     "note": "Aion 2 game data as compiled by aion2.app, which sources it from NCSOFT. Not covered by Glass Cannon's MIT licence; game text and numbers belong to NCSOFT. Made with packet-lab skill-details.",
     "scraped": "2026-10-20; the Brawler's skills 2026-12-17",
-    "site": "https://aion2.app/db/skills"
+    "site": "https://aion2.app/db/skills",
+    "patched": "Season 2 (2026-12-16), from NCSOFT's patch notes until the site has them: the base cooldowns the notes change, Recuperation's and Radiant Recovery's cooldown specialty, and Tempest's Call in Sprint Mantra's place. Other descriptions and specialties are as scraped."
   }
 }

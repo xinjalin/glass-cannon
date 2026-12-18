@@ -145,6 +145,19 @@ varint  target
 
 Sent for every cast in view, players' and mobs'.
 
+## Fall damage: opcode `0x3817` (confirmed)
+
+```text
+varint  entity           who fell
+varint  amount
+```
+
+No hit (`0x3804`) comes with a fall, only the HP update. All 16 in our recordings (to
+2026-12-18) are two varints exactly. For 10 of them the faller's HP is known before and
+after: it fell by exactly the amount in 6, by the amount less one tick of regeneration in
+1 (2,520 against 2,312), and a heal or another hit landed with the other 3. The meter
+shows yours in the combat text's damage taken, named "Fall".
+
 ## Damage and heals over time: opcode `0x3805` (confirmed)
 
 ```text

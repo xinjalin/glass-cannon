@@ -208,6 +208,23 @@ pub fn parse(p: &[u8]) -> Option<DamageEvent> {
     Some(ev)
 }
 
+/// Damage from a fall: a varint entity, then a varint amount, and nothing else.
+///
+/// No hit comes with it (`0x3804`), only the HP update. Of the 16 in our recordings (to
+/// 2026-12-18) every one is two varints exactly; for 10 the faller's HP is known before
+/// and after: it fell by exactly the amount in 6, by the amount less a tick of
+/// regeneration in 1 (2,520 against 2,312: 208 was that character's tick), and in the
+/// other 3 a heal or another hit landed with it.
+pub const OPCODE_FALL: u16 = 0x3817;
+
+/// Who fell, and for how much.
+pub fn parse_fall(p: &[u8]) -> Option<(u64, u64)> {
+    let mut i = 0;
+    let entity = read_varint(p, &mut i)?;
+    let amount = read_varint(p, &mut i)?;
+    (i == p.len()).then_some((entity, amount))
+}
+
 /// Parses the payload of an opcode 0x3805 message: one damage-over-time or heal-over-time tick.
 ///
 /// ```text
@@ -452,6 +469,16 @@ mod tests {
         // A tick of no player's skill isn't one either (a buff's on its owner).
         let buff = parse_dot(&hex("f5 73 0b f5 73 7a 5f b2 fc 0b d2 0f f4 03 dd af 1e 00")).unwrap();
         assert!(!buff.is_mob_effect_tick());
+    }
+
+    #[test]
+    fn a_fall() {
+        // 2026-12-18: entity 11460 fell for 2,520 (their HP went from 32,393 to 30,081
+        // with a tick of regeneration).
+        assert_eq!(parse_fall(&hex("c4 59 d8 13")), Some((11_460, 2_520)));
+        // Anything after the two numbers isn't one.
+        assert_eq!(parse_fall(&hex("c4 59 d8 13 00")), None);
+        assert_eq!(parse_fall(&hex("c4")), None);
     }
 
     #[test]

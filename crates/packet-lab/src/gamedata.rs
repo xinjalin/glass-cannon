@@ -170,7 +170,10 @@ pub fn run(dir: &Path, lang: &str, with_icons: bool, pins: Option<&Path>, bump: 
     fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let files: HashSet<String> = if with_icons { repo_files(&src)? } else { HashSet::new() };
 
-    let skills = update_skills(&src, dir, lang, &files)?;
+    // Names of our own sit beside the pins.
+    let own = pins.and_then(Path::parent).map(|d| d.join(OWN_NAMES)).filter(|f| lang == "en" && f.is_file());
+    let own = own.as_deref().map(OwnNames::read).transpose()?.unwrap_or_default();
+    let skills = update_skills(&src, dir, lang, &files, &own)?;
     let npcs = update_npcs(&src, dir)?;
     let classes = if with_icons { update_class_icons(&src, dir, &files)? } else { 0 };
 
@@ -192,7 +195,56 @@ fn repo_files(src: &Source) -> Result<HashSet<String>> {
         .collect())
 }
 
-fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>) -> Result<usize> {
+/// Skill names of our own (`scripts/skill-names.json`, beside the pins): what the upstream
+/// lists lack, or have had wrong since a patch (Season 2 gave the Chanter's Sprint Mantra's
+/// ID to a new skill). Applied last, to the English names.
+const OWN_NAMES: &str = "skill-names.json";
+
+#[derive(Debug, Default, serde::Deserialize)]
+struct OwnNames {
+    /// By family (a skill ID's first four digits): every listed ID of it takes the name.
+    #[serde(default)]
+    families: BTreeMap<u32, OwnName>,
+    /// By skill ID.
+    #[serde(default)]
+    skills: BTreeMap<u32, OwnName>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct OwnName {
+    name: String,
+}
+
+impl OwnNames {
+    fn read(path: &Path) -> Result<Self> {
+        let bytes = fs::read(path).with_context(|| format!("can't read {}", path.display()))?;
+        serde_json::from_slice(&bytes).with_context(|| format!("{} is not valid", path.display()))
+    }
+
+    /// Names the skills; returns how many names changed or were added.
+    fn apply(&self, skills: &mut BTreeMap<u32, Value>) -> usize {
+        let mut n = 0;
+        let mut set = |entry: &mut Value, name: &str| {
+            if entry["name"].as_str() != Some(name) {
+                entry["name"] = json!(name);
+                n += 1;
+            }
+        };
+        for (family, own) in &self.families {
+            // The family's base is named even when the lists don't have it.
+            skills.entry(family * 10_000).or_insert_with(|| json!({}));
+            for (_, e) in skills.range_mut(family * 10_000..(family + 1) * 10_000) {
+                set(e, &own.name);
+            }
+        }
+        for (id, own) in &self.skills {
+            set(skills.entry(*id).or_insert_with(|| json!({})), &own.name);
+        }
+        n
+    }
+}
+
+fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>, own: &OwnNames) -> Result<usize> {
     let names = match get_json(&src.agent, &src.raw(&format!("{SKILL_NAMES_DIR}/{lang}.json")))? {
         Value::Object(m) => m,
         _ => bail!("the {lang} skill table isn't a JSON object"),
@@ -244,6 +296,7 @@ fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>) 
             extra += 1;
         }
     }
+    let ours = own.apply(&mut skills);
     let kept = keep_custom(&dir.join("skills.json"), "skills", &mut skills);
     // Icons the official ones stand in for aren't needed (see `replaced_icons`).
     let replaced = replaced_icons(&skills, &official_bases(dir));
@@ -263,7 +316,7 @@ fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>) 
         });
     }
     write_json(&dir.join("skills.json"), &json!({ "source": source, "skills": skills }))?;
-    println!("progress: {count} skill names ({lang}, {extra} from RATmeter); {fetched} new icons, {failed} failed, {kept} of your own names kept");
+    println!("progress: {count} skill names ({lang}, {extra} from RATmeter, {ours} of our own); {fetched} new icons, {failed} failed, {kept} of your own names kept");
     Ok(count)
 }
 
@@ -512,6 +565,25 @@ fn is_cjk(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn our_own_names_go_over_the_lists() {
+        let own: OwnNames = serde_json::from_str(
+            r#"{ "note": "x", "families": { "1816": { "name": "Tempest's Call", "why": "y" } }, "skills": { "19000002": { "name": "Basic Attack" } } }"#,
+        )
+        .unwrap();
+        let mut skills: BTreeMap<u32, Value> = BTreeMap::new();
+        skills.insert(18_150_000, json!({ "name": "Other" }));
+        skills.insert(18_160_010, json!({ "name": "Sprint Mantra", "icon": "1816.png" }));
+        skills.insert(18_170_000, json!({ "name": "Next" }));
+        assert_eq!(own.apply(&mut skills), 3);
+        assert_eq!(skills[&18_160_000]["name"], "Tempest's Call");
+        assert_eq!(skills[&18_160_010], json!({ "name": "Tempest's Call", "icon": "1816.png" }));
+        assert_eq!(skills[&19_000_002]["name"], "Basic Attack");
+        assert_eq!((skills[&18_150_000]["name"].as_str(), skills[&18_170_000]["name"].as_str()), (Some("Other"), Some("Next")));
+        // Again changes nothing.
+        assert_eq!(own.apply(&mut skills), 0);
+    }
+
     #[test]
     fn untranslated_names_are_told_apart() {
         assert!(is_cjk("连攻") && is_cjk("疾风击[暴走]") && is_cjk("권성"));

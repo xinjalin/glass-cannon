@@ -14,7 +14,7 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 22] = [
+pub const WIDGETS: [&str; 26] = [
     "meter",
     "boss-warnings",
     "boss-timers",
@@ -24,6 +24,10 @@ pub const WIDGETS: [&str; 22] = [
     "player",
     "vitals",
     "cast-bar",
+    "combat-text",
+    "combat-text-taken",
+    "combat-text-healed",
+    "combat-text-heals",
     "party",
     "cooldowns",
     "action-bar",
@@ -131,7 +135,7 @@ pub fn cooldowns_look_of(s: &crate::store::Settings, class: Option<u32>) -> Cool
 
 #[tauri::command]
 pub fn cooldowns_look(app: State<'_, Arc<AppState>>) -> CooldownsLook {
-    let class = lock(&app.profile).class_code;
+    let class = crate::actionbar::class(&app);
     cooldowns_look_of(&lock(&app.settings), class)
 }
 
@@ -165,7 +169,7 @@ pub fn set_cooldowns_look(
     s.cooldowns_look = look;
     s.cooldowns_ready_right = ready_right;
     s.save(&app.config_dir);
-    let class = lock(&app.profile).class_code;
+    let class = crate::actionbar::class(&app);
     let out = cooldowns_look_of(&s, class);
     drop(s);
     let _ = tauri::Emitter::emit(&handle, "cooldowns-look", out.clone());
@@ -764,7 +768,7 @@ pub fn party_cooldowns(app: State<'_, Arc<AppState>>) -> PartyCooldowns {
         let (name, icon_key) = data.skill_meta(c.skill);
         let skill = PartySkill { skill: c.skill, name, icon_key, remaining_ms: c.remaining_ms, duration_ms: c.duration_ms, party };
         match out.iter_mut().find(|m| m.entity == c.entity) {
-            Some(m) if m.skills.iter().any(|s| s.skill - s.skill % 10_000 == c.skill - c.skill % 10_000) => {}
+            Some(m) if m.skills.iter().any(|s| meter_core::cooldowns::base(s.skill) == meter_core::cooldowns::base(c.skill)) => {}
             Some(m) => m.skills.push(skill),
             None => out.push(MemberCooldowns {
                 entity: c.entity,
