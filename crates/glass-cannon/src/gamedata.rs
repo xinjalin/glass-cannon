@@ -1650,11 +1650,19 @@ mod tests {
             r#"{ "skills": {
                 "30010151": { "name": "Theostone: Santras's Secret", "icon": "3001.png" },
                 "18330000": { "name": "Marchutan's Wrath" },
-                "18120010": { "name": "Recuperation" }
+                "18120010": { "name": "Recuperation" },
+                "19090000": { "name": "Ground Smash" },
+                "190900001": { "name": "Martial Spirit" }
             } }"#,
         )
         .unwrap();
         let d = GameData::load_first(vec![dir.clone()]);
+        // A buff the game calls something else than its skill (scripts/skill-names.json):
+        // the buff's own name, and no icon of its own (an action bar takes its skill's).
+        // Its skill, and that skill's other effects, are as they were.
+        assert_eq!(d.effect_meta(190_900_001), (Some("Martial Spirit".to_string()), None));
+        assert_eq!(d.skill_meta(19_090_001).0.as_deref(), Some("Ground Smash"));
+        assert_eq!(d.effect_meta(190_900_011).0.as_deref(), Some("Ground Smash"));
         let theostone = (Some("Theostone: Santras's Secret".to_string()), Some(30_010_151));
         // From our captures: skill 3001015 applies effect 30010151.
         assert_eq!(d.skill_meta(3_001_015), theostone);

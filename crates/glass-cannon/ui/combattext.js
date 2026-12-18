@@ -57,7 +57,10 @@ const all = () => [columns.main, columns.crit].flatMap((c) => [...c.live, ...c.w
 const split = () => setup.crits === "left" || setup.crits === "right";
 const columnOf = (l) => (split() && l.crit && !l.miss ? columns.crit : columns.main);
 
-const still = () => setup.motion === "static" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+// (Whatever Windows' own "show animations" is set to: it used to force the list, so with
+// animations off there, as many players have them, choosing arc or straight did nothing.
+// How the numbers move is this setting's to say, and the list is its no-motion choice.)
+const still = () => setup.motion === "static";
 const textPx = () => (TEXT_PX * setup.size) / 100;
 const rowPx = () => textPx() * ROW;
 
