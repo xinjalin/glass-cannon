@@ -718,7 +718,10 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
         let icon_key = icon_key.or_else(|| skill.and_then(|s| s.1));
         // One picked stays in the list even with nothing known of it: it's on the bar.
         let chosen = setup.effects.contains(&id);
-        (name.is_some() || icon_key.is_some() || chosen).then_some(Choice { id, name, icon_key, chosen, learned: true, source })
+        // (An effect's own icon alone doesn't list it: the game's effects include tests and
+        // inner workings with a picture and nothing a player would know them by.)
+        let skills_icon = icon_key.is_some_and(|k| k & crate::gamedata::EFFECT_ICON == 0);
+        (name.is_some() || skills_icon || chosen).then_some(Choice { id, name, icon_key, chosen, learned: true, source })
     };
     let mut buffs = Vec::new();
     let mut debuffs = Vec::new();

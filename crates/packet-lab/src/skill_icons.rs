@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 /// Shown at up to about 3em (big action bar icons): sharp on a 2× screen, and still about
 /// the size on disk of the 100 px icons they stand in for.
-const SIZE: u32 = 96;
+pub(crate) const SIZE: u32 = 96;
 
 /// The class skills in the scrape and their icon names, by base skill ID.
 pub fn icon_names(scrape: &Map<String, Value>) -> BTreeMap<u32, String> {

@@ -27,6 +27,7 @@ use meter_core::meter::{Meter, Scope, Snapshot};
 use meter_core::{damage, decode, protocol};
 
 mod gamedata;
+mod effect_icons;
 mod skill_details;
 mod dungeons;
 mod item_names;
@@ -476,6 +477,18 @@ enum Cmd {
         #[arg(long)]
         scraped: String,
     },
+    /// Download each buff's and debuff's own icon (often not its skill's) from NCSOFT's
+    /// asset server into gamedata, by the icon names in a table of the game's effects, and
+    /// write gamedata/effect-icons.json (which effect uses which)
+    EffectIcons {
+        /// The table: a JSON object of effects by ID, each with its icon's name
+        table: PathBuf,
+        #[arg(long, default_value = "gamedata")]
+        dir: PathBuf,
+        /// When the table was read (recorded in effect-icons.json)
+        #[arg(long)]
+        read: String,
+    },
     /// Download the official icons of the Brawler's Rampage forms and chain attacks (which
     /// the skill database scrape names none for) from NCSOFT's asset server, and add them
     /// to gamedata/skill-icons.json
@@ -645,6 +658,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::ItemIcons { items, dir, fetched } => item_icons::run(&items, &dir, &fetched),
         Cmd::SkillIcons { scrape, dir, scraped } => skill_icons::run(&scrape, &dir, &scraped),
         Cmd::BrawlerIcons { dir } => skill_icons::run_brawler(&dir),
+        Cmd::EffectIcons { table, dir, read } => effect_icons::run(&table, &dir, &read),
         Cmd::Dungeons { monsters, dungeons, out, scraped } => dungeons::run(&monsters, &dungeons, &out, &scraped),
         Cmd::Pets { pets, out, scraped } => pets::run(&pets, &out, &scraped),
         Cmd::PetSpawns { pets, regions, out, commit } => pet_spawns::run(&pets, &regions, &out, &commit),
