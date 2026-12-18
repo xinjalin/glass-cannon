@@ -59,6 +59,13 @@ const ITEM_ICONS_FILE: &str = "item-icons.json";
 const LINE_SHARES_FILE: &str = "line-shares.json";
 /// The official skill icons, by base skill (`packet-lab skill-icons`).
 const SKILL_ICONS_FILE: &str = "skill-icons.json";
+/// Each buff's and debuff's own name and icon, by effect (`packet-lab effects`; optional).
+const EFFECTS_FILE: &str = "effects.json";
+/// Marks an icon key as an effect's own icon, not a skill's: the key is the effect's ID
+/// with this bit set. Effects and skills share their numbers (a mob skill's effect,
+/// 16043901, reads as an Elementalist's skill), so a key says which it means; no effect's
+/// ID reaches this bit (they have nine digits at most).
+pub const EFFECT_ICON: u32 = 0x8000_0000;
 /// What a mob or NPC the data has no name for is called on screen. The meter's core labels
 /// it "Mob <type>" (or "#<entity>" when it came into view before the meter started); the
 /// number means nothing there, so it's only in the tooltips (to name it by).
@@ -154,6 +161,15 @@ struct TheostoneFile {
 struct ItemIconFile {
     #[serde(default)]
     icons: BTreeMap<u32, String>,
+}
+
+/// Effects' own names and icons, by effect ID.
+#[derive(Debug, Default, Deserialize)]
+struct EffectFile {
+    #[serde(default)]
+    icons: BTreeMap<u32, String>,
+    #[serde(default)]
+    names: BTreeMap<u32, String>,
 }
 
 /// NPCs' names (quest givers, merchants…) by type, for those the mob lists don't name
@@ -475,6 +491,10 @@ pub struct GameData {
     details: DetailsFile,
     /// The official skill icons there are, by base skill ID (`skill-icons.json`).
     official_icons: BTreeMap<u32, String>,
+    /// Effects' own icons: the file, by effect ID.
+    effect_icons: BTreeMap<u32, String>,
+    /// What the game calls each buff and debuff, by effect ID.
+    effect_names: BTreeMap<u32, String>,
     /// The skills (bases) that give a shield: their description grants a Protective
     /// Shield (and doesn't only break one).
     shield_bases: std::collections::HashSet<u32>,
@@ -519,6 +539,8 @@ impl GameData {
             npcs: NpcFile::default(),
             details: DetailsFile::default(),
             official_icons: BTreeMap::new(),
+            effect_icons: BTreeMap::new(),
+            effect_names: BTreeMap::new(),
             shield_bases: std::collections::HashSet::new(),
             groups: meter_core::skillgroups::SkillGroups::default(),
             theostones: TheostoneFile::default(),
@@ -616,6 +638,15 @@ impl GameData {
                             e.icon = Some(file.clone());
                         }
                     }
+                    // Each effect's own icon, the same way (only files that are there), and
+                    // what the game calls it.
+                    let effects = read_json::<EffectFile>(&dir.join(EFFECTS_FILE)).unwrap_or_default();
+                    self.effect_icons = effects
+                        .icons
+                        .into_iter()
+                        .filter(|(id, file)| *id < EFFECT_ICON && !file.contains(['/', '\\', ':']) && dir.join(file).is_file())
+                        .collect();
+                    self.effect_names = effects.names.into_iter().filter(|(_, name)| !name.trim().is_empty()).collect();
                     self.problem = None;
                     self.adopt_old_custom_names();
                     self.apply_names();
@@ -719,6 +750,12 @@ impl GameData {
     /// An effect's name and icon key, for buffs and debuffs that don't say which skill
     /// they came from. Effect IDs are a skill ID and one more digit (Recuperation 18120010
     /// → 181200101), and some are in the data as they are (Theostones).
+    ///
+    /// The name and the icon are the effect's own when the game has them for it
+    /// (`effects.json`: a buff's are often not its skill's, as Lifestealing Blade's
+    /// Predation), the icon given as a key marked [`EFFECT_ICON`]. What this very effect
+    /// has in the names (a name you gave it, a Theostone's, a scroll's icon, one of ours)
+    /// comes first, and its skill's last.
     pub fn effect_meta(&self, effect: u32) -> (Option<String>, Option<u32>) {
         let found = self
             .skills
@@ -726,9 +763,17 @@ impl GameData {
             .get(&effect)
             .map(|e| (effect, e))
             .or_else(|| (effect >= 10_000_000).then(|| self.resolve_skill(effect / 10)).flatten());
+        let own = self.effect_icons.contains_key(&effect).then_some(EFFECT_ICON | effect);
+        let game_name = || self.effect_names.get(&effect).cloned();
         match found {
-            Some((key, e)) => ((!e.name.is_empty()).then(|| e.name.clone()), e.icon.is_some().then_some(key)),
-            None => (None, None),
+            Some((key, e)) => {
+                let exact = key == effect;
+                let icon = (exact && e.icon.is_some()).then_some(key);
+                let name = (!e.name.is_empty()).then(|| e.name.clone());
+                let name = if exact { name.or_else(game_name) } else { game_name().or(name) };
+                (name, icon.or(own).or(e.icon.is_some().then_some(key)))
+            }
+            None => (game_name(), own),
         }
     }
 
@@ -1252,6 +1297,10 @@ impl GameData {
 
     /// A skill's icon as a `data:` URL, so the page needs no file access.
     pub fn skill_icon(&self, skill: u32) -> Option<String> {
+        // An effect's own icon (see [`EFFECT_ICON`]).
+        if skill & EFFECT_ICON != 0 {
+            return self.effect_icons.get(&(skill & !EFFECT_ICON)).and_then(|file| self.icon_data_url(file));
+        }
         match self.skills.skills.get(&skill).and_then(|e| e.icon.as_deref()) {
             Some(file) => self.icon_data_url(file),
             None => self.family_icon(skill).and_then(|f| self.icon_data_url(&f)),
@@ -1645,6 +1694,14 @@ mod tests {
     fn theostones_and_effects_are_named_from_the_data() {
         let dir = temp_dir("effects");
         fs::write(dir.join("3001.png"), b"png").unwrap();
+        fs::write(dir.join("ICON_Abnormal_HpHealUp.png"), b"png").unwrap();
+        fs::write(
+            dir.join(EFFECTS_FILE),
+            r#"{ "icons": { "181200101": "ICON_Abnormal_HpHealUp.png", "190900011": "ICON_Abnormal_HpHealUp.png", "16043901": "ICON_Abnormal_HpHealUp.png",
+                            "183300071": "ICON_Not_There.png", "5": "../up.png" },
+                 "names": { "183300072": "Dark Mark", "190900011": "Not this", "16043901": "Metastasis", "231": " " } }"#,
+        )
+        .unwrap();
         fs::write(
             dir.join(SKILLS_FILE),
             r#"{ "skills": {
@@ -1652,7 +1709,8 @@ mod tests {
                 "18330000": { "name": "Marchutan's Wrath" },
                 "18120010": { "name": "Recuperation" },
                 "19090000": { "name": "Ground Smash" },
-                "190900001": { "name": "Martial Spirit" }
+                "190900001": { "name": "Martial Spirit" },
+                "190900011": { "name": "Own picture", "icon": "3001.png" }
             } }"#,
         )
         .unwrap();
@@ -1662,7 +1720,30 @@ mod tests {
         // Its skill, and that skill's other effects, are as they were.
         assert_eq!(d.effect_meta(190_900_001), (Some("Martial Spirit".to_string()), None));
         assert_eq!(d.skill_meta(19_090_001).0.as_deref(), Some("Ground Smash"));
-        assert_eq!(d.effect_meta(190_900_011).0.as_deref(), Some("Ground Smash"));
+        assert_eq!(d.effect_meta(190_900_021).0.as_deref(), Some("Ground Smash"));
+        // One with a picture of its own (the game shows Martial Spirit with another than
+        // Ground Smash's): its own, asked for by the effect's ID.
+        assert_eq!(d.effect_meta(190_900_011), (Some("Own picture".to_string()), Some(190_900_011)));
+        assert!(d.skill_icon(190_900_011).is_some());
+        // The game's own icons for effects (effects.json): the effect's, by a marked
+        // key, over its skill's; one named with an icon of its own keeps that; an effect
+        // nobody names still has its picture; one whose file isn't there is as before.
+        assert_eq!(d.effect_meta(181_200_101), (Some("Recuperation".to_string()), Some(EFFECT_ICON | 181_200_101)));
+        assert!(d.skill_icon(EFFECT_ICON | 181_200_101).is_some_and(|url| url.starts_with("data:image/png")));
+        assert_eq!(d.effect_meta(190_900_011).1, Some(190_900_011));
+        assert_eq!(d.effect_meta(16_043_901).1, Some(EFFECT_ICON | 16_043_901));
+        assert_eq!(d.effect_meta(183_300_071), (Some("Marchutan's Wrath".to_string()), None));
+        assert_eq!(d.skill_icon(EFFECT_ICON | 183_300_071), None);
+        // A skill with an effect's number isn't given the effect's icon.
+        assert_eq!(d.skill_icon(16_043_901), None);
+        // What the game calls a buff or debuff, over its skill's name; a name this very
+        // effect has in the names (yours, ours) stays; an effect only the game names has
+        // its name; an empty one is no name.
+        assert_eq!(d.effect_meta(183_300_072).0.as_deref(), Some("Dark Mark"));
+        assert_eq!(d.effect_meta(183_300_071).0.as_deref(), Some("Marchutan's Wrath"));
+        assert_eq!(d.effect_meta(190_900_011).0.as_deref(), Some("Own picture"));
+        assert_eq!(d.effect_meta(16_043_901).0.as_deref(), Some("Metastasis"));
+        assert_eq!(d.effect_meta(231), (None, None));
         let theostone = (Some("Theostone: Santras's Secret".to_string()), Some(30_010_151));
         // From our captures: skill 3001015 applies effect 30010151.
         assert_eq!(d.skill_meta(3_001_015), theostone);

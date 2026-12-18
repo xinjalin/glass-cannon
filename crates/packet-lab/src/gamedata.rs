@@ -213,6 +213,10 @@ struct OwnNames {
 #[derive(Debug, serde::Deserialize)]
 struct OwnName {
     name: String,
+    /// An icon of its own, by its name on NCSOFT's asset server (`ICON_TE_SKILL_026`): for
+    /// a buff the game shows with another picture than its skill's.
+    #[serde(default)]
+    icon: Option<String>,
 }
 
 impl OwnNames {
@@ -224,23 +228,32 @@ impl OwnNames {
     /// Names the skills; returns how many names changed or were added.
     fn apply(&self, skills: &mut BTreeMap<u32, Value>) -> usize {
         let mut n = 0;
-        let mut set = |entry: &mut Value, name: &str| {
-            if entry["name"].as_str() != Some(name) {
-                entry["name"] = json!(name);
+        let mut set = |entry: &mut Value, own: &OwnName| {
+            let icon = own.icon.as_deref().filter(|i| crate::shop_icons::plain(i)).map(crate::shop_icons::file_for);
+            if entry["name"].as_str() != Some(own.name.as_str()) || icon.as_deref().is_some_and(|i| entry["icon"].as_str() != Some(i)) {
                 n += 1;
+            }
+            entry["name"] = json!(own.name);
+            if let Some(icon) = icon {
+                entry["icon"] = json!(icon);
             }
         };
         for (family, own) in &self.families {
             // The family's base is named even when the lists don't have it.
             skills.entry(family * 10_000).or_insert_with(|| json!({}));
             for (_, e) in skills.range_mut(family * 10_000..(family + 1) * 10_000) {
-                set(e, &own.name);
+                set(e, own);
             }
         }
         for (id, own) in &self.skills {
-            set(skills.entry(*id).or_insert_with(|| json!({})), &own.name);
+            set(skills.entry(*id).or_insert_with(|| json!({})), own);
         }
         n
+    }
+
+    /// The icons of our own named here, by their names on NCSOFT's asset server.
+    fn icons(&self) -> std::collections::BTreeSet<String> {
+        self.families.values().chain(self.skills.values()).filter_map(|o| o.icon.clone()).filter(|i| crate::shop_icons::plain(i)).collect()
     }
 }
 
@@ -297,6 +310,11 @@ fn update_skills(src: &Source, dir: &Path, lang: &str, files: &HashSet<String>, 
         }
     }
     let ours = own.apply(&mut skills);
+    // Their icons come from NCSOFT's own server, as the official skill icons do.
+    let own_icons = own.icons();
+    if !own_icons.is_empty() {
+        crate::shop_icons::fetch_all_sized(&own_icons, dir, crate::skill_icons::SIZE)?;
+    }
     let kept = keep_custom(&dir.join("skills.json"), "skills", &mut skills);
     // Icons the official ones stand in for aren't needed (see `replaced_icons`).
     let replaced = replaced_icons(&skills, &official_bases(dir));
@@ -581,6 +599,17 @@ mod tests {
         assert_eq!(skills[&19_000_002]["name"], "Basic Attack");
         assert_eq!((skills[&18_150_000]["name"].as_str(), skills[&18_170_000]["name"].as_str()), (Some("Other"), Some("Next")));
         // Again changes nothing.
+        assert_eq!(own.apply(&mut skills), 0);
+        // A buff with a picture of its own, by its name on NCSOFT's server; an odd name is
+        // passed over.
+        let own: OwnNames = serde_json::from_str(
+            r#"{ "skills": { "190900001": { "name": "Martial Spirit", "icon": "ICON_TE_SKILL_026" }, "5": { "name": "Odd", "icon": "../x" } } }"#,
+        )
+        .unwrap();
+        assert_eq!(own.apply(&mut skills), 2);
+        assert_eq!(skills[&190_900_001], json!({ "name": "Martial Spirit", "icon": "ICON_TE_SKILL_026.png" }));
+        assert_eq!(skills[&5], json!({ "name": "Odd" }));
+        assert_eq!(own.icons().into_iter().collect::<Vec<_>>(), ["ICON_TE_SKILL_026"]);
         assert_eq!(own.apply(&mut skills), 0);
     }
 
