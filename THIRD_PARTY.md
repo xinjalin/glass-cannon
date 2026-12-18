@@ -64,8 +64,10 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   guide (updated 2026-10-30) and [dbaion2.ru](https://dbaion2.ru/en/guides/mekhaniki-rudra/)'s,
   **no licence**: what to do in Eternal Ludra's grid (Ludra's Trial) and when Rahu splits
   the arena, for their warnings in `boss-mechanics.json`. Nothing of their text is used.
-- NCSOFT's game asset server, **no licence**: 363 official skill icons (`ICON_*_SKILL_*.png`,
-  96 px) for 405 class skills, by the icon names in a scrape of aion2.app's skill database;
+- NCSOFT's game asset server, **no licence**: 378 official skill icons (`ICON_*_SKILL_*.png`,
+  96 px) for 405 class skills, by the icon names in a scrape of aion2.app's skill database,
+  and for 24 more of the Brawler's (its Rampage forms and chain attacks, by the icons' own
+  numbers on that server);
   56 consumable icons (`Icon_Item_Usable_*.png`, scrolls, potions and food, 64 px) for
   their buffs; 208 pet portraits (`pet_<id>.png`, 64 px) for the pet tracker; and the icons
   of the gear, skins, wings, Theostones and Pantheon decorations (`Icon_*.png`,
