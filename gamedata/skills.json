@@ -27102,27 +27102,27 @@
     },
     "18160000": {
       "icon": "1816.png",
-      "name": "Sprint Mantra"
+      "name": "Tempest's Call"
     },
     "18160010": {
       "icon": "1816.png",
-      "name": "Sprint Mantra"
+      "name": "Tempest's Call"
     },
     "18160020": {
       "icon": "1816.png",
-      "name": "Sprint Mantra"
+      "name": "Tempest's Call"
     },
     "18160030": {
       "icon": "1816.png",
-      "name": "Sprint Mantra"
+      "name": "Tempest's Call"
     },
     "18160040": {
       "icon": "1816.png",
-      "name": "Sprint Mantra"
+      "name": "Tempest's Call"
     },
     "18160050": {
       "icon": "1816.png",
-      "name": "Sprint Mantra"
+      "name": "Tempest's Call"
     },
     "18170000": {
       "icon": "1817.png",
@@ -28159,6 +28159,9 @@
     "18800001": {
       "icon": "1880.png",
       "name": "Wind's Promise"
+    },
+    "19000002": {
+      "name": "Basic Attack"
     },
     "19000100": {
       "name": "Dodge"

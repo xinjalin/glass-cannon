@@ -764,7 +764,7 @@ pub fn party_cooldowns(app: State<'_, Arc<AppState>>) -> PartyCooldowns {
         let (name, icon_key) = data.skill_meta(c.skill);
         let skill = PartySkill { skill: c.skill, name, icon_key, remaining_ms: c.remaining_ms, duration_ms: c.duration_ms, party };
         match out.iter_mut().find(|m| m.entity == c.entity) {
-            Some(m) if m.skills.iter().any(|s| s.skill - s.skill % 10_000 == c.skill - c.skill % 10_000) => {}
+            Some(m) if m.skills.iter().any(|s| meter_core::cooldowns::base(s.skill) == meter_core::cooldowns::base(c.skill)) => {}
             Some(m) => m.skills.push(skill),
             None => out.push(MemberCooldowns {
                 entity: c.entity,

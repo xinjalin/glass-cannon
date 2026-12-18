@@ -1,0 +1,15 @@
+{
+  "note": "Skill names of our own, for what the upstream lists lack or have had wrong since a patch. packet-lab update-data --pins scripts/gamedata-pins.json applies them last (English only). families: every listed ID of a skill family (an ID's first four digits) takes the name. skills: one ID each.",
+  "families": {
+    "1816": {
+      "name": "Tempest's Call",
+      "why": "Season 2 (2026-12-16) removed the Chanter's Sprint Mantra and added Tempest's Call (NCSOFT's patch notes). It kept the ID: cast as 18160040 on 2026-12-17 it gave a 20 s effect on the caster (10 s and 0.5 s a level), with a 45 s cooldown before reductions."
+    }
+  },
+  "skills": {
+    "19000002": {
+      "name": "Basic Attack",
+      "why": "The Brawler's (Season 2): cast 173 times by three Brawlers on 2026-12-17, with no cooldown. Each other class's 00000x skills that aren't Dodge are its basic attacks."
+    }
+  }
+}

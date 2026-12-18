@@ -40,7 +40,12 @@ The NOIA2 and RATmeter data stays under their GPL-3.0 licence (the release inclu
 `LICENSE-GPL-3.0.txt`); the exact upstream commits are in `scripts/gamedata-pins.json` and
 in each file's `source` field. `skill-details.json` was scraped from aion2.app, whose
 terms don't allow that without permission; it's here at the maintainer's own risk and
-will be removed on request from aion2.app or NCSOFT. `theostones.json` and `dungeons.json`
+will be removed on request from aion2.app or NCSOFT. Until the site has Season 2
+(2026-12-16), a few entries are changed by hand from NCSOFT's patch notes (the base
+cooldowns the notes change, and Tempest's Call in Sprint Mantra's place): the file's
+`source.patched` says which. A few skill names of our own (`scripts/skill-names.json`:
+what the upstream lists lack, or have had wrong since a patch) go over NOIA2's and
+RATmeter's when `skills.json` is made. `theostones.json` and `dungeons.json`
 hold only the Theostone entries and the dungeon mobs (and `pets.json` the pets' names, `npc-names.json` the NPCs' names) of a larger scraped bundle whose
 sources aren't named; they're here on the same terms and will be removed on request.
 

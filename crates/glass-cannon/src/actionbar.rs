@@ -68,9 +68,10 @@ pub fn widget_of(bar: u8) -> String {
     }
 }
 
-/// A skill's base: the specialties picked change its last four digits, not its cooldown.
+/// A skill's base: the specialties picked change its last four digits, not its cooldown,
+/// and a Brawler's Rampage form is its skill (one button in game, so one slot on a bar).
 fn base(skill: u32) -> u32 {
-    skill - skill % 10_000
+    meter_core::cooldowns::base(skill)
 }
 
 /// An effect's family: the effect whatever form of its skill gave it. An effect's ID is
@@ -95,6 +96,20 @@ fn family(effect: u32) -> u32 {
 /// and go for a second every ten, and the bar flickered between them and the cooldown.
 fn own_buff(from: u32, skill: u32) -> bool {
     base(from) == skill && from % 10_000 < 1_000
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::*;
+
+    #[test]
+    fn a_rampage_cast_is_its_skills_slot() {
+        // Ascending Blow on a bar (19160000): its cooldown comes as the Rampage form's.
+        assert_eq!(base(19_150_240), 19_160_000);
+        assert_eq!(base(19_160_240), 19_160_000);
+        assert!(own_buff(19_150_240, 19_160_000));
+        assert_eq!(base(18_120_120), 18_120_000);
+    }
 }
 
 fn is_colour(c: &str) -> bool {
