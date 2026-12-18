@@ -27,7 +27,7 @@ use meter_core::meter::{Meter, Scope, Snapshot};
 use meter_core::{damage, decode, protocol};
 
 mod gamedata;
-mod effect_icons;
+mod effects;
 mod skill_details;
 mod dungeons;
 mod item_names;
@@ -477,17 +477,22 @@ enum Cmd {
         #[arg(long)]
         scraped: String,
     },
-    /// Download each buff's and debuff's own icon (often not its skill's) from NCSOFT's
-    /// asset server into gamedata, by the icon names in a table of the game's effects, and
-    /// write gamedata/effect-icons.json (which effect uses which)
-    EffectIcons {
-        /// The table: a JSON object of effects by ID, each with its icon's name
+    /// Build gamedata/effects.json (each buff's and debuff's own name and icon, often not
+    /// its skill's) from a table of the game's effects, and download the icons it names
+    /// from NCSOFT's asset server into gamedata
+    Effects {
+        /// The table: a JSON object of effects by ID, each with its name, kind (BUFF,
+        /// DEBUFF, PASSIVE) and icon's name
         table: PathBuf,
         #[arg(long, default_value = "gamedata")]
         dir: PathBuf,
-        /// When the table was read (recorded in effect-icons.json)
+        /// When the table was read (recorded in effects.json)
         #[arg(long)]
         read: String,
+        /// Our own skill names: the effects of a skill family renamed there keep the
+        /// skill's name (the table may be as out of date as the lists were)
+        #[arg(long, default_value = "scripts/skill-names.json")]
+        own: PathBuf,
     },
     /// Download the official icons of the Brawler's Rampage forms and chain attacks (which
     /// the skill database scrape names none for) from NCSOFT's asset server, and add them
@@ -658,7 +663,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::ItemIcons { items, dir, fetched } => item_icons::run(&items, &dir, &fetched),
         Cmd::SkillIcons { scrape, dir, scraped } => skill_icons::run(&scrape, &dir, &scraped),
         Cmd::BrawlerIcons { dir } => skill_icons::run_brawler(&dir),
-        Cmd::EffectIcons { table, dir, read } => effect_icons::run(&table, &dir, &read),
+        Cmd::Effects { table, dir, read, own } => effects::run(&table, &dir, &read, &own),
         Cmd::Dungeons { monsters, dungeons, out, scraped } => dungeons::run(&monsters, &dungeons, &out, &scraped),
         Cmd::Pets { pets, out, scraped } => pets::run(&pets, &out, &scraped),
         Cmd::PetSpawns { pets, regions, out, commit } => pet_spawns::run(&pets, &regions, &out, &commit),
