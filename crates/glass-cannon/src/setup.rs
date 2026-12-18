@@ -74,6 +74,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "bars",
     "vitals",
     "cast_bar",
+    "combat_text",
     "player_cast",
     "target",
     "alert_sound",

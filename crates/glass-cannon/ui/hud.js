@@ -98,6 +98,12 @@ const DEFAULTS = {
   vitals: { x: 0.33, y: 0.36, w: 0.34, h: 300 },
   // Under your character (and the vitals arcs), over the action bar.
   "cast-bar": { x: 0.4, y: 0.64, w: 0.2, h: 48 },
+  // The combat text, about your character: what you deal to its right, what you take to
+  // its left, healing you get over it, healing you give further right.
+  "combat-text": { x: 0.56, y: 0.3, w: 200, h: 260 },
+  "combat-text-taken": { x: 0.33, y: 0.3, w: 200, h: 260 },
+  "combat-text-healed": { x: 0.455, y: 0.2, w: 170, h: 160 },
+  "combat-text-heals": { x: 0.68, y: 0.3, w: 200, h: 260 },
   party: { x: 0.015, y: 0.3, w: 260, h: 150 },
   cooldowns: { x: 0.6, y: 0.66, w: 300, h: 230 },
   // Under your character, above the game's own skill bar.
@@ -128,6 +134,16 @@ const SIDE_WIDGETS = {
   vitals: { page: "vitals.html", label: "vitals arcs", passive: true, bare: true, bleed: 240 },
   // The same: a bar and no panel, its effect reaching past its box.
   "cast-bar": { page: "castbar.html", label: "cast bar", passive: true, bare: true, bleed: 160 },
+  // The combat text's areas: numbers and no panel, an arc or a crit's pop reaching past
+  // the box; each set up from a panel beside it while arranging (⚙).
+  ...Object.fromEntries(
+    [
+      ["dealt", "combat-text", "combat text: damage dealt"],
+      ["taken", "combat-text-taken", "combat text: damage taken"],
+      ["healed", "combat-text-healed", "combat text: healing received"],
+      ["heals", "combat-text-heals", "combat text: healing done"],
+    ].map(([area, id, label]) => [id, { page: `combattext.html?area=${area}`, label, passive: true, bare: true, bleed: 120, settings: `combattextsettings.html?area=${area}` }]),
+  ),
   party: { page: "party.html", label: "party frames", passive: true },
   // Always as tall as it shows: its list grows with the skills, its timeline is a bar.
   cooldowns: { page: "cooldowns.html", label: "cooldowns", passive: true, grows: true },
@@ -172,6 +188,10 @@ const LABELS = [
   ["player", "player bars"],
   ["vitals", "vitals arcs"],
   ["cast-bar", "cast bar"],
+  ["combat-text", "combat text: dealt"],
+  ["combat-text-taken", "combat text: taken"],
+  ["combat-text-healed", "combat text: healing in"],
+  ["combat-text-heals", "combat text: healing out"],
   ["party", "party frames"],
   ["cooldowns", "cooldowns"],
   ["action-bar", "action bar 1"],
@@ -614,7 +634,7 @@ function showWidgets(names) {
     // bigger than the box by its bleed all round, and told so (the box, and so the widget,
     // is as it would be without). Never in the mouse's way.
     if (w.bleed) {
-      frame.src = `${w.page}?bleed=${w.bleed}`;
+      frame.src = `${w.page}${w.page.includes("?") ? "&" : "?"}bleed=${w.bleed}`;
       Object.assign(frame.style, { position: "absolute", left: `${-w.bleed}px`, top: `${-w.bleed}px`, width: `calc(100% + ${2 * w.bleed}px)`, height: `calc(100% + ${2 * w.bleed}px)`, pointerEvents: "none" });
     }
     // Told whether the overlay's being arranged once it's loaded.

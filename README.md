@@ -27,6 +27,9 @@ on their eye, a moment ahead of the click; that has a switch of its own.)
 - **Vitals arcs and cast bar**: your HP, MP, stamina and flight power as arcs around your
   character, and a cast bar for the charged skills you hold, with animated effects
   (flames, frost, lightning, holy light and more) that you can tune.
+- **Scrolling combat text**: each hit you deal, each hit you take, the healing you get
+  and the healing you give, as numbers scrolling past in areas you place yourself: along
+  an arc, in a straight line or as a list, crits bigger, quick hits of one skill merged.
 - **Boss warnings**: dangerous casts, dungeon and raid mechanics with what to do, and when
   the boss turns to you; hidden cubes as they come into view (only while you have a key,
   if you like).

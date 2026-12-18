@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" class="widget">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon combat text settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="barsettings.css">
+</head>
+<!-- One combat text area's settings (combattextsettings.html?area=…), in a panel beside it
+     while the overlay's arranged: how its numbers move, what shows beside them, what's left
+     out, and its colours (combattextsettings.js). The area shows sample numbers meanwhile. -->
+<body data-panel="combat-text-settings">
+  <main id="bs">
+    <nav class="bs-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="motion" aria-selected="true">[motion]</button>
+      <button type="button" role="tab" data-tab="text" aria-selected="false">[text]</button>
+      <button type="button" role="tab" data-tab="filter" aria-selected="false">[filter]</button>
+    </nav>
+    <p class="bs-note" id="cs-what"></p>
+
+    <section class="bs-tab" data-tab="motion">
+      <div class="bs-line"><span title="How a number moves through the area: along an arc, in a straight line, or not at all (a list: each number in the next row, fading where it stands)">moves</span>
+        <span class="bs-choice" data-choice="motion">
+          <button type="button" data-v="arc">[arc]</button>
+          <button type="button" data-v="straight">[straight]</button>
+          <button type="button" data-v="static">[list]</button>
+        </span>
+      </div>
+      <div class="bs-line"><span title="Which way the numbers go (a list: which edge it grows from)">goes</span>
+        <span class="bs-choice" data-choice="direction">
+          <button type="button" data-v="up">[up]</button>
+          <button type="button" data-v="down">[down]</button>
+        </span>
+      </div>
+      <div class="bs-line" data-only="arc"><span title="Which way the arc bows">bows</span>
+        <span class="bs-choice" data-choice="side">
+          <button type="button" data-v="left">[left]</button>
+          <button type="button" data-v="right">[right]</button>
+        </span>
+      </div>
+      <div class="bs-line"><span title="Where across the area a number starts">starts</span>
+        <span class="bs-choice" data-choice="align">
+          <button type="button" data-v="left">[left]</button>
+          <button type="button" data-v="center">[middle]</button>
+          <button type="button" data-v="right">[right]</button>
+        </span>
+      </div>
+      <div class="bs-line"><span title="How fast the numbers go (a list: how soon they fade)">speed</span><input type="range" min="50" max="200" step="10" data-key="speed"><span class="bs-value" data-for="speed"></span></div>
+      <div class="bs-line"><span title="A critical hit is bigger in any case. With this it also pops as it appears and takes a little longer over its way">crits pop</span><button type="button" class="bs-toggle" data-toggle="crit_pop"></button></div>
+      <p class="bs-note">The numbers travel the height of the area: make it taller for a longer way, wider for a wider arc.</p>
+    </section>
+
+    <section class="bs-tab" data-tab="text" hidden>
+      <div class="bs-line"><span>text size</span><input type="range" min="50" max="300" step="10" data-key="size"><span class="bs-value" data-for="size"></span></div>
+      <div class="bs-line"><span>opacity</span><input type="range" min="20" max="100" step="5" data-key="opacity"><span class="bs-value" data-for="opacity"></span></div>
+      <div class="bs-line"><span title="The skill's icon before the number">skill icon</span><button type="button" class="bs-toggle" data-toggle="icon"></button></div>
+      <div class="bs-line"><span title="The skill's name after the number">skill name</span><button type="button" class="bs-toggle" data-toggle="name"></button></div>
+      <div class="bs-line"><span id="cs-who-label" title="The other player's name after the number (a mob has none)">player's name</span><button type="button" class="bs-toggle" data-toggle="who"></button></div>
+      <div class="bs-line"><span title="12.3K for 12,345 and 1.23M for 1,234,567">short numbers</span><button type="button" class="bs-toggle" data-toggle="short"></button></div>
+      <p class="bs-head">colours</p>
+      <div class="bs-line"><span>numbers</span><span class="bs-swatches" data-colour="colour"></span></div>
+      <div class="bs-line"><span>critical hits</span><span class="bs-swatches" data-colour="crit_colour"></span></div>
+    </section>
+
+    <section class="bs-tab" data-tab="filter" hidden>
+      <div class="bs-line"><span title="Hits of one skill landing within half a second count up in one number, with how many (×3)">merge quick hits</span><button type="button" class="bs-toggle" data-toggle="merge"></button></div>
+      <div class="bs-line"><span title="Each tick of an effect over time (smaller than a hit)">ticks over time</span><button type="button" class="bs-toggle" data-toggle="ticks"></button></div>
+      <div class="bs-line" data-not="healed heals"><span title="What was evaded, resisted or had no effect, in words">misses</span><button type="button" class="bs-toggle" data-toggle="misses"></button></div>
+      <div class="bs-line"><span title="Amounts under this aren't shown">nothing under</span>
+        <span class="bs-choice" data-choice="minimum">
+          <button type="button" data-v="0">[all]</button>
+          <button type="button" data-v="100">[100]</button>
+          <button type="button" data-v="1000">[1K]</button>
+          <button type="button" data-v="5000">[5K]</button>
+          <button type="button" data-v="20000">[20K]</button>
+          <button type="button" data-v="100000">[100K]</button>
+        </span>
+      </div>
+      <p class="bs-note" id="cs-note"></p>
+    </section>
+
+    <div class="bs-actions">
+      <span class="bs-choice"><button type="button" id="cs-reset" class="bs-danger" title="Put this area back as it was at first">[reset]</button></span>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="combattextid.js"></script>
+  <script src="panel.js"></script>
+  <script src="combattextsettings.js"></script>
+</body>
+</html>

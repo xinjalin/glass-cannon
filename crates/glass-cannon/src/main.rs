@@ -64,6 +64,7 @@ mod store;
 mod style;
 mod targetframe;
 mod castbar;
+mod combattext;
 mod vitals;
 mod widgets;
 
@@ -1383,6 +1384,10 @@ fn main() {
             castbar::set_cast_bar,
             castbar::reset_cast_bar,
             castbar::set_player_cast,
+            combattext::combat_text,
+            combattext::combat_text_setup,
+            combattext::set_combat_text,
+            combattext::reset_combat_text,
             targetframe::target_setup,
             targetframe::set_target_setup,
             targetframe::reset_target_setup,

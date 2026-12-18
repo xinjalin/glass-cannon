@@ -1,0 +1,30 @@
+/* The scrolling combat text (combattext.html): one area's numbers, moving through the
+   widget's box. Only transforms and opacity move (the compositor's work, not the page's):
+   the overlay's widgets share one page, and anything that lays it out again each frame
+   costs them all. */
+html.widget, html.widget body { background: transparent; overflow: hidden; }
+.ct { position: absolute; inset: var(--bleed, 0px); pointer-events: none; --ct-size: 1; --ct-colour: #f4f4f4; --ct-crit: #ffd76a; opacity: var(--ct-opacity, 1); }
+.ct[data-area="taken"] { --ct-colour: #ff9d94; --ct-crit: #ff5d52; }
+.ct[data-area="healed"], .ct[data-area="heals"] { --ct-colour: #8fe9ad; --ct-crit: #d2ffdf; }
+
+/* A number: placed at its start by combattext.js (left/top), then moved by three layers,
+   each with one job: along its way, across for an arc's bow, and the pop and fade. */
+.ct-line { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; }
+.ct-bow { will-change: transform; }
+.ct-pop { display: flex; align-items: center; gap: 0.3em; will-change: transform, opacity; transform-origin: center;
+  font-size: calc(20px * var(--ct-size)); line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--ct-colour);
+  text-shadow: 0 0 2px #000, 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 2px #000; }
+/* Where the number sits about its start: from it, centred on it, or up to it. */
+.ct[data-align="center"] .ct-pop { transform-origin: center; }
+.ct[data-align="left"] .ct-pop { transform-origin: left center; }
+.ct[data-align="right"] .ct-pop { transform-origin: right center; }
+.ct-line.crit .ct-pop { color: var(--ct-crit); font-size: calc(27px * var(--ct-size)); }
+.ct-line.tick .ct-pop { font-size: calc(15px * var(--ct-size)); font-weight: 600; opacity: 0.92; }
+.ct-line.miss .ct-pop { font-size: calc(16px * var(--ct-size)); font-weight: 600; font-style: italic; color: color-mix(in srgb, var(--ct-colour) 70%, #9aa0aa); }
+.ct-icon { width: 1.15em; height: 1.15em; border-radius: 0.18em; object-fit: cover; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); flex: none; }
+.ct-x { font-size: 0.72em; opacity: 0.85; }
+.ct-name, .ct-who { font-size: 0.62em; font-weight: 600; opacity: 0.9; max-width: 11em; overflow: hidden; text-overflow: ellipsis; }
+.ct-who { color: #e8e8e8; }
+/* While the overlay's arranged: the area's name where its numbers start. */
+.ct-hint { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, 0.55); font-size: 12px; text-shadow: 0 0 3px #000; pointer-events: none; }

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" class="widget">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon combat text</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="combattext.css">
+</head>
+<body data-panel="combat-text">
+  <!-- One area of the scrolling combat text (combattext.html?area=dealt|taken|healed|heals):
+       the numbers scroll through the widget's box, with no box drawn (the overlay puts no
+       plate behind it). Each number is built and moved by combattext.js, in the way set
+       in the area's settings. -->
+  <main id="ct" class="ct"></main>
+  <script src="theme.js"></script>
+  <script src="combattextid.js"></script>
+  <script src="panel.js"></script>
+  <script src="combattext.js"></script>
+</body>
+</html>

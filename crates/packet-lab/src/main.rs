@@ -170,6 +170,15 @@ enum Cmd {
         #[arg(long)]
         on: Option<u64>,
     },
+    /// List the scrolling combat text's events in a recorded session: what you dealt, took
+    /// and healed, hit by hit, with each kind's count and total
+    Text {
+        /// A session folder or a flow folder
+        path: PathBuf,
+        /// How many of the last events to list
+        #[arg(long, default_value_t = 30)]
+        limit: usize,
+    },
     /// Run the meter over a recorded session and print each fight
     Meter {
         /// A session folder or a flow folder
@@ -667,6 +676,7 @@ fn run(cli: Cli) -> Result<()> {
             fights,
         } => meter_cmd(&path, idle, scope(everyone, party), json, analysis, fights.as_deref()),
         Cmd::Buffs { path, on } => buffs_cmd(&path, on),
+        Cmd::Text { path, limit } => text_cmd(&path, limit),
         Cmd::Find { path, value, side } => find(&path, value, side),
         Cmd::Hp { path, on, limit } => hp_cmd(&path, on, limit),
         Cmd::Messages {
@@ -1248,6 +1258,53 @@ fn render_stay(i: &meter_core::dungeon::Instance) -> String {
         stages.join(" "),
         i.completed_us.map_or("-".into(), after),
     )
+}
+
+/// The combat text's events over a recording: each kind's count and total, and the last
+/// `limit` of them.
+fn text_cmd(path: &Path, limit: usize) -> Result<()> {
+    use meter_core::combattext::{Kind, TextEvent};
+    let (_, m) = load_messages(path, SideArg::In)?;
+    let mut meter = new_meter(15, Scope::Mine);
+    let mut seen = 0;
+    let mut all: Vec<TextEvent> = Vec::new();
+    let start = m.messages.first().map_or(0, |msg| msg.ts_us);
+    for msg in &m.messages {
+        meter.tick(msg.ts_us);
+        meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+        if meter.combat_text().last() != seen {
+            all.extend(meter.combat_text().since(seen, usize::MAX));
+            seen = meter.combat_text().last();
+        }
+    }
+    for kind in [Kind::Dealt, Kind::Taken, Kind::Healed, Kind::Heal] {
+        let of: Vec<&TextEvent> = all.iter().filter(|e| e.kind == kind).collect();
+        let misses = of.iter().filter(|e| e.miss.is_some()).count();
+        println!(
+            "{kind:?}: {} events, total {}, {} crits, {} ticks, {} misses",
+            of.len(),
+            of.iter().map(|e| e.amount).sum::<u64>(),
+            of.iter().filter(|e| e.crit).count(),
+            of.iter().filter(|e| e.tick).count(),
+            misses
+        );
+    }
+    for e in &all[all.len().saturating_sub(limit)..] {
+        let mut marks = Vec::new();
+        for (on, mark) in [(e.crit, "crit"), (e.back, "back"), (e.perfect, "perfect"), (e.double, "double"), (e.tick, "tick")] {
+            if on {
+                marks.push(mark.to_string());
+            }
+        }
+        if let Some(miss) = e.miss {
+            marks.push(format!("{miss:?}").to_lowercase());
+        }
+        if e.hits > 1 {
+            marks.push(format!("x{}", e.hits));
+        }
+        println!("{:>9.2}s  {:<6} {:>9}  skill {:<9} other {:<7} {}", (e.ts_us - start) as f64 / 1e6, format!("{:?}", e.kind), e.amount, e.skill, e.other, marks.join(" "));
+    }
+    Ok(())
 }
 
 fn buffs_cmd(path: &Path, on: Option<u64>) -> Result<()> {
