@@ -1,0 +1,21 @@
+{
+  "_source": "Written by hand for Glass Cannon's enrage countdown. The game sends a boss's berserk time itself as it is pulled, and the app always shows that; this catalog only gives the usual limit for the few seconds before it comes (the into-combat message comes about 6.5 s after the first hit), shown as approximate. limit_s: seconds from that message to the enrage, or null where the game gave no berserk time in our recordings (no timed enrage to show). source: \"recordings\" (read from our own recorded pulls: the berserk time less the server's clock at the message) or \"guide\" (a public guide's figure, read from the game's client data; see note). Mob types are ours (npcs.json), never a guide's. The names are NCSOFT's.",
+  "bosses": {
+    "2300812": { "name": "Vakron", "mode": "Conquest", "limit_s": 300, "source": "recordings", "note": "2 pulls (2026-10-22, 2026-10-23): 299.93 and 299.98 s" },
+    "2320812": { "name": "Vakron", "mode": "Conquest [Hard]", "limit_s": 240, "source": "recordings", "note": "2 pulls of one Season 2 run (2026-12-17), a wipe between: 240.00 and 239.99 s. Guides give the dungeon 5:00/4:00" },
+    "2300371": { "name": "Kromede's Desire", "mode": "Conquest", "limit_s": 300, "source": "recordings", "note": "9 pulls (October 2026): 299.93 to 299.98 s" },
+    "2340601": { "name": "Atiel", "mode": "Stage 2", "limit_s": 300, "source": "recordings", "note": "4 pulls (2026-10-24): 299.95 to 299.99 s; the one that ran past it got Frenzy (10000008) 0.04 s after its time" },
+    "2980177": { "name": "Fortress Guardian Notun", "mode": null, "limit_s": 300, "source": "recordings", "note": "1 pull: 299.83 s" },
+    "2301208": { "name": "Terminator Bargott", "mode": "Conquest", "limit_s": 600, "source": "recordings", "note": "read from the fights the meter saved (their recordings are no longer kept): 3 pulls on 2026-12-05 had the game's time 599.3 to 602.1 s after the first hit, as 4:00 bosses that evening had theirs 241.7 to 244.4 s after. On 2026-11-28 it was 8:00 (8 pulls, 483.9 to 484.1 s; a guide of game version 2026.11.11 says 8:00 too): the game has since raised it" },
+    "2301014": { "name": "Eternal Ludra", "mode": "Conquest", "limit_s": 600, "source": "guide", "note": "Abyssal Forge: Ludra, Frenzy 10:00 (aion2data.com's dungeon guides, game version 2026.11.11); not seen in our recordings" },
+    "2300310": { "name": "Silver Blade Rotan", "mode": "Conquest", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2300311": { "name": "Red Spark Ignus", "mode": "Conquest", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2300312": { "name": "Black Smoke Murute", "mode": "Conquest", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2300810": { "name": "Tiere", "mode": "Conquest", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2320810": { "name": "Tiere", "mode": "Conquest [Hard]", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2300811": { "name": "Thamon", "mode": "Conquest", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2320811": { "name": "Thamon", "mode": "Conquest [Hard]", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2340615": { "name": "Nazmun", "mode": "Stage 2", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" },
+    "2340616": { "name": "Gelcos", "mode": "Stage 2", "limit_s": null, "source": "recordings", "note": "middle boss: no berserk time" }
+  }
+}

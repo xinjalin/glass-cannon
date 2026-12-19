@@ -119,6 +119,8 @@ const DEFAULTS = {
   timers: { x: 0.015, y: 0.05, w: 330, h: 280 },
   pets: { x: 0.79, y: 0.5, w: 320, h: 230 },
   farm: { x: 0.79, y: 0.26, w: 300, h: 90 },
+  // Over the middle, under the target frame: a death is told where you look.
+  "death-popup": { x: 0.36, y: 0.14, w: 360, h: 180 },
 };
 
 // The side widgets: their page, label, whether they take the mouse (the world timers have
@@ -160,6 +162,8 @@ const SIDE_WIDGETS = {
   // Only rows, as tall as they are; set up beside it while arranging (⚙). Clicks go
   // through it to the game, but for its reset button (a hot spot).
   farm: { page: "farm.html", label: "farming", passive: false, hot: true, grows: true, settings: "farmsettings.html" },
+  // Cards with no box, as tall as they are; set up beside it while arranging (⚙).
+  "death-popup": { page: "deathpopup.html", label: "death popup", passive: true, grows: true, bare: true, settings: "settings.html?frame=death-popup" },
 };
 // The other widgets' settings, beside them while arranging (⚙): their sections of the
 // settings page (settings.html?frame=…), or a page of their own.
@@ -205,6 +209,7 @@ const LABELS = [
   ["timer-pins", "timer pins"],
   ["pets", "pet tracker"],
   ["farm", "farming"],
+  ["death-popup", "death popup"],
 ];
 // The grids widgets can snap to while arranging (CSS pixels; 0: none), and the default.
 const GRIDS = [0, 8, 16, 32, 64];

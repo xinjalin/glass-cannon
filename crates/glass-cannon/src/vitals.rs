@@ -1,5 +1,6 @@
 //! How the vitals arcs widget looks (settings → overlay → vitals arcs): the arcs' look,
 //! roundness and thickness, whether they always show, their numbers (what, how big, on what, at which end) and the cast's look.
+//! A Brawler's Rage arc and its alert when full are set here too.
 //! Each change is saved and sent to the widget at once.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +41,7 @@ pub const ROUNDNESS: RangeInclusive<u16> = 0..=100;
 /// The side arcs, each of which can be turned off (only HP and stamina, say).
 pub const SIDE_ARCS: [&str; 4] = ["hp", "stamina", "mp", "flight"];
 /// The arcs (and the shield over the HP arc) that can have a colour of their own.
-pub const COLOURED: [&str; 6] = ["hp", "stamina", "mp", "flight", "cast", "shield"];
+pub const COLOURED: [&str; 7] = ["hp", "stamina", "mp", "flight", "cast", "shield", "rage"];
 /// How thick the arcs are, in percent of each look's own.
 pub const WIDTHS: RangeInclusive<u16> = 50..=300;
 /// An effect's strength (how much of it), brightness (how clearly it shows), size (how far
@@ -85,6 +86,16 @@ pub struct VitalsSetup {
     pub hp_warn: bool,
     /// The side arcs turned off (see [`SIDE_ARCS`]); the others show.
     pub hidden_arcs: BTreeSet<String>,
+    /// A Brawler's Rage on an arc of its own over your head (a spot no side arc takes, so
+    /// nothing else moves for it); only a Brawler's Rage ever fills it.
+    pub rage_arc: bool,
+    /// The Rage arc pulses while Rage is full (and you're not in Rampage).
+    pub rage_pulse: bool,
+    /// ...and only in a fight: out of one Rage fills up by itself.
+    pub rage_in_fight: bool,
+    /// What plays as Rage becomes full: nothing (as at first), the chime, or one of your
+    /// sound files (see [`crate::sounds`]).
+    pub rage_sound: String,
 }
 
 impl Default for VitalsSetup {
@@ -111,6 +122,10 @@ impl Default for VitalsSetup {
             trail: false,
             hp_warn: false,
             hidden_arcs: BTreeSet::new(),
+            rage_arc: true,
+            rage_pulse: true,
+            rage_in_fight: true,
+            rage_sound: crate::sounds::NONE.into(),
         }
     }
 }
@@ -146,6 +161,11 @@ pub struct VitalsChange {
     pub arc: Option<String>,
     pub arc_shown: Option<bool>,
     pub spot: Option<String>,
+    pub rage_arc: Option<bool>,
+    pub rage_pulse: Option<bool>,
+    pub rage_in_fight: Option<bool>,
+    /// A sound choice (see [`crate::sounds::is_choice`]); anything else is ignored.
+    pub rage_sound: Option<String>,
 }
 
 /// As at first: HP and stamina on the left, MP and flight power on the right.
@@ -242,6 +262,18 @@ impl VitalsSetup {
                 self.hidden_arcs.insert(arc);
             }
         }
+        if let Some(r) = c.rage_arc {
+            self.rage_arc = r;
+        }
+        if let Some(r) = c.rage_pulse {
+            self.rage_pulse = r;
+        }
+        if let Some(r) = c.rage_in_fight {
+            self.rage_in_fight = r;
+        }
+        if let Some(r) = c.rage_sound.filter(|r| crate::sounds::is_choice(r)) {
+            self.rage_sound = r;
+        }
     }
 
     /// Repairs values from a hand-edited settings file.
@@ -277,6 +309,9 @@ impl VitalsSetup {
         self.hidden_arcs.retain(|a| SIDE_ARCS.contains(&a.as_str()));
         if !valid_spots(&self.arc_spots) {
             self.arc_spots = fixed.arc_spots;
+        }
+        if !crate::sounds::is_choice(&self.rage_sound) {
+            self.rage_sound = fixed.rage_sound;
         }
         self
     }
@@ -425,5 +460,40 @@ mod tests {
         let v: VitalsSetup = serde_json::from_str(r#"{ "style": "wavy", "effect": "smoke", "text_size": 7, "roundness": 30, "width": 9 }"#).unwrap();
         let v = v.sanitized();
         assert_eq!((v.style.as_str(), v.effect.as_str(), v.text_size, v.roundness, v.width), ("solid", "none", 100, 30, 100));
+    }
+
+    #[test]
+    fn the_rage_arc_and_its_alert() {
+        // At first: the arc and its pulse on, kept to fights, and no sound (that's chosen).
+        let mut v = VitalsSetup::default();
+        assert_eq!((v.rage_arc, v.rage_pulse, v.rage_in_fight, v.rage_sound.as_str()), (true, true, true, "none"));
+        v.update(VitalsChange { rage_arc: Some(false), rage_pulse: Some(false), rage_in_fight: Some(false), rage_sound: Some("chime".into()), ..Default::default() });
+        assert_eq!((v.rage_arc, v.rage_pulse, v.rage_in_fight, v.rage_sound.as_str()), (false, false, false, "chime"));
+        v.update(VitalsChange { rage_sound: Some("Air Horn.wav".into()), ..Default::default() });
+        assert_eq!(v.rage_sound, "Air Horn.wav");
+        // Not a sound choice: ignored as a change, put back to none from a settings file.
+        v.update(VitalsChange { rage_sound: Some("../settings.json".into()), ..Default::default() });
+        assert_eq!(v.rage_sound, "Air Horn.wav");
+        let read: VitalsSetup = serde_json::from_str(r#"{ "rage_sound": "..\\evil.mp3", "rage_pulse": false }"#).unwrap();
+        let read = read.sanitized();
+        assert_eq!((read.rage_sound.as_str(), read.rage_pulse, read.rage_arc), ("none", false, true));
+        // Its own colour, as the other arcs have.
+        v.update(VitalsChange { colours: Some([("rage".to_string(), "#FF8800".to_string())].into()), ..Default::default() });
+        assert_eq!(v.colours["rage"], "#ff8800");
+        // The side arcs' spots are as they were: the Rage arc takes none of them.
+        assert_eq!(v.arc_spots, default_spots());
+    }
+
+    #[test]
+    fn a_settings_file_from_before_the_rage_arc_keeps_its_arcs_where_they_were() {
+        // As v0.58.0 saved it: arcs moved and one hidden, no Rage settings.
+        let old = r##"{ "style": "thin", "arc_spots": { "hp": "right-outer", "stamina": "left-inner", "mp": "left-outer", "flight": "right-inner" },
+                       "hidden_arcs": ["flight"], "colours": { "hp": "#ff0000" } }"##;
+        let v: VitalsSetup = serde_json::from_str(old).unwrap();
+        let v = v.sanitized();
+        assert_eq!(v.arc_spots["hp"], "right-outer");
+        assert_eq!(v.arc_spots["mp"], "left-outer");
+        assert_eq!(v.hidden_arcs.iter().map(String::as_str).collect::<Vec<_>>(), ["flight"]);
+        assert_eq!((v.rage_arc, v.rage_pulse, v.rage_in_fight, v.rage_sound.as_str()), (true, true, true, "none"));
     }
 }

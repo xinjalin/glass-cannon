@@ -54,6 +54,12 @@ pub struct SkillMeta {
     /// An extra hit its skill triggered: part of that skill's cast, not a cast of its own.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     triggered: bool,
+    /// It reflected damage back on whoever landed a hit (see `meter_core::reflects`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    reflected: bool,
+    /// The button it's cast with, whose cooldown it shares (a Brawler's Rampage form is its
+    /// skill's).
+    button: u32,
 }
 
 #[derive(Serialize)]
@@ -93,6 +99,14 @@ pub struct AnalysisData {
     /// those of the other fights against it within [`NIGHT_MS`] of it.
     killers: Killers,
     appearance: Appearance,
+    /// How the bosses held up against each player (parries, crits outside staggers,
+    /// crowd control resisted). None for a fight saved before these were kept.
+    hold_up: Option<meter_core::holdup::HoldUp>,
+    /// Each buff's and debuff's uptime, worked out here so saved fights have it too.
+    uptime: meter_core::uptime::Uptime,
+    /// Each player's buttons over the fight (yours with cooling, ready and idle time); none
+    /// for a fight saved before presses were kept.
+    intervals: Vec<meter_core::intervals::IntervalReport>,
 }
 
 /// Fights against the same boss this close in time are one session's.
@@ -319,14 +333,20 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
             *name = crate::gamedata::UNNAMED.to_string();
         }
     }
+    let hold_up = meter_core::holdup::hold_up(&a, |t| bosses.contains(&t));
     let place = a.view.target_type.and_then(|t| data.dungeon(t)).as_ref().map(crate::runs::Place::from);
+    let intervals = crate::intervals::fight_reports(&a, |b| crate::intervals::data_cooldown(&data, b));
+    // The page draws from the reports and the cooling; every press would only make what it
+    // fetches (again each second of a live fight) bigger.
+    a.presses.casts = Vec::new();
     let ids = a
         .hits
         .iter()
         .map(|h| h.skill)
         .chain(a.effects.iter().filter_map(|e| e.skill))
         .chain(a.heals.iter().chain(a.taken.iter()).map(|h| h.skill))
-        .chain(a.view.players.iter().flat_map(|p| p.skills.iter().map(|s| s.skill)));
+        .chain(a.view.players.iter().flat_map(|p| p.skills.iter().map(|s| s.skill)))
+        .chain(intervals.iter().flat_map(|r| r.rows.iter().map(|row| row.skill)));
     let groups = data.skill_groups();
     // Each skill's own ID too, for its row's name and icon.
     let ids: Vec<u32> = ids.collect();
@@ -341,8 +361,20 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
                 let (mob, _) = data.npc(*a.mob_types.get(&by)?)?;
                 Some(format!("{mob}'s attack"))
             });
-            SkillMeta { name, icon_key, group: groups.group(id), triggered: groups.triggered(id) }
+            SkillMeta { name, icon_key, group: groups.group(id), triggered: groups.triggered(id), reflected: false, button: meter_core::cooldowns::base(id) }
         });
+    }
+    // Reflected damage, named after what reflected it (Lakshmi's "Attack" isn't a name).
+    let reflects = a.hits.iter().chain(a.taken.iter()).filter(|h| h.flags & meter_core::meter::TimelineHit::REFLECTED != 0);
+    for h in reflects {
+        if let Some(m) = skills.get_mut(&h.skill).filter(|m| !m.reflected) {
+            m.name = Some(data.reflect_name(h.skill));
+            m.reflected = true;
+        }
+        // Its row too (a skill's rows go by its group).
+        if let Some(m) = skills.get_mut(&groups.group(h.skill)) {
+            m.reflected = true;
+        }
     }
     let skill_details: BTreeMap<u32, serde_json::Value> =
         skills.keys().filter_map(|id| data.skill_details(*id).map(|d| (*id, d))).collect();
@@ -363,8 +395,14 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
             );
         }
     }
+    // What the data calls each effect and the skills they came with: one buff's builds,
+    // named alike, are one in its uptime.
+    let effect_names: BTreeMap<u32, Option<String>> = a.effects.iter().map(|e| (e.effect, data.effect_own_name(e.effect))).collect();
+    let skill_names: BTreeMap<u32, Option<String>> = a.effects.iter().filter_map(|e| e.skill).map(|s| (s, data.skill_meta(s).0)).collect();
     drop(data);
     let appearance = lock(&app.settings).appearance.clone();
+    let starts = run_info.as_ref().map_or(&[][..], |r| r.starts.as_slice());
+    let uptime = meter_core::uptime::uptime(&a, starts, |id| effect_names.get(&id).cloned().flatten(), |id| skill_names.get(&id).cloned().flatten());
     Some(AnalysisData {
         analysis: a,
         skills,
@@ -377,6 +415,9 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
         ended_ms,
         killers,
         appearance,
+        hold_up,
+        uptime,
+        intervals,
     })
 }
 

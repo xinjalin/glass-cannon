@@ -1,5 +1,6 @@
 // The party frames' settings (widgets.rs → PartyLook), beside them while the overlay's
-// arranged. Each change shows on the frames at once.
+// arranged. Each change shows on the frames at once. Also how many debuffs the app has
+// learned a cleanse takes off (cleanse.rs), which can be forgotten here.
 
 let look = null;
 let timer = null;
@@ -70,4 +71,16 @@ tauri.event.listen("party-look", (e) => {
     look = e.payload;
     draw();
   }
+  showLearned();
 });
+
+async function showLearned() {
+  const n = await invoke("learned_cleanses").catch(() => null);
+  $("learned").textContent = n == null ? "" : String(n);
+  $("forget").disabled = !n;
+}
+$("forget").addEventListener("click", async () => {
+  await invoke("forget_learned_cleanses").catch(() => {});
+  showLearned();
+});
+showLearned();

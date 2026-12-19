@@ -230,7 +230,60 @@ function dummyComparison(c, a, b) {
     );
   });
   li.append(table);
+  li.append(...buttonsCompared(c));
   return li;
+}
+
+// ---- Skill intervals: a run's buttons (presses, gaps, cooldown, time sat ready) and idle
+// time, alone or two runs side by side.
+const ivSecs = (ms) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)}s`);
+const NO_CAST_DATA = "no cast data: saved before presses were kept";
+
+// What a button did in a run, for its cells: ready time, or its charges.
+const readyText = (row) => (!row ? "–" : row.charges != null ? `${row.charges} charges` : ivSecs(row.ready_ms));
+// "before": pressed before the run only, still cooling as it began.
+const pressText = (row) => (!row ? "–" : row.unpressed ? "never" : row.pressed_before ? "before" : String(row.casts));
+
+function dummyIntervals(r) {
+  const li = el("li", "dummy-compare");
+  li.append(el("div", "dc-head", `${r.label || dayAndTime(r.ended_ms)}: skill intervals`));
+  const iv = r.intervals;
+  if (!iv) {
+    li.append(el("div", "fight-meta", NO_CAST_DATA));
+    return li;
+  }
+  const grid = el("div", "dc-intervals");
+  for (const h of ["skill", "presses", "avg gap", "cooldown", "sat ready"]) grid.append(el("span", "fight-meta", h));
+  iv.rows.forEach((row, i) => {
+    grid.append(
+      el("span", "dc-skill", (r.interval_names && r.interval_names[i]) || `#${row.skill}`),
+      el("span", "", pressText(row)),
+      el("span", "fight-meta", ivSecs(row.avg_gap_ms)),
+      el("span", "fight-meta", row.cooldown_ms ? ivSecs(row.cooldown_ms) : "–"),
+      el("span", "", readyText(row)),
+    );
+  });
+  li.append(grid);
+  li.append(el("div", "fight-meta", `idle (no press for 1.5s or more): ${ivSecs(iv.idle_ms)} in ${iv.idle_gaps || 0} gaps · longest gap ${ivSecs(iv.longest_gap_ms)}`));
+  return li;
+}
+
+// Two runs' buttons side by side: the earlier run's figure, then the later one's.
+function buttonsCompared(c) {
+  if (!c.idle_ms) return [el("div", "fight-meta", `skill intervals: ${NO_CAST_DATA} (one of them)`)];
+  const grid = el("div", "dc-intervals dc-pairs");
+  for (const h of ["skill", "presses", "avg gap", "sat ready"]) grid.append(el("span", "fight-meta", h));
+  const pair = (f, x, y) => `${f(x)} → ${f(y)}`;
+  c.buttons.forEach((b, i) => {
+    grid.append(
+      el("span", "dc-skill", c.button_names[i] || `#${b.skill}`),
+      el("span", "", pair(pressText, b.a, b.b)),
+      el("span", "fight-meta", pair((r) => ivSecs(r && r.avg_gap_ms), b.a, b.b)),
+      el("span", "", pair(readyText, b.a, b.b)),
+    );
+  });
+  const [ia, ib] = c.idle_ms;
+  return [grid, el("div", "fight-meta", `idle (no press for 1.5s or more): ${ivSecs(ia)} → ${ivSecs(ib)}`)];
 }
 
 function dummyItem(r, i) {
@@ -248,7 +301,7 @@ function dummyItem(r, i) {
   const dps = el("span", "fight-dps", fmt(r.dps));
   dps.title = `${fmt(r.damage)} damage in ${r.run_s} s`;
   item.append(el("span", "fight-no", `${i + 1}.`), text, dps);
-  item.title = "Click two runs to compare them · double-click to label it · right-click to delete it";
+  item.title = "Click a run for its skill intervals, two to compare them · double-click to label it · right-click to delete it";
   item.addEventListener("click", () => {
     picked = on ? picked.filter((x) => x !== r.ended_ms) : [...picked, r.ended_ms].slice(-2);
     draw(true);
@@ -274,6 +327,10 @@ function drawDummy(list) {
   list.append(dummyControls(d));
   const labels = dummyLabels(d);
   if (labels) list.append(labels);
+  if (picked.length === 1) {
+    const r = d.runs.find((x) => x.ended_ms === picked[0]);
+    if (r) list.append(dummyIntervals(r));
+  }
   if (picked.length === 2) {
     const [a, b] = picked.map((id) => d.runs.find((r) => r.ended_ms === id)).sort((x, y) => x.ended_ms - y.ended_ms);
     const key = `${a.ended_ms}|${b.ended_ms}`;
@@ -311,7 +368,7 @@ function draw(force) {
   lastKey = key;
   for (const b of document.querySelectorAll("#tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   // Dummy runs have their own clicks, and [clear] doesn't touch them.
-  $("hint").textContent = tab === "dummy" ? "click two to compare · double-click: label · right-click: delete" : "click: show on the meter · right-click: analysis";
+  $("hint").textContent = tab === "dummy" ? "click one for its skill intervals, two to compare · double-click: label · right-click: delete" : "click: show on the meter · right-click: analysis";
   if ($("clear-ask").hidden) $("clear").hidden = tab === "dummy";
   const { fights, runs, pvp } = data;
   if (!runsSeen && runs.length) {

@@ -160,3 +160,17 @@ function upcoming(regionKey, now, withinMs) {
     .filter((x) => x.start != null && x.start - now <= withinMs)
     .sort((a, b) => a.start - b.start);
 }
+
+// The Dimensional Invasion as the game says it (settings → alerts → invasions from the
+// game; invasions.rs gives `world_events`): the invasion on now, the one with its entry
+// open first, or null. Only one of the three invasions is known by its number; the others
+// are a Dimensional Invasion, no more. The game says nothing before an entry opens, and
+// an hour it says nothing about isn't an hour with no invasion.
+const INVASION_ID = "dimensional-invasion";
+function gameInvasion(events, now) {
+  const on = (events || []).filter((e) => e.kind === "invasion" && e.to_ms > now);
+  on.sort((a, b) => a.state - b.state || b.from_ms - a.from_ms);
+  return on[0] || null;
+}
+// Its name: which invasion, where that's known.
+const invasionName = (e) => (e && e.name ? `${EVENTS[INVASION_ID]}: ${e.name}` : EVENTS[INVASION_ID]);

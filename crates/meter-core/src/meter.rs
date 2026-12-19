@@ -19,7 +19,7 @@ use crate::classes;
 use crate::combattext::{self, Kind, Miss};
 use crate::damage::{self, DamageEvent, Position};
 use crate::dungeon::{Instance, Maps, OPCODE_MAP_ENTERED};
-use crate::entities::{parse_death, Change, Death, PartyMember, Registry, OPCODE_DEATH};
+use crate::entities::{name_fit, parse_death, parse_summon_owner_name, Change, Death, NameFit, OwnerByName, PartyMember, Registry, OPCODE_DEATH};
 use crate::cast::{
     parse_cast, parse_cast_start, parse_cast_stop, parse_charge_start, parse_telegraph, CHARGE_FULL_MS, CHARGE_LEAD_MS, CHARGE_LEVELS, OPCODE_CAST, OPCODE_CAST_START,
     OPCODE_CAST_STOP, OPCODE_CHARGE_START, OPCODE_CHARGE_STOP, OPCODE_OWN_CHARGE_END, OPCODE_TELEGRAPH,
@@ -28,6 +28,7 @@ use crate::cooldowns::{CastCooldowns, CasterCooldown, CooldownView, Cooldowns};
 use crate::pvp::{PvpSession, PvpTracker};
 use crate::skillgroups::SkillGroups;
 use crate::fieldboss::{parse_world_map, FieldBoss, OPCODE_WORLD_MAP};
+use crate::holdup::{CritLog, HoldLog, ResistedCc, StaggerLog, StaggerSpan, STAGGER_MAX_US};
 use crate::state::{self, Stagger, REMOVED_DIED};
 use crate::hp;
 use crate::protocol::{OPCODE_DAMAGE, OPCODE_DOT};
@@ -48,7 +49,10 @@ const DEATHS_KEPT_US: u64 = 120_000_000;
 /// After a wipe, what still lands on the boss doesn't start another try: a hit already on
 /// its way for this long, damage over time still ticking for this long. (In the Ludra raid
 /// on 2026-11-13, a tick a second after a wipe on Ketu made a one-hit "fight" that ended as
-/// a second wipe, and counted as a try.)
+/// a second wipe, and counted as a try.) Nor does it join a fight already going on another
+/// target (an add, a stray mob), which would make that a boss fight and end it as a second
+/// wipe on the boss's next full-HP update. The boss back in combat at least
+/// [`AFTER_WIPE_HIT_US`] on is the next pull: from then on, its damage counts again.
 const AFTER_WIPE_HIT_US: u64 = 5_000_000;
 const AFTER_WIPE_TICK_US: u64 = 30_000_000;
 /// A death recap lists this many of the last hits.
@@ -61,6 +65,12 @@ const DEATH_WINDOW_MAX_US: u64 = 60_000_000;
 const DEATH_CASTS_LEAD_US: u64 = 10_000_000;
 /// Hits of a skill this close to the killing hit are the same move, on whoever it reached.
 const SAME_MOVE_US: u64 = 2_000_000;
+/// Hits on them this close to the killing hit landed with it, one blow: a move's several
+/// hits come in one message bundle, the server's next ones 50 ms on (in the recordings).
+const BLOW_US: u64 = 10_000;
+/// A death the game names no skill for was still a hit's if the hit came this close before
+/// it and took all the HP they had (a damage-over-time tick, 48 ms before, in one recording).
+const NAMELESS_BLOW_US: u64 = 1_000_000;
 /// The cast a killing hit belongs to began at most this long before it.
 const CAUSE_BACK_US: u64 = 20_000_000;
 /// A boss's facing, from its last cast, is trusted this long.
@@ -120,6 +130,9 @@ struct Hit {
     ts_us: u64,
     target: u64,
     attacker: u64,
+    /// Who it counts for, decided when it landed: the attacker, or a summon's owner. Never
+    /// looked up again later: a summon's ID can be another player's summon a minute on.
+    by: u64,
     skill: u32,
     damage: u64,
     /// Which of the attacker's casts it belongs to (0 for ticks).
@@ -131,6 +144,10 @@ struct Hit {
     position: Position,
     /// Hits it stands for: its parts when it's a multi-hit, otherwise 1.
     hit_count: u32,
+    /// Damage reflected back on `target` (see [`crate::reflects`]): no cast of its own.
+    reflected: bool,
+    /// The target parried it (see [`DamageEvent::is_parried`]).
+    parried: bool,
 }
 
 impl Hit {
@@ -140,6 +157,7 @@ impl Hit {
             ts_us,
             target: to,
             attacker: from,
+            by: from,
             skill,
             damage: amount,
             cast_id: 0,
@@ -149,6 +167,8 @@ impl Hit {
             double: false,
             position: Position::Other(0),
             hit_count: 1,
+            reflected: false,
+            parried: false,
         }
     }
 }
@@ -171,6 +191,10 @@ pub struct Outcomes {
     /// Hits the target evaded, resisted or was immune to (accuracy: hits / (hits + missed)).
     #[serde(default)]
     pub missed: u64,
+    /// Of `missed`, crowd-control effects the target resisted (a stun, a knockdown), most
+    /// beside a hit of the same cast that landed. 0 in fights saved before it was counted.
+    #[serde(default)]
+    pub cc_resisted: u64,
 }
 
 impl Outcomes {
@@ -195,6 +219,7 @@ impl Outcomes {
         self.multi += o.multi;
         self.multi_hits += o.multi_hits;
         self.missed += o.missed;
+        self.cc_resisted += o.cc_resisted;
     }
 }
 
@@ -240,9 +265,9 @@ impl PlayerStats {
         self.skills.entry(h.skill).or_default().add(h.damage, &one, 1, h.damage, h.damage);
     }
 
-    /// A hit the target avoided.
-    fn miss(&mut self, skill: u32) {
-        let one = Outcomes { missed: 1, ..Outcomes::default() };
+    /// A hit the target avoided (`resisted`: a crowd-control effect it resisted).
+    fn miss(&mut self, skill: u32, resisted: bool) {
+        let one = Outcomes { missed: 1, cc_resisted: u64::from(resisted), ..Outcomes::default() };
         self.outcomes.merge(&one);
         self.skills.entry(skill).or_default().add(0, &one, 0, 0, 0);
     }
@@ -306,6 +331,8 @@ struct Encounter {
     /// it still shows them after the party breaks up.
     party: HashSet<u64>,
     end: Option<FightEnd>,
+    /// Staggers in it, and any going on when it began.
+    staggers: StaggerLog,
 }
 
 impl Encounter {
@@ -326,6 +353,7 @@ impl Encounter {
             death_notes: HashMap::new(),
             party: HashSet::new(),
             end: None,
+            staggers: StaggerLog::default(),
         }
     }
 
@@ -335,8 +363,8 @@ impl Encounter {
     }
 
     fn record(&mut self, h: &Hit) {
-        // A cast counts once, on the target its first hit landed on.
-        let new_cast = !h.is_dot && self.last_cast.insert((h.attacker, h.skill), h.cast_id) != Some(h.cast_id);
+        // A cast counts once, on the target its first hit landed on. A reflect is no cast.
+        let new_cast = !h.is_dot && !h.reflected && self.last_cast.insert((h.attacker, h.skill), h.cast_id) != Some(h.cast_id);
         let t = self.targets.entry(h.target).or_insert(TargetLog {
             first_us: h.ts_us,
             last_us: h.ts_us,
@@ -346,9 +374,67 @@ impl Encounter {
         t.first_us = t.first_us.min(h.ts_us);
         t.last_us = t.last_us.max(h.ts_us);
         t.total += h.damage;
-        t.players.entry(h.attacker).or_default().add(h, new_cast);
+        t.players.entry(h.by).or_default().add(h, new_cast);
         self.attackers.insert(h.attacker);
         self.hits.push((*h, new_cast));
+    }
+
+    /// A summon's owner turned up after some of its hits were kept under its own ID (those
+    /// since `since`): they count for the owner now, and the owner's hits on it in that time
+    /// (Spirit Communion) were never damage. Misses aren't kept hit by hit, so all of the
+    /// summon's on a target it hit go to the owner. Returns the summon's hits that moved
+    /// (target, when, whether a tick), and whether the fight changed at all.
+    fn rekey(&mut self, id: u64, owner: u64, since: u64) -> (Vec<(u64, u64, bool)>, bool) {
+        let mut moved = Vec::new();
+        for (h, _) in &mut self.hits {
+            if h.by == id && h.ts_us >= since {
+                h.by = owner;
+                moved.push((h.target, h.ts_us, h.is_dot));
+            }
+        }
+        let before = self.hits.len();
+        self.hits.retain(|(h, _)| !(h.target == id && h.by == owner && h.ts_us >= since));
+        let mut touched: HashSet<u64> = moved.iter().map(|(target, _, _)| *target).collect();
+        let removed = self.hits.len() < before;
+        if removed {
+            touched.insert(id);
+        }
+        // Each target's figures for the two again, from its hits.
+        for target in touched {
+            let Some(log) = self.targets.get_mut(&target) else { continue };
+            let (mut theirs, mut summon) = (PlayerStats::default(), PlayerStats::default());
+            for p in [log.players.remove(&id), log.players.remove(&owner)].iter().flatten() {
+                for (skill, s) in &p.skills {
+                    for i in 0..s.outcomes.missed {
+                        theirs.miss(*skill, i < s.outcomes.cc_resisted);
+                    }
+                }
+            }
+            let (mut total, mut first, mut last) = (0, u64::MAX, 0);
+            for (h, new_cast) in self.hits.iter().filter(|(h, _)| h.target == target) {
+                total += h.damage;
+                first = first.min(h.ts_us);
+                last = last.max(h.ts_us);
+                if h.by == owner {
+                    theirs.add(h, *new_cast);
+                } else if h.by == id {
+                    summon.add(h, *new_cast);
+                }
+            }
+            if first == u64::MAX {
+                self.targets.remove(&target);
+                self.engaged.remove(&target);
+                continue;
+            }
+            (log.total, log.first_us, log.last_us) = (total, first, last);
+            for (who, p) in [(owner, theirs), (id, summon)] {
+                if p.hits > 0 || p.outcomes.missed > 0 {
+                    log.players.insert(who, p);
+                }
+            }
+        }
+        let changed = removed || !moved.is_empty();
+        (moved, changed)
     }
 }
 
@@ -441,9 +527,14 @@ pub struct EncounterView {
     /// Deaths of the players shown, in order.
     #[serde(default)]
     pub deaths: Vec<DeathView>,
-    /// When the boss goes berserk (µs since the Unix epoch), if the game said.
+    /// When the boss goes berserk (µs since the Unix epoch), if the game said: on the PC's
+    /// clock, matched to the game's by its pings (fights saved by v0.58.0 have the game's).
     #[serde(default)]
     pub berserk_us: Option<u64>,
+    /// `berserk_us` is on the PC's clock. False in fights saved by v0.58.0 and before: theirs
+    /// is the server's, which can be over a minute off (so the analysis marks no enrage).
+    #[serde(default)]
+    pub berserk_corrected: bool,
     /// The main target's HP now and in full, when known (live fights).
     #[serde(default)]
     pub target_hp: Option<u64>,
@@ -535,7 +626,7 @@ pub struct TargetView {
     pub boss: bool,
     pub hp: Option<u64>,
     pub max_hp: Option<u64>,
-    /// When it goes berserk (µs since 1970).
+    /// When it goes berserk (µs since 1970, on the PC's clock), while its pull goes on.
     pub berserk_us: Option<u64>,
     /// Who it's attacking, and whether that's you; a mob's type when that's a mob (the app
     /// names it, as it does the target).
@@ -551,6 +642,9 @@ pub struct TargetView {
     pub cast: Option<CastBar>,
     /// A player: their class (from their spawn, else their skills), rank and combat power.
     pub player: Option<TargetPlayer>,
+    /// A mob's enrage while it's in a fight: the game's time, Frenzy on it, and (set by
+    /// the app) its catalog's usual limit.
+    pub enrage: Option<crate::enrage::EnrageView>,
 }
 
 /// An effect that's been on you: which, the skill behind it when the game said, and who
@@ -602,6 +696,14 @@ pub struct Contents {
     pub shop: Vec<crate::contents::ShopCounter>,
     /// The Black Cloud Merchant's pages opened.
     pub black_market: Vec<crate::contents::BlackMarketPage>,
+    /// Whose `tickets` they are (see [`crate::tickets`]): one character's at a time.
+    pub owner: Option<String>,
+    /// The tickets' updates, each with where you were.
+    pub ticket_changes: Vec<crate::tickets::LoggedChange>,
+    /// When the newest of the tickets was sent (capture µs; 0 when there are none).
+    pub tickets_us: u64,
+    /// Duty boards (see [`crate::duty`]), each with whose it is.
+    pub duty: Vec<crate::duty::OwnedBoard>,
 }
 
 /// A cast under way.
@@ -653,6 +755,9 @@ pub struct SelfBars {
     /// give shields: see [`Meter::shields_on`]).
     #[serde(default)]
     pub shield: Option<u64>,
+    /// A Brawler's Rage, once the game has sent it (None for any other class).
+    #[serde(default)]
+    pub rage: Option<crate::rage::RageView>,
 }
 
 /// Why a fight ended.
@@ -672,7 +777,7 @@ pub enum FightEnd {
 }
 
 /// A player's death, with what led to it.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DeathView {
     pub entity: u64,
     pub name: String,
@@ -714,7 +819,7 @@ pub struct DeathView {
     /// The damage their shields could still take, the same way (empty: no shield).
     #[serde(default)]
     pub shield: Vec<DeathPoint>,
-    /// Their HP before the killing hit.
+    /// Their HP before the killing blow (None with no killing blow: see `blow`).
     #[serde(default)]
     pub hp_before: Option<u64>,
     /// The bosses' casts over that time.
@@ -735,6 +840,21 @@ pub struct DeathView {
     /// The boss's HP then, as a share of its max.
     #[serde(default)]
     pub boss_hp: Option<f32>,
+    /// The effects on them as they died, mobs' first (none in fights saved by v0.58.0).
+    #[serde(default)]
+    pub effects: Vec<crate::deathfeed::DeathEffect>,
+    /// What the killing blow hit for: the killing hit and the hits that landed with it (a
+    /// move's several hits land at once), in all; how many those were (`hits` marks them).
+    /// None when nothing hit them at the end (a death the game names no skill for, with no
+    /// hit just before that took their HP), and in fights saved by v0.58.0.
+    #[serde(default)]
+    pub blow: Option<u64>,
+    #[serde(default)]
+    pub blow_hits: u8,
+    /// `blow` was worked out: false in fights saved by v0.58.0, where None means not known
+    /// (the analysis works it out from the hits) rather than no killing blow.
+    #[serde(default)]
+    pub blow_checked: bool,
 }
 
 /// A value at a moment before a death (HP, what a shield has left).
@@ -780,6 +900,8 @@ pub struct DeathPlace {
 struct DeathNote {
     place: Option<DeathPlace>,
     mechanic: Option<String>,
+    /// The effects on them (gone a moment later: see [`crate::deathfeed`]).
+    effects: Vec<crate::deathfeed::DeathEffect>,
 }
 
 /// One hit (or heal) in a death recap.
@@ -795,6 +917,13 @@ pub struct RecapHit {
     pub dot: bool,
     /// HP right after it, when known.
     pub hp: Option<u64>,
+    /// Their own hit, reflected back on them (the app names it after what reflected it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reflected: bool,
+    /// It's (one of the hits of) the killing blow. (Left out when it isn't, as `reflected`
+    /// is, so a recap saved before either reads and saves as it did.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kill: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -851,6 +980,21 @@ pub struct FinishedFight {
     pub self_name: Option<String>,
     /// Everything the analysis views need, kept with the fight's history.
     pub analysis: Option<Analysis>,
+    /// This corrects a fight given before (a summon's owner turned up after it ended, and
+    /// its hits in it are the owner's now): that one's `view.end_us`, which it keeps as its
+    /// key. Its kill or wipe was counted then; this replaces what was saved of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<u64>,
+}
+
+/// The last fight as it was given to be saved: its key, and the scope and enrage time it
+/// was saved with (a correction keeps those, whatever has changed since).
+#[derive(Debug, Clone, Copy)]
+struct SavedFight {
+    end_us: u64,
+    scope: Scope,
+    berserk_us: Option<u64>,
+    berserk_corrected: bool,
 }
 
 /// One counted hit, for the rotation and buff views. Times are milliseconds from the
@@ -868,6 +1012,11 @@ pub struct TimelineHit {
     pub flags: u8,
     /// Hits it stands for: a multi-hit's parts, otherwise 1.
     pub n: u8,
+    /// The target parried it (see [`crate::holdup`]). Kept beside `flags`, whose eight bits
+    /// are all taken: an older version skips a field it doesn't know, where a ninth bit
+    /// would stop it loading the whole fight. False in fights saved before it was read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parried: bool,
 }
 
 impl TimelineHit {
@@ -879,6 +1028,9 @@ impl TimelineHit {
     pub const DOT: u8 = 0x20;
     /// The first hit of a cast (casts are counted on these).
     pub const FIRST: u8 = 0x40;
+    /// Damage reflected back on `target`, under the skill that reflected it (0 when the
+    /// game didn't say): see [`crate::reflects`]. Fights saved before it have no such hits.
+    pub const REFLECTED: u8 = 0x80;
 }
 
 /// A buff or debuff during the fight, on a player or a counted target. Times are
@@ -920,6 +1072,15 @@ pub struct Analysis {
     /// Each hit in the damage-taken rows: `player` is the mob, `target` who took it.
     #[serde(default)]
     pub taken: Vec<TimelineHit>,
+    /// The counted targets' staggers and the crowd control they resisted from the players
+    /// shown (see [`crate::holdup`]). None in fights saved before these were kept, whose
+    /// hits don't say what was parried either.
+    #[serde(default)]
+    pub hold: Option<HoldLog>,
+    /// The players' presses and your cooling, for the skill intervals (none kept in fights
+    /// saved before them).
+    #[serde(default)]
+    pub presses: crate::intervals::Presses,
 }
 
 /// A target's HP during a fight (from `0x8d00`). Mob and dummy HP isn't in damage units:
@@ -952,6 +1113,7 @@ struct SelfStats {
     flight_max: Option<u32>,
     flight_seen: u32,
     hp_max: Option<u64>,
+    rage: crate::rage::Rage,
 }
 
 impl SelfStats {
@@ -960,7 +1122,7 @@ impl SelfStats {
     /// started late misses). Their values go back to unknown, which reads as full: see
     /// [`gauge`]. Max HP isn't kept: the highest HP seen stands in for it.
     fn carried_over(self) -> SelfStats {
-        SelfStats { stamina_max: self.stamina_max, flight_max: self.flight_max, ..SelfStats::default() }
+        SelfStats { stamina_max: self.stamina_max, flight_max: self.flight_max, rage: self.rage.carried_over(), ..SelfStats::default() }
     }
 }
 
@@ -988,6 +1150,8 @@ struct EntityHp {
     max: u64,
     /// (capture time µs, HP), oldest first.
     samples: VecDeque<(u64, u64)>,
+    /// `max` is its spawn's, not the highest HP seen standing in.
+    spawned: bool,
 }
 
 impl HpLog {
@@ -1004,6 +1168,7 @@ impl HpLog {
     fn record(&mut self, ts_us: u64, entity: u64, hp: u64, max: Option<u64>) {
         let e = self.entities.entry(entity).or_default();
         e.max = e.max.max(hp).max(max.unwrap_or(0));
+        e.spawned |= max.is_some();
         e.samples.push_back((ts_us, hp));
         while e.samples.front().is_some_and(|(t, _)| ts_us.saturating_sub(*t) > HP_KEEP_US) {
             e.samples.pop_front();
@@ -1014,6 +1179,17 @@ impl HpLog {
             self.entities
                 .retain(|_, e| e.samples.back().is_some_and(|(t, _)| ts_us.saturating_sub(*t) <= HP_KEEP_US));
         }
+    }
+
+    /// The entity was at full HP just before `at` (its last HP before then, within 1%),
+    /// against the max its spawn gave: with the highest HP seen standing in, a meter that
+    /// came in mid-fight would take the HP it first saw for full. Before, not at: a hit's
+    /// HP can come in the same packet as the hit. False with no HP before then, or none in
+    /// the last hour (an idle boss's spawn is let go).
+    fn full_at(&self, entity: u64, at: u64) -> bool {
+        let Some(e) = self.entities.get(&entity).filter(|e| e.spawned && e.max > 0) else { return false };
+        let i = e.samples.partition_point(|(t, _)| *t < at);
+        i.checked_sub(1).and_then(|i| e.samples.get(i)).is_some_and(|(_, hp)| hp.saturating_mul(100) >= e.max.saturating_mul(99))
     }
 
     /// The entity's lowest HP during `start..=end`, as a share of its max. (The samples
@@ -1053,6 +1229,8 @@ pub struct Meter {
     idle_timeout_us: u64,
     current: Option<Encounter>,
     last: Option<Encounter>,
+    /// `last` as it was given to be saved, if it was.
+    last_saved: Option<SavedFight>,
     /// Recent player hits outside any encounter, for late joins.
     lookback: VecDeque<Hit>,
     /// Buffs and debuffs on everything in view.
@@ -1089,8 +1267,8 @@ pub struct Meter {
     /// When the last boss fight ended in a kill or a wipe: what began before it (a cast, an
     /// effect) is no mechanic to warn of any more.
     mechanics_from_us: u64,
-    /// When bosses go berserk (ms since 1970).
-    berserk: HashMap<u64, u64>,
+    /// When bosses go berserk, and how far the server's clock is ahead of the PC's.
+    enrage: crate::enrage::Enrage,
     /// The game's pings coming back: (arrival, when the client sent it on its clock).
     pings: VecDeque<(u64, i64)>,
     /// Your skills' cooldowns.
@@ -1114,6 +1292,12 @@ pub struct Meter {
     world_map_us: Option<u64>,
     /// Tickets and Abyss artifacts read since the last [`Meter::take_contents`].
     contents: Contents,
+    /// Tickets waiting for the spawn that says whose they are.
+    tickets: crate::tickets::TicketTracker,
+    /// Duty boards waiting for the spawn that says whose they are.
+    duty: crate::duty::DutyTracker,
+    /// The world events on now (the Dimensional Invasion…), as the game last said.
+    world_events: crate::worldevents::WorldEvents,
     /// Casts under way: caster -> (skill, when it started, cast time in ms).
     casting: HashMap<u64, (u32, u64, u32)>,
     /// Charged skills being held: caster -> (skill, when it started, charge speed).
@@ -1153,6 +1337,19 @@ pub struct Meter {
     mechanics: crate::mechanics::Mechanics,
     /// Which skill IDs are one skill, for one row per skill (from the app's skill data).
     skill_groups: SkillGroups,
+    /// Summons whose owner isn't known yet, and which types are summons'.
+    summons: crate::summons::Summons,
+    /// Reflects' ticks waiting for their hits.
+    reflects: crate::reflects::Reflects,
+    /// Every mob's staggers over the last [`LOOKBACK_US`]: a fight that begins during one,
+    /// or takes in hits from before it began, starts with them.
+    stagger_log: StaggerLog,
+    /// Which skills crit on every hit of a player's, from every fight since the start.
+    crit_log: CritLog,
+    /// Everyone's presses and your cooling, for the skill intervals.
+    cast_log: crate::intervals::CastLog,
+    /// The latest deaths of you and your party, for the death popup.
+    death_feed: crate::deathfeed::Feed,
 }
 
 impl Default for Meter {
@@ -1170,6 +1367,7 @@ impl Meter {
             idle_timeout_us,
             current: None,
             last: None,
+            last_saved: None,
             lookback: VecDeque::new(),
             effects: EffectTracker::default(),
             hp: HpLog::default(),
@@ -1188,7 +1386,7 @@ impl Meter {
             shield_log: HashMap::new(),
             shield_bases: HashSet::new(),
             mechanics_from_us: 0,
-            berserk: HashMap::new(),
+            enrage: crate::enrage::Enrage::default(),
             pings: VecDeque::new(),
             cooldowns: Cooldowns::default(),
             cast_cooldowns: CastCooldowns::default(),
@@ -1201,6 +1399,9 @@ impl Meter {
             field_bosses: Vec::new(),
             world_map_us: None,
             contents: Contents::default(),
+            tickets: crate::tickets::TicketTracker::default(),
+            duty: crate::duty::DutyTracker::default(),
+            world_events: crate::worldevents::WorldEvents::default(),
             casting: HashMap::new(),
             charging: HashMap::new(),
             self_mp: (None, None, 0),
@@ -1220,6 +1421,12 @@ impl Meter {
             latest_us: 0,
             mechanics: crate::mechanics::Mechanics::default(),
             skill_groups: SkillGroups::default(),
+            summons: crate::summons::Summons::default(),
+            reflects: crate::reflects::Reflects::default(),
+            stagger_log: StaggerLog::default(),
+            crit_log: CritLog::default(),
+            cast_log: crate::intervals::CastLog::default(),
+            death_feed: crate::deathfeed::Feed::default(),
         }
     }
 
@@ -1229,6 +1436,12 @@ impl Meter {
 
     pub fn encounters_completed(&self) -> u32 {
         self.completed
+    }
+
+    /// Reflects' ticks no hit followed: never counted (see [`crate::reflects`]), and none in
+    /// any recording yet, so packet-lab says when there are some.
+    pub fn reflect_ticks_alone(&self) -> usize {
+        self.reflects.alone()
     }
 
     pub fn scope(&self) -> Scope {
@@ -1295,6 +1508,11 @@ impl Meter {
             mob_type: &mob_type,
             player_name: &player_name,
         })
+    }
+
+    /// Bosses' berserk times and the server's clock against the PC's (see [`crate::enrage`]).
+    pub fn enrage(&self) -> &crate::enrage::Enrage {
+        &self.enrage
     }
 
     /// The game's latest pings: when each came back (capture time, µs) and when the client
@@ -1399,6 +1617,10 @@ impl Meter {
                 })
                 .or_else(|| self.charge_bar(me)),
             shield: None,
+            // Only a Brawler's: another class's stat 2 is no Rage (a Chanter's sat at 0).
+            rage: (self.your_class() == Some(crate::rage::BRAWLER))
+                .then(|| s.rage.view(&self.your_effects(self.latest_us), self.in_combat_now(), self.registry.self_name()))
+                .flatten(),
         })
     }
 
@@ -1483,9 +1705,26 @@ impl Meter {
     }
 
     /// Tickets (a full list replaces what was known) and Abyss artifacts read since the
-    /// last call.
+    /// last call. The tickets are one character's batch at a time, once it's known whose
+    /// they are (the next call gives the next batch).
     pub fn take_contents(&mut self) -> Contents {
-        std::mem::take(&mut self.contents)
+        let mut c = std::mem::take(&mut self.contents);
+        if let Some(b) = self.tickets.take(self.latest_us, self.registry.self_name()) {
+            (c.full_list, c.tickets, c.owner, c.ticket_changes, c.tickets_us) = (b.full_list, b.tickets, b.owner, b.changes, b.at_us);
+        }
+        c.duty = self.duty.take();
+        c
+    }
+
+    /// The world events on now (see [`crate::worldevents`]), as the game last said: one
+    /// whose time has run out by the server's clock may still be here.
+    pub fn world_events(&self) -> Vec<crate::worldevents::WorldEvent> {
+        self.world_events.list()
+    }
+
+    /// When the newest game message came (capture µs; 0 before any).
+    pub fn latest_us(&self) -> u64 {
+        self.latest_us
     }
 
     /// Stays on a map (dungeon runs) that began or changed since the last call, oldest
@@ -1537,6 +1776,15 @@ impl Meter {
             .filter(|s| s.duration_ms == 0 || s.start_us + u64::from(s.duration_ms) * 1000 > now_us)
             .cloned()
             .collect()
+    }
+
+    /// The damage a player took from mobs in the `window_us` up to `now_us` (the party
+    /// frames' incoming damage). Only while a fight is on: hits taken are kept with it.
+    pub fn taken_recent(&self, entity: u64, now_us: u64, window_us: u64) -> u64 {
+        let from = now_us.saturating_sub(window_us);
+        let Some(enc) = self.current.as_ref() else { return 0 };
+        // Kept in the order they came: the newest are at the end.
+        enc.taken.iter().rev().take_while(|h| h.ts_us > from).filter(|h| h.target == entity && h.ts_us <= now_us).map(|h| h.damage).sum()
     }
 
     /// Whether an entity is a player (you included), as far as the meter knows: what isn't
@@ -1597,7 +1845,12 @@ impl Meter {
     /// Feeds one game message.
     pub fn feed(&mut self, ts_us: u64, opcode: u16, payload: &[u8]) {
         self.latest_us = self.latest_us.max(ts_us);
+        // A summon named by name whose wait is over (see `summons::NAME_SETTLE_US`).
+        if self.summons.names_due(ts_us) {
+            self.name_owners(ts_us);
+        }
         self.cooldowns.feed(ts_us, opcode, payload, self.registry.self_id());
+        self.cast_log.feed(ts_us, opcode, payload, self.registry.self_id());
         self.cubes.feed(ts_us, opcode, payload);
         self.arena.feed(ts_us, opcode, payload);
         self.loading.feed(ts_us, opcode);
@@ -1606,8 +1859,12 @@ impl Meter {
         self.collection.feed(opcode, payload);
         self.positions.feed(ts_us, opcode, payload, self.registry.self_id());
         self.gear.feed(opcode, payload);
+        self.world_events.feed(opcode, payload);
         if opcode == OPCODE_CAST {
             if let Some(c) = parse_cast(payload) {
+                // A charge going off is a press (before its charge is forgotten, just below).
+                let charging = self.charging.get(&c.caster).is_some_and(|(skill, _, _)| skill / 10 == c.skill / 10);
+                self.cast_log.cast(ts_us, &c, charging, self.registry.self_id());
                 // The cast went off, so its cast time is over.
                 if self.casting.get(&c.caster).is_some_and(|(skill, _, _)| *skill == c.skill) {
                     self.casting.remove(&c.caster);
@@ -1685,6 +1942,7 @@ impl Meter {
                             self.self_stats.flight_seen = self.self_stats.flight_seen.max(value);
                         }
                         hp::STAT_FLIGHT_MAX => self.self_stats.flight_max = Some(value),
+                        hp::STAT_RAGE | hp::STAT_RAGE_MAX => self.self_stats.rage.stat(ts_us, stat, value, self.registry.self_name()),
                         _ => {}
                     }
                 }
@@ -1727,7 +1985,7 @@ impl Meter {
         if opcode == OPCODE_DOT {
             if let Some(ev) = damage::parse_dot(payload) {
                 self.tick(ts_us);
-                self.on_damage(ts_us, &ev);
+                self.on_hit_message(ts_us, &ev);
             }
             return;
         }
@@ -1750,9 +2008,13 @@ impl Meter {
                             }
                         }
                         self.combat.insert(s.entity, (s.in_combat, ts_us));
-                        if let Some(b) = s.berserk_ms {
-                            self.berserk.insert(s.entity, b);
+                        // A boss that wiped you, back in combat: the next pull, so its first
+                        // tick counts. Not straight after the wipe, in case what still lands
+                        // on it is what pulls it in again.
+                        if s.in_combat && self.wiped.get(&s.entity).is_some_and(|at| ts_us.saturating_sub(*at) >= AFTER_WIPE_HIT_US) {
+                            self.wiped.remove(&s.entity);
                         }
+                        self.enrage.on_combat_state(ts_us, &s);
                         self.check_end(ts_us);
                     }
                 }
@@ -1774,6 +2036,7 @@ impl Meter {
                     None => {}
                 },
                 state::OPCODE_PING => {
+                    self.enrage.on_ping(ts_us, payload);
                     if let Some(sent) = state::parse_ping(payload) {
                         self.pings.push_back((ts_us, sent));
                         if self.pings.len() > PINGS_KEPT {
@@ -1810,6 +2073,13 @@ impl Meter {
                         } else {
                             self.staggered_at.remove(&mob);
                         }
+                        // And in the fight, for how its targets held up (crits outside staggers),
+                        // and for a fight that begins soon (one of your hits in it, a late join).
+                        self.stagger_log.note(mob, ts_us, s.state == state::STAGGERED);
+                        self.stagger_log.forget_before(ts_us.saturating_sub(LOOKBACK_US));
+                        if let Some(enc) = self.current.as_mut() {
+                            enc.staggers.note(mob, ts_us, s.state == state::STAGGERED);
+                        }
                         if s.locked && s.state != state::STAGGERED {
                             self.stagger_locked_at.entry(mob).or_insert(ts_us);
                         } else {
@@ -1821,18 +2091,6 @@ impl Meter {
                     self.world_map_us = Some(ts_us);
                     if let Some(bosses) = parse_world_map(payload) {
                         self.field_bosses.extend(bosses);
-                    }
-                }
-                crate::contents::OPCODE_TICKETS => {
-                    if let Some(list) = crate::contents::parse_tickets(payload) {
-                        self.contents.full_list = true;
-                        self.contents.tickets = list;
-                    }
-                }
-                crate::contents::OPCODE_TICKET_UPDATE => {
-                    if let Some(t) = crate::contents::parse_ticket_update(payload) {
-                        self.contents.tickets.retain(|x| x.id != t.id);
-                        self.contents.tickets.push(t);
                     }
                 }
                 crate::contents::OPCODE_SHOP_COUNTERS => {
@@ -1947,10 +2205,17 @@ impl Meter {
                 }
                 _ => {}
             }
-            if let Some(Change::Relogin { .. }) = self.registry.observe(opcode, payload) {
+            self.summons.observe(ts_us, opcode, payload, &self.registry);
+            let change = self.registry.observe(opcode, payload);
+            if let Some(Change::SummonSeen { id, owner }) = change {
+                self.summon_found(id, owner);
+            }
+            if let Some(Change::Relogin { .. }) = change {
                 // Entity IDs from the previous login mean nothing now.
+                self.summons.forget();
                 self.current = None;
                 self.last = None;
+                self.last_saved = None;
                 self.lookback.clear();
                 self.pending_heals.clear();
                 self.text.clear();
@@ -1960,11 +2225,13 @@ impl Meter {
                 self.combat.clear();
                 self.died.clear();
                 self.wiped.clear();
-                self.berserk.clear();
+                self.enrage.clear();
                 self.aggro.clear();
                 self.stagger.clear();
                 self.staggered_at.clear();
                 self.stagger_locked_at.clear();
+                self.stagger_log = StaggerLog::default();
+                self.crit_log.forget();
                 self.classes.clear();
                 self.selected = None;
                 self.cooldowns.clear();
@@ -1985,26 +2252,90 @@ impl Meter {
                 self.facing.clear();
                 self.shield_log.clear();
                 self.pvp.end();
+                self.reflects.forget();
+                self.cast_log.clear();
             }
+            // A summon whose spawn names its owner by name: it's theirs once exactly one player
+            // in view has that name (now, or when one comes into view or is named).
+            if opcode == crate::entities::OPCODE_MOB_SPAWN {
+                if let Some(named) = parse_summon_owner_name(payload) {
+                    // Not the owner an earlier spawn of its ID gave (a spawn whose type can't be
+                    // read leaves that in the registry).
+                    self.registry.forget_owner(named.id);
+                    self.summons.wait_for_owner(named, ts_us);
+                    self.name_owners(ts_us);
+                }
+            }
+            let named = matches!(
+                opcode,
+                crate::entities::OPCODE_PLAYER_SPAWN | crate::entities::OPCODE_SELF_SPAWN | crate::entities::OPCODE_SELF_STATS | OPCODE_DEATH
+            ) || matches!(change, Some(Change::PlayerNamed { .. } | Change::SelfIdentified { .. } | Change::PartyChanged { .. }));
+            if named {
+                self.name_owners(ts_us);
+            }
+            // After the registry, so a self spawn has named you.
+            self.tickets.feed(ts_us, opcode, payload, self.registry.self_name());
+            self.duty.feed(ts_us, opcode, payload, self.registry.self_name());
             return;
         }
         let Some(ev) = damage::parse(payload) else { return };
         self.tick(ts_us);
-        self.on_damage(ts_us, &ev);
+        self.on_hit_message(ts_us, &ev);
+    }
+
+    /// A hit or a tick as the game sent it. A reflect's tick waits for its hit, which is
+    /// counted under the tick's reflecting skill (see [`crate::reflects`]); the tick itself
+    /// never counts.
+    fn on_hit_message(&mut self, ts_us: u64, ev: &DamageEvent) {
+        self.reflects.expire(ts_us);
+        if ev.is_reflect_tick() {
+            self.reflects.tick(ts_us, ev);
+        } else if ev.is_reflected() {
+            let named = self.reflects.hit(ts_us, ev);
+            self.on_damage(ts_us, &named);
+        } else {
+            self.on_damage(ts_us, ev);
+        }
     }
 
     fn on_damage(&mut self, ts_us: u64, ev: &DamageEvent) {
-        self.registry.observe_hit(ev.attacker, ev.target, ev.skill);
+        // A summon's ID that left view a while ago is something new: not its old owner's
+        // (an Elementalist's spirit's ID hit as a Sorcerer's Cold Storm two minutes on, for
+        // nearly 9 s before its spawn). Its hits wait under its own ID till its spawn or echo.
+        // Unless its hit is plainly the old owner's summon back in view with no spawn: a skill
+        // of the owner's class, the owner still in view (a Water Spirit's Discharge Chill 41 s
+        // after it left, its owner's, in `20261024-010705`). Every hit in our recordings by an
+        // ID some other player's summon had taken was of another class.
+        if (self.registry.is_self(ev.attacker) || self.registry.player_name(ev.attacker).is_some()) && self.summons.acting(ev.attacker) {
+            // Back in view (or seen on this map for the first time): a summon may name them.
+            self.name_owners(ts_us);
+        }
+        for id in [ev.attacker, ev.target] {
+            let Some(left_at) = self.summons.gone(id, ts_us) else { continue };
+            let theirs = id == ev.attacker
+                && self.registry.owner_of(id).is_some_and(|owner| {
+                    let class = self.classes.get(&owner).copied().or(self.registry.spawn_info(owner).class_code);
+                    class.is_some() && class == classes::class_code_of_skill(ev.skill) && self.summons.in_view(owner, left_at)
+                });
+            if !theirs {
+                self.registry.forget_owner(id);
+            }
+        }
+        if let Some(Change::SummonSeen { id, owner }) = self.registry.observe_hit(ev.attacker, ev.target, ev.skill) {
+            self.summon_found(id, owner);
+        }
         // A boss healing from a player's hit, though it names the player (Thamon's).
         if ev.is_mob_effect_tick() {
             return;
         }
         self.text_of(ts_us, ev);
         if ev.is_avoided() {
-            // A player's hit on a target of the fight that it avoided: a miss.
-            if self.is_player(ev.attacker, ev.skill) {
+            // A player's hit on a target of the fight that it avoided: a miss (a summon's
+            // counts for its owner, as its hits do).
+            let by = self.registry.credited(ev.attacker);
+            if by != ev.attacker || self.is_player(ev.attacker, ev.skill) || self.unowned_summon(ev.attacker, ev.skill) {
                 if let Some(t) = self.current.as_mut().and_then(|e| e.targets.get_mut(&ev.target)) {
-                    t.players.entry(ev.attacker).or_default().miss(ev.skill);
+                    t.players.entry(by).or_default().miss(ev.skill, ev.is_cc_resisted());
                 }
             } else if self.registry.is_self(ev.target) || self.registry.player_name(ev.target).is_some() {
                 // A mob's hit a player avoided: for who else a killing move reached.
@@ -2079,8 +2410,9 @@ impl Meter {
         // In party scope, a party member's hit makes the target yours too.
         let by_party = self.scope == Scope::Party && self.registry.in_party(by);
         let on_party = self.scope == Scope::Party && self.registry.in_party(ev.target);
-        // Spirits attack with mob-style skill IDs, so they're players by their owner.
-        let player = by != attacker || self.is_player(attacker, ev.skill);
+        // Spirits attack with mob-style skill IDs, so they're players by their owner. A
+        // summon whose owner isn't known yet waits under its own ID (see `summon_found`).
+        let player = by != attacker || self.is_player(attacker, ev.skill) || self.unowned_summon(attacker, ev.skill);
         if on_me && !player {
             self.mechanics.on_hit_you(ts_us, ev.skill);
         }
@@ -2091,6 +2423,7 @@ impl Meter {
             ts_us,
             target: ev.target,
             attacker,
+            by,
             skill: ev.skill,
             damage: dmg,
             cast_id: ev.cast_id,
@@ -2100,7 +2433,28 @@ impl Meter {
             double: ev.is_double(),
             position: ev.position(),
             hit_count: ev.hit_count(),
+            reflected: ev.is_reflected(),
+            parried: ev.is_parried(),
         };
+
+        // Every player's direct hits on bosses outside staggers, fight or not, tell which of
+        // their skills crit on every hit (see `holdup::CritLog`).
+        if player && !hit.is_dot && !hit.reflected && dmg > 1 && !self.staggered_at.contains_key(&ev.target) && self.is_boss(ev.target) {
+            self.crit_log.note(by, ev.skill, hit.crit);
+        }
+
+        // What's kept under an ID that may yet turn out to be a summon's: its hits (an entity
+        // that isn't a known player), and its owner's on it.
+        if player {
+            if by == attacker && !self.registry.is_self(by) && self.registry.player_name(by).is_none() {
+                self.summons.kept(by, ts_us);
+            }
+            if self.registry.owner_of(ev.target).is_none()
+                && self.registry.mob_type(ev.target).is_none_or(|t| self.summons.is_summon_type(t))
+            {
+                self.summons.kept(ev.target, ts_us);
+            }
+        }
 
         // Does this start or continue your fight?
         let engaged = self.current.as_ref().is_some_and(|e| e.engaged.contains(&ev.target));
@@ -2133,7 +2487,9 @@ impl Meter {
         // join a fight it wasn't in either: in Fire Temple a hit landing just after Black
         // Smoke Murute died made it look alive in the next fight.
         let corpse = self.died.get(&ev.target).is_some_and(|d| ts_us.saturating_sub(*d) < AFTER_DEATH_US);
-        // Nor does what still lands on a boss that has just wiped you start another try.
+        // Nor does what still lands on a boss that has just wiped you start another try, or
+        // join a fight on something else. What the fight counts decides, not what it keeps:
+        // another player's tick on the boss is kept in the fight without making it yours.
         let after_wipe = self
             .wiped
             .get(&ev.target)
@@ -2141,11 +2497,16 @@ impl Meter {
         match &self.current {
             None if dmg <= 1 || corpse || after_wipe || !player => return,
             Some(enc) if corpse && !enc.targets.contains_key(&ev.target) => return,
+            Some(enc) if after_wipe && !self.counted_targets(enc).contains(&ev.target) => return,
             _ => {}
         }
         if self.current.is_none() {
             let mut enc = Encounter::new(ts_us);
             enc.instance = self.maps.current().map(|i| (i.map, i.entered_us));
+            // With the staggers going on since its first hit: one under way when it begins
+            // would otherwise count as outside a stagger, nearly every hit a crit.
+            let first = self.lookback.front().map_or(ts_us, |h| h.ts_us);
+            enc.staggers = self.stagger_log.since(first);
             // Bring in recent hits so a late join shows the whole fight on its targets.
             for h in self.lookback.drain(..) {
                 enc.record(&h);
@@ -2211,6 +2572,7 @@ impl Meter {
             miss: None,
             fall: false,
             other,
+            reflected: ev.is_reflected(),
         };
         if ev.is_avoided() {
             let (kind, other) = if mine { (Kind::Dealt, ev.target) } else { (Kind::Taken, ev.attacker) };
@@ -2423,15 +2785,35 @@ impl Meter {
         let current = &self.current;
         self.died.retain(|id, at| ts_us.saturating_sub(*at) < DEATHS_KEPT_US || current.as_ref().is_some_and(|e| e.targets.contains_key(id)));
         // Players the game has named (an unnamed "player" may be a mob we missed the spawn of).
-        if self.registry.is_self(d.entity) || self.registry.player_name(d.entity).is_some() {
+        let named = self.registry.is_self(d.entity) || self.registry.player_name(d.entity).is_some();
+        // What's on them now: taken off right after this (see `deathfeed`).
+        let effects = if named || self.registry.in_party(d.entity) {
+            crate::deathfeed::effects_at_death(self.effects.active_on(d.entity), ts_us, |id| self.is_known_player(id))
+        } else {
+            Vec::new()
+        };
+        if named {
             let note = self.current.as_ref().map(|enc| DeathNote {
                 place: self.place_from_boss(enc, d.entity, ts_us),
                 mechanic: self.mechanics(ts_us).into_iter().find(|a| !a.after).map(|a| a.what),
+                effects: effects.clone(),
             });
             if let (Some(enc), Some(note)) = (self.current.as_mut(), note) {
                 enc.death_notes.insert((ts_us, d.entity), note);
-                enc.deaths.push((ts_us, d));
+                enc.deaths.push((ts_us, d.clone()));
             }
+        }
+        // You and your party, for the death popup: with a fight on or not. Its recap is
+        // built now, from the fight on now: by the time the popup asks, the fight may have
+        // ended and another begun, or the meter been started over (and a party member the
+        // game never named isn't in the fight's deaths).
+        if self.registry.in_party(d.entity) {
+            let view = self.current.as_ref().map(|enc| DeathView { effects: effects.clone(), ..self.death_view(enc, ts_us, &d) });
+            // Their last HP above 0 (the 0 comes with the killing hit, or by itself).
+            let hp_last = self.hp.entities.get(&d.entity).and_then(|h| h.samples.iter().rev().find(|(t, v)| *t <= ts_us && *v > 0).map(|(_, v)| *v));
+            self.death_feed.push(crate::deathfeed::LiveDeath { seq: 0, at_us: ts_us, death: d, effects, view, hp_last });
+        }
+        if named {
             return;
         }
         self.check_end(ts_us);
@@ -2524,11 +2906,19 @@ impl Meter {
         let Some(enc) = self.current.as_mut() else { return };
         enc.end = Some(end);
         let Some(enc) = &self.current else { return };
+        self.last_saved = None;
         if let Some(view) = self.view(enc, false) {
+            self.last_saved = Some(SavedFight {
+                end_us: view.end_us,
+                scope: self.scope,
+                berserk_us: view.berserk_us,
+                berserk_corrected: view.berserk_corrected,
+            });
             self.finished.push(FinishedFight {
                 view,
                 self_name: self.registry.self_name().map(str::to_string),
                 analysis: self.analyse(enc, false, now_us),
+                replaces: None,
             });
         }
         if matches!(end, FightEnd::Kill | FightEnd::Wipe) && self.counted_targets(enc).into_iter().any(|t| self.is_boss(t)) {
@@ -2559,9 +2949,12 @@ impl Meter {
     }
 
     /// Clears the display; the next hit starts a fresh encounter.
+    /// Which summons left view stays known (see [`crate::summons::Summons::gone`]): their
+    /// IDs still mean what they did.
     pub fn reset(&mut self) {
         self.current = None;
         self.last = None;
+        self.last_saved = None;
         self.lookback.clear();
     }
 
@@ -2640,6 +3033,169 @@ impl Meter {
             || (r.mob_type(id).is_none() && skill >= PLAYER_SKILL_MIN)
     }
 
+    /// A hit by a known mob that is a summon whose owner isn't known yet.
+    fn unowned_summon(&self, id: u64, skill: u32) -> bool {
+        self.registry.owner_of(id).is_none() && self.registry.mob_type(id).is_some_and(|t| self.summons.unowned_summon_hit(t, skill))
+    }
+
+    /// Summons whose spawn named their owner by name and whose owner can be told at `ts_us`:
+    /// each is theirs from then on, and what was kept under its ID is theirs (see
+    /// [`Meter::summon_found`]).
+    fn name_owners(&mut self, ts_us: u64) {
+        if !self.summons.waiting_for_names() {
+            return;
+        }
+        let found: Vec<(u64, u64)> = self.summons.named_owners(ts_us).filter_map(|n| Some((n.id, self.owner_by_name(n)?))).collect();
+        for (id, owner) in found {
+            self.summons.owner_named(id);
+            if let Some(Change::SummonSeen { id, owner }) = self.registry.set_owner(id, owner) {
+                self.summon_found(id, owner);
+            }
+        }
+    }
+
+    /// The player a summon's spawn names as its owner: the one player (or you) of that name
+    /// seen on this map whose spawn fits it (see [`name_fit`]: the 6 bytes after the name,
+    /// the legion), in view now. Not when another player of that name seen on this map may
+    /// be it too (their spawn fits, or can't be told from it), nor when the one left only
+    /// may be. You fit by your class and server instead (see [`Meter::your_name_fit`]). A
+    /// server known for the one left (yours, a party member's) that isn't the legion's only
+    /// refuses them: it never picks one of two.
+    fn owner_by_name(&self, n: &OwnerByName) -> Option<u64> {
+        let r = &self.registry;
+        let mut fits = r
+            .players_named(&n.name)
+            .filter(|id| r.is_self(*id) || self.summons.on_map(*id))
+            .map(|id| (id, if r.is_self(id) { self.your_name_fit(n) } else { name_fit(n, r.spawn_tail(id)) }))
+            .filter(|(_, fit)| *fit != NameFit::No);
+        let (owner, fit) = fits.next()?;
+        if fits.next().is_some() || fit != NameFit::Yes {
+            return None;
+        }
+        if matches!((n.server, r.server_of(owner)), (Some(a), Some(b)) if a != b) {
+            return None;
+        }
+        (r.is_self(owner) || self.summons.in_view_now(owner)).then_some(owner)
+    }
+
+    /// Your entry in the roster (see [`Registry::your_entry`]: the one of your name), but
+    /// not one whose class isn't yours when both are known: a party-finder post's roster
+    /// is taken as yours by your name alone, and may list another of your name instead.
+    fn your_entry(&self) -> Option<&PartyMember> {
+        let mine = self.your_class();
+        self.registry.your_entry().filter(|m| !matches!((mine, m.roster_class), (Some(a), Some(b)) if a != b))
+    }
+
+    /// Your server: your spawn's, else your entry's in the roster (see
+    /// [`Meter::your_entry`]).
+    fn your_server(&self) -> Option<u16> {
+        self.registry.self_server().or_else(|| self.your_entry().map(|m| m.server))
+    }
+
+    /// How you fit a summon's spawn that names its owner by your name (your own spawn has
+    /// no bytes after your name to match, see [`name_fit`]): by your class (see
+    /// [`Meter::your_class`], else your entry in a group's roster, see
+    /// [`Meter::your_entry`]) and, when it names a legion, your server (see
+    /// [`Meter::your_server`]). Yes only when your class is known and is the one its class
+    /// byte reads as, and a legion's server, when it names one, is yours. No when its class
+    /// byte reads as another class, or it names a legion on another server than yours: a
+    /// name is one character's on a server, so it's a namesake's, and you don't stand in
+    /// their way. Maybe otherwise (your class not known yet, a class byte that reads as
+    /// none, your server not known): it's never yours then, and waits on.
+    /// Started mid-map, the meter may know your name from a kill alone and not the players
+    /// in view: a stranger of your name would have been you.
+    pub fn your_name_fit(&self, n: &OwnerByName) -> NameFit {
+        let rostered = || self.your_entry().and_then(|m| m.roster_class);
+        let Some(mine) = self.your_class().or_else(rostered) else { return NameFit::Maybe };
+        match n.class_code {
+            Some(its) if its != mine => NameFit::No,
+            Some(_) => match (n.server, self.your_server()) {
+                (None, _) => NameFit::Yes,
+                (Some(its), Some(yours)) if its == yours => NameFit::Yes,
+                (Some(_), Some(_)) => NameFit::No,
+                (Some(_), None) => NameFit::Maybe,
+            },
+            None => NameFit::Maybe,
+        }
+    }
+
+    /// `id` is `owner`'s summon (its spawn says so, or its echo on them): what was kept
+    /// under its own ID since that ID last left view counts for the owner now, in the
+    /// fights and in the lookback, as if the owner had been known when it landed. When the
+    /// last fight changes, it's given again to replace what was saved of it.
+    fn summon_found(&mut self, id: u64, owner: u64) {
+        // Its type is a summon's only if its own spawn said so: one that couldn't be read
+        // leaves its ID's earlier life's (an enemy's) in the registry.
+        if let Some(t) = self.registry.spawn_type(id) {
+            self.summons.learn(t);
+        }
+        let Some(since) = self.summons.owner_found(id) else { return };
+        self.crit_log.rekey(id, owner);
+        // A summon's hit makes its target its owner's, as a hit of theirs would.
+        let me = self.registry.self_id();
+        let party = self.registry.in_party(owner);
+        let engage = me == Some(owner) || self.scope == Scope::Everyone || (self.scope == Scope::Party && party);
+        let mut corrected = false;
+        for is_last in [false, true] {
+            let Some(mut enc) = (if is_last { self.last.take() } else { self.current.take() }) else { continue };
+            let counted = self.counted_targets(&enc);
+            let (moved, changed) = enc.rekey(id, owner, since);
+            if !moved.is_empty() {
+                if engage {
+                    // Not a boss that had just wiped you, or a corpse, that the fight doesn't
+                    // count already: a hit of the owner's own there wouldn't have made it theirs
+                    // either (see `on_damage`).
+                    let fresh: HashSet<u64> =
+                        moved.iter().filter(|(t, ts, dot)| counted.contains(t) || self.may_engage(*t, *ts, *dot)).map(|(t, _, _)| *t).collect();
+                    enc.engaged.extend(fresh);
+                }
+                if party {
+                    enc.party.insert(owner);
+                }
+            }
+            corrected |= is_last && changed;
+            if is_last {
+                self.last = Some(enc);
+            } else {
+                self.current = Some(enc);
+            }
+        }
+        for h in self.lookback.iter_mut().filter(|h| h.by == id && h.ts_us >= since) {
+            h.by = owner;
+        }
+        self.lookback.retain(|h| !(h.target == id && h.by == owner && h.ts_us >= since));
+        if corrected {
+            self.save_again();
+        }
+    }
+
+    /// A summon's hit on `target` at `ts_us` may make it its owner's: it isn't a corpse then,
+    /// nor a boss that had just wiped you (the guards [`Meter::on_damage`] puts on a hit).
+    fn may_engage(&self, target: u64, ts_us: u64, dot: bool) -> bool {
+        let within = |at: Option<&u64>, span: u64| at.is_some_and(|at| ts_us >= *at && ts_us - at < span);
+        let after_wipe = if dot { AFTER_WIPE_TICK_US } else { AFTER_WIPE_HIT_US };
+        !within(self.died.get(&target), AFTER_DEATH_US) && !within(self.wiped.get(&target), after_wipe)
+    }
+
+    /// The last fight changed after it was given to be saved: it's given again, as it was
+    /// saved (its scope and enrage time) but for what changed, to replace that.
+    fn save_again(&mut self) {
+        let Some(saved) = self.last_saved else { return };
+        let scope = std::mem::replace(&mut self.scope, saved.scope);
+        let fight = self.last.as_ref().and_then(|enc| Some((self.view(enc, false)?, self.analyse(enc, false, 0))));
+        self.scope = scope;
+        let Some((mut view, mut analysis)) = fight else { return };
+        for v in std::iter::once(&mut view).chain(analysis.as_mut().map(|a| &mut a.view)) {
+            (v.berserk_us, v.berserk_corrected) = (saved.berserk_us, saved.berserk_corrected);
+        }
+        self.finished.push(FinishedFight {
+            view,
+            self_name: self.registry.self_name().map(str::to_string),
+            analysis,
+            replaces: Some(saved.end_us),
+        });
+    }
+
     /// Changes whenever the fight shown by [`Meter::analysis`] does: (fights finished, hits
     /// in the current or last fight).
     pub fn analysis_stamp(&self) -> (u32, usize) {
@@ -2672,10 +3228,7 @@ impl Meter {
         let hits: Vec<TimelineHit> = e
             .hits
             .iter()
-            .filter(|(h, _)| {
-                let by = self.registry.credited(h.attacker);
-                counted.contains(&h.target) && players.contains(&by) && by != self.registry.credited(h.target)
-            })
+            .filter(|(h, _)| counted.contains(&h.target) && players.contains(&h.by))
             .map(|(h, first)| {
                 let mut flags = 0;
                 for (on, bit) in [
@@ -2686,6 +3239,7 @@ impl Meter {
                     (h.double, TimelineHit::DOUBLE),
                     (h.is_dot, TimelineHit::DOT),
                     (*first, TimelineHit::FIRST),
+                    (h.reflected, TimelineHit::REFLECTED),
                 ] {
                     if on {
                         flags |= bit;
@@ -2693,13 +3247,14 @@ impl Meter {
                 }
                 TimelineHit {
                     t: ms(h.ts_us),
-                    player: self.registry.credited(h.attacker),
+                    player: h.by,
                     target: h.target,
                     skill: h.skill,
                     cast: h.cast_id,
                     damage: h.damage,
                     flags,
                     n: h.hit_count.min(255) as u8,
+                    parried: h.parried,
                 }
             })
             .collect();
@@ -2714,13 +3269,15 @@ impl Meter {
             skill: h.skill,
             cast: 0,
             damage: h.damage,
-            flags: 0,
+            flags: if h.reflected { TimelineHit::REFLECTED } else { 0 },
             n: 1,
+            parried: false,
         };
         let heals: Vec<TimelineHit> = e.heals.iter().filter(|h| healers.contains(&h.attacker)).map(flow).collect();
         let taken: Vec<TimelineHit> = e.taken.iter().filter(|h| takers.contains(&h.target)).map(flow).collect();
 
-        let involved: HashSet<u64> = players.iter().chain(counted.iter()).copied().collect();
+        // Healers who dealt no damage too: the party's buff uptime has a column for them.
+        let involved: HashSet<u64> = players.iter().chain(&healers).chain(counted.iter()).copied().collect();
         let effects: Vec<TimelineEffect> = self
             .effects
             .spans(start, end)
@@ -2753,6 +3310,37 @@ impl Meter {
         }
         let mut target_hp: Vec<TargetHp> = counted.iter().filter_map(|id| self.hp.during(*id, start, end)).collect();
         target_hp.sort_by_key(|h| h.target);
+        // The counted targets' staggers, each no longer than a stagger lasts (should its
+        // end be missed), and the crowd control they resisted from the players shown. One
+        // over before the first counted hit isn't the fight's; one begun before it starts at 0.
+        let staggers = e
+            .staggers
+            .spans()
+            .filter(|(t, ..)| counted.contains(t))
+            .filter_map(|(target, from, to)| {
+                let to = to.unwrap_or(end).min(from + STAGGER_MAX_US).min(end.max(*from));
+                (to >= start).then(|| StaggerSpan { target: *target, start: ms(*from), end: ms(to) })
+            })
+            .collect();
+        let mut resisted: Vec<ResistedCc> = e
+            .targets
+            .iter()
+            .filter(|(id, _)| counted.contains(id))
+            .flat_map(|(target, t)| {
+                t.players.iter().filter(|(by, _)| players.contains(by)).flat_map(move |(by, p)| {
+                    p.skills.iter().filter(|(_, s)| s.outcomes.cc_resisted > 0).map(move |(skill, s)| ResistedCc {
+                        player: *by,
+                        target: *target,
+                        skill: *skill,
+                        n: s.outcomes.cc_resisted,
+                    })
+                })
+            })
+            .collect();
+        resisted.sort_by_key(|r| (r.target, r.player, r.skill));
+        // The shown players' skills that crit on every hit, by all the meter has seen.
+        let (sure_crits, maybe_crits) = self.crit_log.of(&players);
+        let presses = self.cast_log.presses(start, end, self.registry.self_id(), |id| players.contains(&id) || healers.contains(&id), self.cooldowns.known());
         Some(Analysis {
             view,
             hits,
@@ -2762,6 +3350,8 @@ impl Meter {
             target_hp,
             heals,
             taken,
+            hold: Some(HoldLog { staggers, resisted, sure_crits, maybe_crits }),
+            presses,
         })
     }
 
@@ -2797,15 +3387,11 @@ impl Meter {
     /// target before you arrived doesn't lower your DPS. None with no counted hit.
     fn damage_by_player(&self, e: &Encounter, counted: &HashSet<u64>) -> Option<(HashMap<u64, PlayerStats>, u64, u64)> {
         let mut per_player: HashMap<u64, PlayerStats> = HashMap::new();
-        for (target, t) in e.targets.iter().filter(|(id, _)| counted.contains(id)) {
-            for (id, p) in &t.players {
-                // Summons are folded into their owner (also hits from before we knew).
-                let by = self.registry.credited(*id);
-                if by == self.registry.credited(*target) {
-                    continue;
-                }
-                if self.shown(e, by) {
-                    per_player.entry(by).or_default().merge(p);
+        for (_, t) in e.targets.iter().filter(|(id, _)| counted.contains(id)) {
+            // By who each hit counted for when it landed: a summon's are its owner's.
+            for (by, p) in &t.players {
+                if self.shown(e, *by) {
+                    per_player.entry(*by).or_default().merge(p);
                 }
             }
         }
@@ -2914,7 +3500,8 @@ impl Meter {
                 .filter(|(_, d)| shown(d.entity))
                 .map(|(at, d)| DeathView { t_ms: Some((at.saturating_sub(first) / 1000).min(u64::from(u32::MAX)) as u32), ..self.death_view(e, *at, d) })
                 .collect(),
-            berserk_us: main_target.and_then(|t| self.berserk.get(&t)).map(|ms| ms * 1000),
+            berserk_us: main_target.and_then(|t| self.enrage.berserk_us(t)),
+            berserk_corrected: main_target.and_then(|t| self.enrage.berserk_us(t)).is_some() && self.enrage.offset_ms().is_some(),
             target_hp: main_target.filter(|_| active).and_then(|t| self.hp.last(t)),
             target_max_hp: main_target.filter(|_| active).and_then(|t| self.hp.max(t)),
             boss_casts,
@@ -2986,6 +3573,21 @@ impl Meter {
             (rate > 0.0).then(|| hp.unwrap_or(0) as f64 / rate).filter(|_| hp.is_some())
         });
         let attacking = self.aggro.get(&entity).map(|(t, _)| *t).filter(|t| *t != 0);
+        // Its enrage, while it's in a fight: the game says it's in combat, or it's being
+        // hit in the fight going on and hasn't left combat since that began (a wipe's boss
+        // hit again before its new pull is told). Since its first hit or its pull.
+        let in_fight = self.current.as_ref().and_then(|e| e.targets.get(&entity)).map(|t| t.first_us);
+        let fought_since = match self.combat.get(&entity) {
+            Some((true, at)) => Some(in_fight.map_or(*at, |first| first.min(*at))),
+            Some((false, at)) => in_fight.filter(|first| at < first),
+            None => in_fight,
+        };
+        // The meter saw its pull if it was at full health as its fight began: else it was
+        // started, or came along, with the fight under way.
+        let enrage = (!self.is_known_player(entity))
+            .then(|| self.enrage.view(entity, fought_since, &self.effects_on(entity, self.latest_us), self.latest_us))
+            .flatten()
+            .map(|v| crate::enrage::EnrageView { pull_seen: self.hp.full_at(entity, v.since_us), ..v });
         Some(TargetView {
             entity,
             name: self.registry.label(entity),
@@ -2993,7 +3595,8 @@ impl Meter {
             boss: self.registry.unseen_boss(entity),
             hp,
             max_hp: self.hp.max(entity),
-            berserk_us: self.berserk.get(&entity).map(|ms| ms * 1000),
+            berserk_us: enrage.as_ref().and_then(|v| v.at_us),
+            enrage,
             attacking: attacking.map(|t| self.registry.label(t)),
             attacking_you: attacking.is_some() && attacking == self.registry.self_id(),
             attacking_type: attacking.and_then(|t| self.registry.mob_type(t)),
@@ -3042,6 +3645,8 @@ impl Meter {
             amount: h.damage,
             dot: h.is_dot,
             hp: hp_after(h.ts_us),
+            reflected: h.reflected,
+            kill: false,
         };
         let taken: Vec<&Hit> = e.taken.iter().filter(|h| h.target == d.entity && (full..=at).contains(&h.ts_us)).collect();
         let healed = e.heals.iter().filter(|h| h.target == d.entity && (full..=at).contains(&h.ts_us)).map(|h| h.damage).sum();
@@ -3064,6 +3669,18 @@ impl Meter {
         // The killing hit: the last one of the skill that did it, else the last one.
         let kill = taken.iter().rev().find(|h| h.skill == d.skill).or(taken.last()).copied();
         let kill_at = kill.map_or(at, |h| h.ts_us);
+        // The killing blow: that hit and every hit on them that landed with it, against their
+        // HP before the first of them (a move of three hits that land together is a blow of
+        // all three, not of its last). One the game names no skill for was a hit's only if
+        // the hit came just before and took all the HP they had left; else nothing hit them
+        // at the end (a scripted kill) and there's no blow.
+        let blow: Vec<&Hit> = kill.map_or_else(Vec::new, |k| taken.iter().copied().filter(|h| h.ts_us.abs_diff(k.ts_us) <= BLOW_US).collect());
+        let blow_from = blow.iter().map(|h| h.ts_us).min();
+        let hp_before = blow_from.and_then(|from| hp.and_then(|h| h.samples.iter().rev().find(|(t, _)| *t < from).map(|(_, v)| *v)));
+        let blow_sum: u64 = blow.iter().map(|h| h.damage).sum();
+        let blow_known = d.skill != 0
+            || blow_from.is_some_and(|from| at.saturating_sub(from) <= NAMELESS_BLOW_US && hp_before.is_some_and(|hp| blow_sum >= hp));
+        let (blow, hp_before) = if blow_known { (blow, hp_before) } else { (Vec::new(), None) };
         // That move on everyone else: per player, the most it did to them.
         let mut reached: HashMap<u64, u64> = HashMap::new();
         if d.skill != 0 {
@@ -3122,7 +3739,13 @@ impl Meter {
             direct: taken.iter().filter(|h| !h.is_dot).map(|h| h.damage).sum(),
             over_time: taken.iter().filter(|h| h.is_dot).map(|h| h.damage).sum(),
             healed,
-            hits: taken.iter().rev().take(RECAP_HITS).rev().map(|h| recap(h)).collect(),
+            hits: taken
+                .iter()
+                .rev()
+                .take(RECAP_HITS)
+                .rev()
+                .map(|h| RecapHit { kill: blow.iter().any(|b| std::ptr::eq(*b, *h)), ..recap(h) })
+                .collect(),
             last_heal: e.heals.iter().rev().find(|h| h.target == d.entity && h.ts_us <= at).map(recap),
             revived_after_s: e
                 .revived
@@ -3134,14 +3757,48 @@ impl Meter {
             max_hp: hp.map(|h| h.max).filter(|m| *m > 0),
             hp: line(hp.map(|h| &h.samples)),
             shield: line(self.shield_log.get(&d.entity)),
-            hp_before: kill.and_then(|k| hp.and_then(|h| h.samples.iter().rev().find(|(t, _)| *t < k.ts_us).map(|(_, v)| *v))),
+            hp_before,
             casts,
             also_hit: reached.values().filter(|most| **most > 1).count().min(255) as u8,
             also_avoided: reached.values().filter(|most| **most <= 1).count().min(255) as u8,
             place: note.and_then(|n| n.place),
             mechanic: note.and_then(|n| n.mechanic.clone()),
             boss_hp,
+            effects: note.map(|n| n.effects.clone()).unwrap_or_default(),
+            blow: (!blow.is_empty()).then_some(blow_sum),
+            blow_hits: blow.len().min(255) as u8,
+            blow_checked: true,
         }
+    }
+
+    /// The deaths of you and your party after the one numbered `seq` (see
+    /// [`crate::deathfeed`]), oldest first, and the number to ask from next time. One that
+    /// came in a fight has its whole recap, as it was when they died; one with none on has
+    /// what the moment said (who, by what, the effects on them, their last HP) and no hits,
+    /// which only a fight keeps.
+    pub fn deaths_after(&self, seq: u64) -> (u64, Vec<crate::deathfeed::FeedDeath>) {
+        let views = self
+            .death_feed
+            .after(seq)
+            .map(|l| {
+                let d = &l.death;
+                let death = match &l.view {
+                    Some(v) => v.clone(),
+                    None => DeathView {
+                        entity: d.entity,
+                        name: self.registry.label(d.entity),
+                        killer: d.killer_name.clone().or_else(|| d.killer.map(|k| self.registry.label(k))),
+                        killer_type: d.killer_type.or_else(|| d.killer.and_then(|k| self.registry.mob_type(k))),
+                        skill: d.skill,
+                        max_hp: self.hp.entities.get(&d.entity).map(|h| h.max).filter(|m| *m > 0),
+                        effects: l.effects.clone(),
+                        ..DeathView::default()
+                    },
+                };
+                crate::deathfeed::FeedDeath { seq: l.seq, at_us: l.at_us, in_fight: l.view.is_some(), hp_last: l.hp_last, death }
+            })
+            .collect();
+        (self.death_feed.seq(), views)
     }
 
     /// Where `who` stands from the fight's boss (the one hit hardest that's still alive),
@@ -3374,6 +4031,7 @@ mod tests {
             multi: 1,
             multi_hits: 7,
             missed: 0,
+            cc_resisted: 0,
         };
         assert_eq!(me.outcomes, want);
         assert_eq!(me.skills[0].outcomes, want);
@@ -3395,7 +4053,7 @@ mod tests {
         assert_eq!(a.hits[1].flags, TimelineHit::CRIT | TimelineHit::BACK);
         assert_eq!(a.hits[2].flags, TimelineHit::DOUBLE | TimelineHit::FIRST);
         assert_eq!(a.hits[2].n, 4);
-        assert_eq!(a.names.get(&ME).map(String::as_str), Some("NeneneTowawa"));
+        assert_eq!(a.names.get(&ME).map(String::as_str), Some("Testmainchar"));
         // The view isn't capped: every skill is there.
         assert_eq!(a.view.players[0].skills.len(), 2);
     }
@@ -3637,7 +4295,7 @@ mod tests {
 
     fn meter_as_me() -> Meter {
         let mut m = Meter::default();
-        m.feed(0, OPCODE_SELF_SPAWN, &spawn(ME, "NeneneTowawa"));
+        m.feed(0, OPCODE_SELF_SPAWN, &spawn(ME, "Testmainchar"));
         m
     }
 
@@ -3650,14 +4308,14 @@ mod tests {
         m.feed(20 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_040_350, 7000));
 
         let snap = m.snapshot();
-        assert_eq!(snap.self_name.as_deref(), Some("NeneneTowawa"));
+        assert_eq!(snap.self_name.as_deref(), Some("Testmainchar"));
         let e = snap.encounter.unwrap();
         assert!(e.active);
         // Mine: only your damage.
         assert_eq!(e.duration_s, 10.0);
         assert_eq!((e.total_damage, e.players.len()), (10_000, 1));
         let me = &e.players[0];
-        assert_eq!(me.name, "NeneneTowawa");
+        assert_eq!(me.name, "Testmainchar");
         assert_eq!((me.damage, me.dps, me.class_code), (10_000, 1000.0, Some(18)));
         assert_eq!(me.class_name.as_deref(), Some("Chanter"));
         // The target frame's shortcut says the same as the whole snapshot.
@@ -3704,9 +4362,9 @@ mod tests {
     #[test]
     fn party_scope_counts_only_the_party() {
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(777, "Stranger"));
-        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
         m.set_scope(Scope::Party);
         assert_eq!(m.snapshot().party_size, 2);
 
@@ -3716,7 +4374,7 @@ mod tests {
         m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
         let e = m.snapshot().encounter.unwrap();
         let names: Vec<_> = e.players.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, ["Pingu", "NeneneTowawa"]);
+        assert_eq!(names, ["Testy", "Testmainchar"]);
         assert_eq!(e.total_damage, 5000);
 
         // Mine: just yours, on the same targets.
@@ -3805,7 +4463,7 @@ mod tests {
         assert_eq!(finished.len(), 1);
         assert_eq!(finished[0].view.total_damage, 200);
         assert_eq!((finished[0].view.start_us, finished[0].view.end_us), (S, 2 * S));
-        assert_eq!(finished[0].self_name.as_deref(), Some("NeneneTowawa"));
+        assert_eq!(finished[0].self_name.as_deref(), Some("Testmainchar"));
         assert!(m.take_finished().is_empty());
 
         m.feed(30 * S, OPCODE_DAMAGE, &hit(2, ME, 18_010_340, 50));
@@ -3841,16 +4499,16 @@ mod tests {
     #[test]
     fn remembered_names_fill_gaps_but_never_override_the_game() {
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.remember_names([
             (15772, "Old name".to_string()),
             (2787, "Remembered".to_string()),
             (ME, "Not me".to_string()),
         ]);
         let r = m.registry();
-        assert_eq!(r.player_name(15772), Some("Pingu"));
+        assert_eq!(r.player_name(15772), Some("Testy"));
         assert_eq!(r.player_name(2787), Some("Remembered"));
-        assert_eq!(r.player_name(ME), Some("NeneneTowawa"));
+        assert_eq!(r.player_name(ME), Some("Testmainchar"));
         // A fresh name from the game replaces a remembered one.
         m.feed(S, OPCODE_PLAYER_SPAWN, &spawn(2787, "Renamed"));
         assert_eq!(m.registry().player_name(2787), Some("Renamed"));
@@ -3999,7 +4657,7 @@ mod tests {
     fn combat_text_has_what_you_deal_take_and_heal() {
         const MOB: u64 = 31865;
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         // Your hit, a crit from behind, a multi-hit, and one the mob evaded.
         m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
         m.feed(S, OPCODE_DAMAGE, &hit_full(18_040_350, 7000, 5, 3, Some((0, 1)), 0));
@@ -4066,8 +4724,8 @@ mod tests {
     #[test]
     fn combat_text_has_healing_by_what_it_restored() {
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
-        // Your Recuperation's tick on you, Pingu's chant on you, yours on Pingu; a
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        // Your Recuperation's tick on you, Testy's chant on you, yours on Testy; a
         // stranger's on a stranger is nothing of yours.
         m.feed(S, OPCODE_DOT, &heal(ME, ME, 18_120_120, 976));
         m.feed(S, OPCODE_DOT, &heal(ME, 15772, 18_730_002, 200));
@@ -4080,7 +4738,7 @@ mod tests {
         m.feed(2 * S + 10, OPCODE_DAMAGE, &hit(ME, ME, 18_170_010, 1000));
         m.feed(2 * S + 10, hp::OPCODE_HP, &hp_update(ME, 5600));
         m.feed(3 * S, OPCODE_DAMAGE, &hit(ME, ME, 18_720_001, 700));
-        // Your heal on Pingu, when their HP rises.
+        // Your heal on Testy, when their HP rises.
         m.feed(4 * S, hp::OPCODE_HP, &hp_update(15772, 3000));
         m.feed(4 * S + 10, OPCODE_DAMAGE, &hit(15772, ME, 18_170_010, 800));
         m.feed(4 * S + 10, hp::OPCODE_HP, &hp_update(15772, 3800));
@@ -4090,9 +4748,9 @@ mod tests {
     #[test]
     fn combat_text_tells_a_strangers_heal_from_an_enemys_hit() {
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(2787, "Stranger"));
-        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
         m.feed(S, hp::OPCODE_HP, &hp_update(ME, 5000));
         // A stranger's skill on you, and your HP falls: damage taken.
         m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, 2787, 13_010_000, 400));
@@ -4120,16 +4778,16 @@ mod tests {
     fn heals_and_damage_taken_get_their_own_rows() {
         const MOB: u64 = 31865;
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(2787, "Stranger"));
         // Before the fight: not counted.
         m.feed(0, OPCODE_DOT, &heal(ME, ME, 18_120_120, 50));
         m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
-        // The mob hits you twice and Pingu once (Pingu isn't fighting it: not counted).
+        // The mob hits you twice and Testy once (Testy isn't fighting it: not counted).
         m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, MOB, 100_018, 500));
         m.feed(3 * S, OPCODE_DAMAGE, &hit(ME, MOB, 100_018, 300));
         m.feed(3 * S, OPCODE_DAMAGE, &hit(15772, MOB, 100_018, 999));
-        // Your Recuperation, Pingu's chant on you, and a stranger healing a stranger.
+        // Your Recuperation, Testy's chant on you, and a stranger healing a stranger.
         m.feed(4 * S, OPCODE_DOT, &heal(ME, ME, 18_120_120, 976));
         // A heal you cast on yourself comes as a hit on yourself, then HP rises: it counts
         // what HP rose by (600 of 1000; the rest was overheal). A shield looks the same but
@@ -4147,7 +4805,7 @@ mod tests {
         let e = m.snapshot().encounter.unwrap();
         assert_eq!(e.total_damage, 1000, "heals and hits on you aren't damage dealt");
         let healing: Vec<(&str, u64)> = e.healing.iter().map(|p| (p.name.as_str(), p.damage)).collect();
-        assert_eq!(healing, [("NeneneTowawa", 1576)], "mine: only your healing");
+        assert_eq!(healing, [("Testmainchar", 1576)], "mine: only your healing");
         assert_eq!(e.total_healing, 1576);
         let self_heal = e.healing[0].skills.iter().find(|s| s.skill == 18_170_000).unwrap();
         assert_eq!(self_heal.damage, 600, "what HP rose by, not the 1000 the message said");
@@ -4158,27 +4816,47 @@ mod tests {
         assert_eq!(e.taken[0].class_code, Some(18), "class from your damage, not the mob's skill");
 
         let a = m.analysis(6 * S).unwrap();
-        assert_eq!(a.heals.len(), 2, "mine: your two heals, not Pingu's");
+        assert_eq!(a.heals.len(), 2, "mine: your two heals, not Testy's");
         assert_eq!(a.taken.iter().map(|h| (h.t, h.damage)).collect::<Vec<_>>(), [(1000, 500), (2000, 300)]);
         assert!(a.names.contains_key(&MOB));
 
-        // Everyone: Pingu's chant on you and the stranger's heal count too.
+        // Everyone: Testy's chant on you and the stranger's heal count too.
         m.set_scope(Scope::Everyone);
         let e = m.snapshot().encounter.unwrap();
         assert_eq!(e.healing.len(), 3);
-        let pingu = e.healing.iter().find(|p| p.name == "Pingu").unwrap();
-        assert_eq!((pingu.damage, pingu.skills[0].skill), (200, 18_730_000));
+        let healer = e.healing.iter().find(|p| p.name == "Testy").unwrap();
+        assert_eq!((healer.damage, healer.skills[0].skill), (200, 18_730_000));
+    }
+
+    #[test]
+    fn incoming_damage_is_what_was_taken_in_the_window() {
+        const MOB: u64 = 31865;
+        const MEMBER: u64 = 15772;
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(MEMBER, "Testchanter"));
+        // No fight yet: nothing.
+        assert_eq!(m.taken_recent(ME, S, 3 * S), 0);
+        m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, MOB, 100_018, 500));
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(ME, MOB, 100_018, 300));
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(ME, MOB, 100_018, 200));
+        // The last 3 s at 5.5 s: the hits at 4 and 5 s; the one at 2 s is out of it.
+        assert_eq!(m.taken_recent(ME, 5 * S + S / 2, 3 * S), 500);
+        assert_eq!(m.taken_recent(ME, 4 * S + S / 2, 3 * S), 800);
+        // Only theirs: nothing was taken by anyone else.
+        assert_eq!(m.taken_recent(MEMBER, 5 * S + S / 2, 3 * S), 0);
+        assert_eq!(m.taken_recent(ME, 9 * S, 3 * S), 0);
     }
 
     #[test]
     fn a_players_heal_on_an_ally_counts_when_their_hp_rises() {
         const MOB: u64 = 31865;
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.set_scope(Scope::Everyone);
         m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
         m.feed(S, OPCODE_DAMAGE, &hit(MOB, 15772, 17_010_340, 1000));
-        // Pingu (a Cleric) heals you for 956: your HP rises by 956. Then 900 more when
+        // Testy (a Cleric) heals you for 956: your HP rises by 956. Then 900 more when
         // you're nearly full: it rises by 34.
         m.feed(2 * S, hp::OPCODE_HP, &hp_update(ME, 5000));
         m.feed(2 * S + 10, OPCODE_DAMAGE, &hit(ME, 15772, 17_800_001, 956));
@@ -4188,8 +4866,8 @@ mod tests {
         // A buff on you that doesn't raise HP isn't a heal.
         m.feed(4 * S, OPCODE_DAMAGE, &hit(ME, 15772, 17_720_001, 500));
         let e = m.snapshot().encounter.unwrap();
-        let pingu = e.healing.iter().find(|p| p.name == "Pingu").unwrap();
-        assert_eq!((pingu.damage, pingu.skills.len()), (990, 1));
+        let healer = e.healing.iter().find(|p| p.name == "Testy").unwrap();
+        assert_eq!((healer.damage, healer.skills.len()), (990, 1));
         assert_eq!(e.total_damage, 2000, "heals aren't damage");
     }
 
@@ -4385,6 +5063,103 @@ mod tests {
         assert!(m.snapshot().encounter.is_some_and(|e| e.active && e.total_damage == 5000));
     }
 
+    /// Your tick of damage over time on `target`.
+    fn dot(target: u64, amount: u64) -> Vec<u8> {
+        dot_by(target, ME, amount)
+    }
+
+    /// A tick of damage over time on `target`, from `attacker`.
+    fn dot_by(target: u64, attacker: u64, amount: u64) -> Vec<u8> {
+        let mut p = encode_varint(target);
+        p.push(0x0a);
+        p.extend(encode_varint(attacker));
+        p.extend(encode_varint(1));
+        p.extend(0u32.to_le_bytes());
+        p.extend(encode_varint(amount));
+        p.extend(18_730_002u32.to_le_bytes());
+        p
+    }
+
+    /// A boss fight that wiped at 5 s (its HP back to full).
+    fn meter_after_a_wipe() -> Meter {
+        let mut m = meter_with_boss();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(2 * S, hp::OPCODE_HP, &hp_update(BOSS, 71_643));
+        m.feed(5 * S, hp::OPCODE_HP, &hp_update(BOSS, 119_700));
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+        m
+    }
+
+    #[test]
+    fn a_late_hit_on_a_wiped_boss_stays_out_of_an_open_fight() {
+        const MOB: u64 = 31865;
+        let mut m = meter_after_a_wipe();
+        // A second on, you hit a stray mob (a fight opens); then your tick and a hit already
+        // on its way land on the boss, and its HP is sent again, full.
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 700));
+        m.feed(6 * S + 500_000, OPCODE_DOT, &dot(BOSS, 328));
+        m.feed(6 * S + 700_000, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 900));
+        m.feed(7 * S, hp::OPCODE_HP, &hp_update(BOSS, 119_000));
+        m.feed(8 * S, hp::OPCODE_HP, &hp_update(BOSS, 119_700));
+        assert!(ends(&mut m).is_empty(), "no second wipe");
+        let enc = m.current.as_ref().expect("the fight on the mob goes on");
+        assert!(!enc.targets.contains_key(&BOSS));
+        let view = m.snapshot().encounter.unwrap();
+        assert_eq!((view.target_count, view.total_damage, view.target_boss), (1, 700, false));
+        // The boss's next pull (a hit after the 5 s) joins the fight, and its ticks with it.
+        m.feed(12 * S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(13 * S, OPCODE_DOT, &dot(BOSS, 328));
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 700 + 5000 + 328);
+    }
+
+    #[test]
+    fn another_players_late_tick_on_a_wiped_boss_doesnt_let_yours_in() {
+        const MOB: u64 = 31865;
+        const OTHER: u64 = 15772;
+        // Another player's tick lands on the boss while a fight is open on a mob (it's kept
+        // in that fight), or before it opens (it waits, and comes in with the fight). Either
+        // way, your own tick just after is still left out: no second wipe.
+        for other_first in [false, true] {
+            let mut m = meter_after_a_wipe();
+            m.feed(5 * S + 100_000, OPCODE_PLAYER_SPAWN, &spawn(OTHER, "Testchanter"));
+            if other_first {
+                m.feed(5 * S + 500_000, OPCODE_DOT, &dot_by(BOSS, OTHER, 400));
+            }
+            m.feed(6 * S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 700));
+            if !other_first {
+                m.feed(6 * S + 300_000, OPCODE_DOT, &dot_by(BOSS, OTHER, 400));
+            }
+            assert!(m.current.as_ref().is_some_and(|e| e.targets.contains_key(&BOSS)), "kept in the fight");
+            m.feed(6 * S + 500_000, OPCODE_DOT, &dot(BOSS, 328));
+            m.feed(7 * S, hp::OPCODE_HP, &hp_update(BOSS, 119_000));
+            m.feed(8 * S, hp::OPCODE_HP, &hp_update(BOSS, 119_700));
+            assert!(ends(&mut m).is_empty(), "no second wipe (other player's tick first: {other_first})");
+            let view = m.snapshot().encounter.unwrap();
+            assert_eq!((view.target_count, view.total_damage, view.target_boss), (1, 700, false));
+        }
+    }
+
+    #[test]
+    fn a_boss_back_in_combat_ends_the_after_wipe_window() {
+        // Back in combat 15 s after the wipe: the next pull, whose first tick counts.
+        let mut m = meter_after_a_wipe();
+        m.feed(20 * S, state::OPCODE_COMBAT_STATE, &combat(BOSS, true));
+        m.feed(20 * S + 100_000, OPCODE_DOT, &dot(BOSS, 328));
+        assert!(m.snapshot().encounter.is_some_and(|e| e.active && e.total_damage == 328));
+        // Back in combat straight after the wipe (inside the 5 s): what still lands may be
+        // what pulled it in, so the tick is still left out.
+        let mut m = meter_after_a_wipe();
+        m.feed(7 * S, state::OPCODE_COMBAT_STATE, &combat(BOSS, true));
+        m.feed(7 * S + 100_000, OPCODE_DOT, &dot(BOSS, 328));
+        assert!(m.snapshot().encounter.is_some_and(|e| !e.active));
+        assert!(ends(&mut m).is_empty());
+        // Out of combat doesn't end the window either.
+        let mut m = meter_after_a_wipe();
+        m.feed(20 * S, state::OPCODE_COMBAT_STATE, &combat(BOSS, false));
+        m.feed(20 * S + 100_000, OPCODE_DOT, &dot(BOSS, 328));
+        assert!(m.snapshot().encounter.is_some_and(|e| !e.active));
+    }
+
     #[test]
     fn a_boss_still_fighting_gets_longer() {
         let mut m = meter_with_boss();
@@ -4484,11 +5259,11 @@ mod tests {
     #[test]
     fn deaths_are_recapped_and_party_hits_on_each_other_dont_count() {
         let mut m = meter_with_boss();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
-        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
         m.set_scope(Scope::Party);
         m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
-        // Pingu's effect on you isn't damage.
+        // Testy's effect on you isn't damage.
         m.feed(S, OPCODE_DAMAGE, &hit(ME, 15772, 12_010_340, 777));
         m.feed(S, hp::OPCODE_HP, &hp_update(15772, 9000));
         m.feed(2 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_018, 4000));
@@ -4501,7 +5276,7 @@ mod tests {
         assert!(e.active, "a party member's death doesn't end the fight");
         assert_eq!(e.total_damage, 5000);
         let d = &e.deaths[0];
-        assert_eq!((d.name.as_str(), d.skill, d.at_s), ("Pingu", 100_019, 3.0));
+        assert_eq!((d.name.as_str(), d.skill, d.at_s), ("Testy", 100_019, 3.0));
         assert_eq!((d.time_to_death_s, d.direct, d.healed), (3.0, 10_000, 1000));
         let hits: Vec<_> = d.hits.iter().map(|h| (h.before_s, h.amount, h.hp)).collect();
         assert_eq!(hits, [(2.0, 4000, Some(5000)), (0.0, 6000, Some(0))]);
@@ -4516,8 +5291,8 @@ mod tests {
     #[test]
     fn a_death_has_its_timeline() {
         let mut m = meter_with_boss();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
-        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
         m.set_scope(Scope::Party);
         m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
         m.feed(S, hp::OPCODE_HP, &hp_update(15772, 9000));
@@ -4525,9 +5300,9 @@ mod tests {
         m.feed(2 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_018, 4000));
         m.feed(2 * S, hp::OPCODE_HP, &hp_update(15772, 5000));
         // The boss's cast (facing along x), its hits 1.5 s on under its ID plus a few: on
-        // Pingu, who dies of it, on you, and one a third player avoids.
+        // Testy, who dies of it, on you, and one a third player avoids.
         m.feed(2 * S + 500_000, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 100_010, 15772, 1500));
-        // Where Pingu stood as it landed: 10 m in front of the boss.
+        // Where Testy stood as it landed: 10 m in front of the boss.
         let b = m.positions.of(BOSS).unwrap();
         let mut notice = encode_varint(BOSS);
         notice.push(0);
@@ -4644,8 +5419,8 @@ mod tests {
     #[test]
     fn a_fight_keeps_its_party_after_the_party_breaks_up() {
         let mut m = meter_with_boss();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
-        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
         m.set_scope(Scope::Party);
         m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
         m.feed(S, OPCODE_DAMAGE, &hit(BOSS, 15772, 12_010_340, 3000));
@@ -4655,20 +5430,20 @@ mod tests {
         m.feed(10 * S, crate::entities::OPCODE_PARTY_LEFT, &[0, 0]);
         assert!(m.registry().party().is_empty());
         let e = m.snapshot().encounter.unwrap();
-        assert_eq!((e.players.len(), e.total_damage), (2, 8000), "Pingu still shows");
+        assert_eq!((e.players.len(), e.total_damage), (2, 8000), "Testy still shows");
         assert_eq!(m.shown_party_size(), 2);
     }
 
     #[test]
     fn force_members_count_as_your_party() {
         let mut m = meter_with_boss();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(777, "Stranger"));
         // A Force roster: members as in a party roster (character ID, 00 00, server,
         // name), among other bytes; a legion's name alone isn't a member.
         let mut force = vec![0, 0x35, 0x29, 0, 0];
         force.extend([0xcf, 0xec, 0x02, 0x00, 0, 0, 0xc7, 0x09, 5]);
-        force.extend(b"Pingu");
+        force.extend(b"Testy");
         force.extend([0x0f, 0, 0, 0, 9]);
         force.extend(b"LegionOne");
         m.feed(0, crate::entities::OPCODE_FORCE_INFO, &force);
@@ -4762,9 +5537,9 @@ mod tests {
     #[test]
     fn fighting_a_player_outside_your_party_is_pvp() {
         let mut m = meter_as_me();
-        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Pingu"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
         m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(777, "Rival"));
-        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Pingu", "NeneneTowawa"]));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
         m.feed(S, OPCODE_DAMAGE, &hit(777, ME, 18_010_340, 5000));
         m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, 777, 11_010_340, 3000));
         // A party member's hits on the rival aren't yours (Questlog counts only yours too).
@@ -4839,5 +5614,1730 @@ mod tests {
         assert_eq!(e.players.len(), 1);
         assert!(e.players[0].is_self);
         assert_eq!(e.players[0].damage, 1_602);
+    }
+
+    /// Summon `id` of `type_id` spawning for `owner` (None: a spawn that names no owner).
+    fn summon_spawn(id: u64, type_id: u32, owner: Option<u32>) -> Vec<u8> {
+        use crate::entities::tests::{mob_tail, owner_tail, summon_spawn};
+        match owner {
+            Some(o) => summon_spawn(id, type_id, id, &owner_tail(0x06, o)),
+            None => summon_spawn(id, type_id, id, &mob_tail()),
+        }
+    }
+
+    /// `entity` leaving view (`0x3642`, reason 1).
+    fn gone(entity: u64) -> Vec<u8> {
+        let mut p = encode_varint(entity);
+        p.extend([0, 1]);
+        p
+    }
+
+    #[test]
+    fn a_summons_damage_stays_with_who_owned_it_then() {
+        // Season 2 (`20261217-221754`): an Elementalist's Ancient Spirit left view, and 70 s
+        // later its ID was a Sorcerer's Bittercold Wind. The spirit's damage showed as the
+        // Sorcerer's, with Elementalist skills. It stays the Elementalist's.
+        const ELEMENTALIST: u64 = 5501;
+        const SORCERER: u64 = 5502;
+        const SUMMON: u64 = 52001;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_190, Some(ELEMENTALIST as u32)));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ELEMENTALIST, 16_010_000, 1000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 100_044, 3000));
+        m.feed(3 * S, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        m.feed(4 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_011, Some(SORCERER as u32)));
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 15_280_000, 2000));
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(DUMMY, SORCERER, 15_010_000, 500));
+        let e = m.snapshot().encounter.unwrap();
+        let row = |id| e.players.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(e.players.len(), 2);
+        assert_eq!((row(ELEMENTALIST).damage, row(ELEMENTALIST).class_code), (4000, Some(16)));
+        assert_eq!((row(SORCERER).damage, row(SORCERER).class_code), (2500, Some(15)));
+        assert!(row(SORCERER).skills.iter().all(|s| s.skill != 100_044));
+        let a = m.analysis(7 * S).unwrap();
+        assert_eq!(a.hits.iter().filter(|h| h.player == ELEMENTALIST).count(), 2);
+        assert_eq!(a.hits.iter().filter(|h| h.player == SORCERER).count(), 2);
+        // Its ID taken by something whose spawn names no owner: what it did is still theirs.
+        m.feed(8 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_011, None));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.players.iter().find(|p| p.id == SORCERER).unwrap().damage, 2500);
+        assert_eq!((e.players.len(), e.total_damage), (2, 6500));
+    }
+
+    #[test]
+    fn a_spirits_hits_before_its_echo_are_its_owners() {
+        // A spirit whose spawn names no owner we can read: its basic attacks (6-digit
+        // skills, like a mob's) wait under its own ID, and so does its owner's Spirit
+        // Communion on it, until its first echo names the owner. (Before, a typed spirit
+        // with no owner was a mob: 114,480 of Ancient Spirits' basic attacks were dropped in
+        // our recordings, from spawns whose owner the parser missed.) A spirit with no spawn
+        // at all has no type, so its hits before its echo are still left out (below).
+        const OWNER: u64 = 5503;
+        const SPIRIT: u64 = 52005;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_190, None));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 100_028, 6_000));
+        m.feed(S + 1, OPCODE_DAMAGE, &hit(SPIRIT, OWNER, 16_770_001, 559));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!((e.players.len(), e.target_count, e.total_damage), (2, 2, 6_000 + 559));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(OWNER, SPIRIT, 16_990_002, 20));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 100_028, 7_000));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.players.len(), 1);
+        assert_eq!((e.players[0].id, e.players[0].damage, e.players[0].hits), (OWNER, 13_000, 2));
+        assert_eq!((e.target_id, e.target_count, e.total_damage), (Some(DUMMY), 1, 13_000));
+        let a = m.analysis(4 * S).unwrap();
+        assert_eq!(a.hits.len(), 2);
+        assert!(a.hits.iter().all(|h| h.player == OWNER && h.target == DUMMY));
+        // A mob of a summon's type, but with a mob's skill: no player's hit.
+        m.feed(5 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(52003, 2_920_190, None));
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(DUMMY, 52003, 1_604_521, 4_000));
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 13_000);
+        // A spirit that never spawned (out before the meter started): its basic attack
+        // before its first echo can't be told from a mob's, and is left out; after it, its
+        // hits are its owner's.
+        const UNSEEN: u64 = 52006;
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(DUMMY, UNSEEN, 100_028, 5_000));
+        m.feed(6 * S + 1, OPCODE_DAMAGE, &hit(OWNER, UNSEEN, 16_990_002, 20));
+        m.feed(7 * S, OPCODE_DAMAGE, &hit(DUMMY, UNSEEN, 100_028, 4_000));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!((e.players.len(), e.players[0].damage, e.total_damage), (1, 17_000, 17_000));
+    }
+
+    #[test]
+    fn your_spirits_hits_before_the_fight_come_in_with_it() {
+        // Your spirit hits before you do (no fight yet: its hits wait in the lookback), then
+        // echoes on you: when your hit opens the fight, they're yours.
+        const SPIRIT: u64 = 52004;
+        let mut m = meter_as_me();
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_115, None));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 100_044, 1_602));
+        assert!(m.snapshot().encounter.is_none());
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(ME, SPIRIT, 16_990_003, 20));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 5_000));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.players.len(), 1);
+        assert!(e.players[0].is_self);
+        assert_eq!((e.players[0].damage, e.players[0].hits), (6_602, 2));
+    }
+
+    #[test]
+    fn a_spawn_after_the_first_hits_still_names_their_owner() {
+        // A spirit's first hits can come before its spawn (three spirits in `20261024-010705`,
+        // by up to 1.5 s): they're its owner's once the spawn names them. What was kept under
+        // an ID that left view in between was something else's.
+        const OWNER: u64 = 5100;
+        const SPIRIT: u64 = 52001;
+        const REUSED: u64 = 52002;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, REUSED, 16_250_000, 900));
+        m.feed(2 * S, state::OPCODE_NPC_REMOVED, &gone(REUSED));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 16_100_000, 3_337));
+        m.feed(3 * S + 500_000, OPCODE_DAMAGE, &hit(DUMMY, REUSED, 16_100_000, 3_822));
+        m.feed(4 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_114, Some(OWNER as u32)));
+        m.feed(4 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(REUSED, 2_920_135, Some(OWNER as u32)));
+        let e = m.snapshot().encounter.unwrap();
+        let damage: Vec<(u64, u64)> = e.players.iter().map(|p| (p.id, p.damage)).collect();
+        assert_eq!(damage, [(OWNER, 3_337 + 3_822), (REUSED, 900)]);
+        assert_eq!(e.total_damage, 8_059);
+    }
+
+    #[test]
+    fn a_summons_id_back_in_view_isnt_its_old_owners_before_its_spawn() {
+        // Modelled on `20261023-221120`: an Elementalist's Water Spirit left view, and two
+        // minutes on its ID hit as a Sorcerer's Cold Storm for 8 s before the spawn that said
+        // so. Those hits are the Sorcerer's, not the Elementalist's (whose class they made a
+        // Sorcerer's). A tick of the spirit's own just after it left is still its owner's.
+        const ELEMENTALIST: u64 = 5601;
+        const SORCERER: u64 = 5602;
+        const SUMMON: u64 = 52011;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_130, Some(ELEMENTALIST as u32)));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ELEMENTALIST, 16_010_000, 1_000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 16_001_112, 3_000));
+        m.feed(3 * S, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        m.feed(5 * S, OPCODE_DOT, &dot_by(DUMMY, SUMMON, 300));
+        // The Elementalist goes on hitting (one fight all along).
+        for k in 1..=25 {
+            m.feed(k * 5 * S + 1, OPCODE_DAMAGE, &hit(DUMMY, ELEMENTALIST, 16_010_000, 100));
+        }
+        for k in 0..8 {
+            m.feed(120 * S + k * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 15_200_022, 787));
+        }
+        m.feed(128 * S + 700_000, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_735, Some(SORCERER as u32)));
+        m.feed(129 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 15_200_022, 787));
+        let e = m.snapshot().encounter.unwrap();
+        let row = |id| e.players.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(e.players.len(), 2);
+        assert_eq!((row(ELEMENTALIST).damage, row(ELEMENTALIST).class_code), (6_800, Some(16)));
+        assert_eq!((row(SORCERER).damage, row(SORCERER).hits, row(SORCERER).class_code), (9 * 787, 9, Some(15)));
+        assert_eq!(e.total_damage, 6_800 + 9 * 787);
+
+        // The same owner's again (it went out of view and came back): its hits before its
+        // spawn are theirs as well.
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_130, Some(ELEMENTALIST as u32)));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 16_001_112, 3_000));
+        m.feed(2 * S, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        m.feed(12 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 16_001_112, 2_000));
+        m.feed(13 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_130, Some(ELEMENTALIST as u32)));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!((e.players.len(), e.players[0].id, e.players[0].damage), (1, ELEMENTALIST, 5_000));
+    }
+
+    #[test]
+    fn what_was_kept_on_the_map_before_stays_there() {
+        // You hit a mob we never saw spawn, then change map with it still in view (no
+        // `0x3642` for it). On the new map your own summon gets its ID, and its spawn comes
+        // after its first hit: that doesn't make your hit on the old mob a hit on your
+        // summon, so it stays in the fight it was in.
+        const OLD_MOB: u64 = 35652;
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_DAMAGE, &hit(OLD_MOB, ME, 18_010_340, 5_000));
+        m.feed(10 * S, OPCODE_MAP_ENTERED, &[0x08, 0x28, 0x09, 0x00, 0x00, 0x01]);
+        assert!(m.current.is_none());
+        m.feed(20 * S, OPCODE_DAMAGE, &hit(DUMMY, OLD_MOB, 15_390_002, 370));
+        m.feed(21 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(OLD_MOB, 2_920_551, Some(ME as u32)));
+        let last = m.last.as_ref().expect("the fight before the map change");
+        assert_eq!(last.targets.get(&OLD_MOB).map(|t| t.total), Some(5_000));
+        assert_eq!(last.hits.len(), 1);
+    }
+
+    #[test]
+    fn a_reset_doesnt_forget_which_summons_left_view() {
+        // An Elementalist's spirit leaves view; you reset the meter; a minute on its ID hits
+        // as a Sorcerer's Cold Storm before the spawn that says so. Those hits aren't the
+        // Elementalist's: the reset doesn't make the meter forget the spirit left.
+        const ELEMENTALIST: u64 = 5701;
+        const SORCERER: u64 = 5702;
+        const SUMMON: u64 = 52021;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_130, Some(ELEMENTALIST as u32)));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 16_001_112, 3_000));
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        m.reset();
+        for k in 0..3 {
+            m.feed(80 * S + k * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 15_200_022, 787));
+        }
+        let enc = m.current.as_ref().unwrap();
+        assert!(enc.hits.iter().all(|(h, _)| h.by == SUMMON), "kept under its own ID, not the old owner's");
+        m.feed(83 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_735, Some(SORCERER as u32)));
+        let e = m.snapshot().encounter.unwrap();
+        let damage: Vec<(u64, u64)> = e.players.iter().map(|p| (p.id, p.damage)).collect();
+        assert_eq!(damage, [(SORCERER, 3 * 787)]);
+    }
+
+    #[test]
+    fn an_owners_summon_back_in_view_with_no_spawn_is_still_theirs() {
+        // Modelled on `20261024-010705`: an Elementalist's Water Spirit left view (and so,
+        // a moment before, did they), and 41 s later its ID hit with the spirit's Discharge
+        // Chill, no spawn before or after, just after hits of theirs. It's the Elementalist's
+        // (their class's skill, and they're in view). Another class's skill on such an ID
+        // isn't, nor is theirs once they were seen leaving view and not since.
+        const ELEMENTALIST: u64 = 5711;
+        const SPIRIT: u64 = 52031;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(ELEMENTALIST, "Testchanter"));
+        for spirit in [SPIRIT, SPIRIT + 1, SPIRIT + 2] {
+            m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(spirit, 2_920_135, Some(ELEMENTALIST as u32)));
+        }
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 16_001_112, 3_000));
+        // The Elementalist goes on hitting, every 5 s (one fight all along).
+        let theirs = |m: &mut Meter, ks: std::ops::RangeInclusive<u64>| {
+            for k in ks {
+                m.feed(k * 5 * S + 1, OPCODE_DAMAGE, &hit(DUMMY, ELEMENTALIST, 16_010_000, 100));
+            }
+        };
+        theirs(&mut m, 1..=12);
+        m.feed(63 * S, crate::summons::OPCODE_PLAYER_GONE, &encode_varint(ELEMENTALIST));
+        for spirit in [SPIRIT, SPIRIT + 1, SPIRIT + 2] {
+            m.feed(64 * S, state::OPCODE_NPC_REMOVED, &gone(spirit));
+        }
+        theirs(&mut m, 13..=20);
+        m.feed(105 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 16_110_004, 10_534));
+        m.feed(106 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT + 1, 15_200_022, 787));
+        m.feed(107 * S, crate::summons::OPCODE_PLAYER_GONE, &encode_varint(ELEMENTALIST));
+        m.feed(108 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT + 2, 16_110_004, 900));
+        theirs(&mut m, 22..=30);
+        let e = m.snapshot().encounter.unwrap();
+        let damage: Vec<(u64, u64)> = e.players.iter().map(|p| (p.id, p.damage)).collect();
+        assert_eq!(damage, [(ELEMENTALIST, 3_000 + 29 * 100 + 10_534), (SPIRIT + 2, 900), (SPIRIT + 1, 787)]);
+        assert_eq!(m.registry().owner_of(SPIRIT), Some(ELEMENTALIST));
+    }
+
+    #[test]
+    fn a_summons_hits_on_a_boss_that_just_wiped_you_dont_make_it_yours_once_its_owner_is_known() {
+        // Your spirit, its owner not known yet, hits the boss a second after it wiped you;
+        // then you hit an add (a fight opens, with the spirit's hits in it), and then the
+        // spirit's echo says it's yours. The boss isn't one of that fight's: a hit of your own
+        // there wouldn't have made it so either.
+        const ADD: u64 = 31865;
+        const SPIRIT: u64 = 52041;
+        let mut m = meter_after_a_wipe();
+        m.feed(5 * S + 100_000, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_190, None));
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(BOSS, SPIRIT, 100_044, 1_600));
+        m.feed(8 * S, OPCODE_DAMAGE, &hit(ADD, ME, 18_010_340, 700));
+        m.feed(9 * S, OPCODE_DAMAGE, &hit(ME, SPIRIT, 16_990_002, 20));
+        let enc = m.current.as_ref().unwrap();
+        assert!(!m.counted_targets(enc).contains(&BOSS));
+        assert!(enc.hits.iter().any(|(h, _)| h.target == BOSS && h.by == ME), "kept, and yours");
+        let view = m.snapshot().encounter.unwrap();
+        assert_eq!((view.target_count, view.total_damage, view.target_boss), (1, 700, false));
+        // Its hits on the add do make the add yours (it already is here), and later ones on
+        // the boss, after the wipe's window, count.
+        m.feed(12 * S, OPCODE_DAMAGE, &hit(BOSS, SPIRIT, 100_044, 1_500));
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 700 + 1_600 + 1_500);
+    }
+
+    /// A hit like [`hit`], a crit.
+    fn crit_hit(target: u64, attacker: u64, skill: u32, dmg: u64) -> Vec<u8> {
+        let mut p = hit(target, attacker, skill, dmg);
+        let result = encode_varint(target).len() + 2 + encode_varint(attacker).len() + 4 + 1;
+        p[result] = 3;
+        p
+    }
+
+    #[test]
+    fn a_summons_crits_before_its_owner_was_known_count_for_the_owner() {
+        // Your spirit, its owner not known yet, crits the boss on all of 30 hits of a skill:
+        // once its echo says it's yours, that skill crits on every hit of yours.
+        const SPIRIT: u64 = 52061;
+        let mut m = meter_with_boss();
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_190, None));
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5_000));
+        for k in 0..30 {
+            m.feed(2 * S + k * 100_000, OPCODE_DAMAGE, &crit_hit(BOSS, SPIRIT, 100_044, 1_600));
+        }
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(ME, SPIRIT, 16_990_002, 20));
+        let hold = m.analysis(7 * S).unwrap().hold.unwrap();
+        assert_eq!(hold.sure_crits, [crate::holdup::CritSkill { player: ME, skill: 100_044, n: 30 }]);
+    }
+
+    #[test]
+    fn a_fight_changed_after_it_ended_is_given_again_to_replace_what_was_saved() {
+        // Your spirit's hits, its owner not known yet, in a fight that ends before its echo
+        // says it's yours: what was saved of the fight left them out, and the overlay shows
+        // them once they're yours. The fight is given again, under the key it was saved by,
+        // so the history shows what the overlay does.
+        const SPIRIT: u64 = 52051;
+        let mut m = meter_as_me();
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_190, None));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 5_000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 100_044, 1_600));
+        m.end_fight(3 * S);
+        let saved = m.take_finished();
+        assert_eq!(saved.len(), 1);
+        let (key, total) = (saved[0].view.end_us, saved[0].view.total_damage);
+        assert_eq!((saved[0].replaces, total), (None, 5_000));
+        // The scope changes, then the echo comes.
+        m.set_scope(Scope::Everyone);
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(ME, SPIRIT, 16_990_002, 20));
+        let again = m.take_finished();
+        assert_eq!(again.len(), 1);
+        let f = &again[0];
+        assert_eq!((f.replaces, f.view.end, f.view.total_damage), (Some(key), Some(FightEnd::Manual), 6_600));
+        assert_eq!(f.view.players.iter().map(|p| (p.id, p.damage)).collect::<Vec<_>>(), [(ME, 6_600)]);
+        assert_eq!(f.analysis.as_ref().map(|a| a.hits.len()), Some(2));
+        let shown = m.snapshot().encounter.unwrap();
+        assert_eq!((shown.active, shown.total_damage), (false, f.view.total_damage));
+        // Nothing changed: nothing given. Nor after a reset.
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(ME, SPIRIT, 16_990_002, 20));
+        assert!(m.take_finished().is_empty());
+        m.feed(6 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT + 1, 2_920_190, None));
+        m.feed(7 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1_000));
+        m.feed(8 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT + 1, 100_044, 1_600));
+        m.end_fight(9 * S);
+        assert_eq!(m.take_finished().len(), 1);
+        m.reset();
+        m.feed(10 * S, OPCODE_DAMAGE, &hit(ME, SPIRIT + 1, 16_990_002, 20));
+        assert!(m.take_finished().is_empty());
+    }
+
+    #[test]
+    fn a_summon_spawn_whose_type_cant_be_read_teaches_no_type() {
+        // `20261023-221120`: a summon's spawn whose type we can't read named an owner for an
+        // ID an Immortal Earth Spirit (an enemy) had had. That enemy's type isn't a summon's:
+        // another enemy of it hitting with a spirit's basic attack is no player's hit.
+        const OWNER: u64 = 7869;
+        const ID: u64 = 25356;
+        const ENEMY: u64 = 31002;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(ID, 2_400_823, None));
+        let unread = crate::entities::tests::summon_spawn(ID, 0, ID, &crate::entities::tests::owner_tail(0x06, OWNER as u32));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &unread);
+        assert_eq!(m.registry().owner_of(ID), Some(OWNER));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(ENEMY, 2_400_823, None));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, ENEMY, 100_044, 900));
+        assert!(m.snapshot().encounter.is_none());
+        // A spawn that does say its type teaches it, as before.
+        m.feed(4 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(ID + 1, 2_400_901, Some(OWNER as u32)));
+        m.feed(5 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(ENEMY + 1, 2_400_901, None));
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(DUMMY, ENEMY + 1, 100_044, 900));
+        assert_eq!(m.snapshot().encounter.map(|e| e.total_damage), Some(900));
+    }
+
+    /// A Sorcerer's summon (`id`, a Fire Wall's type) whose spawn names its owner by name:
+    /// `name`, class byte `class`, in a legion on `server` when one is given.
+    fn summon_named(id: u64, name: &str, class: u8, server: Option<u16>) -> Vec<u8> {
+        use crate::entities::tests::{name_tail, summon_spawn};
+        summon_spawn(id, 2_920_655, id, &name_tail(name, class, server.map(|s| (0x220, s, "Testlegion"))))
+    }
+
+    /// A player's spawn, with their class byte (0x1c a Sorcerer, 0x20 a Cleric), in no
+    /// legion.
+    fn spawn_as(id: u64, name: &str, class: u8) -> Vec<u8> {
+        crate::entities::tests::player_spawn(id, name, class, None)
+    }
+
+    /// The same, in the legion [`summon_named`] gives on `server`.
+    fn spawn_in(id: u64, name: &str, class: u8, server: u16) -> Vec<u8> {
+        crate::entities::tests::player_spawn(id, name, class, Some(server))
+    }
+
+    /// The damage each player's row has, and the fight's total.
+    fn rows(m: &Meter) -> (Vec<(u64, u64, u64)>, u64) {
+        let e = m.snapshot().encounter.unwrap();
+        (e.players.iter().map(|p| (p.id, p.damage, p.hits)).collect(), e.total_damage)
+    }
+
+    /// A Fire Wall's hit (15280142, the skill of the one name-form summon that hit in our
+    /// recordings).
+    const FIRE_WALL: u32 = 15_280_142;
+
+    /// How long a summon whose spawn names no legion waits before it's anyone's.
+    const SETTLE: u64 = crate::summons::NAME_SETTLE_US;
+
+    #[test]
+    fn a_summon_named_by_its_owners_name_is_theirs() {
+        // `20261023-221120`: a Sorcerer's Fire Wall hit 18 times for 30,776, then its spawn
+        // came, naming its owner by name only (and their legion). The hits showed as an
+        // unowned "Mob 2920655"; they're the Sorcerer's, and so are its hits after.
+        const SORCERER: u64 = 9074;
+        const SUMMON: u64 = 41816;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_in(SORCERER, "Testsorc", 0x1c, 1506));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SORCERER, 15_010_000, 1_000));
+        // Before its spawn: nothing says what it is (no type), so it's kept under its ID.
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 2_984));
+        assert_eq!(rows(&m), (vec![(SUMMON, 2_984, 1), (SORCERER, 1_000, 1)], 3_984));
+        // Its legion is theirs alone: no wait.
+        m.feed(3 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, Some(1506)));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(SORCERER));
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_416));
+        assert_eq!(rows(&m), (vec![(SORCERER, 5_400, 3)], 5_400));
+        // A spawn whose class byte isn't the player's (a Cleric's, 0x20) names someone else,
+        // and so does one naming a legion their spawn doesn't have.
+        m.feed(5 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON + 1, "Testsorc", 0x20, None));
+        m.feed(5 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON + 2, "Testsorc", 0x1c, Some(2503)));
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON + 1, FIRE_WALL, 700));
+        m.feed(5 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON + 2, FIRE_WALL, 300));
+        assert_eq!(m.registry().owner_of(SUMMON + 1), None);
+        assert_eq!(m.registry().owner_of(SUMMON + 2), None);
+        assert_eq!(rows(&m), (vec![(SORCERER, 5_400, 3), (SUMMON + 1, 700, 1), (SUMMON + 2, 300, 1)], 6_400));
+    }
+
+    #[test]
+    fn a_summons_owner_named_after_its_spawn_gets_its_waiting_hits() {
+        // `20261024-010705`, `20261217-221754`: the owner's own spawn came 0.6 to 1.5 s after
+        // their summon's. Its hits wait under its ID till the wait is over.
+        const SORCERER: u64 = 9252;
+        const SUMMON: u64 = 39024;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(S / 2, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_400));
+        assert_eq!(rows(&m), (vec![(SUMMON, 2_900, 2)], 2_900));
+        // Someone else comes into view, then the owner.
+        m.feed(S + 1, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER + 1, "Testsorx", 0x1c));
+        m.feed(3 * S / 2, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER, "Testsorc", 0x1c));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_000));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(SORCERER));
+        assert_eq!(rows(&m), (vec![(SORCERER, 3_900, 3)], 3_900));
+        let a = m.analysis(3 * S).unwrap();
+        assert!(a.hits.iter().all(|h| h.player == SORCERER));
+    }
+
+    #[test]
+    fn two_players_of_the_same_name_are_no_owner() {
+        // Two players in view have the summon's owner's name (two servers' players), and
+        // nothing tells them apart: neither gets its hits.
+        const SUMMON: u64 = 40368;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(9395, "Testsorc", 0x1c));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(9396, "Testsorc", 0x1c));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        // One of them leaving view doesn't make it the other's: both are on the map.
+        m.feed(S + SETTLE, crate::summons::OPCODE_PLAYER_GONE, &encode_varint(9396));
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(DUMMY, 9395, 15_010_000, 100));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert_eq!(rows(&m), (vec![(SUMMON, 1_500, 1), (9395, 100, 1)], 1_600));
+        // A legion tells a third apart from them: a summon naming it is theirs.
+        m.feed(5 * S, OPCODE_PLAYER_SPAWN, &spawn_in(9397, "Testsorc", 0x1c, 2503));
+        m.feed(5 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON + 1, "Testsorc", 0x1c, Some(2503)));
+        assert_eq!(m.registry().owner_of(SUMMON + 1), Some(9397));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+    }
+
+    #[test]
+    fn a_summon_waits_for_a_late_owner_of_a_shared_name() {
+        // A player of the summon's owner's name is in view (another server's, of the same
+        // class, in no legion). The owner's own spawn comes 1 s after their summon's, then
+        // its hits. It waited, and by then two fit: neither gets them.
+        const B: u64 = 500;
+        const A: u64 = 600;
+        const SUMMON: u64 = 41900;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(B, "Testsorc", 0x1c));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(2 * S, OPCODE_PLAYER_SPAWN, &spawn_as(A, "Testsorc", 0x1c));
+        for k in 0..18 {
+            m.feed(2 * S + S / 2 + k * S / 10, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_000));
+        }
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert_eq!(rows(&m), (vec![(SUMMON, 18_000, 18)], 18_000));
+        // In a legion, the owner is told apart once their spawn comes, wait or not.
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(B, "Testsorc", 0x1c));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, Some(2503)));
+        m.feed(3 * S / 2, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_000));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(2 * S, OPCODE_PLAYER_SPAWN, &spawn_in(A, "Testsorc", 0x1c, 2503));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(A));
+        assert_eq!(rows(&m), (vec![(A, 1_000, 1)], 1_000));
+    }
+
+    #[test]
+    fn a_server_refuses_an_owner_but_never_picks_one() {
+        // You and a stranger share a name and class. Your server is known (your spawn),
+        // theirs isn't.
+        const OTHER: u64 = 9401;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        let mut me = spawn(ME, "Testsorc");
+        me.extend(2503u16.to_le_bytes());
+        m.feed(0, OPCODE_SELF_SPAWN, &me);
+        assert_eq!(m.registry().self_server(), Some(2503));
+        m.feed(0, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+        assert_eq!(m.your_class(), Some(15));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(OTHER, "Testsorc", 0x1c));
+        // A legion their spawn doesn't have, on a server not yours: not theirs, and the
+        // server refuses you.
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(41001, "Testsorc", 0x1c, Some(2505)));
+        // A legion on your server, not in their spawn: yours.
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(41002, "Testsorc", 0x1c, Some(2503)));
+        // No legion: either's.
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(41003, "Testsorc", 0x1c, None));
+        m.feed(S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, 41001, FIRE_WALL, 1_000));
+        assert_eq!(m.registry().owner_of(41001), None);
+        assert_eq!(m.registry().owner_of(41002), Some(ME));
+        assert_eq!(m.registry().owner_of(41003), None);
+        // Their legion, on a server not yours, and their own spawn carries it: the server
+        // rules you out (a name is one character's on a server), and what makes it theirs
+        // is their spawn, not the server. You don't stand in their way.
+        m.feed(4 * S, OPCODE_PLAYER_SPAWN, &spawn_in(OTHER, "Testsorc", 0x1c, 2505));
+        m.feed(4 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(41004, "Testsorc", 0x1c, Some(2505)));
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(DUMMY, 41004, FIRE_WALL, 1_000));
+        assert_eq!(m.registry().owner_of(41004), Some(OTHER));
+        // One with no legion still fits you both: nobody's.
+        assert_eq!(m.registry().owner_of(41003), None);
+        // The same legion on your own server, in their spawn too, would be two of a name
+        // on one server: it fits you both, so nobody's.
+        m.feed(6 * S, OPCODE_PLAYER_SPAWN, &spawn_in(OTHER, "Testsorc", 0x1c, 2503));
+        m.feed(6 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(41005, "Testsorc", 0x1c, Some(2503)));
+        m.feed(7 * S, OPCODE_DAMAGE, &hit(DUMMY, 41005, FIRE_WALL, 1_000));
+        assert_eq!(m.registry().owner_of(41005), None);
+    }
+
+    #[test]
+    fn a_named_owner_who_left_view_is_no_owner() {
+        // The owner was seen leaving view and not since: a summon naming them isn't theirs
+        // while they're away, and once it has left view it waits no more.
+        const SORCERER: u64 = 3813;
+        const SUMMON: u64 = 24536;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER, "Testsorc", 0x1c));
+        m.feed(S, crate::summons::OPCODE_PLAYER_GONE, &encode_varint(SORCERER));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(2 * S + SETTLE, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        m.feed(5 * S, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER, "Testsorc", 0x1c));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert_eq!(rows(&m), (vec![(SUMMON, 1_500, 1)], 1_500));
+        // Back in view before it left (their spawn, or a hit of theirs): it's theirs.
+        m.feed(6 * S, crate::summons::OPCODE_PLAYER_GONE, &encode_varint(SORCERER));
+        m.feed(7 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON + 1, "Testsorc", 0x1c, None));
+        m.feed(8 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON + 1, FIRE_WALL, 900));
+        m.feed(7 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SORCERER, 15_010_000, 100));
+        assert_eq!(m.registry().owner_of(SUMMON + 1), Some(SORCERER));
+        assert_eq!(rows(&m), (vec![(SUMMON, 1_500, 1), (SORCERER, 1_000, 2)], 2_500));
+    }
+
+    #[test]
+    fn a_summon_that_leaves_view_before_its_wait_is_over_is_nobodys() {
+        // Its owner is in view, but it leaves view before the wait is over: it's left with
+        // its own row, as before the meter read names.
+        const SORCERER: u64 = 6418;
+        const SUMMON: u64 = 42276;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER, "Testsorc", 0x1c));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(S + S / 2, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(2 * S, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        m.feed(S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SORCERER, 15_010_000, 100));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert_eq!(rows(&m), (vec![(SUMMON, 1_500, 1), (SORCERER, 100, 1)], 1_600));
+    }
+
+    /// A kill of yours (`0x8d04`) that names you `name`: what tells the meter your name when
+    /// it started after your spawn.
+    fn kill_by(me: u64, name: &str) -> Vec<u8> {
+        let mut kill = encode_varint(DUMMY + 1);
+        kill.extend(15_010_000u32.to_le_bytes());
+        kill.extend(encode_varint(me));
+        kill.extend([0xc7, 0x09, name.len() as u8]);
+        kill.extend(name.as_bytes());
+        kill.extend([0, 0, 0, 0]);
+        kill
+    }
+
+    /// A `0x9200` party roster with the given names, all on `server`.
+    fn roster_on(server: u16, names: &[&str]) -> Vec<u8> {
+        let mut p = vec![0x08, 0x50, 0x05, 0x00];
+        for (i, name) in names.iter().enumerate() {
+            p.extend((100 + i as u32).to_le_bytes());
+            p.extend([0, 0]);
+            p.extend(server.to_le_bytes());
+            p.push(name.len() as u8);
+            p.extend(name.as_bytes());
+            p.extend([0x24, 0, 0, 0]);
+        }
+        p
+    }
+
+    /// A Cleric's skill (class 17), as your hits or a Cleric's summon's.
+    const CLERIC_SKILL: u32 = 17_010_000;
+
+    #[test]
+    fn your_own_summon_named_by_your_name_is_yours() {
+        // Your entity from your stats and your name from a kill of yours (no self spawn),
+        // your class from your hits: a summon naming you is yours once its wait is over.
+        const SUMMON: u64 = 31722;
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        let kill = kill_by(ME, "Testsorc");
+        m.feed(S, OPCODE_DEATH, &kill);
+        assert_eq!(m.registry().self_name(), Some("Testsorc"));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(2 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 500));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.players.len(), 1);
+        assert!(e.players[0].is_self);
+        assert_eq!((e.players[0].id, e.players[0].damage), (ME, 2_100));
+        // Before your name is known, it waits for it.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(4 * S, OPCODE_DEATH, &kill);
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+        assert_eq!(rows(&m), (vec![(ME, 1_600, 2)], 1_600));
+        // A kill naming you before your entity was known (as a player's) doesn't make you
+        // two players of your name.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_DEATH, &kill);
+        m.feed(S, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(2 * S, OPCODE_DEATH, &kill);
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+        m.feed(3 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(3 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+    }
+
+    #[test]
+    fn a_summon_of_another_class_naming_you_isnt_yours() {
+        // Started mid-map: your entity from your stats, your name from a kill, your server
+        // unknown, and the players in view never spawned for the meter. A stranger of your
+        // name, a Sorcerer (class byte 0x1c), casts a summon; you're a Cleric (your hits say
+        // so). It isn't yours, then or later.
+        const STRANGER: u64 = 9500;
+        const SUMMON: u64 = 31722;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, CLERIC_SKILL, 100));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, STRANGER, 15_010_000, 300));
+        assert_eq!((m.your_class(), m.registry().self_server()), (Some(17), None));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x1c, None));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(2 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 500));
+        m.feed(5 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(6 * S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert_eq!(rows(&m), (vec![(SUMMON, 2_000, 2), (STRANGER, 300, 1), (ME, 100, 1)], 2_400));
+        // Once the stranger's spawn has been seen and fits it, it's theirs: you aren't its
+        // owner, so you don't stand in their way.
+        m.feed(7 * S, OPCODE_PLAYER_SPAWN, &spawn_as(STRANGER, "Testname", 0x1c));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(STRANGER));
+    }
+
+    #[test]
+    fn a_summon_naming_you_waits_for_your_class() {
+        // Your class isn't known yet (no skill list, cast or hit of yours): a summon naming
+        // you waits, and is yours once your class is known and is its class byte's.
+        const SUMMON: u64 = 31722;
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x20, None));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, CLERIC_SKILL, 1_500));
+        m.feed(2 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, CLERIC_SKILL, 500));
+        m.feed(5 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.your_class(), None);
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert!(m.summons.waiting_for_names());
+        m.feed(6 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, CLERIC_SKILL, 100));
+        assert_eq!(m.your_class(), Some(17));
+        m.feed(7 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+        assert_eq!(rows(&m), (vec![(ME, 2_100, 3)], 2_100));
+        // Your class known and another: not yours.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x20, None));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+        m.feed(4 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+    }
+
+    #[test]
+    fn a_summon_naming_your_legion_needs_your_server() {
+        // A summon names you and a legion on server 2503. Your spawn wasn't seen: your
+        // server isn't known, so it waits; the roster lists you on 2503 and it's yours.
+        const SUMMON: u64 = 31723;
+        let start = |m: &mut Meter| {
+            m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+            m.feed(S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+            m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+            m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x1c, Some(2503)));
+            m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+            m.feed(2 * S + SETTLE, OPCODE_SELF_STATS, &encode_varint(ME));
+        };
+        let mut m = Meter::default();
+        start(&mut m);
+        assert_eq!(m.registry().self_server(), None);
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(5 * S, OPCODE_PARTY_ROSTER, &roster_on(2503, &["Testy", "Testname"]));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+        assert_eq!(rows(&m), (vec![(ME, 1_600, 2)], 1_600));
+        // The roster lists you on another server: refused, whatever comes after.
+        let mut m = Meter::default();
+        start(&mut m);
+        m.feed(5 * S, OPCODE_PARTY_ROSTER, &roster_on(2505, &["Testy", "Testname"]));
+        m.feed(6 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(7 * S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+    }
+
+    /// A `0x9702` group roster: each member's name, class byte (0x1c a Sorcerer, 0x20 a
+    /// Cleric) and server, in slots from 1.
+    fn group_roster(members: &[(&str, u8, u16)]) -> Vec<u8> {
+        let mut p = vec![0; 6];
+        for (i, (name, class, server)) in members.iter().enumerate() {
+            p.extend([0x1c, i as u8 + 1]);
+            p.extend((200 + i as u32).to_le_bytes());
+            p.extend([0, 0]);
+            p.extend(server.to_le_bytes());
+            p.push(name.len() as u8);
+            p.extend(name.as_bytes());
+            p.extend([*class, 0, 0, 0, 0, 0, 0, 0]);
+        }
+        p
+    }
+
+    #[test]
+    fn a_roster_with_two_of_your_name_doesnt_say_which_is_you() {
+        // Started mid-map: your entity from your stats, your name from a kill, no spawn of
+        // yours, your class not known yet. A group across servers lists another of your
+        // name first (a Sorcerer on 2505) and you second (a Cleric on 2503); the meter has
+        // no character ID of yours to tell them apart. Their Fire Wall names your name, a
+        // Sorcerer and a legion on 2505: it isn't yours, though their entry would give you
+        // their class and server.
+        const SUMMON: u64 = 41816;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Party);
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        let both = group_roster(&[("Testname", 0x1c, 2505), ("Testy", 0x20, 2503), ("Testname", 0x20, 2503)]);
+        m.feed(S, crate::entities::OPCODE_GROUP_ROSTER, &both);
+        assert_eq!((m.your_class(), m.registry().server_of(ME)), (None, None));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x1c, Some(2505)));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(2 * S + SETTLE, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        // Your class known and theirs: their entry's server still isn't yours.
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 15_010_000, 100));
+        m.feed(6 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        // A roster with one of your name (a Sorcerer on 2505): that one's yours, and so is
+        // the summon.
+        m.feed(7 * S, crate::entities::OPCODE_GROUP_ROSTER, &group_roster(&[("Testy", 0x20, 2503), ("Testname", 0x1c, 2505)]));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+    }
+
+    #[test]
+    fn a_roster_entry_of_your_name_and_another_class_isnt_yours() {
+        // A party-finder post's roster is taken as yours by your name alone. Your class is
+        // known (a Cleric, from your hits), your spawn wasn't seen, and the one entry of
+        // your name is a Sorcerer's on 2505: another of your name. A Cleric's summon naming
+        // you and a legion on 2505 waits: that entry's server isn't known to be yours.
+        const SUMMON: u64 = 31724;
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_STATS, &encode_varint(ME));
+        m.feed(S, OPCODE_DEATH, &kill_by(ME, "Testname"));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, ME, CLERIC_SKILL, 100));
+        m.feed(S, crate::entities::OPCODE_GROUP_ROSTER, &group_roster(&[("Testy", 0x20, 2503), ("Testname", 0x1c, 2505)]));
+        m.feed(2 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x20, Some(2505)));
+        m.feed(3 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        // The entry a Cleric's: yours (looked at again with your next stats).
+        m.feed(4 * S, crate::entities::OPCODE_GROUP_ROSTER, &group_roster(&[("Testy", 0x20, 2503), ("Testname", 0x20, 2505)]));
+        m.feed(5 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+    }
+
+    #[test]
+    fn a_roster_entry_of_your_name_on_another_server_than_your_spawns_isnt_yours() {
+        // Your spawn says 2503; your class isn't known yet. The one entry of your name in a
+        // roster is a Sorcerer's on 2505: not you, so its class isn't taken for yours, and
+        // a Sorcerer's summon naming you (no legion) waits.
+        const SUMMON: u64 = 31725;
+        let mut m = Meter::default();
+        let mut me = spawn(ME, "Testname");
+        me.extend(2503u16.to_le_bytes());
+        m.feed(0, OPCODE_SELF_SPAWN, &me);
+        m.feed(0, crate::entities::OPCODE_GROUP_ROSTER, &group_roster(&[("Testy", 0x20, 2503), ("Testname", 0x1c, 2505)]));
+        assert_eq!((m.your_class(), m.registry().self_server()), (None, Some(2503)));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testname", 0x1c, None));
+        m.feed(S + SETTLE, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        // The entry on your server: yours, and its class is (looked at again with your
+        // next stats).
+        m.feed(4 * S, crate::entities::OPCODE_GROUP_ROSTER, &group_roster(&[("Testy", 0x20, 2503), ("Testname", 0x1c, 2503)]));
+        m.feed(5 * S, OPCODE_SELF_STATS, &encode_varint(ME));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(ME));
+    }
+
+    #[test]
+    fn a_legion_lookalike_far_in_a_spawn_doesnt_hold_up_its_summon() {
+        // The owner is in no legion, but bytes 200 past the name in their spawn read as a
+        // legion's block: their summon naming no legion is still theirs.
+        const SORCERER: u64 = 6418;
+        const SUMMON: u64 = 42276;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &crate::entities::tests::spawn_with_block_at(SORCERER, "Testsorc", 0x1c, 200, 2503));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 500));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(SORCERER));
+        assert_eq!(rows(&m), (vec![(SORCERER, 2_000, 2)], 2_000));
+    }
+
+    #[test]
+    fn a_map_change_ends_a_wait_for_a_name() {
+        // The owner's name isn't known when the summon spawns, and you change maps before it
+        // is: a player of that name on the next map isn't its owner.
+        const SUMMON: u64 = 20668;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(2 * S, OPCODE_MAP_ENTERED, &[0x08, 0x28, 0x09, 0x00, 0x00, 0x01]);
+        m.feed(3 * S, OPCODE_PLAYER_SPAWN, &spawn_as(9252, "Testsorc", 0x1c));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        assert!(!m.summons.waiting_for_names());
+        // Nor is one named before the map change, on the next map, before they're seen there.
+        m.feed(4 * S, OPCODE_MAP_ENTERED, &[0x08, 0x28, 0x09, 0x00, 0x00, 0x01]);
+        m.feed(5 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(5 * S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        assert_eq!(m.registry().owner_of(SUMMON), None);
+        m.feed(8 * S, OPCODE_PLAYER_SPAWN, &spawn_as(9252, "Testsorc", 0x1c));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(9252));
+    }
+
+    #[test]
+    fn a_named_summons_id_taken_by_another_players_summon() {
+        // A summon named its owner by name and left view; 20 s on its ID spawned as another
+        // player's (the owner by ID). Its hits then are the other player's. And a name still
+        // waiting when its ID spawns again by ID is forgotten: that player coming into view
+        // later takes nothing.
+        const SORCERER: u64 = 6418;
+        const OTHER: u64 = 6419;
+        const SUMMON: u64 = 42276;
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER, "Testsorc", 0x1c));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 1_500));
+        m.feed(S + SETTLE, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, FIRE_WALL, 500));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(SORCERER));
+        m.feed(4 * S, state::OPCODE_NPC_REMOVED, &gone(SUMMON));
+        for k in 1..=5 {
+            m.feed(4 * S + k * 4 * S, OPCODE_DAMAGE, &hit(DUMMY, SORCERER, 15_010_000, 100));
+        }
+        m.feed(25 * S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_737, Some(OTHER as u32)));
+        m.feed(26 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 15_200_022, 787));
+        assert_eq!(rows(&m), (vec![(SORCERER, 2_500, 7), (OTHER, 787, 1)], 3_287));
+
+        let mut m = Meter::default();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_named(SUMMON, "Testsorc", 0x1c, None));
+        m.feed(S, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_737, Some(OTHER as u32)));
+        m.feed(2 * S, OPCODE_PLAYER_SPAWN, &spawn_as(SORCERER, "Testsorc", 0x1c));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SUMMON, 15_200_022, 787));
+        assert_eq!(m.registry().owner_of(SUMMON), Some(OTHER));
+    }
+
+    /// A reflect's tick (0x3805, flags 0x4a): `by` reflects `amount` (before shields) of
+    /// `on`'s hit of `bounced`, with `reflect`.
+    fn reflect_tick(on: u64, by: u64, amount: u64, bounced: u32, reflect: u32) -> Vec<u8> {
+        let mut p = encode_varint(on);
+        p.push(0x4a);
+        p.extend(encode_varint(by));
+        p.extend(encode_varint(77)); // the reflect effect's instance
+        p.extend((reflect * 100 + 11).to_le_bytes()); // its effect and level
+        p.extend(encode_varint(amount));
+        p.extend(bounced.to_le_bytes());
+        p.extend(reflect.to_le_bytes());
+        p
+    }
+
+    /// The reflected hit that comes with it (0x3804, result 9, no skill), after shields.
+    fn reflected_hit(on: u64, by: u64, damage: u64) -> Vec<u8> {
+        let mut p = encode_varint(on);
+        p.extend(0x04u16.to_le_bytes());
+        p.extend(encode_varint(by));
+        p.extend(0u32.to_le_bytes());
+        p.extend([0, damage::RESULT_REFLECTED]); // no cast; reflected
+        p.extend(10_001_113u32.to_le_bytes()); // the bounced hit's unknown_a
+        p.extend(0u32.to_le_bytes());
+        p.extend(encode_varint(0));
+        p.extend(encode_varint(damage));
+        p.extend(0u16.to_le_bytes());
+        p
+    }
+
+    const REFLECTION: u32 = 1_227_050;
+    const WAVE_ARMOR: u32 = 11_410_040;
+
+    #[test]
+    fn a_reflected_hit_is_taken_once_under_what_reflected_it() {
+        const SPIRIT: u64 = 93_902;
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_DAMAGE, &hit(SPIRIT, ME, 18_010_340, 2690));
+        // 1,000 back on you, then 1,000 of which a shield took 801.
+        m.feed(S, OPCODE_DOT, &reflect_tick(ME, SPIRIT, 1000, 18_010_340, REFLECTION));
+        m.feed(S, OPCODE_DAMAGE, &reflected_hit(ME, SPIRIT, 1000));
+        m.feed(2 * S, OPCODE_DOT, &reflect_tick(ME, SPIRIT, 1000, 18_010_340, REFLECTION));
+        m.feed(2 * S, OPCODE_DAMAGE, &reflected_hit(ME, SPIRIT, 199));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.total_damage, 2690, "your hit still landed in full");
+        assert_eq!(e.total_taken, 1199, "the hits, not the ticks too");
+        let rows: Vec<(u32, u64, u64)> = e.taken[0].skills.iter().map(|s| (s.skill, s.damage, s.hits)).collect();
+        assert_eq!(rows, [(REFLECTION, 1199, 2)]);
+        let a = m.analysis(3 * S).unwrap();
+        assert_eq!(a.taken.iter().map(|h| (h.skill, h.damage, h.flags)).collect::<Vec<_>>(), [(REFLECTION, 1000, TimelineHit::REFLECTED), (REFLECTION, 199, TimelineHit::REFLECTED)]);
+        // The combat text: each once, as reflected.
+        let taken: Vec<(u64, u32, bool)> = m
+            .combat_text()
+            .since(0, usize::MAX)
+            .iter()
+            .filter(|e| e.kind == Kind::Taken)
+            .map(|e| (e.amount, e.skill, e.reflected))
+            .collect();
+        assert_eq!(taken, [(1000, REFLECTION, true), (199, REFLECTION, true)]);
+    }
+
+    #[test]
+    fn a_reflect_of_a_basic_attack_counts_once() {
+        // A Basic Attack (an Elementalist's spirit's, 100014) names no class, so its tick
+        // wasn't taken for a mob's effect and was counted besides the hit (5,000 too much
+        // in an open-world fight on 2026-10-24).
+        const MOB: u64 = 59_839;
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 5000));
+        m.feed(S, OPCODE_DAMAGE, &hit(ME, MOB, 1_227_000, 50));
+        m.feed(2 * S, OPCODE_DOT, &reflect_tick(ME, MOB, 1000, 100_014, REFLECTION));
+        m.feed(2 * S, OPCODE_DAMAGE, &reflected_hit(ME, MOB, 1000));
+        let e = m.snapshot().encounter.unwrap();
+        let rows: Vec<(u32, u64)> = e.taken[0].skills.iter().map(|s| (s.skill, s.damage)).collect();
+        assert_eq!(rows, [(REFLECTION, 1000), (1_227_000, 50)]);
+        assert_eq!(e.total_taken, 1050);
+    }
+
+    #[test]
+    fn a_reflect_of_yours_is_your_damage_under_the_reflecting_skill() {
+        const SCARECROW: u64 = 30_710;
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_DAMAGE, &hit(SCARECROW, ME, 11_010_340, 5000));
+        // Its hit of 1 on you comes back to it with Wave Armor, twice.
+        for at in [2 * S, 12 * S] {
+            m.feed(at, OPCODE_DAMAGE, &hit(ME, SCARECROW, 1_247_410, 1));
+            m.feed(at, OPCODE_DOT, &reflect_tick(SCARECROW, ME, 1, 1_247_410, WAVE_ARMOR));
+            m.feed(at, OPCODE_DAMAGE, &reflected_hit(SCARECROW, ME, 1));
+        }
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.total_damage, 5002);
+        let rows: Vec<(u32, u64, u64, u64)> = e.players[0].skills.iter().map(|s| (s.skill, s.damage, s.hits, s.outcomes.casts)).collect();
+        // (Rows go by base skill.)
+        assert_eq!(rows, [(11_010_000, 5000, 1, 1), (11_410_000, 2, 2, 0)], "no cast, and nothing under the scarecrow's skill");
+        assert_eq!(e.players[0].class_code, Some(11));
+        let a = m.analysis(13 * S).unwrap();
+        let reflected: Vec<u8> = a.hits.iter().filter(|h| h.skill == WAVE_ARMOR).map(|h| h.flags).collect();
+        assert_eq!(reflected, [TimelineHit::REFLECTED; 2]);
+        let dealt: Vec<(u64, u32, bool)> = m
+            .combat_text()
+            .since(0, usize::MAX)
+            .iter()
+            .filter(|e| e.kind == Kind::Dealt)
+            .map(|e| (e.amount, e.skill, e.reflected))
+            .collect();
+        assert_eq!(dealt, [(5000, 11_010_340, false), (1, WAVE_ARMOR, true), (1, WAVE_ARMOR, true)]);
+    }
+
+    #[test]
+    fn a_reflect_without_its_tick_keeps_its_damage() {
+        const MOB: u64 = 31_865;
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 3000));
+        // A hit with no tick: skill 0, still reflected. A tick just after it is its.
+        m.feed(2 * S, OPCODE_DAMAGE, &reflected_hit(ME, MOB, 700));
+        m.feed(2 * S + 50_000, OPCODE_DOT, &reflect_tick(ME, MOB, 700, 18_010_340, REFLECTION));
+        // A tick no hit follows isn't counted (only the hit is ever damage); it is noted.
+        m.feed(3 * S, OPCODE_DOT, &reflect_tick(ME, MOB, 400, 18_010_340, REFLECTION));
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 3000));
+        let e = m.snapshot().encounter.unwrap();
+        let rows: Vec<(u32, u64, u64)> = e.taken[0].skills.iter().map(|s| (s.skill, s.damage, s.hits)).collect();
+        assert_eq!(rows, [(0, 700, 1)]);
+        assert_eq!(e.total_taken, 700);
+        assert_eq!(m.reflect_ticks_alone(), 1);
+        let a = m.analysis(5 * S).unwrap();
+        assert_eq!(a.taken.iter().map(|h| (h.t, h.flags)).collect::<Vec<_>>(), [(1000, TimelineHit::REFLECTED)]);
+    }
+
+    #[test]
+    fn a_reflect_tick_left_waiting_never_lands_in_another_fight() {
+        // A tick as a fight's last message, then the fight goes idle: before, the next
+        // fight's first hit counted it, in that fight, timed before it began.
+        const MOB: u64 = 31_865;
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 3000));
+        m.feed(S, OPCODE_DOT, &reflect_tick(ME, MOB, 1000, 18_010_340, REFLECTION));
+        m.feed(60 * S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 2000));
+        assert_eq!(m.last.as_ref().map(|e| e.taken.len()), Some(0));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!((e.total_damage, e.total_taken), (2000, 0));
+        assert_eq!(m.reflect_ticks_alone(), 1);
+        // More waiting than are kept: the oldest go, and each one's hit still counts once.
+        for n in 0..crate::reflects::KEPT as u64 + 1 {
+            m.feed(61 * S, OPCODE_DOT, &reflect_tick(ME, MOB + 1 + n, 500, 18_010_340, REFLECTION));
+        }
+        m.feed(61 * S, OPCODE_DAMAGE, &reflected_hit(ME, MOB + 1, 500));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.total_taken, 500);
+    }
+
+    #[test]
+    fn fights_saved_before_reflects_still_load() {
+        // A recap hit as 0.58.0 saved it: not reflected.
+        let old = r#"{"before_s":1.5,"skill":100018,"skill_name":null,"from":"Mob 2400002","from_type":2400002,"amount":500,"dot":false,"hp":4500}"#;
+        let hit: RecapHit = serde_json::from_str(old).unwrap();
+        assert!(!hit.reflected);
+        // Saved the same way when it isn't one, so older versions read it as they did.
+        assert_eq!(serde_json::to_string(&hit).unwrap(), old);
+        let reflected = RecapHit { reflected: true, ..hit };
+        let json = serde_json::to_string(&reflected).unwrap();
+        assert!(json.ends_with(r#","reflected":true}"#));
+        assert_eq!(serde_json::from_str::<RecapHit>(&json).unwrap(), reflected);
+        // The hit flags' last bit, which no older fight has set.
+        let h = TimelineHit { t: 5, player: 1, target: 2, skill: REFLECTION, cast: 0, damage: 9, flags: TimelineHit::REFLECTED, n: 1, parried: false };
+        assert_eq!(serde_json::from_str::<TimelineHit>(&serde_json::to_string(&h).unwrap()).unwrap(), h);
+    }
+
+    /// A 0x3804 payload of yours on the boss: a hit with `block` (special, position) and
+    /// damage, or with `effect` and no damage (a crowd-control effect, result 6 resisted).
+    fn on_boss(skill: u32, cast_id: u8, result: u8, block: Option<(u8, u8)>, dmg: Option<u64>, effect: Option<u32>) -> Vec<u8> {
+        on_boss_by(ME, skill, cast_id, result, block, dmg, effect)
+    }
+
+    /// The same, by `attacker`.
+    fn on_boss_by(attacker: u64, skill: u32, cast_id: u8, result: u8, block: Option<(u8, u8)>, dmg: Option<u64>, effect: Option<u32>) -> Vec<u8> {
+        let flags = u16::from(block.is_some()) * 0x02 + u16::from(dmg.is_some()) * 0x04 + u16::from(effect.is_some()) * 0x100;
+        let mut p = encode_varint(BOSS);
+        p.extend(flags.to_le_bytes());
+        p.extend(encode_varint(attacker));
+        p.extend(skill.to_le_bytes());
+        p.extend([cast_id, result]);
+        if let Some((special, position)) = block {
+            p.extend([special, 0, position]);
+        }
+        p.extend(0u32.to_le_bytes());
+        p.extend(1u32.to_le_bytes());
+        p.extend(encode_varint(0));
+        if let Some(d) = dmg {
+            p.extend(encode_varint(d));
+        }
+        if let Some(e) = effect {
+            p.extend(encode_varint(1));
+            p.extend(e.to_le_bytes());
+        }
+        p.extend(1u16.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn a_fight_keeps_parries_staggers_and_resisted_crowd_control() {
+        let mut m = meter_with_boss();
+        // A crit from the front the boss parried, a hit from behind, then a stun of the
+        // same cast it resisted.
+        m.feed(S, OPCODE_DAMAGE, &on_boss(17_050_240, 1, 3, Some((0x02, 2)), Some(900), None));
+        m.feed(2 * S, OPCODE_DAMAGE, &on_boss(17_050_240, 2, 2, Some((0, 1)), Some(1800), None));
+        m.feed(2 * S, OPCODE_DAMAGE, &on_boss(17_050_240, 2, 6, Some((0, 1)), None, Some(100_000_311)));
+        // Broken (state 3), a crit from behind while staggered, then the gauge back.
+        m.feed(3 * S, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
+        m.feed(3 * S + 400_000, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
+        m.feed(3 * S + 500_000, OPCODE_DAMAGE, &on_boss(17_050_240, 3, 3, Some((0, 1)), Some(3000), None));
+        m.feed(8 * S + 100_000, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 3, 1, 0x2d, 2, 0, 0, 0x31, 0, 0, 0, 2]);
+
+        let a = m.analysis(9 * S).unwrap();
+        assert_eq!(a.hits.iter().map(|h| h.parried).collect::<Vec<_>>(), [true, false, false]);
+        // The resisted stun is still a miss to accuracy, and counted apart.
+        let me = &a.view.players[0];
+        assert_eq!((me.hits, me.outcomes.missed, me.outcomes.cc_resisted), (3, 1, 1));
+        let hold = a.hold.clone().unwrap();
+        assert_eq!(hold.staggers, [StaggerSpan { target: BOSS, start: 2000, end: 7100 }]);
+        assert_eq!(hold.resisted, [ResistedCc { player: ME, target: BOSS, skill: 17_050_240, n: 1 }]);
+
+        let h = crate::holdup::hold_up(&a, |t| t == BOSS).unwrap();
+        let r = &h.rows[0];
+        assert_eq!((r.parried.k, r.parried.n, r.cc_resisted), (1, 1, 1));
+        assert_eq!((r.crit_front.k, r.crit_front.n, r.crit_back.k, r.crit_back.n), (1, 1, 0, 1));
+        assert_eq!((r.crit_staggered.k, r.crit_staggered.n), (1, 1));
+
+        // Saved and loaded: only the parried hit carries the field.
+        let json = serde_json::to_string(&a).unwrap();
+        assert_eq!(json.matches("\"parried\"").count(), 1);
+        assert_eq!(serde_json::from_str::<Analysis>(&json).unwrap(), a);
+    }
+
+    #[test]
+    fn a_stagger_whose_end_was_missed_lasts_a_stagger() {
+        let mut m = meter_with_boss();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        // Broken twice, 20 s apart, with no gauge between: the first ends after a stagger's
+        // length, and the second is a stagger of its own, cut at the fight's end.
+        m.feed(2 * S, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
+        m.feed(22 * S, state::OPCODE_STAGGER, &[0xff, 0x85, 0x01, 0, 3, 2]);
+        m.feed(24 * S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        let a = m.analysis(24 * S).unwrap();
+        let max_ms = (crate::holdup::STAGGER_MAX_US / 1000) as u32;
+        let spans: Vec<(u32, u32)> = a.hold.unwrap().staggers.iter().map(|s| (s.start, s.end)).collect();
+        assert_eq!(spans, [(1000, 1000 + max_ms), (21_000, 23_000)]);
+    }
+
+    const BREAK: [u8; 6] = [0xff, 0x85, 0x01, 0, 3, 2];
+    const GAUGE_BACK: [u8; 14] = [0xff, 0x85, 0x01, 3, 1, 0x2d, 2, 0, 0, 0x31, 0, 0, 0, 2];
+
+    #[test]
+    fn a_fight_begun_during_a_stagger_keeps_it() {
+        let mut m = meter_with_boss();
+        // Broken before your first hit, two crits of yours from behind, the gauge back, then
+        // a hit that didn't crit.
+        m.feed(S, state::OPCODE_STAGGER, &BREAK);
+        m.feed(2 * S, OPCODE_DAMAGE, &on_boss(17_050_240, 1, 3, Some((0, 1)), Some(3000), None));
+        m.feed(3 * S, OPCODE_DAMAGE, &on_boss(17_050_240, 2, 3, Some((0, 1)), Some(3000), None));
+        m.feed(6 * S, state::OPCODE_STAGGER, &GAUGE_BACK);
+        m.feed(7 * S, OPCODE_DAMAGE, &on_boss(17_050_240, 3, 2, Some((0, 1)), Some(1000), None));
+        let a = m.analysis(8 * S).unwrap();
+        // It began before the fight's first hit: from 0, so that hit can't be placed and is
+        // left out; the next is inside it.
+        assert_eq!(a.hold.clone().unwrap().staggers, [StaggerSpan { target: BOSS, start: 0, end: 4000 }]);
+        let h = crate::holdup::hold_up(&a, |t| t == BOSS).unwrap();
+        let r = &h.rows[0];
+        assert_eq!((r.crit_staggered.k, r.crit_staggered.n, r.crit_back.k, r.crit_back.n), (1, 1, 0, 1));
+    }
+
+    #[test]
+    fn a_late_join_takes_in_the_staggers_before_it() {
+        const OTHER: u64 = 15772;
+        let mut m = meter_with_boss();
+        // Another player hits the boss, breaks it and crits it while staggered, and a stagger
+        // that ended before all that is forgotten; only then your first hit.
+        m.feed(S, state::OPCODE_STAGGER, &BREAK);
+        m.feed(S + 100_000, state::OPCODE_STAGGER, &GAUGE_BACK);
+        m.feed(10 * S, OPCODE_DAMAGE, &on_boss_by(OTHER, 11_020_240, 1, 2, Some((0, 1)), Some(500), None));
+        m.feed(11 * S, state::OPCODE_STAGGER, &BREAK);
+        m.feed(12 * S, OPCODE_DAMAGE, &on_boss_by(OTHER, 11_020_240, 2, 3, Some((0, 1)), Some(900), None));
+        m.feed(16 * S, state::OPCODE_STAGGER, &GAUGE_BACK);
+        m.feed(17 * S, OPCODE_DAMAGE, &on_boss(17_050_240, 1, 2, Some((0, 1)), Some(1000), None));
+        // The fight took in their hits, and the stagger they fell in.
+        let enc = m.current.as_ref().unwrap();
+        assert_eq!(enc.hits.len(), 3);
+        assert_eq!(enc.staggers.spans().copied().collect::<Vec<_>>(), [(BOSS, 11 * S, Some(16 * S))]);
+        // Shown here are only your hits, after it: it isn't this fight's.
+        assert_eq!(m.analysis(18 * S).unwrap().hold.unwrap().staggers, []);
+    }
+
+    #[test]
+    fn a_skill_that_always_crit_is_left_out_in_a_short_fight_after() {
+        use crate::holdup::CritSkill;
+        let mut m = meter_with_boss();
+        // A long fight: 30 crits of one skill, 12 of another, from behind, and none of either
+        // while the boss is staggered counts.
+        m.feed(S / 2, state::OPCODE_STAGGER, &BREAK);
+        m.feed(S / 2 + 1000, OPCODE_DAMAGE, &on_boss(17_010_240, 99, 2, Some((0, 1)), Some(100), None));
+        m.feed(S / 2 + 2000, state::OPCODE_STAGGER, &GAUGE_BACK);
+        for i in 0..30u8 {
+            m.feed(S + u64::from(i) * 100_000, OPCODE_DAMAGE, &on_boss(17_050_240, i, 3, Some((0, 1)), Some(100), None));
+            if i < 12 {
+                m.feed(S + u64::from(i) * 100_000, OPCODE_DAMAGE, &on_boss(17_010_240, i, 3, Some((0, 1)), Some(100), None));
+            }
+        }
+        let a = m.analysis(5 * S).unwrap();
+        let hold = a.hold.clone().unwrap();
+        assert_eq!(hold.sure_crits, [CritSkill { player: ME, skill: 17_050_240, n: 30 }]);
+        assert_eq!(hold.maybe_crits, [CritSkill { player: ME, skill: 17_010_240, n: 12 }]);
+        // A short one after: three hits of it, all left out of the crit counts.
+        m.end_fight(6 * S);
+        for i in 0..3u8 {
+            m.feed(10 * S + u64::from(i) * S, OPCODE_DAMAGE, &on_boss(17_050_240, 40 + i, 3, Some((0, 1)), Some(100), None));
+        }
+        m.feed(14 * S, OPCODE_DAMAGE, &on_boss(17_010_240, 50, 2, Some((0, 1)), Some(100), None));
+        let a = m.analysis(15 * S).unwrap();
+        assert_eq!(a.hold.clone().unwrap().sure_crits, [CritSkill { player: ME, skill: 17_050_240, n: 33 }]);
+        let h = crate::holdup::hold_up(&a, |t| t == BOSS).unwrap();
+        assert_eq!((h.sure_crits.as_slice(), h.maybe_crits.as_slice()), ([17_050_240].as_slice(), [].as_slice()));
+        assert_eq!((h.rows[0].crit_back.k, h.rows[0].crit_back.n), (0, 1));
+    }
+
+    #[test]
+    fn a_fight_saved_before_parries_were_kept_still_loads() {
+        // As v0.58.0 saved it: no `hold`, hits without `parried` (one using all eight flag
+        // bits), outcomes without `cc_resisted`.
+        let json = r#"{"view":{"active":false,"duration_s":5.0,"total_damage":10,"total_dps":2.0,"target":"Boss",
+            "target_id":7,"target_type":2400002,"target_count":1,"start_us":0,"end_us":5000000,
+            "players":[{"id":1,"name":"Testchanter","is_self":true,"class_code":18,"class_name":"Chanter","damage":10,
+            "dps":2.0,"share":1.0,"hits":2,"max_hit":6,"outcomes":{"casts":2,"crits":1,"back":1,"front":1,"perfect":0,
+            "double":0,"multi":0,"multi_hits":2,"missed":3},"skills":[]}]},
+            "hits":[{"t":0,"player":1,"target":7,"skill":18010340,"cast":4,"damage":6,"flags":255,"n":1},
+            {"t":900,"player":1,"target":7,"skill":18010340,"cast":5,"damage":4,"flags":68,"n":1}],
+            "effects":[],"names":{},"mob_types":{}}"#;
+        let a: Analysis = serde_json::from_str(json).unwrap();
+        assert_eq!(a.hold, None);
+        assert_eq!(a.hits.iter().map(|h| (h.flags, h.parried)).collect::<Vec<_>>(), [(255, false), (68, false)]);
+        assert_eq!((a.view.players[0].outcomes.missed, a.view.players[0].outcomes.cc_resisted), (3, 0));
+        // Nothing to read out for it: not "none parried".
+        assert!(crate::holdup::hold_up(&a, |_| true).is_none());
+    }
+
+    #[test]
+    fn a_parried_hit_still_loads_in_the_version_before() {
+        // Why a parry isn't a ninth flag bit: v0.58.0 reads `flags` as a u8 and skips a
+        // field it doesn't know, so a fight saved now still opens there (without parries).
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct HitBefore {
+            t: u32,
+            player: u64,
+            target: u64,
+            skill: u32,
+            cast: u8,
+            damage: u64,
+            flags: u8,
+            n: u8,
+        }
+        let h = TimelineHit { t: 5, player: 1, target: 2, skill: 3, cast: 4, damage: 9, flags: 0xc5, n: 1, parried: true };
+        let before: HitBefore = serde_json::from_str(&serde_json::to_string(&h).unwrap()).unwrap();
+        assert_eq!((before.flags, before.damage), (0xc5, 9));
+        assert!(serde_json::from_str::<HitBefore>(r#"{"t":5,"player":1,"target":2,"skill":3,"cast":4,"damage":9,"flags":256,"n":1}"#).is_err());
+    }
+
+    #[test]
+    fn analysis_keeps_effects_on_healers_who_dealt_no_damage() {
+        // The party's buff uptime has a column for a healer who only healed.
+        const MOB: u64 = 31865;
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.set_scope(Scope::Everyone);
+        m.feed(S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
+        m.feed(2 * S, OPCODE_DOT, &heal(ME, 15772, 18_730_002, 200));
+        // Your Undefeated Mantra on Testy.
+        let mut apply = encode_varint(15772);
+        apply.push(1);
+        apply.push(0x13);
+        apply.extend(encode_varint(2094));
+        apply.extend(181_900_411u32.to_le_bytes());
+        apply.extend(8000u64.to_le_bytes());
+        apply.extend(0u64.to_le_bytes());
+        apply.extend(encode_varint(ME));
+        apply.push(0x0d);
+        apply.extend(18_190_041u32.to_le_bytes());
+        m.feed(3 * S, crate::buffs::OPCODE_BUFF_APPLY, &apply);
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(MOB, ME, 18_010_340, 1000));
+        let a = m.analysis(4 * S).unwrap();
+        assert!(a.view.players.iter().all(|p| p.id != 15772), "Testy dealt no damage");
+        assert!(a.view.healing.iter().any(|p| p.id == 15772));
+        assert_eq!(a.effects.iter().filter(|e| e.target == 15772).map(|e| (e.effect, e.source)).collect::<Vec<_>>(), [(181_900_411, ME)]);
+    }
+
+    #[test]
+    fn analysis_keeps_presses_and_your_cooling() {
+        use crate::intervals::CastKind;
+        // Hellfire charged and let go at its third level (as in the cast bar's test, from a
+        // capture of 2026-11-19), just before the first hit.
+        let mine = |rest: &[u8]| [encode_varint(ME), rest.to_vec()].concat();
+        let start = mine(&[
+            0x01, 0xac, 0xcc, 0xe5, 0x00, 0x0e, 0x02, 0xe6, 0xa7, 0x01, 0xc5, 0x6c, 0x78, 0x42, 0x9e, 0x14, 0x58, 0x47, 0xbd, 0xc1, 0x25, 0x47,
+            0x00, 0x12, 0xb3, 0x47, 0xe3, 0xa5, 0x8b, 0x3f, 0x01,
+        ]);
+        let cast = mine(&[
+            0x00, 0xaf, 0xcc, 0xe5, 0x00, 0x1d, 0x02, 0xe6, 0xa7, 0x01, 0xc5, 0x6c, 0x78, 0x42, 0x9e, 0x14, 0x58, 0x47, 0xbd, 0xc1, 0x25, 0x47,
+            0x00, 0x12, 0xb3, 0x47, 0x9e, 0x55, 0x01, 0xa4, 0xd2, 0x02,
+        ]);
+        let cooldown = parse_cast(&cast).unwrap().cooldown_ms;
+        assert!(cooldown > 2_000, "{cooldown}");
+        let mut m = meter_as_me();
+        m.feed(9 * S + 500_000, OPCODE_CHARGE_START, &start);
+        m.feed(10 * S - 100_000, OPCODE_CAST, &cast);
+        m.feed(10 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
+        m.feed(12 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
+        let a = m.analysis(12 * S).unwrap();
+        assert!(a.presses.kept);
+        assert_eq!(a.presses.casts.iter().map(|c| (c.t, c.skill, c.kind)).collect::<Vec<_>>(), [(-500, 15_060_140, CastKind::Charge), (-100, 15_060_143, CastKind::Button)]);
+        assert_eq!(a.presses.cooling.iter().map(|s| (s.button, s.start, s.end)).collect::<Vec<_>>(), [(15_060_000, 0, 2_000)]);
+        // Saved and read back, as the history keeps it.
+        let back: Analysis = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
+        assert_eq!(back.presses, a.presses);
+    }
+
+    #[test]
+    fn analyses_saved_before_presses_were_kept_still_load() {
+        let a = meter_as_me_with_a_fight();
+        let mut json: serde_json::Value = serde_json::to_value(&a).unwrap();
+        json.as_object_mut().unwrap().remove("presses");
+        let old: Analysis = serde_json::from_value(json).unwrap();
+        assert!(!old.presses.kept && old.presses.casts.is_empty());
+        assert_eq!(old.hits, a.hits);
+    }
+
+    fn meter_as_me_with_a_fight() -> Analysis {
+        let mut m = meter_as_me();
+        m.feed(10 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
+        m.analysis(10 * S).unwrap()
+    }
+
+    /// A `0x8d00` with one of your u32 stats.
+    fn your_stat(stat: u8, value: u32) -> Vec<u8> {
+        let mut p = encode_varint(ME);
+        p.extend([0x01, 1, stat]);
+        p.extend(value.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn a_brawlers_rage_and_rampage() {
+        // Not known to be a Brawler: no Rage, whatever stat 2 says (a Chanter's sat at 0).
+        let mut m = meter_as_me();
+        m.feed(S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 0));
+        assert_eq!(m.self_bars().unwrap().rage, None);
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
+        assert_eq!(m.self_bars().unwrap().rage, None);
+
+        // A Brawler (a cooldown the game tells you of: Chain Fist), before Rage comes.
+        let mut m = meter_as_me();
+        let mut cd = vec![1];
+        cd.extend(19_420_000u32.to_le_bytes());
+        cd.extend(encode_varint(9_400));
+        m.feed(S, crate::cooldowns::OPCODE_COOLDOWN, &cd);
+        assert_eq!(m.your_class(), Some(19));
+        assert_eq!(m.self_bars().unwrap().rage, None, "unknown until the game sends it");
+        m.feed(2 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 1249));
+        let r = m.self_bars().unwrap().rage.unwrap();
+        assert_eq!((r.value, r.max, r.max_sent, r.full, r.rampage), (1249, crate::rage::RAGE_FLOOR, false, false, false));
+        m.feed(3 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 1250));
+        assert!(m.self_bars().unwrap().rage.unwrap().full);
+        m.feed(4 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 1275));
+        m.feed(5 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 1250));
+        let r = m.self_bars().unwrap().rage.unwrap();
+        assert_eq!((r.max, r.full), (1275, false));
+
+        // Rampage on you (no set length, as the game sends it): on until it's removed.
+        let mut apply = encode_varint(ME);
+        apply.push(1);
+        apply.push(0x13);
+        apply.extend(encode_varint(77));
+        apply.extend(191_300_003u32.to_le_bytes());
+        apply.extend(0u64.to_le_bytes());
+        apply.extend(0u64.to_le_bytes());
+        apply.extend(encode_varint(ME));
+        apply.push(0x0d);
+        apply.extend(19_130_130u32.to_le_bytes());
+        m.feed(6 * S, crate::buffs::OPCODE_BUFF_APPLY, &apply);
+        m.feed(6 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 1275));
+        let r = m.self_bars().unwrap().rage.unwrap();
+        assert!(r.full && r.rampage);
+        let mut remove = encode_varint(ME);
+        remove.extend([1, 0]);
+        remove.extend(encode_varint(77));
+        remove.push(1);
+        m.feed(20 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 0));
+        m.feed(20 * S, crate::buffs::OPCODE_BUFF_REMOVE, &remove);
+        let r = m.self_bars().unwrap().rage.unwrap();
+        assert_eq!((r.value, r.full, r.rampage), (0, false, false));
+
+        // The game's max, once sent, is used.
+        m.feed(21 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE_MAX, 1275));
+        let r = m.self_bars().unwrap().rage.unwrap();
+        assert_eq!((r.max, r.max_sent), (1275, true));
+    }
+
+    #[test]
+    fn a_brawlers_rage_cap_is_kept_over_a_new_login_of_the_same_character_only() {
+        // A Brawler capped at 1,275 (a passive adds 25), then a new login (a new entity ID:
+        // a character switch, or a new server) as `name`, a Brawler again, its Rage at 1,250.
+        let relogged_as = |name: &str| {
+            let mut m = Meter::default();
+            m.feed(0, OPCODE_SELF_SPAWN, &spawn(ME, "Testbrawler"));
+            let mut cd = vec![1];
+            cd.extend(19_420_000u32.to_le_bytes());
+            cd.extend(encode_varint(9_400));
+            m.feed(S, crate::cooldowns::OPCODE_COOLDOWN, &cd);
+            m.feed(2 * S, hp::OPCODE_HP, &your_stat(hp::STAT_RAGE, 1275));
+            assert_eq!(m.self_bars().unwrap().rage.unwrap().max, 1275);
+            m.feed(10 * S, OPCODE_SELF_SPAWN, &spawn(4242, name));
+            assert_eq!(m.registry.self_id(), Some(4242));
+            m.feed(11 * S, crate::cooldowns::OPCODE_COOLDOWN, &cd);
+            let mut p = encode_varint(4242);
+            p.extend([0x01, 1, hp::STAT_RAGE]);
+            p.extend(1250u32.to_le_bytes());
+            m.feed(12 * S, hp::OPCODE_HP, &p);
+            m.self_bars().unwrap().rage.unwrap()
+        };
+        // The same character: 1,250 isn't its full.
+        let r = relogged_as("Testbrawler");
+        assert_eq!((r.max, r.full), (1275, false));
+        // An alt capped at 1,250: full, not kept under the first one's cap for good.
+        let r = relogged_as("Testalt");
+        assert_eq!((r.max, r.full), (1250, true));
+    }
+
+    /// An effect put on `target` (`0x382a`): no skill, `duration_ms` long (`NO_END_MS`: no
+    /// end), by `source`.
+    fn effect_on(target: u64, instance: u64, effect: u32, duration_ms: u32, source: u64) -> Vec<u8> {
+        let mut p = encode_varint(target);
+        p.push(1);
+        p.push(0x12);
+        p.extend(encode_varint(instance));
+        p.extend(effect.to_le_bytes());
+        p.extend(u64::from(duration_ms).to_le_bytes());
+        p.extend(0u64.to_le_bytes());
+        p.extend(encode_varint(source));
+        p.push(0x0d);
+        p
+    }
+
+    /// A meter in a party with "Testchanter" (15772), and a boss.
+    fn meter_with_member() -> Meter {
+        let mut m = meter_with_boss();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testchanter"));
+        let me = m.registry().self_name().unwrap().to_string();
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testchanter", &me]));
+        m
+    }
+
+    #[test]
+    fn a_party_members_death_comes_with_the_effects_on_them() {
+        let mut m = meter_with_member();
+        m.set_scope(Scope::Party);
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(S, hp::OPCODE_HP, &hp_update(15772, 9000));
+        // The boss's 10 s debuff on them, 2 s before; a 1 s one whose end passed long
+        // before (its removal missed); and your 30 s buff on them.
+        m.feed(2 * S, crate::buffs::OPCODE_BUFF_APPLY, &effect_on(15772, 501, 16_043_701, 10_000, BOSS));
+        m.feed(S, crate::buffs::OPCODE_BUFF_APPLY, &effect_on(15772, 502, 12_000_161, 1_000, BOSS));
+        m.feed(2 * S, crate::buffs::OPCODE_BUFF_APPLY, &effect_on(15772, 503, 181_200_101, 30_000, ME));
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_015, 9500));
+        m.feed(4 * S, hp::OPCODE_HP, &hp_update(15772, 0));
+        m.feed(4 * S, OPCODE_DEATH, &death(15772, 100_015, BOSS));
+        // Everything comes off them right after.
+        let mut remove = encode_varint(15772);
+        remove.extend([3, 0]);
+        for i in [501, 502, 503] {
+            remove.extend(encode_varint(i));
+            remove.push(1);
+            if i != 503 {
+                remove.push(0);
+            }
+        }
+        m.feed(4 * S, crate::buffs::OPCODE_BUFF_REMOVE, &remove);
+        let e = m.snapshot().encounter.unwrap();
+        let d = &e.deaths[0];
+        let on: Vec<_> = d.effects.iter().map(|x| (x.effect, x.from_mob, x.left_ms, x.age_ms)).collect();
+        assert_eq!(on, [(16_043_701, true, Some(8_000), 2_000), (181_200_101, false, Some(28_000), 2_000)]);
+        // The popup's feed has it, with the same recap.
+        let (seq, feed) = m.deaths_after(0);
+        assert_eq!((seq, feed.len()), (1, 1));
+        let f = &feed[0];
+        assert_eq!((f.seq, f.at_us, f.in_fight, f.hp_last), (1, 4 * S, true, Some(9000)));
+        assert_eq!(f.death, DeathView { t_ms: None, ..d.clone() });
+        assert_eq!((f.death.hp_before, f.death.hits.last().map(|h| h.amount)), (Some(9000), Some(9500)));
+        // Asked again from its number: nothing new.
+        assert_eq!(m.deaths_after(seq), (1, Vec::new()));
+    }
+
+    #[test]
+    fn a_death_with_no_fight_on_is_still_told() {
+        let mut m = meter_with_member();
+        m.feed(S, hp::OPCODE_HP, &hp_update(ME, 8000));
+        m.feed(2 * S, crate::buffs::OPCODE_BUFF_APPLY, &effect_on(ME, 601, 12_000_175, 5_000, BOSS));
+        // A scripted kill: HP to 0 and a death with no skill and no killer, no hit at all.
+        m.feed(3 * S, hp::OPCODE_HP, &hp_update(ME, 0));
+        m.feed(3 * S, OPCODE_DEATH, &death(ME, 0, 0));
+        assert!(m.snapshot().encounter.is_none(), "no fight");
+        let (seq, feed) = m.deaths_after(0);
+        assert_eq!((seq, feed.len()), (1, 1));
+        let f = &feed[0];
+        assert_eq!((f.in_fight, f.hp_last, f.death.entity, f.death.skill), (false, Some(8000), ME, 0));
+        // Their last HP is what it took; there was no killing blow.
+        assert_eq!((Some(f.death.name.as_str()), f.death.hp_before, f.death.blow, f.death.max_hp), (m.registry().self_name(), None, None, Some(8000)));
+        assert!(f.death.hits.is_empty());
+        assert_eq!(f.death.effects.iter().map(|x| (x.effect, x.from_mob)).collect::<Vec<_>>(), [(12_000_175, true)]);
+        // A stranger's death isn't yours or your party's.
+        m.feed(4 * S, OPCODE_PLAYER_SPAWN, &spawn(15900, "Teststranger"));
+        m.feed(5 * S, OPCODE_DEATH, &death(15900, 100_015, BOSS));
+        assert_eq!(m.deaths_after(seq).1.len(), 0);
+    }
+
+    #[test]
+    fn a_death_after_a_revive_is_another_death() {
+        let mut m = meter_with_member();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_015, 9500));
+        m.feed(2 * S, OPCODE_DEATH, &death(15772, 100_015, BOSS));
+        m.feed(5 * S, state::OPCODE_REVIVED, &encode_varint(15772));
+        m.feed(5 * S + 650_000, OPCODE_DAMAGE, &hit(15772, BOSS, 100_016, 9500));
+        m.feed(5 * S + 650_000, OPCODE_DEATH, &death(15772, 100_016, BOSS));
+        let (seq, feed) = m.deaths_after(0);
+        assert_eq!(seq, 2);
+        // (Each recap as it was when they died: the revive came after.)
+        let got: Vec<_> = feed.iter().map(|f| (f.seq, f.at_us, f.death.skill, f.death.revived_after_s)).collect();
+        assert_eq!(got, [(1, 2 * S, 100_015, None), (2, 5 * S + 650_000, 100_016, None)]);
+        // Only the newer one, asked from the first.
+        assert_eq!(m.deaths_after(1).1.iter().map(|f| f.seq).collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn a_death_saved_by_v0_58_0_reads_with_no_effects() {
+        let old = r#"{"entity":1,"name":"Testchanter","at_s":1.0,"killer":null,"killer_type":null,"skill":5,"skill_name":null,"time_to_death_s":1.0,"direct":1,"over_time":0,"healed":0,"hits":[],"last_heal":null,"revived_after_s":null,"t_ms":12,"window_s":15.0,"max_hp":9000,"hp":[],"shield":[],"hp_before":800,"casts":[],"also_hit":0,"also_avoided":0,"place":null,"mechanic":null,"boss_hp":0.5}"#;
+        let d: DeathView = serde_json::from_str(old).unwrap();
+        assert!(d.effects.is_empty());
+        assert_eq!((d.hp_before, d.boss_hp), (Some(800), Some(0.5)));
+        // And one saved now reads back as it was.
+        let mut d = d;
+        d.effects.push(crate::deathfeed::DeathEffect { effect: 16_043_701, skill: None, stacks: 2, from_mob: true, left_ms: None, age_ms: 2500, name: Some("Keen Restraint".into()), icon_key: None });
+        let back: DeathView = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back, d);
+        // Its killing blow isn't known (the analysis works it out from the hits), and a
+        // hit saved then isn't marked as one of it.
+        assert_eq!((d.blow, d.blow_hits, d.blow_checked), (None, 0, false));
+        // The page is told so: it gets `blow: null` either way, and only the flag tells a
+        // blow not worked out from no blow at all.
+        let page = serde_json::to_value(&d).unwrap();
+        assert_eq!((&page["blow"], &page["blow_checked"]), (&serde_json::Value::Null, &serde_json::Value::Bool(false)));
+        let hit = r#"{"before_s":0.0,"skill":5,"skill_name":null,"from":"Mob","from_type":null,"amount":900,"dot":false,"hp":0}"#;
+        let h: RecapHit = serde_json::from_str(hit).unwrap();
+        assert_eq!((h.amount, h.kill), (900, false));
+    }
+
+    #[test]
+    fn a_killing_blow_is_every_hit_that_landed_with_it() {
+        // As in the Vakron run of 2026-10-22: a move's three hits land at once on a player
+        // with 10,134 HP; another hit of the boss's came the server's frame before.
+        let mut m = meter_with_member();
+        m.set_scope(Scope::Party);
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(S, hp::OPCODE_HP, &hp_update(15772, 20_000));
+        let before = 3 * S - 50_000;
+        m.feed(before, OPCODE_DAMAGE, &hit(15772, BOSS, 100_020, 9_866));
+        m.feed(before, hp::OPCODE_HP, &hp_update(15772, 10_134));
+        for dmg in [5_850, 6_642, 5_529] {
+            m.feed(3 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_015, dmg));
+        }
+        m.feed(3 * S, hp::OPCODE_HP, &hp_update(15772, 0));
+        m.feed(3 * S, OPCODE_DEATH, &death(15772, 100_015, BOSS));
+        let d = &m.snapshot().encounter.unwrap().deaths[0];
+        assert_eq!((d.hp_before, d.blow, d.blow_hits), (Some(10_134), Some(18_021), 3));
+        let marked: Vec<(u64, bool)> = d.hits.iter().map(|h| (h.amount, h.kill)).collect();
+        assert_eq!(marked, [(9_866, false), (5_850, true), (6_642, true), (5_529, true)]);
+        // The popup has it the same.
+        let f = &m.deaths_after(0).1[0];
+        assert_eq!((f.death.hp_before, f.death.blow, f.death.blow_hits), (Some(10_134), Some(18_021), 3));
+    }
+
+    #[test]
+    fn a_death_with_no_skill_was_a_hits_if_it_took_the_last_hp() {
+        // As in a session of 2026-10-24: a tick over time takes their last 603 HP and the
+        // death, 48 ms on, names no skill.
+        let mut m = meter_with_member();
+        m.set_scope(Scope::Party);
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(S, hp::OPCODE_HP, &hp_update(15772, 6_757));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_030, 6_154));
+        m.feed(2 * S, hp::OPCODE_HP, &hp_update(15772, 603));
+        let tick = 3 * S - 48_000;
+        m.feed(tick, OPCODE_DAMAGE, &hit(15772, BOSS, 100_025, 603));
+        m.feed(tick, hp::OPCODE_HP, &hp_update(15772, 0));
+        m.feed(3 * S, OPCODE_DEATH, &death(15772, 0, 0));
+        let d = &m.snapshot().encounter.unwrap().deaths[0];
+        assert_eq!((d.skill, d.hp_before, d.blow, d.blow_hits), (0, Some(603), Some(603), 1));
+        assert_eq!(d.hits.iter().map(|h| (h.skill, h.kill)).collect::<Vec<_>>(), [(100_030, false), (100_025, true)]);
+
+        // A scripted kill, as in another: their last hit 2 s before left them 10,091 HP,
+        // then the HP went to 0 with nothing hitting them. No blow.
+        let mut m = meter_with_member();
+        m.set_scope(Scope::Party);
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(S, hp::OPCODE_HP, &hp_update(15772, 16_224));
+        m.feed(S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_030, 6_133));
+        m.feed(S, hp::OPCODE_HP, &hp_update(15772, 10_091));
+        m.feed(3 * S, hp::OPCODE_HP, &hp_update(15772, 0));
+        m.feed(3 * S, OPCODE_DEATH, &death(15772, 0, 0));
+        let d = &m.snapshot().encounter.unwrap().deaths[0];
+        assert_eq!((d.hp_before, d.blow, d.blow_hits), (None, None, 0));
+        assert!(d.hits.iter().all(|h| !h.kill));
+        // Known to have none, which the analysis mustn't work out again from the hits as it
+        // does for a fight saved by v0.58.0.
+        assert!(d.blow_checked);
+        let f = &m.deaths_after(0).1[0];
+        assert_eq!((f.in_fight, f.hp_last, f.death.blow), (true, Some(10_091), None));
+    }
+
+    #[test]
+    fn a_death_in_a_fight_stays_one_whatever_comes_after() {
+        let mut m = meter_with_member();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        // A party member the game never named (their party HP alone came) dies in the fight.
+        let mut vitals = encode_varint(15_990);
+        vitals.extend(encode_varint(9_000));
+        vitals.extend(encode_varint(10_000));
+        vitals.extend(500u32.to_le_bytes());
+        vitals.extend(1_000u32.to_le_bytes());
+        m.feed(S, hp::OPCODE_PARTY_VITALS, &vitals);
+        assert!(m.registry().in_party(15_990));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(15_990, BOSS, 100_015, 9_500));
+        m.feed(2 * S, OPCODE_DEATH, &death(15_990, 100_015, BOSS));
+        // And a named one, after which the meter is started over before the popup asks.
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(15772, BOSS, 100_015, 9_500));
+        m.feed(3 * S, OPCODE_DEATH, &death(15772, 100_015, BOSS));
+        m.reset();
+        let (_, feed) = m.deaths_after(0);
+        // (The hits on one the game never named aren't kept: the fight doesn't know them
+        // for a player. It was in a fight all the same.)
+        let got: Vec<_> = feed.iter().map(|f| (f.death.entity, f.in_fight, f.death.blow)).collect();
+        assert_eq!(got, [(15_990, true, None), (15772, true, Some(9_500))]);
+    }
+
+    #[test]
+    fn tickets_go_to_the_character_that_spawns_after_their_list() {
+        // A character switch (the order of 2026-10-24's at 33.1 s and 40.7 s): the alt's
+        // list comes while you're still the main; the alt spawns 7.6 s later.
+        let mut m = Meter::default();
+        m.feed(0, OPCODE_SELF_SPAWN, &spawn(ME, "Testchanter"));
+        let mut list = vec![1, 0x04];
+        list.extend(crate::contents::ODYLE_ENERGY.to_le_bytes());
+        list.push(15);
+        m.feed(33 * S, crate::contents::OPCODE_TICKETS, &list);
+        assert!(m.take_contents().tickets.is_empty(), "not known whose yet");
+        m.feed(40 * S, OPCODE_SELF_SPAWN, &spawn(ME + 1, "Testgladiator"));
+        let c = m.take_contents();
+        assert_eq!((c.owner.as_deref(), c.full_list, c.tickets_us), (Some("Testgladiator"), true, 33 * S));
+        assert_eq!(c.tickets[0].left(), 15);
+
+        // A spend inside a map event carries the event's name.
+        let mut join = 7u32.to_le_bytes().to_vec();
+        join.push(22);
+        join.extend(b"BossChallenge_MapEvent");
+        m.feed(50 * S, crate::dungeon::OPCODE_MAP_EVENT_JOIN, &join);
+        m.feed(60 * S, crate::contents::OPCODE_TICKET_UPDATE, &[0, 0, 4, 0, 0, 0, crate::contents::REASON_SPENT]);
+        m.feed(63 * S, crate::entities::OPCODE_SELF_STATS, &[]);
+        let c = m.take_contents();
+        assert_eq!(c.owner.as_deref(), Some("Testgladiator"));
+        assert_eq!(c.ticket_changes[0].map_event.as_deref(), Some("BossChallenge_MapEvent"));
+        assert_eq!(c.tickets[0].left(), 0, "a missing count is 0");
+    }
+
+    #[test]
+    fn the_world_events_follow_the_game() {
+        use crate::worldevents::{OPCODE_EVENTS_NOW, OPCODE_EVENT_STATE, NEVER_MS};
+        // 2026-10-23 15:29:59.500 UTC (made up).
+        const OPENS: u64 = 1_792_769_399_500;
+        let state = |kind_on: bool, state: u8, from: u64, to: u64| {
+            // Event 220301 (varint 8d b9 0d).
+            let mut p = vec![if kind_on { 3 } else { 0 }, 0x8d, 0xb9, 0x0d];
+            if kind_on {
+                p.push(state);
+                for t in [OPENS, from, to] {
+                    p.extend(t.to_le_bytes());
+                }
+            } else {
+                p.push(0);
+                p.extend(NEVER_MS.to_le_bytes());
+            }
+            p
+        };
+        let mut m = Meter::default();
+        m.feed(S, OPCODE_EVENTS_NOW, &[0]);
+        assert!(m.world_events().is_empty());
+        m.feed(2 * S, OPCODE_EVENT_STATE, &state(true, 1, OPENS, OPENS + 180_000));
+        let on = m.world_events();
+        assert_eq!((on.len(), on[0].id, on[0].state, on[0].to_ms), (1, 220_301, 1, OPENS + 180_000));
+        assert_eq!(m.latest_us(), 2 * S);
+        m.feed(182 * S, OPCODE_EVENT_STATE, &state(true, 2, OPENS + 180_000, OPENS + 780_000));
+        assert_eq!(m.world_events()[0].state, 2);
+        m.feed(782 * S, OPCODE_EVENT_STATE, &state(false, 0, 0, 0));
+        assert!(m.world_events().is_empty());
+        // A new connection's list of what's on.
+        let mut now = vec![1];
+        now.extend(state(true, 2, OPENS + 180_000, OPENS + 780_000));
+        m.feed(800 * S, OPCODE_EVENTS_NOW, &now);
+        assert_eq!(m.world_events().len(), 1);
     }
 }

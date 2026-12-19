@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::holdup::HoldLog;
 use crate::meter::{Analysis, DeathView, EncounterView, Outcomes, PlayerRow, SkillRow};
 
 /// Joins fights (oldest first) into one analysis. Returns it with where each fight starts
@@ -21,6 +22,8 @@ pub fn join(parts: Vec<Analysis>) -> Option<(Analysis, Vec<u32>)> {
         target_hp: Vec::new(),
         heals: Vec::new(),
         taken: Vec::new(),
+        hold: Some(HoldLog::default()),
+        presses: crate::intervals::Presses { kept: true, ..Default::default() },
     };
     let mut views = Vec::with_capacity(parts.len());
     for part in parts {
@@ -49,6 +52,37 @@ pub fn join(parts: Vec<Analysis>) -> Option<(Analysis, Vec<u32>)> {
             }
             hp
         }));
+        // How the targets held up, only when every fight kept it: one saved before would
+        // read as nothing parried.
+        out.hold = match (out.hold.take(), part.hold) {
+            (Some(mut all), Some(this)) => {
+                let this = this.shifted(offset);
+                all.staggers.extend(this.staggers);
+                all.resisted.extend(this.resisted);
+                // A skill that crit on every hit in any of them is left out in all of them.
+                all.sure_crits.extend(this.sure_crits);
+                all.maybe_crits.extend(this.maybe_crits);
+                Some(all)
+            }
+            _ => None,
+        };
+        // Presses only when every fight kept them: a run of some is no run's worth.
+        out.presses.kept &= part.presses.kept;
+        // A later fight's presses from before its start (the gap between pulls isn't on the
+        // timeline) would land in the fight before it: only the first fight keeps those.
+        let lead = -i32::try_from(crate::intervals::LEAD_MS).unwrap_or(i32::MAX);
+        out.presses.casts.extend(part.presses.casts.into_iter().filter(|c| starts.len() == 1 || c.t >= lead).map(|mut c| {
+            c.t = c.t.saturating_add(i32::try_from(offset).unwrap_or(i32::MAX));
+            c
+        }));
+        out.presses.cooling.extend(part.presses.cooling.into_iter().map(|mut s| {
+            s.start = shift(s.start);
+            s.end = shift(s.end);
+            s
+        }));
+        if !part.presses.known.is_empty() {
+            out.presses.known = part.presses.known;
+        }
         out.names.extend(part.names);
         out.mob_types.extend(part.mob_types);
         offset = offset.saturating_add((part.view.duration_s * 1000.0).round() as u32);
@@ -96,6 +130,7 @@ fn join_views(views: &[EncounterView]) -> EncounterView {
             .flatten()
             .collect(),
         berserk_us: None,
+        berserk_corrected: false,
         target_hp: None,
         target_max_hp: None,
         boss_casts: Vec::new(),
@@ -172,15 +207,9 @@ fn join_rows<'a>(lists: impl Iterator<Item = &'a Vec<PlayerRow>>, duration_s: f6
     out
 }
 
+/// Every count, misses too: a run's accuracy is its fights' hits against their misses.
 fn add_outcomes(a: &mut Outcomes, b: &Outcomes) {
-    a.casts += b.casts;
-    a.crits += b.crits;
-    a.back += b.back;
-    a.front += b.front;
-    a.perfect += b.perfect;
-    a.double += b.double;
-    a.multi += b.multi;
-    a.multi_hits += b.multi_hits;
+    a.merge(b);
 }
 
 #[cfg(test)]
@@ -242,6 +271,7 @@ mod tests {
                 end: None,
                 deaths: Vec::new(),
                 berserk_us: None,
+                berserk_corrected: false,
                 target_hp: None,
                 target_max_hp: None,
                 boss_casts: Vec::new(),
@@ -250,13 +280,15 @@ mod tests {
                 boss_on_you_us: None,
                 target_low_hp: None,
             },
-            hits: vec![TimelineHit { t: hit_t, player: 1, target: 9, skill: 1, cast: 0, damage: 1, flags: 0, n: 1 }],
+            hits: vec![TimelineHit { t: hit_t, player: 1, target: 9, skill: 1, cast: 0, damage: 1, flags: 0, n: 1, parried: false }],
             effects: Vec::new(),
             names: BTreeMap::new(),
             mob_types: BTreeMap::new(),
             target_hp: Vec::new(),
             heals: Vec::new(),
             taken: Vec::new(),
+            hold: Some(HoldLog::default()),
+            presses: Default::default(),
         }
     }
 
@@ -276,5 +308,66 @@ mod tests {
         assert_eq!((me.skills.len(), me.skills[0].damage, me.skills[0].min), (1, 600, 25));
         assert_eq!(j.view.players[1].name, "Bob");
         assert!(join(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_runs_accuracy_is_its_fights_hits_against_their_misses() {
+        // Before, the misses were left out of a run: its accuracy read 100%.
+        let missed = |missed: u64, cc_resisted: u64| Outcomes { crits: 1, missed, cc_resisted, ..Outcomes::default() };
+        let mut a = row(1, "Testchanter", 100, 5);
+        (a.outcomes, a.skills[0].outcomes) = (missed(3, 1), missed(3, 1));
+        let mut b = row(1, "Testchanter", 500, 5);
+        (b.outcomes, b.skills[0].outcomes) = (missed(2, 0), missed(2, 0));
+        let (j, _) = join(vec![fight(10.0, vec![a], 0), fight(20.0, vec![b], 0)]).unwrap();
+        let me = &j.view.players[0];
+        assert_eq!((me.hits, me.outcomes.missed, me.outcomes.cc_resisted), (4, 5, 1));
+        assert_eq!((me.skills[0].hits, me.skills[0].outcomes.missed, me.skills[0].outcomes.cc_resisted), (4, 5, 1));
+        let accuracy = |hits: u64, o: &Outcomes| hits as f64 / (hits + o.missed) as f64;
+        assert!((accuracy(me.hits, &me.outcomes) - 4.0 / 9.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_run_moves_staggers_along_and_keeps_them_only_if_every_fight_did() {
+        use crate::holdup::{CritSkill, ResistedCc, StaggerSpan};
+        let mut a = fight(10.0, vec![row(1, "Me", 100, 5)], 4000);
+        let mut b = fight(20.0, vec![row(1, "Me", 500, 5)], 1000);
+        let stagger = StaggerSpan { target: 9, start: 2000, end: 7000 };
+        let resisted = ResistedCc { player: 1, target: 9, skill: 5, n: 2 };
+        let sure = CritSkill { player: 1, skill: 7, n: 30 };
+        a.hold = Some(HoldLog { staggers: vec![stagger], resisted: vec![resisted], ..Default::default() });
+        b.hold = Some(HoldLog { staggers: vec![stagger], resisted: vec![resisted], sure_crits: vec![sure], ..Default::default() });
+        let (j, _) = join(vec![a.clone(), b.clone()]).unwrap();
+        let hold = j.hold.unwrap();
+        assert_eq!(hold.staggers.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>(), [(2000, 7000), (12_000, 17_000)]);
+        assert_eq!(hold.resisted.len(), 2);
+        assert_eq!(hold.sure_crits, [sure]);
+        // A fight saved before they were kept: the run has none.
+        b.hold = None;
+        assert_eq!(join(vec![a, b]).unwrap().0.hold, None);
+    }
+
+    #[test]
+    fn presses_go_back_to_back_when_every_fight_kept_them() {
+        use crate::intervals::{CastKind, CastMark, CoolSpan, Presses};
+        let kept = |t: i32| Presses {
+            kept: true,
+            casts: vec![CastMark { t, player: 1, skill: 18_290_130, cooldown_ms: 22_000, charges: None, kind: CastKind::Button }],
+            cooling: vec![CoolSpan { button: 18_290_000, start: 0, end: 5_000 }],
+            known: vec![18_290_000],
+        };
+        let (mut a, mut b) = (fight(10.0, vec![row(1, "Me", 100, 5)], 0), fight(20.0, vec![row(1, "Me", 100, 5)], 0));
+        a.presses = kept(-50);
+        b.presses = kept(2_000);
+        // Each pressed something 30 s before its start too: the first fight keeps that.
+        for p in [&mut a.presses, &mut b.presses] {
+            p.casts.insert(0, CastMark { t: -30_000, ..p.casts[0] });
+        }
+        let (j, _) = join(vec![a.clone(), b]).unwrap();
+        assert!(j.presses.kept);
+        assert_eq!(j.presses.casts.iter().map(|c| c.t).collect::<Vec<_>>(), [-30_000, -50, 12_000]);
+        assert_eq!(j.presses.cooling.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>(), [(0, 5_000), (10_000, 15_000)]);
+        // One saved before presses were kept: the run has none to show.
+        let (j, _) = join(vec![a, fight(5.0, vec![row(1, "Me", 100, 5)], 0)]).unwrap();
+        assert!(!j.presses.kept);
     }
 }

@@ -404,6 +404,20 @@ pub struct Settings {
     /// The hotkeys' keys (settings → keybinds).
     #[serde(default)]
     pub hotkeys: crate::hotkeys::Bindings,
+    /// The death popup: whose deaths, how long a card stays, what it shows.
+    #[serde(default)]
+    pub death_popup: crate::deathpopup::DeathPopupLook,
+    /// The world timers show how many of the Abyss artifacts your faction holds, and until
+    /// when.
+    #[serde(default = "default_true")]
+    pub faction_artifacts: bool,
+    /// The checklist window shows today's part (the Duty Missions done today).
+    #[serde(default = "default_true")]
+    pub checklist_daily: bool,
+    /// The Dimensional Invasion's alert as it starts waits for the game's word, and says
+    /// which invasion and until when you can enter (see [`crate::invasions`]).
+    #[serde(default = "default_true")]
+    pub invasion_from_game: bool,
 }
 
 
@@ -934,6 +948,7 @@ impl Settings {
         s.timer_favourites = crate::widgets::clean_timer_ids(std::mem::take(&mut s.timer_favourites), crate::widgets::MAX_TIMER_PICKS);
         // Bars are by class code.
         s.bars.retain(|class, _| class.parse::<u32>().is_ok());
+        s.death_popup = std::mem::take(&mut s.death_popup).sanitized();
         s
     }
 
@@ -981,6 +996,10 @@ pub struct Profile {
     pub class_code: Option<u32>,
     #[serde(skip)]
     path: PathBuf,
+    /// The login (your entity ID) this run has shown the name is yours on: the game named
+    /// you so, or your class in a fight matched the one remembered. Not saved.
+    #[serde(skip)]
+    confirmed_for: Option<u64>,
 }
 
 impl Profile {
@@ -1000,6 +1019,7 @@ impl Profile {
             .and_then(|p| p.class_code);
         match &snap.self_name {
             Some(name) => {
+                self.confirmed_for = snap.self_id;
                 let class_code = my_class.or(if self.name.as_ref() == Some(name) { self.class_code } else { None });
                 if self.name.as_ref() != Some(name) || self.class_code != class_code {
                     self.name = Some(name.clone());
@@ -1014,7 +1034,11 @@ impl Profile {
                     return false;
                 }
                 if my_class.is_some() && self.class_code.is_some() && my_class != self.class_code {
+                    self.confirmed_for = None;
                     return false;
+                }
+                if my_class.is_some() && my_class == self.class_code {
+                    self.confirmed_for = snap.self_id;
                 }
                 snap.self_name = Some(name.clone());
                 if let Some(enc) = snap.encounter.as_mut() {
@@ -1023,6 +1047,15 @@ impl Profile {
                 true
             }
         }
+    }
+
+    /// The remembered name, if this login has shown it's yours (see `confirmed_for`): what
+    /// is saved for a character by name when the game didn't say whose it was. A name that
+    /// is only remembered may be the character before (the app started after you logged in
+    /// on another), and is shown as yours till a fight says otherwise, but nothing is saved
+    /// under it.
+    pub fn confirmed_name(&self, self_id: Option<u64>) -> Option<&str> {
+        self.name.as_deref().filter(|_| self_id.is_some() && self.confirmed_for == self_id)
     }
 
     /// Puts the remembered name on your row in a fight view, if it has no name yet.
@@ -1106,6 +1139,8 @@ pub struct KnownContents {
     path: PathBuf,
     #[serde(default)]
     pub tickets: BTreeMap<u32, meter_core::contents::Ticket>,
+    /// The names you gave tickets until v0.58.0: they're in `tickets.json` now, which takes
+    /// them from here the first time.
     #[serde(default)]
     pub ticket_names: BTreeMap<u32, String>,
     /// When the tickets were last sent (ms since 1970).
@@ -1117,6 +1152,10 @@ pub struct KnownContents {
     pub artifacts: BTreeMap<u32, meter_core::contents::Artifact>,
     #[serde(default)]
     pub abyss_ms: u64,
+    /// When and on which server each layer's artifacts were last sent (none for those kept
+    /// before it was noted).
+    #[serde(default)]
+    pub abyss_seen: BTreeMap<u32, crate::corridor::LayerSeen>,
 }
 
 impl KnownContents {
@@ -1149,16 +1188,6 @@ impl KnownContents {
             self.sieges.extend(c.sieges.into_iter().map(|s| (s.event, s)));
             self.artifacts.extend(c.artifacts.into_iter().map(|a| (a.id, a)));
             self.abyss_ms = now;
-        }
-        self.save();
-    }
-
-    pub fn rename_ticket(&mut self, id: u32, name: &str) {
-        let name = name.trim();
-        if name.is_empty() {
-            self.ticket_names.remove(&id);
-        } else {
-            self.ticket_names.insert(id, name.chars().take(40).collect());
         }
         self.save();
     }
@@ -1351,6 +1380,21 @@ impl FightDetails {
             }
         }
         self.prune();
+    }
+
+    /// A saved fight's analysis, corrected: replaces the one saved under `ended_ms` (if it's
+    /// still kept), whichever kind that was saved as.
+    pub fn replace(&self, ended_ms: u64, analysis: &Analysis, boss: bool) {
+        if !self.has(ended_ms) {
+            return;
+        }
+        let other = self.file(ended_ms, !boss);
+        let _ = fs::remove_file(other.with_extension(""));
+        let _ = fs::remove_file(other);
+        if let Some(saved) = self.saved().as_mut() {
+            saved.remove(&(ended_ms, !boss));
+        }
+        self.save(ended_ms, analysis, boss);
     }
 
     pub fn load(&self, ended_ms: u64) -> Option<Analysis> {
@@ -1983,6 +2027,22 @@ impl History {
         }
     }
 
+    /// A saved fight, corrected: the one fight saved as ended at `ended_ms` gets `view`
+    /// (and keeps its key, number and name), on disk too. None or more than one such fight:
+    /// nothing changes. True if it was replaced. No other fight is dropped for it (the next
+    /// fight trims as ever).
+    pub fn replace(&mut self, ended_ms: u64, view: EncounterView) -> bool {
+        let mut at = self.fights.iter().enumerate().filter(|(_, f)| f.ended_ms == ended_ms).map(|(i, _)| i);
+        let (Some(i), None) = (at.next(), at.next()) else { return false };
+        let f = &mut self.fights[i];
+        f.view = view;
+        if f.slim {
+            f.make_slim();
+        }
+        self.compact();
+        true
+    }
+
     pub fn len(&self) -> usize {
         self.fights.len()
     }
@@ -2112,11 +2172,11 @@ mod tests {
         let k = KnownPlayers {
             self_id: 3199,
             saved_ms: 1_000_000,
-            players: [(15772, "Pingu".to_string())].into(),
+            players: [(15772, "Testy".to_string())].into(),
         };
         k.save(&dir);
         let names = KnownPlayers::load(&dir).for_login(3199, 1_000_000 + 60_000).unwrap();
-        assert_eq!(names.get(&15772).map(String::as_str), Some("Pingu"));
+        assert_eq!(names.get(&15772).map(String::as_str), Some("Testy"));
         // A new login gives you a new entity ID; their IDs changed too.
         assert_eq!(KnownPlayers::load(&dir).for_login(4100, 1_060_000), None);
         // Too old to trust.
@@ -2191,18 +2251,43 @@ mod tests {
     fn profile_learns_and_fills_in_your_name() {
         let dir = temp_dir("profile");
         let mut p = Profile::load(&dir);
-        assert!(!p.apply(&mut snap(Some("NeneneTowawa"), Some(18))));
+        assert!(!p.apply(&mut snap(Some("Testmainchar"), Some(18))));
 
         let mut p = Profile::load(&dir); // reloaded from disk
         let mut s = snap(None, Some(18));
         assert!(p.apply(&mut s));
-        assert_eq!(s.self_name.as_deref(), Some("NeneneTowawa"));
-        assert_eq!(s.encounter.unwrap().players[0].name, "NeneneTowawa");
+        assert_eq!(s.self_name.as_deref(), Some("Testmainchar"));
+        assert_eq!(s.encounter.unwrap().players[0].name, "Testmainchar");
 
         // A different class: probably another character, so don't guess.
         let mut other = snap(None, Some(11));
         assert!(!p.apply(&mut other));
         assert_eq!(other.self_name, None);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_remembered_name_is_only_saved_under_once_this_login_shows_its_yours() {
+        let dir = temp_dir("confirmed");
+        let mut p = Profile::load(&dir);
+        p.apply(&mut snap(Some("Testchanter"), Some(18)));
+        assert_eq!(p.confirmed_name(Some(3199)), Some("Testchanter"), "the game named you");
+        assert_eq!(p.confirmed_name(Some(4000)), None, "another login");
+        assert_eq!(p.confirmed_name(None), None);
+
+        // Started again after logging in (maybe on an alt): the name is shown as yours with
+        // no fight to say otherwise, but nothing is saved under it.
+        let mut p = Profile::load(&dir);
+        let mut quiet = snap(None, None);
+        quiet.encounter = None;
+        assert!(p.apply(&mut quiet));
+        assert_eq!(p.confirmed_name(Some(3199)), None);
+        // Your class in a fight is the one remembered: it's you.
+        assert!(p.apply(&mut snap(None, Some(18))));
+        assert_eq!(p.confirmed_name(Some(3199)), Some("Testchanter"));
+        // Another class: it isn't.
+        assert!(!p.apply(&mut snap(None, Some(11))));
+        assert_eq!(p.confirmed_name(Some(3199)), None);
         fs::remove_dir_all(dir).ok();
     }
 
@@ -2226,6 +2311,57 @@ mod tests {
     }
 
     #[test]
+    fn a_corrected_fight_replaces_only_its_own_entry() {
+        let dir = temp_dir("history-replace");
+        let mut h = History::load(&dir);
+        for i in 0..3u64 {
+            let mut view = snap(None, Some(18)).encounter.unwrap();
+            view.total_damage = 100 + i;
+            h.push(Fight { ended_ms: 1000 + i, self_name: Some("Testchanter".into()), view, slim: false });
+        }
+        let before: Vec<String> = h.fights.iter().map(|f| serde_json::to_string(f).unwrap()).collect();
+        // The middle one, corrected: its damage and its end, under the key it was saved by.
+        let mut view = snap(None, Some(18)).encounter.unwrap();
+        (view.total_damage, view.end_us) = (161, 1_001_500_000);
+        assert!(h.replace(1001, view));
+        for again in [&h, &History::load(&dir)] {
+            let after: Vec<String> = again.fights.iter().map(|f| serde_json::to_string(f).unwrap()).collect();
+            assert_eq!((after.len(), &after[0], &after[2]), (3, &before[0], &before[2]), "the others as they were");
+            let f = again.fight(1).unwrap();
+            assert_eq!((f.ended_ms, f.self_name.as_deref(), f.view.total_damage), (1001, Some("Testchanter"), 161));
+        }
+        // No fight by that key, or two: nothing changes.
+        let view = snap(None, Some(18)).encounter.unwrap();
+        assert!(!h.replace(999, view.clone()));
+        h.push(Fight { ended_ms: 1002, self_name: None, view: view.clone(), slim: false });
+        assert!(!h.replace(1002, view));
+        assert_eq!(History::load(&dir).fights.iter().filter(|f| f.view.total_damage == 102).count(), 1);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_corrected_fights_analysis_replaces_the_saved_one() {
+        let dir = temp_dir("details-replace");
+        let details = FightDetails::new(&dir);
+        let analysis = |total: u64| {
+            let mut view = snap(None, Some(18)).encounter.unwrap();
+            view.total_damage = total;
+            serde_json::from_value::<Analysis>(serde_json::json!({ "view": view, "hits": [], "effects": [], "names": {}, "mob_types": {} })).unwrap()
+        };
+        // Not saved (or no longer kept): it isn't brought back.
+        details.replace(5, &analysis(1), false);
+        assert!(!details.has(5));
+        details.save(7, &analysis(100), true);
+        details.save(8, &analysis(200), false);
+        // Corrected, and no longer against a boss: one file, the new one.
+        details.replace(7, &analysis(150), false);
+        assert_eq!(details.load(7).map(|a| a.view.total_damage), Some(150));
+        assert!(!details.file(7, true).exists());
+        assert_eq!(details.load(8).map(|a| a.view.total_damage), Some(200));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn pets_kept_per_character() {
         use meter_core::pets::{Pets, OPCODE_PET_LIST, OPCODE_SOULS_GAINED};
         let dir = temp_dir("pets");
@@ -2241,11 +2377,11 @@ mod tests {
         }
         let mut pets = Pets::default();
         pets.feed(OPCODE_PET_LIST, &list);
-        book.sync("NeneneTowawa", &mut pets);
+        book.sync("Testmainchar", &mut pets);
         // Next run, started after the list: the saved state, then a soul on top.
         let mut book = PetBook::load(&dir);
         let mut later = Pets::default();
-        book.sync("NeneneTowawa", &mut later);
+        book.sync("Testmainchar", &mut later);
         let soul = [1, 0xa4, 0x04, 0, 0, 1, 0, 0, 0];
         later.feed(OPCODE_SOULS_GAINED, &soul);
         let g = later.take_gains();
@@ -2311,7 +2447,7 @@ mod tests {
             view.players[0].dps = dps;
             view
         };
-        let me = Some("NeneneTowawa");
+        let me = Some("Testmainchar");
         b.record(&kill(20_000.0, 120.0, Some(FightEnd::Kill)), 1, me);
         b.record(&kill(25_000.0, 130.0, Some(FightEnd::Kill)), 2, me);
         b.record(&kill(90_000.0, 30.0, Some(FightEnd::Wipe)), 3, me); // a wipe isn't a best
@@ -2453,6 +2589,8 @@ mod tests {
             target_hp: Vec::new(),
             heals: Vec::new(),
             taken: Vec::new(),
+            hold: None,
+            presses: Default::default(),
         };
         // A raid's boss pulls, then more short fights than are kept (as on 2026-11-07, when
         // PvP fights pushed the raid's out).
@@ -2484,6 +2622,8 @@ mod tests {
             target_hp: Vec::new(),
             heals: Vec::new(),
             taken: Vec::new(),
+            hold: None,
+            presses: Default::default(),
         };
         fs::create_dir_all(dir.join("fights")).unwrap();
         let json = serde_json::to_vec(&analysis).unwrap();
@@ -2625,7 +2765,7 @@ mod tests {
         let mut h = History::load_keeping(&dir, 0);
         let details = FightDetails::new(&dir);
         details.set_keep(0);
-        let analysis = Analysis { view: snap(None, Some(18)).encounter.unwrap(), hits: Vec::new(), effects: Vec::new(), names: Default::default(), mob_types: Default::default(), target_hp: Vec::new(), heals: Vec::new(), taken: Vec::new() };
+        let analysis = Analysis { view: snap(None, Some(18)).encounter.unwrap(), hits: Vec::new(), effects: Vec::new(), names: Default::default(), mob_types: Default::default(), target_hp: Vec::new(), heals: Vec::new(), taken: Vec::new(), hold: None, presses: Default::default() };
         let many = 2 * HISTORY_LIMIT as u64 + 30;
         for i in 1..=many {
             h.push(with_skills(i, false));
@@ -2675,7 +2815,7 @@ mod tests {
         let details = FightDetails::new(&dir);
         details.set_keep(3);
         let view: EncounterView = snap(None, Some(18)).encounter.unwrap();
-        let analysis = Analysis { view, hits: Vec::new(), effects: Vec::new(), names: Default::default(), mob_types: Default::default(), target_hp: Vec::new(), heals: Vec::new(), taken: Vec::new() };
+        let analysis = Analysis { view, hits: Vec::new(), effects: Vec::new(), names: Default::default(), mob_types: Default::default(), target_hp: Vec::new(), heals: Vec::new(), taken: Vec::new(), hold: None, presses: Default::default() };
         for ended_ms in 1..=6 {
             details.save(ended_ms, &analysis, ended_ms == 1);
         }

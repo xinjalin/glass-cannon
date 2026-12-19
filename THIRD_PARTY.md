@@ -32,6 +32,10 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   (Legaeon's Sealed Dungeons list, aion2data.com's Stronghold Commanders, ExpCarry's
   Dimensional Invasion guide), matched by name to the boss types in `npcs.json`. The
   names are NCSOFT's.
+- `tickets.json` (which content ticket ID is which, and how sure) is written by hand from
+  what each ticket did in our own recordings, matched to the caps in public daily and
+  weekly checklists (mobalytics.gg, metaroad.gg, expcarry.com, mmopixel.com). The names
+  are NCSOFT's.
 - The same bundle's items, **no licence**: `gear.json` (3,637 weapons, armour and
   accessories: name, grade and item level, for the gear players wear in the party view's
   tooltips). Only those fields are kept; same terms.
@@ -81,6 +85,11 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   of the gear, skins, wings, Theostones and Pantheon decorations (`Icon_*.png`,
   `icon_AD_*.png`, 48 px) for the black market, your collection and the gear players wear.
   NCSOFT's artwork, like the rest of the game data; removed on request.
+- [aion2data.com](https://aion2data.com/dungeons/guides)'s dungeon guides (game version
+  2026.11.11, read from the game's client), **no licence**: the enrage limit of one of
+  the bosses in `boss-enrage.json` (Eternal Ludra's 10:00), marked there as a guide's.
+  The others are read from our own recordings. Only that number is used; the mob types
+  are ours.
 
 The NOIA2 and RATmeter files are a separate work alongside the meter (aggregation) and
 stay under their projects' GPL-3.0 licence; the release adds the licence text

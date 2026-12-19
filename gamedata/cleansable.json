@@ -1,0 +1,21 @@
+{
+  "_source": "Written by hand for Glass Cannon's party frames: the debuffs a cleanse has been seen to take off, read from our own recordings (packet-lab cleanses over 66 recorded game flows, the rebuilt sessions' included: 460 removals taken as cleanses, October and December 2026). The game says when a skill takes an effect off someone (0x382c, a 07 entry with reason 11, naming the skill); nothing in its data says which debuffs a cleanse can take off, so only what has been seen goes here. seen: how many times, by: the cleanses that did it, months: when. The app adds what it sees itself in its own cleansable-learned.json.",
+  "effects": {
+    "12000001": { "name": "Stun", "seen": 19, "by": ["Radiant Recovery", "Recuperation", "Healing Light"], "months": ["2026-10"] },
+    "12000002": { "name": "Stun", "seen": 2, "by": ["Radiant Recovery", "Recuperation"], "months": ["2026-10", "2026-12"] },
+    "12000011": { "name": "Flight Disabled", "seen": 25, "by": ["Radiant Recovery", "Recuperation"], "months": ["2026-10"] },
+    "12000101": { "name": "Poison", "seen": 53, "by": ["Radiant Recovery", "Recuperation", "Absolution", "Healing Light"], "months": ["2026-10"] },
+    "12000111": { "name": "Bleed", "seen": 1, "by": ["Radiant Recovery"], "months": ["2026-10"] },
+    "12000121": { "name": "Burn", "seen": 18, "by": ["Radiant Recovery", "Recuperation", "Healing Light"], "months": ["2026-10"] },
+    "12000151": { "name": "Bleed", "seen": 34, "by": ["Radiant Recovery", "Recuperation", "Absolution"], "months": ["2026-10"] },
+    "12000161": { "name": "Burn", "seen": 264, "by": ["Radiant Recovery", "Recuperation", "Healing Light"], "months": ["2026-10", "2026-12"] },
+    "12000173": { "name": "Slow", "seen": 12, "by": ["Radiant Recovery", "Recuperation"], "months": ["2026-10", "2026-12"] },
+    "12000175": { "name": "Slow", "seen": 18, "by": ["Radiant Recovery", "Recuperation"], "months": ["2026-10", "2026-12"] },
+    "12000301": { "name": "Knockdown", "seen": 2, "by": ["Radiant Recovery"], "months": ["2026-10"] },
+    "12000311": { "name": "Knockdown", "seen": 1, "by": ["Absolution"], "months": ["2026-10"] },
+    "12000341": { "name": "Knockdown", "seen": 5, "by": ["Radiant Recovery", "Recuperation"], "months": ["2026-10"] },
+    "16045601": { "name": "Stun", "seen": 3, "by": ["Recuperation"], "months": ["2026-12"] },
+    "180800401": { "name": "Wave Blow", "seen": 1, "by": ["Healing Light"], "months": ["2026-10"] },
+    "187800011": { "name": "Earth's Promise", "seen": 2, "by": ["Recuperation", "Healing Light"], "months": ["2026-10"] }
+  }
+}

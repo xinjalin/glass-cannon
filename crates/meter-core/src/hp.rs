@@ -83,6 +83,16 @@ pub const STAT_FLIGHT_MAX: u8 = 13;
 /// The u64 stat 7 of `0x8d00` (mask `0x02`) is your max HP, as stat 0 is your HP: it
 /// moves with buffs (16,274 to 32,049 in the raid), and stat 0 tops out at it.
 pub const STAT_HP_MAX: u8 = 7;
+/// A Brawler's Rage (Season 2): u32 stat 2, sent for you alone and only as it changes.
+/// Worked out on two Brawlers' recordings (2026-12-18): out of a fight it comes back 100
+/// every 3 s up to a cap (1,250 for one, 1,275 for the other); in Rampage it drains about
+/// 90 a second (12 back a hit) and reaches 0 as Rampage ends; Full Force halves it. No
+/// other class's own stats had it moving (one Chanter's had it at 0, with 4 at 0 and 5 at
+/// 100,000, a few times). See [`crate::rage`].
+pub const STAT_RAGE: u8 = 2;
+/// Its max, by the stat-plus-7 rule: inferred, never seen (no recording has a Brawler
+/// entering a zone, when the maxes come).
+pub const STAT_RAGE_MAX: u8 = 9;
 
 /// The u32 stats of a `0x8d00`: (entity, [(stat, value)]); empty when it has none.
 pub fn parse_u32_stats(p: &[u8]) -> Option<(u64, Vec<(u8, u32)>)> {
@@ -277,13 +287,13 @@ mod tests {
     fn named_npc_spawn_is_not_read() {
         // A named NPC: the name comes before the type, so the layout doesn't fit.
         let p = hex(
-            "d5 98 02 1f 00 01 07 52 61 66 61 65 6c 61 ca 90 2c 00 40 02 80 ae ad c7 80 8f ae c7 \
+            "d5 98 02 1f 00 01 07 54 65 73 74 70 61 6c ca 90 2c 00 40 02 80 ae ad c7 80 8f ae c7 \
              00 f0 e5 46 3c 9e 26 43 7c 76 01 d8 65 d8 65 cc 13 00 00",
         );
         assert_eq!(parse_spawn_hp(&p), None);
         // Nor with Season 2's two more bytes.
         let p = hex(
-            "d5 98 02 1f 00 01 00 00 07 52 61 66 61 65 6c 61 ca 90 2c 00 40 02 80 ae ad c7 80 8f ae c7 \
+            "d5 98 02 1f 00 01 00 00 07 54 65 73 74 70 61 6c ca 90 2c 00 40 02 80 ae ad c7 80 8f ae c7 \
              00 f0 e5 46 3c 9e 26 43 7c 76 01 d8 65 d8 65 cc 13 00 00",
         );
         assert_eq!(parse_spawn_hp(&p), None);
@@ -299,5 +309,14 @@ mod tests {
         // Truncated, and a trailing byte.
         assert_eq!(parse_hp(&hex("99 b0 02 02 01 00 94 d3 01 00")), None);
         assert_eq!(parse_hp(&hex("99 b0 02 02 01 00 94 d3 01 00 00 00 00 00 00")), None);
+    }
+
+    #[test]
+    fn a_brawlers_rage() {
+        // As a Brawler's recordings of 2026-12-18 have it (the entity made up): mask 0x01,
+        // one u32 stat, stat 2 at 1,275 (Rage at its cap).
+        let p = hex("92 21 01 01 02 fb 04 00 00");
+        assert_eq!(parse_u32_stats(&p), Some((4242, vec![(STAT_RAGE, 1275)])));
+        assert_eq!(parse_hp(&p), None);
     }
 }

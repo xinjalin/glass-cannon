@@ -1,0 +1,43 @@
+/* The death popup (deathpopup.js): no box of its own, as tall as its cards; each card a
+   dark plate with a red edge. A card slides in and fades away: only its transform and
+   opacity move. Colours come from theme.css. */
+
+.dp-page #panel.dp { display: flex; flex-direction: column; gap: 0.4em; height: auto; padding: 2px; background: none; border-radius: 0; }
+
+.dp-card {
+  padding: 0.4em 0.6em 0.45em;
+  border-radius: var(--widget-radius, 0.4em);
+  background: rgba(14, 10, 12, 0.82);
+  box-shadow: inset 0.2em 0 0 var(--bad, #f87070), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  transition: opacity 0.6s ease, transform 0.25s ease-out;
+}
+.dp-card.enter { opacity: 0; transform: translateY(-0.6em); }
+.dp-card.leave { opacity: 0; }
+.dp-card.sample { opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) { .dp-card { transition: opacity 0.6s ease; } .dp-card.enter { transform: none; } }
+
+.dp-title { display: flex; gap: 0.4em; align-items: baseline; font-weight: 700; color: var(--bad, #f87070); }
+.dp-skull { flex: none; }
+
+.dp-death { margin-top: 0.3em; }
+.dp-death + .dp-death { padding-top: 0.3em; border-top: 1px solid var(--line-faint, rgba(255, 255, 255, 0.1)); }
+.dp-who { display: flex; gap: 0.5em; align-items: baseline; min-width: 0; }
+.dp-name { flex: none; font-weight: 700; }
+.dp-death.you .dp-name { color: var(--accent); }
+.dp-by { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.dp-by.scripted { color: var(--muted); font-style: italic; }
+.dp-hp { color: var(--muted); font-size: 0.9em; font-variant-numeric: tabular-nums; }
+
+.dp-hits { margin: 0.2em 0 0; padding: 0; list-style: none; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.dp-hit { display: grid; grid-template-columns: 3.6em 1fr auto; gap: 0.5em; color: var(--muted); }
+.dp-hit.kill { color: var(--text); font-weight: 700; }
+.dp-hit-skill { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-hit-amount { text-align: right; }
+
+.dp-effects { display: flex; flex-wrap: wrap; gap: 0.25em 0.35em; margin-top: 0.25em; }
+.dp-effect { display: inline-flex; align-items: center; gap: 0.25em; font-size: 0.85em; }
+.dp-effect .icon { width: 1.3em; height: 1.3em; border-radius: 0.2em; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.dp-effect.mob .icon { box-shadow: 0 0 0 1.5px var(--bad, #f87070); }
+.dp-effect-name { color: var(--bad, #f87070); }
+.dp-effect-stacks { color: var(--muted); }
+.dp-more { margin-top: 0.25em; color: var(--muted); font-size: 0.9em; }

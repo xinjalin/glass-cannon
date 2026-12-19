@@ -115,6 +115,8 @@ function fill(l) {
   }
   kids.push(el("span", "ct-num", l.miss ? MISSES[l.miss] || "missed" : amountText(l.amount)));
   if (!l.miss && l.hits > 1) kids.push(el("span", "ct-x", `×${l.hits}`));
+  // Damage that bounced back: yours on you, or another's off you.
+  if (l.reflected) kids.push(el("span", "ct-x", "reflected"));
   if (setup.name && l.name) kids.push(el("span", "ct-name", l.name));
   if (setup.who && l.who) kids.push(el("span", "ct-who", l.who));
   morph(l.pop, kids);
@@ -126,7 +128,7 @@ function fill(l) {
 // What merges with what: the same skill, the same kind of thing. A critical hit only with
 // critical hits: merged with the rest, nearly every number would be a crit's size and
 // colour, and the crits wouldn't stand out.
-const keyOf = (e) => `${e.skill}|${e.miss || ""}|${e.tick ? "t" : ""}|${e.crit ? "c" : ""}|${e.fall ? "f" : ""}|${e.who || ""}`;
+const keyOf = (e) => `${e.skill}|${e.miss || ""}|${e.tick ? "t" : ""}|${e.crit ? "c" : ""}|${e.fall ? "f" : ""}|${e.who || ""}|${e.reflected ? "r" : ""}`;
 
 function make(e, now) {
   const line = el("div", "ct-line");
@@ -134,7 +136,7 @@ function make(e, now) {
   const pop = el("div", "ct-pop");
   bow.append(pop);
   line.append(bow);
-  const l = { key: keyOf(e), at: now, line, pop, bow, amount: e.amount, hits: e.hits || 1, crit: e.crit, tick: e.tick, miss: e.miss, name: e.name, who: e.who, icon_key: e.icon_key, started: 0 };
+  const l = { key: keyOf(e), at: now, line, pop, bow, amount: e.amount, hits: e.hits || 1, crit: e.crit, tick: e.tick, miss: e.miss, name: e.name, who: e.who, icon_key: e.icon_key, started: 0, reflected: !!e.reflected };
   fill(l);
   return l;
 }

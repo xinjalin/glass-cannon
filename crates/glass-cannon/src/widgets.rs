@@ -14,7 +14,7 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 26] = [
+pub const WIDGETS: [&str; 27] = [
     "meter",
     "boss-warnings",
     "boss-timers",
@@ -41,6 +41,7 @@ pub const WIDGETS: [&str; 26] = [
     "timers",
     "pets",
     "farm",
+    "death-popup",
 ];
 
 /// Shows a widget, or takes it away; saved for next time.
@@ -248,6 +249,10 @@ pub fn target(app: State<'_, Arc<AppState>>) -> Option<TargetFrame> {
     let (target, my_dps) = app.engine.meter().target_and_dps();
     let mut target = target?;
     lock(&app.data).annotate_target(&mut target);
+    // Its enrage counts from the app's clock (the recording's in a replay).
+    if let Some(e) = target.enrage.as_mut() {
+        e.now_us = app.engine.now();
+    }
     let best = match (target.boss, target.mob_type) {
         (true, Some(kind)) => {
             let profile = lock(&app.profile);
@@ -614,19 +619,29 @@ pub fn clean_timer_ids(ids: Vec<String>, most: usize) -> Vec<String> {
 pub struct PinsView {
     pub pins: Vec<String>,
     pub look: PinsLook,
+    /// The world events the game says are on (settings → invasions from the game; none
+    /// when it's off): the invasion's pin and row show its entry from them.
+    pub world_events: Vec<crate::invasions::WorldEventView>,
+    /// The meter hears the game (see [`crate::invasions::now`]): an invasion the game hasn't
+    /// opened is shown as the schedule expects it, not as on.
+    pub invasion_watch: bool,
+}
+
+fn pins_view(app: &AppState) -> PinsView {
+    let s = lock(&app.settings);
+    let (pins, look) = (s.timer_pins.clone(), s.pins_look.clone());
+    drop(s);
+    let (world_events, invasion_watch) = crate::invasions::for_pins(app);
+    PinsView { pins, look, world_events, invasion_watch }
 }
 
 #[tauri::command]
 pub fn timer_pins(app: State<'_, Arc<AppState>>) -> PinsView {
-    let s = lock(&app.settings);
-    PinsView { pins: s.timer_pins.clone(), look: s.pins_look.clone() }
+    pins_view(&app)
 }
 
-fn pins_changed(handle: &AppHandle, app: &AppState) {
-    let s = lock(&app.settings);
-    let view = PinsView { pins: s.timer_pins.clone(), look: s.pins_look.clone() };
-    drop(s);
-    let _ = handle.emit("timer-pins", view);
+pub(crate) fn pins_changed(handle: &AppHandle, app: &AppState) {
+    let _ = handle.emit("timer-pins", pins_view(app));
 }
 
 /// Pins (or unpins) an event or field boss to the timer pins widget.
@@ -801,15 +816,22 @@ pub struct ContentsView {
     pub abyss_ms: u64,
     /// The dungeon you're in: its time limit, or the time after its last boss.
     pub dungeon: Option<meter_core::dungeon::DungeonClock>,
+    /// How many of the artifacts your faction holds, and until when (None: turned off).
+    pub faction: Option<crate::corridor::FactionArtifacts>,
 }
 
 #[derive(Serialize)]
 pub struct TicketRow {
     pub id: u32,
-    /// The name you gave it (the game's data doesn't name them).
+    /// The name you gave it, else the game data's (the game's messages don't name them).
     pub name: Option<String>,
-    pub count: Option<u32>,
-    pub charged: Option<u32>,
+    /// How the name is known: "yours", "confirmed" or "likely".
+    pub known: Option<&'static str>,
+    /// Entries left and charged (a count the game leaves out is 0).
+    pub count: u32,
+    pub charged: u32,
+    /// A time ticket's time left (ms), as sent.
+    pub time_ms: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -845,12 +867,20 @@ pub fn contents(app: State<'_, Arc<AppState>>) -> ContentsView {
     use meter_core::contents::{ASMODIANS, ELYOS, ODYLE_ENERGY};
     let dungeon = app.engine.meter().dungeon_clock();
     let odyle = odyle(&app);
+    let mut names = crate::tickets::names(&app);
+    // Your server, and so your faction, unless the block is off (a statement of its own:
+    // your_server takes the settings' lock too).
+    let shown = lock(&app.settings).faction_artifacts;
+    let server = shown.then(|| crate::inspect::your_server(&app));
     let c = lock(&app.contents);
     let tickets = c
         .tickets
         .values()
-        .filter(|t| t.id != ODYLE_ENERGY && (t.count.is_some() || t.charged.is_some()))
-        .map(|t| TicketRow { id: t.id, name: c.ticket_names.get(&t.id).cloned(), count: t.count, charged: t.charged })
+        .filter(|t| t.id != ODYLE_ENERGY)
+        .map(|t| {
+            let (name, known) = names.remove(&t.id).map_or((None, None), |(n, k)| (Some(n), Some(k)));
+            TicketRow { id: t.id, name, known, count: t.left(), charged: t.charged_left(), time_ms: t.time_ms }
+        })
         .collect();
     let abyss = c
         .artifacts
@@ -870,12 +900,14 @@ pub fn contents(app: State<'_, Arc<AppState>>) -> ContentsView {
             }
         })
         .collect();
-    ContentsView { odyle, tickets, tickets_ms: c.tickets_ms, abyss, abyss_ms: c.abyss_ms, dungeon }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let faction = server.map(|server| crate::corridor::faction_artifacts(&c.sieges, &c.artifacts, &c.abyss_seen, c.abyss_ms, server, now));
+    ContentsView { odyle, tickets, tickets_ms: c.tickets_ms, abyss, abyss_ms: c.abyss_ms, dungeon, faction }
 }
 
 #[tauri::command]
 pub fn rename_ticket(app: State<'_, Arc<AppState>>, id: u32, name: String) {
-    lock(&app.contents).rename_ticket(id, &name);
+    lock(&app.tickets).rename(id, &name);
 }
 
 /// A dummy run for the history window, its skills named.
@@ -884,6 +916,8 @@ pub struct DummyRunRow {
     #[serde(flatten)]
     run: crate::dummy::DummyRun,
     skill_names: Vec<Option<String>>,
+    /// The names of its skill intervals' rows, in their order.
+    interval_names: Vec<Option<String>>,
 }
 
 /// Your training dummy runs (newest first), and dummy mode's settings.
@@ -902,7 +936,11 @@ pub fn dummy_runs(app: State<'_, Arc<AppState>>) -> DummyRuns {
     let runs = lock(&app.dummy)
         .runs()
         .iter()
-        .map(|r| DummyRunRow { skill_names: r.skills.iter().map(|s| data.skill_meta(s.skill).0).collect(), run: r.clone() })
+        .map(|r| DummyRunRow {
+            skill_names: r.skills.iter().map(|s| data.skill_meta(s.skill).0).collect(),
+            interval_names: r.intervals.iter().flat_map(|i| &i.rows).map(|row| data.skill_meta(row.skill).0).collect(),
+            run: r.clone(),
+        })
         .collect();
     let s = lock(&app.settings);
     DummyRuns { runs, on: s.dummy_mode, run_s: s.dummy_run_s, lengths: &crate::dummy::RUN_LENGTHS, label: s.dummy_label.clone() }
@@ -914,6 +952,8 @@ pub struct DummyComparison {
     #[serde(flatten)]
     comparison: crate::dummy::Comparison,
     skill_names: Vec<Option<String>>,
+    /// The names of its buttons, in their order.
+    button_names: Vec<Option<String>>,
 }
 
 #[tauri::command]
@@ -927,7 +967,8 @@ pub fn compare_dummy_runs(app: State<'_, Arc<AppState>>, a: u64, b: u64) -> Resu
     let comparison = crate::dummy::compare(x, y);
     let data = lock(&app.data);
     let skill_names = comparison.skills.iter().map(|(s, _, _)| data.skill_meta(*s).0).collect();
-    Ok(DummyComparison { comparison, skill_names })
+    let button_names = comparison.buttons.iter().map(|b| data.skill_meta(b.skill).0).collect();
+    Ok(DummyComparison { comparison, skill_names, button_names })
 }
 
 #[tauri::command]
@@ -1152,8 +1193,14 @@ pub const PARTY_LAYOUTS: [&str; 2] = ["grid", "list"];
 pub const PARTY_HP_TEXTS: [&str; 3] = ["percent", "value", "none"];
 /// The effects on each tile: none, the buffs you put on them, their debuffs, or both.
 pub const PARTY_EFFECTS: [&str; 4] = ["none", "mine", "debuffs", "both"];
-/// Their order: as the party has them, the lowest HP first, or by class.
-pub const PARTY_SORTS: [&str; 3] = ["roster", "hp", "class"];
+/// Their order: as the party has them, the lowest HP first, by class, or who needs a
+/// cleanse first and then the lowest HP.
+pub const PARTY_SORTS: [&str; 4] = ["roster", "hp", "class", "need"];
+/// Whether a tile marks a debuff a cleanse can take off: never, or one known to (seen in
+/// our recordings, or by the app itself: see `cleanse`).
+pub const PARTY_CLEANSE_MARKS: [&str; 2] = ["off", "known"];
+/// Incoming damage: what a member took from mobs in this long, up to now.
+const INCOMING_US: u64 = 3_000_000;
 pub const PARTY_COLUMNS: std::ops::RangeInclusive<u16> = 0..=8;
 pub const PARTY_SIZES: std::ops::RangeInclusive<u16> = 70..=200;
 /// At most this many effects on a tile.
@@ -1184,6 +1231,13 @@ pub struct PartyLook {
     pub trail: bool,
     /// The one your target is attacking, outlined.
     pub target_mark: bool,
+    /// One of [`PARTY_CLEANSE_MARKS`]: a member with a debuff a cleanse can take off,
+    /// outlined, and the debuff ringed.
+    pub cleanse_mark: String,
+    /// A tile flashes when a cleanse takes something off them.
+    pub cleanse_flash: bool,
+    /// The damage each took from mobs in the last 3 s, in red.
+    pub incoming: bool,
 }
 
 impl Default for PartyLook {
@@ -1199,6 +1253,9 @@ impl Default for PartyLook {
             hp_warn: false,
             trail: false,
             target_mark: true,
+            cleanse_mark: PARTY_CLEANSE_MARKS[0].into(),
+            cleanse_flash: false,
+            incoming: false,
         }
     }
 }
@@ -1211,6 +1268,7 @@ impl PartyLook {
         self.hp_text = keep(&PARTY_HP_TEXTS, self.hp_text, fixed.hp_text);
         self.effects = keep(&PARTY_EFFECTS, self.effects, fixed.effects);
         self.sort = keep(&PARTY_SORTS, self.sort, fixed.sort);
+        self.cleanse_mark = keep(&PARTY_CLEANSE_MARKS, self.cleanse_mark, fixed.cleanse_mark);
         self.columns = self.columns.clamp(*PARTY_COLUMNS.start(), *PARTY_COLUMNS.end());
         self.size = self.size.clamp(*PARTY_SIZES.start(), *PARTY_SIZES.end());
         self
@@ -1243,8 +1301,10 @@ pub struct FrameEffect {
     pub remaining_ms: Option<u32>,
     pub duration_ms: u32,
     pub stacks: u32,
-    /// Put on them by something that isn't a player.
+    /// Put on them by something that isn't a player (or one a cleanse can take off).
     pub debuff: bool,
+    /// A cleanse can take it off (with the cleanse mark on).
+    pub cleansable: bool,
 }
 
 /// A party member's frame: what the meter knows of them, the effects to show, and whether
@@ -1255,31 +1315,53 @@ pub struct FrameView {
     pub frame: meter_core::meter::PartyFrame,
     pub effects: Vec<FrameEffect>,
     pub targeted: bool,
+    /// Something a cleanse can take off is on them (with the cleanse mark on).
+    pub cleanse_need: bool,
+    /// When a cleanse last took something off them, in the last couple of seconds (ms by
+    /// the capture's clock: the same for as long as it's told, so the page flashes once).
+    pub cleansed: Option<u64>,
+    /// The damage they took from mobs in the last 3 s (with incoming damage on).
+    pub incoming: Option<u64>,
 }
 
 /// Your party as frames (the party frames widget).
 #[tauri::command]
 pub fn party_frames(app: State<'_, Arc<AppState>>) -> Vec<FrameView> {
     let now = app.engine.now();
-    let which = lock(&app.settings).party_look.effects.clone();
+    let look = lock(&app.settings).party_look.clone();
+    let which = look.effects;
+    // What cleanses can take off: only with the mark on, when what it sees cleansed is
+    // learned too. Taken before the meter: the first time, it reads its file, and the
+    // capture mustn't wait on the meter for a disk. (Nothing takes it with the meter held.)
+    let mut learner = (look.cleanse_mark != PARTY_CLEANSE_MARKS[0]).then(|| crate::cleanse::learner(&app.config_dir));
     let meter = app.engine.meter();
     let data = lock(&app.data);
     let me = meter.self_entity();
+    if let Some(l) = learner.as_mut() {
+        l.learn(meter.effects(), &data.cleansable, |e| meter.registry().in_party(e));
+    }
+    let cleansable = |effect: u32| learner.as_ref().is_some_and(|l| l.knows(&data.cleansable, effect));
+    let cleansed = if look.cleanse_flash { crate::cleanse::cleansed(&meter.effects().skill_removals_since(0).1, now) } else { Default::default() };
     // Who your target's attacking, by name.
     let attacked = meter.target().and_then(|t| t.attacking);
     let mut frames = meter.party_frames();
     for f in &mut frames {
         f.shield = f.entity.map(|e| meter.shields_on(e, &|s| data.is_shield_skill(s))).filter(|s| *s > 0);
     }
-    frames
+    let frames: Vec<FrameView> = frames
         .into_iter()
         .map(|frame| {
             let mut effects: Vec<FrameEffect> = Vec::new();
-            if let (Some(e), true) = (frame.entity, which != "none") {
+            let mut cleanse_need = false;
+            if let (Some(e), true) = (frame.entity, which != "none" || learner.is_some()) {
                 let spans = meter.effects_on(e, now);
-                for s in &spans {
+                cleanse_need = spans.iter().any(|s| cleansable(s.effect));
+                // A debuff: put on by something that isn't a player, or one a cleanse can
+                // take off (an enemy player's, in PvP).
+                let debuff_of = |s: &meter_core::buffs::EffectSpan| !meter.is_known_player(s.source) || cleansable(s.effect);
+                for s in spans.iter().filter(|_| which != "none") {
                     let mine = me.is_some_and(|m| s.source == m);
-                    let debuff = !meter.is_known_player(s.source);
+                    let debuff = debuff_of(s);
                     let wanted = match which.as_str() {
                         "mine" => mine,
                         "debuffs" => debuff,
@@ -1288,7 +1370,7 @@ pub fn party_frames(app: State<'_, Arc<AppState>>) -> Vec<FrameView> {
                     if !wanted || effects.iter().any(|x| x.effect == s.effect) {
                         continue;
                     }
-                    let same: Vec<_> = spans.iter().filter(|x| x.effect == s.effect && (me.is_some_and(|m| x.source == m) || !meter.is_known_player(x.source))).collect();
+                    let same: Vec<_> = spans.iter().filter(|x| x.effect == s.effect && (me.is_some_and(|m| x.source == m) || debuff_of(x))).collect();
                     let longest = same.iter().max_by_key(|x| x.start_us + u64::from(x.duration_ms) * 1000).copied().unwrap_or(s);
                     let (name, icon_key) = data.effect_meta(s.effect);
                     let skill = longest.skill.map(|k| data.skill_meta(k));
@@ -1308,16 +1390,27 @@ pub fn party_frames(app: State<'_, Arc<AppState>>) -> Vec<FrameView> {
                         duration_ms: longest.duration_ms,
                         stacks: same.len() as u32,
                         debuff,
+                        cleansable: cleansable(s.effect),
                     });
                 }
-                // Debuffs first, then the soonest out.
-                effects.sort_by_key(|x| (!x.debuff, x.remaining_ms.unwrap_or(u32::MAX)));
+                // Debuffs first (those a cleanse can take off before the rest), then the
+                // soonest out.
+                effects.sort_by_key(|x| (!x.debuff, !x.cleansable, x.remaining_ms.unwrap_or(u32::MAX)));
                 effects.truncate(PARTY_EFFECTS_MAX);
             }
             let targeted = attacked.as_deref().is_some_and(|a| a == frame.view.member.name);
-            FrameView { frame, effects, targeted }
+            let cleansed = frame.entity.and_then(|e| cleansed.get(&e).copied());
+            let incoming = frame.entity.filter(|_| look.incoming).map(|e| meter.taken_recent(e, now, INCOMING_US)).filter(|d| *d > 0);
+            FrameView { frame, effects, targeted, cleanse_need, cleansed, incoming }
         })
-        .collect()
+        .collect();
+    // Saved with nothing else held, as soon as something new is learned.
+    drop(meter);
+    drop(data);
+    if let Some(l) = learner.as_mut() {
+        l.save_new(&app.config_dir);
+    }
+    frames
 }
 
 /// A piece of a player's gear, named.
@@ -1353,11 +1446,34 @@ mod pin_tests {
     use super::*;
 
     #[test]
+    fn the_party_frames_read_no_file_with_the_meter_held() {
+        // The cleanse learner reads its file the first time it's taken: before the meter.
+        let src = include_str!("widgets.rs").replace("\r\n", "\n");
+        let from = src.find("pub fn party_frames(").unwrap();
+        let body = &src[from..from + src[from..].find("\n}\n").unwrap()];
+        let (learner, meter, data) = (body.find("crate::cleanse::learner(").unwrap(), body.find("app.engine.meter()").unwrap(), body.find("lock(&app.data)").unwrap());
+        assert!(learner < meter && learner < data);
+    }
+
+    #[test]
     fn the_party_look_stays_valid() {
         let l = PartyLook { layout: "circle".into(), hp_text: "roman".into(), effects: "all".into(), sort: "random".into(), columns: 99, size: 5, ..PartyLook::default() }.sanitized();
         assert_eq!((l.layout.as_str(), l.hp_text.as_str(), l.effects.as_str(), l.sort.as_str(), l.columns, l.size), ("grid", "percent", "both", "roster", 8, 70));
         let old: PartyLook = serde_json::from_str("{}").unwrap();
         assert_eq!(old, PartyLook::default());
+    }
+
+    #[test]
+    fn the_cleanse_mark_flash_and_incoming_damage_start_off_and_stay_valid() {
+        // The look as v0.58.0 saved it: the new ones come in off.
+        let saved = r#"{ "layout": "list", "columns": 0, "size": 120, "hp_text": "value", "names": true, "effects": "debuffs", "sort": "hp", "hp_warn": true, "trail": true, "target_mark": false }"#;
+        let old: PartyLook = serde_json::from_str(saved).unwrap();
+        assert_eq!((old.layout.as_str(), old.size, old.sort.as_str(), old.target_mark), ("list", 120, "hp", false));
+        assert_eq!((old.cleanse_mark.as_str(), old.cleanse_flash, old.incoming), ("off", false, false));
+        let l = PartyLook { cleanse_mark: "likely".into(), sort: "need".into(), ..PartyLook::default() }.sanitized();
+        assert_eq!((l.cleanse_mark.as_str(), l.sort.as_str()), ("off", "need"));
+        let l = PartyLook { cleanse_mark: "known".into(), ..PartyLook::default() }.sanitized();
+        assert_eq!(l.cleanse_mark, "known");
     }
 
     #[test]

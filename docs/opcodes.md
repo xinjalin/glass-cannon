@@ -8,10 +8,10 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 
 | | opcodes | messages |
 | --- | ---: | ---: |
-| Decoded and used by the meter | 55 | 2,971,701 |
+| Decoded and used by the meter | 57 | 2,971,962 |
 | Understood, not used yet | 49 | 1,707,170 |
 | Named elsewhere only | 108 | 645,155 |
-| Unknown | 216 | 13,586 |
+| Unknown | 214 | 13,325 |
 | Named elsewhere, never seen | 17 | 0 |
 
 ## Decoded and used by the meter
@@ -77,6 +77,8 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0xe319` | 2 | an arena match's line-up, as you arrive (2026-11-20's capture, not in the counts above): the overlay steps aside for the line-up screen |  |  |
 | `0xe31d` | 2 | everyone in the arena match has loaded: u64, when the fight starts (20 s on; 2026-11-20) |  |  |
 | `0xe328` | 2 | an arena match's result, for you: your rating after it, kills and deaths (2026-11-20): the overlay steps aside for the result screen |  |  |
+| `0x6001` | 222 | a world event's state: an invasion's entry open, its fight, or over (event, state, cycle, from, to; decoded 2026-12-19, see protocol.md) |  |  |
+| `0x6000` | 39 | every world event on now, at each connection (decoded 2026-12-19, see protocol.md) |  |  |
 
 ## Understood, not used yet
 
@@ -205,7 +207,7 @@ Where a row says "ours:", that much was looked at on our captures; the name itse
 | `0x5712` | 39 | 6 | 40.7 |  |  | Aion DPS Meter: guaranteed reward per dungeon |
 | `0x8aaf` | 39 | 6 | 62.5 |  | AgitDecoList_NT | decoded 2026-11-16: your Pantheon decorations (decoration, slot; 0: not placed); see protocol.md |
 | `0x8d09` | 39 | 6 | 3194.8 |  |  | Aion DPS Meter: quest log |
-| `0x8d1c` | 39 | 6 | 1418.0 |  |  | Aion DPS Meter: daily mission list (journal) |
+| `0x8d1c` | 39 | 6 | 1418.0 |  |  | Aion DPS Meter: daily mission list (journal); decoded 2026-12-19: the Duty Mission board (missions, rewards, when it was drawn: always a 07:00 UTC reset), at login and each zone change; see protocol.md |
 | `0x8d44` | 39 | 6 | 9.0 |  | ClientEnvSetting_NT |  |
 | `0x8d5b` | 39 | 6 | 1855.6 |  | SkinInfo_NT | Aion DPS Meter: owned skins; decoded 2026-11-15 (skin, count, instances; see protocol.md) |
 | `0x9000` | 39 | 6 | 3831.9 |  | RideInitData_NT |  |
@@ -275,7 +277,6 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x5616` | 456 | 5 | 12.0 |  | `ef fa 1d 00 00 37 00 00 23 55` |
 | `0x385c` | 389 | 4 | 14.9 | yes | `d5 dc 02 01 00 aa c3 01 09 01` |
 | `0xe22e` | 302 | 6 | 16.0 |  | `05 01 3c 01 02 00 00 03 24 00` |
-| `0x6001` | 222 | 5 | 24.1 |  | `03 a9 b8 0d 01 3c 1d 29 63 a1` |
 | `0x8d34` | 222 | 7 | 7.0 | yes | `9e 72 00 3a 94 d6 02` |
 | `0x910c` | 206 | 5 | 8.8 |  | `00 00 56 04 00 00 00` |
 | `0x3743` | 196 | 5 | 4.0 | yes | `cb 2d 00 00` |
@@ -293,7 +294,7 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x8d4b` | 79 | 8 | 3.0 | yes | `bb 42 00` |
 | `0xe215` | 78 | 6 | 12.0 |  | `00 00 01 00 00 00 00 00 00 00` |
 | `0xe233` | 75 | 2 | 6.0 |  | `6f 13 00 00 00 00` |
-| `0x8a39` | 71 | 12 | 8.2 |  | `05 57 75 6d 62 6f` |
+| `0x8a39` | 71 | 12 | 8.2 |  | `05 54 65 73 74 6f` |
 | `0x373f` | 67 | 3 | 18.0 | yes | `b6 58 00 00 15 d1 80 46 92 67` |
 | `0x3639` | 64 | 8 | 11.0 |  | `bd f4 02 06 19 d1 3c 03 00 00` |
 | `0x9002` | 62 | 4 | 11.0 | yes | `cb 2d 2d 3b 24 04 00 00 00 00` |
@@ -316,7 +317,6 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x56ac` | 39 | 6 | 42.9 |  | `2a 55 15 05 0e 06 07 08 49 09` |
 | `0x56b6` | 39 | 6 | 1.0 |  | `00` |
 | `0x572d` | 39 | 6 | 1.0 |  | `00` |
-| `0x6000` | 39 | 6 | 59.7 |  | `09 03 fd ea 0c 02 a5 4a 3d 4e` |
 | `0x6103` | 39 | 6 | 10.0 |  | `01 07 a1 bb 0d 00 01 5a c0 2f` |
 | `0x8d58` | 39 | 6 | 1.0 |  | `00` |
 | `0x8d83` | 39 | 6 | 1.0 |  | `00` |
@@ -344,7 +344,7 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x9506` | 34 | 2 | 19.0 | yes | `bc 3b 00 05 1b 00 00 00 01 03` |
 | `0x364d` | 33 | 4 | 1.0 |  | `00` |
 | `0x3655` | 33 | 2 | 6.1 | yes | `a6 38 00 00 00 00` |
-| `0x9624` | 31 | 1 | 14.7 |  | `08 48 61 72 69 48 61 72 69 c7` |
+| `0x9624` | 31 | 1 | 14.7 |  | `08 54 65 73 74 74 65 73 74 c7` |
 | `0x363e` | 30 | 4 | 3.1 |  | `13 38 00` |
 | `0x8d01` | 25 | 3 | 6.6 | yes | `dc c4 01 04 00 00 00` |
 | `0x8d92` | 25 | 4 | 3.0 | yes | `cb 2d 01` |
@@ -392,7 +392,7 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x9706` | 9 | 3 | 7.0 |  | `00 00 01 00 00 00 00` |
 | `0xe004` | 9 | 2 | 8.0 |  | `bd 5a 00 00 00 00 00 00` |
 | `0xe248` | 9 | 2 | 11.0 |  | `30 04 46 16 04 00 00 b0 00 00` |
-| `0x4106` | 8 | 1 | 24.6 |  | `fd bc 02 0c c7 09 08 4d 65 67` |
+| `0x4106` | 8 | 1 | 24.6 |  | `fd bc 02 0c c7 09 08 54 65 73` |
 | `0x570a` | 8 | 1 | 749.0 |  | `00 00 73 f2 00 00 9b 11 00 00` |
 | `0x8d5c` | 8 | 2 | 55.1 |  | `01 07 8f ca 01 0c 00 00 00 01` · decoded 2026-11-15: skins unlocked (the 0x8d5b list, then a kind's total) |
 | `0x940b` | 8 | 2 | 32.9 |  | `e7 12 00 00 02 f0 00 00 00 e7` |

@@ -67,6 +67,13 @@ mod castbar;
 mod combattext;
 mod vitals;
 mod widgets;
+mod intervals;
+mod enrage;
+mod cleanse;
+mod deathpopup;
+mod tickets;
+mod corridor;
+mod invasions;
 
 use gamedata::GameData;
 use store::{Appearance, Fight, FightDetails, History, Instances, KnownPlayers, Profile, Settings};
@@ -102,6 +109,9 @@ struct Status {
     phase: Phase,
     message: String,
     dropped: u64,
+    /// Game messages that came while another game connection was delivering too (two game
+    /// clients, or a relay passing the game on twice): counted, never dropped.
+    overlapping: u64,
 }
 
 struct Engine {
@@ -260,6 +270,10 @@ pub struct AppState {
     dummy_tracker: Mutex<dummy::DummyTracker>,
     /// The meter showed a fight on a dummy last time: it counts your damage only.
     dummy_active: AtomicBool,
+    /// Each character's content tickets (the checklist window).
+    tickets: Mutex<tickets::TicketBook>,
+    /// The world events the timer pins were last told of, and whether the meter heard the game.
+    invasions_told: Mutex<(Vec<invasions::WorldEventView>, bool)>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -329,6 +343,10 @@ struct View {
     odyle: Option<(u32, u32)>,
     /// A menu over a party-finder lobby: the meter stays up and shows the party.
     lobby_menu: bool,
+    /// The world events the game says are on (settings → invasions from the game; none
+    /// when it's off), and whether the invasion's alert waits for the game's word.
+    world_events: Vec<invasions::WorldEventView>,
+    invasion_watch: bool,
 }
 
 /// A boss's next cast, as it came the last time you fought it.
@@ -487,6 +505,8 @@ fn pump(app: &AppState) {
     };
     lock(&app.field_bosses).update(field_bosses);
     checklist::take(app, &contents);
+    tickets::take(app, &contents);
+    corridor::take(app, &contents);
     blackmarket::take(app, contents.black_market.clone());
     lock(&app.contents).update(contents);
     if !pvp.is_empty() {
@@ -518,12 +538,28 @@ fn pump(app: &AppState) {
         if let Some(name) = &self_name {
             profile.name_self_row(&mut view, name);
         }
+        // A fight saved already, corrected (a summon's owner turned up after it ended): it
+        // replaces that one, under the key it was saved by. Its kill or wipe, best and boss
+        // casts were counted then.
+        if let Some(key_us) = f.replaces {
+            let ended_ms = key_us / 1000;
+            let boss = view.target_boss;
+            if history.replace(ended_ms, view) {
+                if let Some(analysis) = &f.analysis {
+                    app.details.replace(ended_ms, analysis, boss);
+                }
+            }
+            continue;
+        }
         let ended_ms = view.end_us / 1000;
         if let Some(analysis) = &f.analysis {
             app.details.save(ended_ms, analysis, view.target_boss);
             let s = lock(&app.settings);
             if s.dummy_mode && view.target_type.is_some_and(|t| data.is_dummy(t)) {
-                if let Some(run) = dummy::DummyRun::from_fight(analysis, s.dummy_run_s, ended_ms, self_name.clone(), &s.dummy_label) {
+                if let Some(mut run) = dummy::DummyRun::from_fight(analysis, s.dummy_run_s, ended_ms, self_name.clone(), &s.dummy_label) {
+                    if let Some(r) = run.intervals.as_mut() {
+                        intervals::fill_unpressed(r, |b| intervals::data_cooldown(&data, b));
+                    }
                     lock(&app.dummy).add(run);
                 }
             }
@@ -554,6 +590,7 @@ fn keep_records(handle: AppHandle, app: Arc<AppState>) {
                     if app.black_market_opened.swap(false, Ordering::SeqCst) {
                         settings::black_market_opened(&h, &app);
                     }
+                    invasions::tell_changes(&h, &app);
                 });
                 if sent.is_err() {
                     queued.store(false, Ordering::SeqCst);
@@ -622,6 +659,10 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
     data.annotate(&mut snap);
     if let Some(t) = target.as_mut() {
         data.annotate_target(t);
+        // Its enrage counts from the app's clock (the recording's in a replay).
+        if let Some(e) = t.enrage.as_mut() {
+            e.now_us = now;
+        }
     }
     // Your best against the boss you're fighting (a boss once named above).
     let best = snap
@@ -674,6 +715,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
     // The target frame shows the boss's HP, enrage and cast (and your best): the meter
     // leaves them out while it's on.
     let target_frame = settings.widgets.iter().any(|w| w == "target");
+    let (world_events, invasion_watch) = invasions::now(&app, &data, settings.invasion_from_game);
     View {
         status: lock(&app.engine.status).clone(),
         meter: snap,
@@ -710,6 +752,8 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         pvp: pvp_now,
         odyle: widgets::odyle(&app),
         lobby_menu: app.lobby_menu.load(Ordering::SeqCst),
+        world_events,
+        invasion_watch,
     }
 }
 
@@ -1024,7 +1068,10 @@ fn run_live(app: &AppState, record: bool) {
                 engine.set_status(Phase::Capturing, format!("capturing on {}", devices.join(", ")))
             }
             LiveEvent::Warning(msg) => engine.update_status(|s| s.message = msg),
-            LiveEvent::Status(st) => engine.update_status(|s| s.dropped = st.dropped),
+            LiveEvent::Status(st) => engine.update_status(|s| {
+                s.dropped = st.dropped;
+                s.overlapping = st.overlapping;
+            }),
             LiveEvent::Messages(msgs) => {
                 let mut meter = engine.meter();
                 for m in &msgs {
@@ -1145,6 +1192,7 @@ fn main() {
                 phase: Phase::Idle,
                 message: "not started".into(),
                 dropped: 0,
+                overlapping: 0,
             }),
             started: AtomicBool::new(false),
             replay_clock: replay.then(|| AtomicU64::new(0)),
@@ -1210,6 +1258,8 @@ fn main() {
         dummy: Mutex::new(dummy::DummyBook::load(&config_dir_for_pvp)),
         dummy_tracker: Mutex::new(dummy::DummyTracker::default()),
         dummy_active: AtomicBool::new(false),
+        tickets: Mutex::new(tickets::TicketBook::load(&config_dir_for_pvp)),
+        invasions_told: Mutex::new((Vec::new(), false)),
     });
 
     tauri::Builder::default()
@@ -1418,6 +1468,15 @@ fn main() {
             hud::set_overlay,
             hud::hud_layout,
             hud::set_hud_layout,
+            cleanse::learned_cleanses,
+            cleanse::forget_learned_cleanses,
+            deathpopup::death_popup,
+            deathpopup::death_popup_look,
+            deathpopup::set_death_popup_look,
+            tickets::tickets_view,
+            corridor::set_faction_artifacts,
+            checklist::set_checklist_daily,
+            invasions::set_invasion_from_game,
         ])
         .setup(move |app| {
             restyle_windows(app.handle(), &lock(&state.settings).appearance.clone());

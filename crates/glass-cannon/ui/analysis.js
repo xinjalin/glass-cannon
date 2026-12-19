@@ -13,7 +13,10 @@ const OPENER_CASTS = 24;
 const LANE_H = 28;
 const AXIS_H = 26;
 const HP_STRIP_H = 22; // target HP strip under the DPS chart
-const HIT = { CRIT: 0x01, BACK: 0x02, FRONT: 0x04, PERFECT: 0x08, DOUBLE: 0x10, DOT: 0x20, FIRST: 0x40 };
+const HIT = { CRIT: 0x01, BACK: 0x02, FRONT: 0x04, PERFECT: 0x08, DOUBLE: 0x10, DOT: 0x20, FIRST: 0x40, REFLECTED: 0x80 };
+// The tabs keys 1 to 7 open: the first seven of the tab bar, in its order
+// (ui-tests/tabs.test.mjs checks the two agree).
+const DIGIT_TABS = ["overview", "skills", "crits", "rotation", "buffs", "healing", "taken"];
 
 const $ = (id) => document.getElementById(id);
 
@@ -68,6 +71,13 @@ function name(id) {
 function skillName(id) {
   const m = data && data.skills[id];
   return (m && m.name) || String(id);
+}
+
+// A small "reflected" beside a skill that reflected damage back on whoever hit (a mob's
+// Damage Reflection on you, your Wave Armor on a mob), or nothing.
+function reflectedTag(id) {
+  const m = data && data.skills[id];
+  return m && m.reflected ? el("span", "muted", "reflected") : null;
 }
 
 // The skill an ID is part of: one skill lands under several IDs (its specialties, the extra
@@ -199,6 +209,8 @@ function addHit(s, h, cast = !!(h.flags & HIT.FIRST)) {
   if (h.flags & HIT.PERFECT) s.perfect += 1;
   if (h.flags & HIT.DOUBLE) s.double += 1;
   if (h.n >= 2) s.multi += 1;
+  // Hits the target parried (none kept in fights saved before parries were: see `data.hold`).
+  s.parried = (s.parried || 0) + (h.parried ? 1 : 0);
   s.min = Math.min(s.min, h.damage);
   s.max = Math.max(s.max, h.damage);
 }
@@ -255,7 +267,8 @@ function derive() {
   // A skill's latest cast per player: the extra hits it triggers join it.
   const latest = new Map();
   for (const h of hits) {
-    if (h.flags & HIT.DOT) continue;
+    // Ticks and reflected damage are no cast.
+    if (h.flags & (HIT.DOT | HIT.REFLECTED)) continue;
     const key = `${h.player}/${h.skill}/${h.cast}`;
     const group = groupOf(h.skill);
     let c = open.get(key);
@@ -423,8 +436,10 @@ function drawTabs() {
   const deaths = (data && data.view.deaths) || [];
   $("deaths-tab").textContent = deaths.length ? `[deaths ${deaths.length}]` : "[deaths]";
   const casts = (data && data.view.boss_casts) || [];
-  $("boss-tab").hidden = casts.length === 0;
-  if (tab === "boss" && casts.length === 0) tab = "overview";
+  // Shown for the boss's casts, or for how it held up against you (holdup.js).
+  const bossTab = casts.length > 0 || heldUpRows().length > 0;
+  $("boss-tab").hidden = !bossTab;
+  if (tab === "boss" && !bossTab) tab = "overview";
   for (const s of document.querySelectorAll(".tab")) s.hidden = !data || s.id !== `tab-${tab}`;
 }
 
@@ -561,6 +576,7 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
   }
 
   drawFightStarts(ctx, (t) => x(t / 1000), top, bottom + strip);
+  drawEnrageMark(ctx, (t) => x(t / 1000), top, bottom + strip, (seconds - 1) * 1000);
 
   if (hp) {
     const sTop = bottom + 5;
@@ -732,6 +748,7 @@ const SKILL_COLUMNS = [
   ["front", "front", (s) => s.front / s.hits],
   ["acc", "acc", (s) => (s.missed == null ? Infinity : s.hits / (s.hits + s.missed))],
   ["cast gap", "gap", (s) => castGap(s) ?? Infinity],
+  ["parried", "parried", (s) => (data.hold ? (s.parried || 0) / s.hits : -1)],
 ];
 
 // Hits that landed of those that could: "–" with a target picked (misses aren't per target).
@@ -787,6 +804,8 @@ function drawSkills() {
     // The skill's name and icon; its specialties (and tooltip) as its own casts show them.
     cell.dataset.skill = s.shown;
     cell.append(iconOrBlank(skillIconUrl(id), "", skillName(id)), el("span", "", skillName(id)));
+    const tag = reflectedTag(id);
+    if (tag) cell.append(tag);
     who.append(cell);
     const spec = el("td", "muted", specText(s.shown));
     spec.dataset.skill = s.shown;
@@ -808,6 +827,7 @@ function drawSkills() {
       el("td", "", pct(s.front, s.hits)),
       el("td", "", accuracy(s)),
       el("td", "", gap(castGap(s))),
+      el("td", "", data.hold ? pct(s.parried || 0, s.hits) : "–"),
     );
     table.append(tr);
   }
@@ -818,6 +838,214 @@ $("skills-table").addEventListener("click", (e) => {
   if (!h) return;
   sort = h.dataset.key === sort.key ? { key: sort.key, dir: -sort.dir } : { key: h.dataset.key, dir: h.dataset.key === "name" ? 1 : -1 };
   drawSkills();
+});
+
+// ---------------------------------------------------------------- crits
+
+// The crits tab's figures (crits.js), worked out again only when the hits or the target
+// filter change.
+let critsOf = null;
+let critsFor = null;
+let critSort = { key: "damage", dir: -1 };
+
+function critStats() {
+  if (critsFor !== derived) {
+    critsOf = Crits.analyse(derived.hits, groupOf);
+    critsFor = derived;
+  }
+  return critsOf;
+}
+
+const meanHit = (sum, n) => (n ? fmt(sum / n) : "–");
+const multText = (m) => (m ? `×${m.value.toFixed(2)}` : "–");
+
+// What a rate's range says, for its tooltip: hits close together crit together, so the
+// range is worth fewer rolls than there were hits (crits.js).
+function rangeText(interval, digits, hits) {
+  const lo = (interval.lo * 100).toFixed(digits);
+  const hi = (interval.hi * 100).toFixed(digits);
+  const rolls = Math.max(1, Math.round(interval.hits));
+  if (rolls >= hits) return `likely between ${lo}% and ${hi}%`;
+  return `likely between ${lo}% and ${hi}% · hits close together tend to crit together, so this counts them as about ${rolls} ${rolls === 1 ? "roll" : "rolls"}`;
+}
+
+// A rate with its likely range under it, greyed when the hits are too few to say much.
+function rateCell(k, n, interval, thin) {
+  const td = el("td", thin ? "muted" : "", pct(k, n));
+  if (interval) {
+    td.append(el("span", "range", ` ${Math.round(interval.lo * 100)}–${Math.round(interval.hi * 100)}`));
+    td.title = `${k} of ${n} hits · ${rangeText(interval, 0, n)}`;
+  }
+  return td;
+}
+
+// Why a multiplier is a dash: too few hits, or hits too small to show what a crit adds.
+const SMALL_WHY = `its plain hits are too small (under ${Crits.SMALL_HIT} damage) to show what a crit adds`;
+
+function multCell(m, why) {
+  const td = el("td", m ? "" : "muted", multText(m));
+  if (m && m.groups != null) {
+    td.title = m.groups > 1
+      ? `median of ${m.groups} skills and hit counts (by damage) · lowest ×${m.min.toFixed(2)}, highest ×${m.max.toFixed(2)}`
+      : "from one skill and hit count";
+  } else if (m) {
+    td.title = `from ${m.crits} crits and ${m.nonCrits} plain hits`;
+  } else {
+    td.title = why;
+  }
+  return td;
+}
+
+function critTh(label, key, left, title) {
+  const h = el("th", left ? "left" : "", label);
+  if (title) h.title = title;
+  if (key) {
+    h.dataset.key = key;
+    if (critSort.key === key) h.classList.add("sorted");
+  }
+  return h;
+}
+
+function drawCritPlayers(stats) {
+  const table = $("crits-players");
+  table.replaceChildren();
+  const head = el("tr");
+  head.append(
+    th("player", null, true),
+    critTh("hits", null, false, "direct hits (ticks and reflected damage left out)"),
+    critTh("crit", null, false, "crit rate, and the range it's likely in"),
+    critTh("avg plain"),
+    critTh("avg crit"),
+    critTh("multiplier", null, false, "a crit against a plain hit of the same skill and hit count, double strikes left out"),
+    critTh("crit share", null, false, "share of the damage done by crits"),
+    critTh("from crits", null, false, "damage the crits added over plain hits"),
+    critTh("double"),
+    critTh("from doubles", null, false, "damage double strikes added (half of theirs)"),
+    critTh("perfect"),
+    critTh("back"),
+    critTh("front"),
+  );
+  table.append(head);
+  for (const id of derived.order) {
+    const c = stats.get(id);
+    if (!c || !c.direct) continue;
+    const p = data.view.players.find((r) => r.id === id);
+    const tr = el("tr", `clickable${id === selection.player ? " selected" : ""}`);
+    const who = el("td", "left");
+    const cell = el("div", "cell-name");
+    cell.append(iconOrBlank(classIconUrl(p && p.class_code), ""), el("span", "", name(id)));
+    who.append(cell);
+    tr.append(
+      who,
+      el("td", "", String(c.direct)),
+      rateCell(c.crits, c.direct, c.interval, false),
+      el("td", "", meanHit(c.nonCritDamage, c.nonCrits)),
+      el("td", "", meanHit(c.critDamage, c.crits)),
+      multCell(c.mult, c.small ? SMALL_WHY : `needs ${Crits.MIN_GROUP} crits and ${Crits.MIN_GROUP} plain hits of one skill`),
+      el("td", "", pct(c.critDamage, c.damage)),
+      el("td", c.added == null ? "muted" : "", c.added == null ? "–" : pct(c.added, c.damage)),
+      el("td", "", pct(c.doubles, c.direct)),
+      el("td", "", pct(c.doubleAdded, c.damage)),
+      el("td", "", pct(c.perfects, c.direct)),
+      el("td", "", pct(c.back, c.direct)),
+      el("td", "", pct(c.front, c.direct)),
+    );
+    tr.addEventListener("click", () => selectPlayer(id));
+    table.append(tr);
+  }
+}
+
+const CRIT_COLUMNS = [
+  ["damage", "damage", (s) => s.damage],
+  ["hits", "hits", (s) => s.direct],
+  ["crit", "crit", (s) => s.rate],
+  ["avg plain", "plain", (s) => (s.nonCrits ? s.nonCritDamage / s.nonCrits : -1)],
+  ["avg crit", "avgcrit", (s) => (s.crits ? s.critDamage / s.crits : -1)],
+  ["multiplier", "mult", (s) => (s.mult ? s.mult.value : -1)],
+  ["max plain", "maxplain", (s) => s.maxNonCrit],
+  ["max crit", "maxcrit", (s) => s.maxCrit],
+  ["crit share", "share", (s) => s.critDamage / s.damage],
+  ["double", "double", (s) => s.doubles / s.direct],
+  ["perfect", "perfect", (s) => s.perfects / s.direct],
+];
+
+function drawCritSkills(stats) {
+  const table = $("crits-skills");
+  table.replaceChildren();
+  $("crits-legend").textContent = `crits · ${name(selection.player)}`;
+  const summary = $("crits-summary");
+  summary.replaceChildren();
+  const c = stats.get(selection.player);
+  const p = derived.players.get(selection.player);
+  if (!c || !c.direct || !p) {
+    summary.append(el("span", "", "no direct hits"));
+    return;
+  }
+  const add = (label, value, title) => {
+    const s = el("span", "", `${label} `);
+    s.append(el("b", "", value));
+    if (title) s.title = title;
+    summary.append(s);
+  };
+  const out = [c.ticks ? `${c.ticks} ticks` : "", c.reflected ? `${c.reflected} reflected` : ""].filter(Boolean);
+  add("hits", String(c.direct), out.length ? `${out.join(", ")} left out` : "");
+  add("crit", pct(c.crits, c.direct), c.interval ? rangeText(c.interval, 1, c.direct) : "");
+  add("multiplier", multText(c.mult), c.mult && c.mult.groups > 1 ? `lowest ×${c.mult.min.toFixed(2)}, highest ×${c.mult.max.toFixed(2)}` : "");
+  add("crit share", pct(c.critDamage, c.damage));
+  add("from crits", c.added == null ? "–" : pct(c.added, c.damage), c.added == null ? "" : `about ${fmt(c.added)} damage`);
+  add("from doubles", pct(c.doubleAdded, c.damage), `about ${fmt(c.doubleAdded)} damage`);
+
+  const head = el("tr");
+  head.append(critTh("skill", "name", true));
+  for (const [label, key] of CRIT_COLUMNS) head.append(critTh(label, key));
+  table.append(head);
+  // Rows with direct hits: a DoT's ticks and reflected damage never crit.
+  const rows = [...c.skills.entries()].filter(([, s]) => s.direct).map(([id, s]) => ({ id, s }));
+  const col = CRIT_COLUMNS.find((x) => x[1] === critSort.key);
+  rows.sort((a, b) => {
+    if (critSort.key === "name") return critSort.dir * skillName(a.id).localeCompare(skillName(b.id));
+    const va = col ? col[2](a.s) : 0;
+    const vb = col ? col[2](b.s) : 0;
+    return critSort.dir * (va - vb) || b.s.damage - a.s.damage;
+  });
+  const top = Math.max(...rows.map((r) => r.s.damage), 1);
+  for (const { id, s } of rows) {
+    const tr = el("tr");
+    const who = el("td", "left");
+    const cell = el("div", "cell-name");
+    const row = p.skills.get(id);
+    cell.dataset.skill = row ? row.shown : id;
+    cell.append(iconOrBlank(skillIconUrl(id), "", skillName(id)), el("span", "", skillName(id)));
+    who.append(cell);
+    tr.append(
+      who,
+      barCell(fmt(s.damage), s.damage / top),
+      el("td", "", String(s.direct)),
+      rateCell(s.crits, s.direct, s.interval, s.direct < Crits.MIN_SKILL),
+      el("td", "", meanHit(s.nonCritDamage, s.nonCrits)),
+      el("td", "", meanHit(s.critDamage, s.crits)),
+      multCell(s.mult, s.small ? SMALL_WHY : `needs ${Crits.MIN_SKILL} crits and ${Crits.MIN_SKILL} plain hits`),
+      el("td", "", s.nonCrits ? fmt(s.maxNonCrit) : "–"),
+      el("td", "", s.crits ? fmt(s.maxCrit) : "–"),
+      el("td", "", pct(s.critDamage, s.damage)),
+      el("td", "", pct(s.doubles, s.direct)),
+      el("td", "", pct(s.perfects, s.direct)),
+    );
+    table.append(tr);
+  }
+}
+
+function drawCrits() {
+  const stats = critStats();
+  drawCritPlayers(stats);
+  drawCritSkills(stats);
+}
+
+$("crits-skills").addEventListener("click", (e) => {
+  const h = e.target.closest("th[data-key]");
+  if (!h) return;
+  critSort = h.dataset.key === critSort.key ? { key: critSort.key, dir: -critSort.dir } : { key: h.dataset.key, dir: h.dataset.key === "name" ? 1 : -1 };
+  drawCritSkills(critStats());
 });
 
 // ---------------------------------------------------------------- healing / taken
@@ -955,6 +1183,8 @@ function drawFlow(kind) {
       else cell.title = String(key);
       if (iconOf) cell.append(iconOrBlank(iconOf(key), "", labelOf(key)));
       cell.append(el("span", "", labelOf(key)));
+      const tag = iconOf ? reflectedTag(key) : null;
+      if (tag) cell.append(tag);
       who.append(cell);
       tr.append(who, barCell(fmt(s.amount), s.amount / best), el("td", "", pct(s.amount, row.amount)), el("td", "", String(s.n)), el("td", "", fmt(s.max)));
       t.append(tr);
@@ -1078,6 +1308,33 @@ function drawFightStarts(ctx, x, top, bottom, t0 = -Infinity, t1 = Infinity) {
   ctx.restore();
 }
 
+// A boss fight the game gave an enrage time: a line where it enraged (or would have), when
+// that's within the chart. Not for a run's fights back to back (each has its own), nor for
+// fights saved by v0.58.0 and before: their time is the server's clock, which can be over
+// a minute off the PC's that the fight is timed by.
+function drawEnrageMark(ctx, x, top, bottom, endMs) {
+  const v = data && !data.run ? data.view : null;
+  if (!v || !v.berserk_corrected || !v.berserk_us || v.berserk_us <= v.start_us) return;
+  const t = (v.berserk_us - v.start_us) / 1000;
+  if (t > endMs) return;
+  const px = Math.round(x(t)) + 0.5;
+  ctx.save();
+  ctx.strokeStyle = css("--bad");
+  ctx.fillStyle = css("--bad");
+  ctx.globalAlpha = 0.8;
+  ctx.setLineDash([2, 3]);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(px, top);
+  ctx.lineTo(px, bottom);
+  ctx.stroke();
+  ctx.font = canvasFont();
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillText("enrage", px - 3, top);
+  ctx.restore();
+}
+
 function drawTimeAxis(ctx, x0, x1, y, t0, t1) {
   drawFightStarts(ctx, (t) => x0 + ((x1 - x0) * (t - t0)) / (t1 - t0), 0, y, t0, t1);
   ctx.font = canvasFont();
@@ -1171,6 +1428,7 @@ function drawRotation() {
   // The target's HP behind the lanes: full at the top, dead at the bottom.
   const hp = derived.hp;
   if (hp && lanes.length) drawHpArea(ctx, hp, x, (f) => plotBottom - (plotBottom - 2) * f, derived.endMs, 0.07, css("--line-faint"));
+  drawCoolingBands(ctx, lanes, x, t0, t1);
   for (const c of casts) {
     const lane = laneOf.get(c.group);
     if (lane == null || c.t < t0 - 2000 || c.t > t1 + 2000) continue;
@@ -1263,6 +1521,92 @@ attachTimeline("rotation", "rotation", rotationGutter, (mx, my, e) => {
   canvasTip($("rotation"), skill != null ? `skill:${shown}` : null, e, () => buildSkillTip(shown));
 });
 
+// ---------------------------------------------------------------- skill intervals
+
+const isYou = (id) => !!data && data.view.players.concat(data.view.healing || []).some((p) => p.id === id && p.is_self);
+const secs = (ms) => (ms == null ? "–" : `${(ms / 1000).toFixed(1)}s`);
+
+// Your buttons' cooling behind their rotation lanes: a stretch with no band is time the
+// skill sat ready. Only yours: the game sends no one else's cooldowns.
+function drawCoolingBands(ctx, lanes, x, t0, t1) {
+  if (!isYou(selection.player) || !data.presses || !data.presses.cooling.length) return;
+  const lanesOf = new Map();
+  lanes.forEach((id, i) => {
+    const m = data.skills[id];
+    if (!m) return;
+    if (!lanesOf.has(m.button)) lanesOf.set(m.button, []);
+    lanesOf.get(m.button).push(i);
+  });
+  ctx.save();
+  ctx.globalAlpha = 0.14;
+  ctx.fillStyle = css("--accent");
+  for (const s of data.presses.cooling) {
+    if (s.end < t0 || s.start > t1) continue;
+    for (const i of lanesOf.get(s.button) || []) {
+      ctx.fillRect(x(s.start), i * LANE_H + 3, Math.max(1, x(s.end) - x(s.start)), LANE_H - 6);
+    }
+  }
+  ctx.restore();
+}
+
+// The picked player's buttons over the whole fight: presses and the gaps between them, and
+// for you how long each was cooling and sat ready, and the time you pressed nothing.
+function drawIntervals() {
+  const table = $("intervals-table");
+  const note = $("intervals-note");
+  table.replaceChildren();
+  note.replaceChildren();
+  $("intervals-legend").textContent = `skill intervals · ${name(selection.player)}`;
+  const kept = data.presses && data.presses.kept;
+  const r = (data.intervals || []).find((x) => x.player === selection.player);
+  if (!kept) {
+    note.textContent = "no cast data: this fight was saved before presses were kept";
+    return;
+  }
+  if (!r) {
+    note.textContent = "no presses seen";
+    return;
+  }
+  const own = r.own;
+  const head = el("tr");
+  head.append(th("skill", null, true), th("presses"), th("avg gap"), th("longest gap"));
+  if (own) head.append(th("cooldown"), th("cooling"), th("sat ready"), th("charges"));
+  head.querySelectorAll("th").forEach((h, i) => {
+    const tips = ["", "times pressed (a charge let go counts once)", "average time between presses", "the longest time between two presses",
+      "the longest cooldown the game gave it at a press (the skill data's for one never pressed)",
+      "share of the fight it was cooling (with charges: had none left)",
+      "time it could have been pressed and wasn't", "the most charges seen, and how often all were used"];
+    if (tips[i]) h.title = tips[i];
+  });
+  table.append(head);
+  for (const row of r.rows) {
+    const tr = el("tr", row.unpressed ? "muted" : "");
+    const who = el("td", "left");
+    const cell = el("div", "cell-name");
+    cell.dataset.skill = row.skill;
+    cell.append(iconOrBlank(skillIconUrl(row.skill), "", skillName(row.skill)), el("span", "", skillName(row.skill)));
+    who.append(cell);
+    const presses = el("td", "", row.unpressed ? "never" : row.pressed_before ? "before" : String(row.casts));
+    if (row.pressed_before) presses.title = "pressed before the fight and still cooling as it began (not counted in its presses)";
+    tr.append(who, presses, el("td", "", secs(row.avg_gap_ms)), el("td", "", secs(row.max_gap_ms)));
+    if (own) {
+      const cd = el("td", "", row.cooldown_ms ? secs(row.cooldown_ms) : "none");
+      if (row.unpressed) cd.title = "from the skill data: never pressed, so the game didn't say";
+      if (row.pressed_before) cd.title = "the game's, from the press before the fight";
+      const cooling = el("td", "", row.cooling_ms == null ? "–" : pct(row.cooling_ms, r.window_ms));
+      cooling.title = `${secs(row.cooling_ms)} of ${secs(r.window_ms)}`;
+      const charges = row.charges == null ? "–" : `${row.charges}${row.out_of_charges ? ` · out ×${row.out_of_charges}` : ""}`;
+      tr.append(cd, cooling, el("td", "", secs(row.ready_ms)), el("td", "", charges));
+    }
+    table.append(tr);
+  }
+  if (own) {
+    note.textContent = `idle (no press for 1.5s or more, basic attacks counted): ${secs(r.idle_ms)} in ${r.idle_gaps || 0} ${r.idle_gaps === 1 ? "gap" : "gaps"} · longest gap ${secs(r.longest_gap_ms)}. Skills with charges show no ready time; their cooling is the time they had none left.`;
+  } else {
+    note.textContent = "only your own cooldowns are known: the game sends no one else's, so others get presses and gaps only";
+  }
+}
+
 // ---------------------------------------------------------------- buffs
 
 let buffHover = null;
@@ -1288,7 +1632,50 @@ function effectIconKey(e) {
   return e.skill != null && data.skills[e.skill] ? data.skills[e.skill].icon_key : null;
 }
 
-// Lanes of effect spans, one per effect: on the player (buffs), then on the target
+// One buff's effect IDs from different builds of its skill (two Clerics' Light of
+// Regeneration) are one lane: the app says which go together.
+const buffGroup = (effect) => (data.uptime && data.uptime.groups[effect]) || effect;
+const unnamedLabel = (label) => /^(effect )?\d+$/.test(label);
+
+// Merged spans as [start, end] pairs within [0, end], and the time they cover.
+function mergeSpans(spans, end) {
+  const out = [];
+  for (const [a, b] of spans.map(([a, b]) => [Math.min(a, end), Math.min(b, end)]).sort((x, y) => x[0] - y[0])) {
+    if (b <= a) continue;
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+const spanTime = (merged) => merged.reduce((t, [a, b]) => t + b - a, 0);
+function spanOverlap(x, y) {
+  let [i, j, sum] = [0, 0, 0];
+  while (i < x.length && j < y.length) {
+    sum += Math.max(0, Math.min(x[i][1], y[j][1]) - Math.max(x[i][0], y[j][0]));
+    if (x[i][1] < y[j][1]) i++;
+    else j++;
+  }
+  return sum;
+}
+
+// A player's time alive and when they were dead, from the app (null: not in the fight's rows).
+const lifeOf = (id) => (data.uptime ? data.uptime.players.find((p) => p.id === id) : null) || null;
+// What a target's debuffs are a share of: the fight, or in a run the fights it was in.
+function debuffTime(id, end) {
+  const row = data.uptime && data.uptime.debuffs.find((r) => r.target === id);
+  return (row && row.of_ms) || end;
+}
+
+// A buff's uptime in words: of the time alive when the player died, else of the fight.
+function uptimeText(lane) {
+  const fight = `${Math.round(lane.uptime * 100)}% of the fight`;
+  return lane.alive == null ? fight : `${Math.round(lane.alive * 100)}% while alive · ${fight}`;
+}
+// The lane's main figure: of the time alive for a buff on a player who died.
+const laneShare = (lane) => (lane.alive == null ? lane.uptime : lane.alive);
+
+// Lanes of effect spans, one per buff: on the player (buffs), then on the target
 // (debuffs). Also kept by key for the tooltips.
 let lanesByKey = new Map();
 // Every effect, or (the default) only what players put up that isn't there all fight.
@@ -1303,17 +1690,19 @@ function buffLanes() {
     if (e.target === selection.player) kind = "buff";
     else if (e.target === debuffTarget) kind = "debuff";
     if (!kind) continue;
-    const key = `${kind}/${e.effect}`;
+    const key = `${kind}/${buffGroup(e.effect)}`;
     if (!lanes.has(key)) {
-      lanes.set(key, { key, kind, label: effectLabel(e), effect: e.effect, skill: e.skill, iconKey: effectIconKey(e), spans: [] });
+      lanes.set(key, { key, kind, label: effectLabel(e), effect: e.effect, effects: new Set(), skill: e.skill, iconKey: effectIconKey(e), spans: [] });
     }
-    lanes.get(key).spans.push(e);
+    const lane = lanes.get(key);
+    lane.spans.push(e);
+    lane.effects.add(e.effect);
   }
   // Mobs' effects, effects the data can't name, and passives up the whole fight (gear,
   // titles and the like) are noise unless asked for.
   const shown = (lane) => {
     const byPlayer = lane.spans.some((s) => players.has(s.source));
-    const unnamed = /^(effect )?\d+$/.test(lane.label);
+    const unnamed = unnamedLabel(lane.label);
     const passive = lane.skill == null && lane.spans.every((s) => s.before && s.open);
     return byPlayer && !unnamed && !passive;
   };
@@ -1326,22 +1715,20 @@ function buffLanes() {
       }
     }
   }
-  const end = Math.max(1000, derived.endMs);
+  const end = (data.uptime && data.uptime.end_ms) || Math.max(1000, derived.endMs);
+  const life = lifeOf(selection.player);
+  const debuffEnd = debuffTime(debuffTarget, end);
   for (const lane of lanes.values()) {
-    // Uptime: the union of the spans, as a share of the fight.
-    const spans = [...lane.spans].sort((a, b) => a.start - b.start);
-    let covered = 0;
-    let curS = -1;
-    let curE = -1;
-    for (const s of spans) {
-      if (s.start > curE) {
-        if (curE > curS) covered += curE - curS;
-        curS = s.start;
-        curE = s.end;
-      } else curE = Math.max(curE, s.end);
+    // Uptime: the union of the spans, as a share of the fight; a buff's also as a share
+    // of the time the player was alive, when they died (the game mostly takes buffs off
+    // at death, so the fight's share made the party look as if it let them drop).
+    const merged = mergeSpans(lane.spans.map((s) => [s.start, s.end]), end);
+    const covered = spanTime(merged);
+    lane.uptime = Math.min(1, covered / (lane.kind === "debuff" ? debuffEnd : end));
+    lane.alive = null;
+    if (lane.kind === "buff" && life && life.dead.length && life.alive_ms > 0) {
+      lane.alive = Math.min(1, (covered - spanOverlap(merged, life.dead)) / life.alive_ms);
     }
-    if (curE > curS) covered += curE - curS;
-    lane.uptime = Math.min(1, covered / end);
     // How long it lasts: what the game said, else the longest span that started and
     // ended in the fight (a shield that breaks, or a buff cast again, ends early).
     // (An effect without an end says 2^32 - 1 ms.)
@@ -1349,7 +1736,7 @@ function buffLanes() {
     lane.longest = lane.lasts || Math.max(0, ...lane.spans.filter((s) => !s.before && !s.open).map((s) => s.end - s.start));
   }
   const list = [...lanes.values()];
-  list.sort((a, b) => (a.kind === b.kind ? b.uptime - a.uptime : a.kind === "buff" ? -1 : 1));
+  list.sort((a, b) => (a.kind === b.kind ? laneShare(b) - laneShare(a) : a.kind === "buff" ? -1 : 1));
   // One skill can put up several effects (Protection Circle: the circle, then Divine
   // Barrier) that the game data doesn't name apart. Tell them apart by how long they last,
   // or else by number; double-clicking the label names one.
@@ -1410,7 +1797,7 @@ function drawBuffTimeline() {
     ctx.textAlign = "left";
     ctx.fillStyle = css("--text");
     ctx.font = canvasFont();
-    const pctText = `${Math.round(lane.uptime * 100)}%`;
+    const pctText = `${Math.round(laneShare(lane) * 100)}%`;
     const icon = laneH - 6;
     const img = iconImageFor(lane.iconKey);
     if (img) ctx.drawImage(img, 4, y + 3, icon, icon);
@@ -1451,7 +1838,7 @@ function drawBuffTimeline() {
     row("from", name(s.source));
     row("time", `${s.before ? "before " : ""}${clock(s.start)} – ${s.open ? "still up" : clock(s.end)}`);
     row("length", gap(s.end - s.start));
-    row("uptime", `${Math.round(lane.uptime * 100)}% of the fight`);
+    row("uptime", uptimeText(lane));
     tip.hidden = false;
     placeTooltip(tip, box, buffHover[0], hit.y1 + 4);
   } else {
@@ -1509,7 +1896,10 @@ $("buff-timeline").querySelector("canvas").addEventListener("dblclick", (e) => {
     done = true;
     input.remove();
     if (save && input.value.trim() !== (own && own.custom ? own.name : "")) {
-      await invoke("rename_skill", { skill: lane.effect, name: input.value }).catch((err) => sayCopied(String(err)));
+      // Each of its IDs, so a buff's builds keep one name (and stay one lane).
+      for (const effect of lane.effects) {
+        await invoke("rename_skill", { skill: effect, name: input.value }).catch((err) => sayCopied(String(err)));
+      }
       load(true);
     }
   };
@@ -1520,6 +1910,107 @@ $("buff-timeline").querySelector("canvas").addEventListener("dblclick", (e) => {
   });
   input.addEventListener("blur", () => finish(true));
 });
+
+// The party's buffs on each player: a row per buff, a column per player, each cell the share
+// of the player's time alive it was on them; the tooltip has the share of the fight, each
+// caster's part and how often it went on. Plain cells, drawn when the data changes.
+function drawPartyUptime() {
+  const table = $("party-uptime");
+  table.replaceChildren();
+  const u = data.uptime;
+  const rows = u ? u.party.filter((r) => allEffects || !unnamedLabel(effectLabel(r))) : [];
+  $("party-uptime-box").hidden = !rows.length;
+  if (!rows.length) return;
+  const rowOf = (id) => [...data.view.players, ...(data.view.healing || [])].find((p) => p.id === id);
+  const head = el("tr");
+  head.append(th("buff", null, true));
+  for (const p of u.players) {
+    const h = el("th", `clickable${p.id === selection.player ? " selected" : ""}`);
+    const who = el("div", "cell-name");
+    const row = rowOf(p.id);
+    who.append(iconOrBlank(classIconUrl(row && row.class_code), ""), el("span", "", name(p.id)));
+    h.append(who);
+    h.title = `see ${name(p.id)}'s buffs below`;
+    h.addEventListener("click", () => selectPlayer(p.id));
+    head.append(h);
+  }
+  table.append(head);
+  const share = (ms, of) => (of ? `${Math.round((ms / of) * 100)}%` : "–");
+  for (const r of rows) {
+    const tr = el("tr");
+    const label = el("td", "left");
+    const cell = el("div", "cell-name");
+    const text = effectLabel(r);
+    cell.append(iconOrBlank(iconUrlFor(effectIconKey(r)), "", text), el("span", "", text));
+    label.append(cell);
+    label.title = `effect ${r.effects.join(", ")}`;
+    tr.append(label);
+    for (const p of u.players) {
+      const c = r.cells.find((x) => x.player === p.id);
+      const selected = p.id === selection.player ? " selected" : "";
+      if (!c) {
+        const td = el("td", `muted${selected}`, "–");
+        td.title = `never on ${name(p.id)}`;
+        tr.append(td);
+        continue;
+      }
+      const td = barCell(share(c.alive_ms, p.alive_ms), p.alive_ms ? c.alive_ms / p.alive_ms : 0);
+      if (selected) td.classList.add("selected");
+      const lines = [`${text} on ${name(p.id)}`, `${pct(c.alive_ms, p.alive_ms)} of the time alive`];
+      if (p.alive_ms < u.end_ms) lines.push(`${pct(c.fight_ms, u.end_ms)} of the fight (dead ${gap(u.end_ms - p.alive_ms)})`);
+      else if (!p.timed) lines.push("of the whole fight: it was saved without the times of deaths");
+      lines.push(`applied ${c.applied}×`);
+      if (c.by.length) lines.push(`from ${c.by.map((s) => `${name(s.source)} ${share(s.ms, p.alive_ms)}`).join(", ")}`);
+      td.title = lines.join("\n");
+      tr.append(td);
+    }
+    table.append(tr);
+  }
+  // How long each was dead: what their shares leave out.
+  const tr = el("tr");
+  tr.append(el("td", "left muted", "time dead"));
+  for (const p of u.players) {
+    const dead = u.end_ms - p.alive_ms;
+    const td = el("td", `muted${p.id === selection.player ? " selected" : ""}`, !p.timed ? "?" : dead ? gap(dead) : "–");
+    td.title = !p.timed
+      ? "this fight was saved without the times of deaths: shares are of the whole fight"
+      : `${p.deaths} ${p.deaths === 1 ? "death" : "deaths"}${dead ? `, dead ${gap(dead)} of ${gap(u.end_ms)}` : ""}`;
+    tr.append(td);
+  }
+  table.append(tr);
+}
+
+// The debuffs players kept on the target: each one's share of the fight, and each caster's.
+function drawDebuffUptime() {
+  const table = $("debuff-uptime");
+  table.replaceChildren();
+  const u = data.uptime;
+  const on = target != null ? target : data.view.target_id;
+  const rows = u ? u.debuffs.filter((r) => r.target === on && (allEffects || !unnamedLabel(effectLabel(r)))) : [];
+  $("debuff-uptime-box").hidden = !rows.length;
+  if (!rows.length) return;
+  $("debuff-uptime-legend").textContent = `debuffs on ${name(on)}`;
+  const head = el("tr");
+  head.append(th("debuff", null, true), th("uptime"), th("applied"), th("by", null, true));
+  table.append(head);
+  for (const r of rows) {
+    const tr = el("tr");
+    const label = el("td", "left");
+    const cell = el("div", "cell-name");
+    const text = effectLabel(r);
+    cell.append(iconOrBlank(iconUrlFor(effectIconKey(r)), "", text), el("span", "", text));
+    label.append(cell);
+    label.title = `effect ${r.effects.join(", ")}`;
+    // In a run, of the fights the target was in, not the whole run.
+    const of = r.of_ms || u.end_ms;
+    const by = el("td", "left muted", r.by.map((s) => `${name(s.source)} ${pct(s.ms, of)}`).join(" · "));
+    if (r.by.length > 1) by.title = "each caster's own time up: they overlap, so they can add up to more";
+    const up = barCell(pct(r.ms, of), r.ms / of);
+    if (of < u.end_ms) up.title = `of the ${gap(of)} ${name(on)} was fought, not the whole run`;
+    tr.append(label, up, el("td", "", `${r.applied}×`), by);
+    table.append(tr);
+  }
+}
 
 // Each skill's casts, and the share of them that landed with each effect up.
 function drawBuffsPerSkill() {
@@ -1599,11 +2090,16 @@ function render() {
     drawPlayersTable();
   } else if (tab === "skills") {
     drawSkills();
+  } else if (tab === "crits") {
+    drawCrits();
   } else if (tab === "rotation") {
     drawOpener();
     drawRotation();
     drawFollow("rotation");
+    drawIntervals();
   } else if (tab === "buffs") {
+    drawPartyUptime();
+    drawDebuffUptime();
     drawBuffTimeline();
     drawBuffsPerSkill();
     drawFollow("buffs");
@@ -1614,6 +2110,7 @@ function render() {
   } else if (tab === "boss") {
     drawBossCasts();
     loadAlertMarks();
+    drawHeldUp();
   }
 }
 
@@ -1693,6 +2190,8 @@ function alertCell(c) {
 
 function drawBossCasts() {
   const casts = data.view.boss_casts || [];
+  // A fight with no boss casts can still show how the boss held up (holdup.js).
+  $("boss-table").closest("fieldset").hidden = casts.length === 0;
   const count = new Map();
   for (const c of casts) count.set(c.skill, (count.get(c.skill) || 0) + 1);
   const routine = (c) => c.skill_name === "Attack" || count.get(c.skill) >= ROUTINE_CASTS;
@@ -1765,15 +2264,34 @@ function deathContext(d) {
   const dead = (id, at) => deaths.some((o) => o.entity === id && o.at_s < at && !(o.revived_after_s != null && o.at_s + o.revived_after_s <= at));
   const healers = [...data.view.players, ...data.view.healing].filter((p, i, all) => HEALERS.includes(p.class_code) && all.findIndex((q) => q.id === p.id) === i);
   const cause = (d.casts || []).find((c) => c.killed) || null;
-  const last = (d.hits || [])[(d.hits || []).length - 1] || null;
+  const blow = killingBlow(d);
   return {
     together: deaths.filter((o) => o !== d && Math.abs(o.at_s - d.at_s) <= TOGETHER_S).length,
     healers: healers.length,
     healersUp: healers.filter((p) => p.id !== d.entity && !dead(p.id, d.at_s)).length,
     cause,
-    last,
-    overkill: last && d.hp_before != null ? Math.max(0, last.amount - d.hp_before) : null,
+    blow,
+    overkill: blow && d.hp_before != null ? Math.max(0, blow.amount - d.hp_before) : null,
   };
+}
+
+// The killing blow: the killing hit and the hits that landed with it (a move's several
+// hits land at once), in all, as the meter marks them; null when nothing hit them at the
+// end. A fight saved by v0.58.0 doesn't say (its `blow_checked` is false, its `blow` null):
+// there, the last hit of the killing skill (else the last hit) and those in its moment, a
+// death with no skill only if they took all the HP they had within the second before it.
+// (ui-tests/deaths.test.mjs runs this.)
+function killingBlow(d) {
+  const hits = d.hits || [];
+  if (d.blow_checked) return d.blow == null ? null : { amount: d.blow, hits: d.blow_hits || 1 };
+  let kill = null;
+  for (let i = hits.length - 1; i >= 0 && !kill; i--) if (hits[i].skill === d.skill) kill = hits[i];
+  kill = kill || hits[hits.length - 1] || null;
+  if (!kill) return null;
+  const moment = hits.filter((h) => Math.abs(h.before_s - kill.before_s) <= 0.01);
+  const amount = moment.reduce((sum, h) => sum + h.amount, 0);
+  if (!d.skill && !(kill.before_s <= 1 && d.hp_before != null && amount >= d.hp_before)) return null;
+  return { amount, hits: moment.length };
 }
 
 // Where they stood from the boss, in words.
@@ -1938,9 +2456,9 @@ function drawRecap(d) {
     tile("healed", fmt(d.healed), c.healers ? `healers up: ${c.healersUp} of ${c.healers}` : "in that time"),
     tile("revived", d.revived_after_s != null ? `${d.revived_after_s.toFixed(1)} s` : "–", d.revived_after_s != null ? "after the death" : "not in this fight"),
   );
-  if (c.last) {
-    const from = d.hp_before != null ? `from ${fmt(d.hp_before)} HP${c.overkill ? ` · ${fmt(c.overkill)} over` : ""}` : "";
-    tiles.append(tile("killing blow", fmt(c.last.amount), from));
+  if (c.blow) {
+    const parts = [c.blow.hits > 1 ? `${c.blow.hits} hits at once` : "", d.hp_before != null ? `from ${fmt(d.hp_before)} HP` : "", c.overkill ? `${fmt(c.overkill)} over` : ""];
+    tiles.append(tile("killing blow", fmt(c.blow.amount), parts.filter(Boolean).join(" · ")));
   }
   if (d.window_s && d.skill) {
     const reached = d.also_hit + d.also_avoided;
@@ -1973,6 +2491,9 @@ function drawRecap(d) {
   }
   if (d.mechanic) fact("during", d.mechanic);
   if (c.together) fact("with", `${c.together} more ${c.together === 1 ? "death" : "deaths"} within ${TOGETHER_S} s`);
+  // What was on them as they died, mobs' first (fights saved by v0.58.0 have none).
+  const on = (d.effects || []).map((x) => `${x.name || `#${x.effect}`}${x.stacks > 1 ? ` ×${x.stacks}` : ""}${x.from_mob ? " (a mob's)" : ""}`);
+  if (on.length) fact("on them", on.join(" · "));
 
   drawDeathChart(d);
 
@@ -1988,7 +2509,7 @@ function drawRecap(d) {
     tr.append(
       el("td", "left", `-${h.before_s.toFixed(1)} s`),
       el("td", "left", h.from),
-      el("td", "left", (h.skill_name || `#${h.skill}`) + (h.dot ? " (over time)" : "")),
+      el("td", "left", (h.skill_name || `#${h.skill}`) + (h.dot ? " (over time)" : "") + (h.reflected ? " (reflected)" : "")),
       el("td", "", fmt(h.amount)),
       el("td", "", h.hp == null ? "–" : fmt(h.hp)),
     );
@@ -2007,7 +2528,7 @@ function deathEvents(d) {
   const from = at - d.window_s * 1000;
   const inWindow = (t) => t >= from - 1 && t <= at + 250;
   const before = (t) => (at - t) / 1000;
-  const hits = data.taken.filter((h) => h.target === d.entity && inWindow(h.t)).map((h) => ({ s: before(h.t), amount: h.damage, skill: h.skill, from: h.player, dot: (h.flags & 0x20) !== 0 }));
+  const hits = data.taken.filter((h) => h.target === d.entity && inWindow(h.t)).map((h) => ({ s: before(h.t), amount: h.damage, skill: h.skill, from: h.player, dot: (h.flags & 0x20) !== 0, reflected: (h.flags & HIT.REFLECTED) !== 0 }));
   const heals = data.heals.filter((h) => h.target === d.entity && inWindow(h.t)).map((h) => ({ s: before(h.t), amount: h.damage, skill: h.skill, from: h.player }));
   // What mobs put on them (a bleed, a knock-down, a mark): one lane per effect.
   const lanes = new Map();
@@ -2241,7 +2762,7 @@ function drawDeathChart(d) {
     const shield = shieldAt(s);
     if (shield) tip.append(row("shield", fmt(shield)));
     const nearS = Math.max(0.25, (span / (right - left)) * 4);
-    for (const h of ev.hits.filter((h) => Math.abs(h.s - s) <= nearS).slice(-6)) tip.append(row(`${moveName(h.skill)}${h.dot ? " (over time)" : ""}`, `-${fmt(h.amount)}`, "bad-text"));
+    for (const h of ev.hits.filter((h) => Math.abs(h.s - s) <= nearS).slice(-6)) tip.append(row(`${moveName(h.skill)}${h.dot ? " (over time)" : ""}${h.reflected ? " (reflected)" : ""}`, `-${fmt(h.amount)}`, "bad-text"));
     for (const h of ev.heals.filter((h) => Math.abs(h.s - s) <= nearS).slice(-4)) tip.append(row(`${skillName(h.skill)} · ${name(h.from)}`, `+${fmt(h.amount)}`, "good"));
     for (const c of casts.filter((c) => s <= c.before_s && s >= c.before_s - Math.max(0.3, (c.cast_ms + c.lands_ms) / 1000))) {
       tip.append(row(c.skill_name || `#${c.skill}`, c.cast_ms ? `${(c.cast_ms / 1000).toFixed(1)} s cast${c.warned ? " · warned" : ""}` : c.warned ? "warned" : "cast"));
@@ -2282,8 +2803,10 @@ async function load(force) {
     if (data) {
       if (target != null && !data.hits.some((h) => h.target === target)) target = null;
       derived = derive();
+      // Healers who dealt no damage can be picked too (in the party buffs table).
       const ids = data.view.players.map((p) => p.id);
-      if (!ids.includes(selection.player)) {
+      const kept = [...ids, ...(data.view.healing || []).map((p) => p.id), ...(data.uptime ? data.uptime.players.map((p) => p.id) : [])];
+      if (!kept.includes(selection.player)) {
         const self = data.view.players.find((p) => p.is_self);
         selection.player = self ? self.id : ids[0];
       }
@@ -2689,7 +3212,7 @@ function buildEffectTip(lane) {
     f.append(el("span", "k", `${k} `), document.createTextNode(v));
     line.append(f);
   };
-  fact("uptime", `${Math.round(lane.uptime * 100)}%`);
+  fact("uptime", uptimeText(lane));
   fact("applied", `${lane.spans.length}×`);
   if (lane.lasts) fact("lasts", seconds(lane.lasts / 1000));
   else if (lane.longest) fact("lasts", `up to ${gap(lane.longest)}`);
@@ -2777,8 +3300,8 @@ $("max").addEventListener("click", () => win.toggleMaximize());
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") win.hide();
   const n = Number(e.key);
-  if (n >= 1 && n <= 6 && !e.ctrlKey && !e.altKey) {
-    tab = ["overview", "skills", "rotation", "buffs", "healing", "taken"][n - 1];
+  if (n >= 1 && n <= 7 && !e.ctrlKey && !e.altKey) {
+    tab = DIGIT_TABS[n - 1];
     render();
   }
 });

@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="barsettings.css">
 </head>
 <!-- The party frames' settings, in a panel beside them while the overlay's arranged
-     (partysettings.js): their layout and size, what each tile shows, and their order. -->
+     (partysettings.js): their layout and size, what each tile shows (cleanse marks and
+     incoming damage among it), and their order. -->
 <body data-panel="party-settings">
   <main id="bs">
     <div class="bs-line"><span>layout</span>
@@ -39,11 +40,21 @@
     <div class="bs-line"><span title="Yellow from half HP, red from a fifth">HP warning colours</span><button type="button" class="bs-toggle" data-key="hp_warn"></button></div>
     <div class="bs-line"><span title="HP lost stays a moment as a pale strip, then shrinks away">damage trail</span><button type="button" class="bs-toggle" data-key="trail"></button></div>
     <div class="bs-line"><span title="The one your target is attacking: outlined red, with ⚔">mark your target's target</span><button type="button" class="bs-toggle" data-key="target_mark"></button></div>
+    <div class="bs-line"><span title="Who has a debuff a cleanse can take off: outlined teal, the debuff ringed. Only debuffs a cleanse has been seen to take off: in our recordings, or by the app since">mark who needs a cleanse</span>
+      <span class="bs-choice" data-key="cleanse_mark">
+        <button type="button" data-v="off">[off]</button>
+        <button type="button" data-v="known" title="Debuffs a cleanse is known to take off">[known]</button>
+      </span>
+    </div>
+    <div class="bs-line"><span title="Debuffs the app has seen a cleanse take off itself while the mark is on, beyond those it comes with">cleanses learned</span><span><span class="bs-value" id="learned"></span> <button type="button" id="forget" title="Forget them (those it comes with stay)">[forget]</button></span></div>
+    <div class="bs-line"><span title="A tile flashes teal when a cleanse takes something off them">flash when cleansed</span><button type="button" class="bs-toggle" data-key="cleanse_flash"></button></div>
+    <div class="bs-line"><span title="The damage each took from mobs in the last 3 s, in red (during a fight)">incoming damage</span><button type="button" class="bs-toggle" data-key="incoming"></button></div>
     <div class="bs-line"><span>order</span>
       <span class="bs-choice" data-key="sort">
         <button type="button" data-v="roster" title="As the party has them">[party]</button>
         <button type="button" data-v="hp" title="The lowest HP first (the dead last)">[lowest HP]</button>
         <button type="button" data-v="class" title="By class">[class]</button>
+        <button type="button" data-v="need" title="Who needs a cleanse first, then the lowest HP (the dead last)">[need]</button>
       </span>
     </div>
     <p class="bs-note">A dead member is greyed with ☠ until revived.</p>

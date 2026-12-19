@@ -194,6 +194,8 @@ svg {
 #boss-stagger { flex: none; color: var(--accent-2); }
 #boss-stagger.broken { color: var(--warn); font-weight: 700; }
 #enrage.soon { color: var(--bad); font-weight: 700; }
+#enrage.late, #enrage.enraged { color: var(--bad); font-weight: 700; }
+#enrage.expected { color: var(--faint); }
 #best { flex: none; color: var(--faint); }
 /* A fixed grid and height: what it says changes several times a second, and nothing may
    move because of it (the name column, the bar and the time keep their places). */

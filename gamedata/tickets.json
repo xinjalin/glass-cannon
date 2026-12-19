@@ -1,0 +1,36 @@
+{
+  "source": {
+    "note": "Written by hand. Which content ticket ID is which: from what each ticket did in our own recordings (where it was spent, how high it went), matched to the caps public daily and weekly checklists give (mobalytics.gg, metaroad.gg, expcarry.com, mmopixel.com). \"known\" says how sure: confirmed (the recordings show it) or likely (the recordings fit it, nothing proves it). The game's messages carry no names, maxima or refill times. Names belong to NCSOFT.",
+    "checked": "2026-12-19"
+  },
+  "tickets": {
+    "60000001": {
+      "name": "Odyle energy",
+      "known": "confirmed",
+      "evidence": "Its count fell by 80 each time a dungeon was completed (Vakron Sky Island, Fire Temple, Deus Research Base) and its charged count after that. +15 came at 13:00 and 16:00 UTC on 2026-10-23 and at 13:00 UTC on 2026-12-17: every 3 hours from 07:00 UTC, as public guides say (15 every 3 hours).",
+      "refill": { "amount": 15, "every_h": 3, "from_utc_h": 7 }
+    },
+    "1": {
+      "name": "Shugo Festival reward keys",
+      "known": "likely",
+      "evidence": "Fell by 1 inside the map event FE_JumpJump_S2_D_MapEvent, twice (2026-10-24). Never above 21, the public cap of Shugo Festival reward keys (3 a day, up to 21). Two characters on one server had the same count: public guides say the keys are per server.",
+      "per_server": true
+    },
+    "4": {
+      "name": "Nightmare entries",
+      "known": "likely",
+      "evidence": "An item added a charged entry, and one was spent after joining BossChallenge_MapEvent (2026-10-23). At most 14 entries and 30 charged seen, as public guides give Nightmare (2 a day, up to 14; more from items)."
+    },
+    "8": {
+      "name": "Dimensional Invasion reward keys",
+      "known": "likely",
+      "evidence": "Fell by 1 inside the map event IN_SpiritAttack_01_D_MapEvent, twice (2026-10-24): Incursion of the Spirits is a Dimensional Invasion. At most 7 seen, the public cap (1 a day, up to 7). Two characters on one server had the same count: public guides say the keys are per server.",
+      "per_server": true
+    },
+    "80000001": {
+      "name": "Ascension Trial entries",
+      "known": "likely",
+      "evidence": "Fell by 1 each time the map event Dungeon_Awaken_001_03_Sub_MapEvent was joined, twice (2026-10-23). At most 3 seen, as public guides give the Ascension Trial (3 a week)."
+    }
+  }
+}

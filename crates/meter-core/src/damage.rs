@@ -32,7 +32,18 @@ const KNOWN_FLAGS: u16 = 0x3fff;
 
 /// `result` of a critical hit (a normal hit is 2).
 const RESULT_CRIT: u8 = 3;
-/// Bits of `special`.
+/// `result` of a hit that bounced back: damage reflected onto whoever landed the hit it
+/// answers (see [`crate::reflects`]).
+pub const RESULT_REFLECTED: u8 = 9;
+/// A tick's flag bit for a reflect: the tick that comes with each reflected hit, with the
+/// reflecting skill after its own skill.
+const TICK_REFLECT: u16 = 0x40;
+/// `result` of a crowd-control effect the target resisted (a stun, a knockdown, a root):
+/// it comes with no damage, with the effect in its effect list, and nearly always beside
+/// a hit of the same cast that landed (1,245 of 1,308 on bosses, to 2026-12-19).
+const RESULT_RESISTED: u8 = 6;
+/// Bits of `special`. 0x01 is a shield block (only on hits players take, never with 0x02).
+const SPECIAL_PARRIED: u8 = 0x02;
 const SPECIAL_PERFECT: u8 = 0x04;
 const SPECIAL_DOUBLE: u8 = 0x08;
 
@@ -59,8 +70,9 @@ pub struct DamageEvent {
     /// How the hit landed (Questlog's hit types): 2 normal, 3 critical; 1 evaded, 6 resisted,
     /// 4, 5, 7 and 8 immune, 9 reflected (see [`DamageEvent::is_avoided`]); 0 no effect.
     pub result: u8,
-    /// Outcome bits from the optional 3-byte block: 0x04 perfect, 0x08 double strike.
-    /// Other bits (0x80 is common on hits taken) aren't identified yet. 0 without the block.
+    /// Outcome bits from the optional 3-byte block: 0x02 parried, 0x04 perfect, 0x08 double
+    /// strike; 0x01 a shield block on hits players take. Other bits (0x80 is common on hits
+    /// taken) aren't identified yet. 0 without the block.
     pub special: u8,
     /// Raw position byte from the same block: 0 side, 1 back, 2 front. 0 without the block.
     pub position_byte: u8,
@@ -82,6 +94,9 @@ pub struct DamageEvent {
     pub instance: Option<u64>,
     /// HP the hit gave back to its attacker (drained and recovered), 0 if none.
     pub healed: u64,
+    /// For a reflect's tick: the skill that reflected (a mob's Damage Reflection, a
+    /// Gladiator's Wave Armor). `skill` is then the skill of the hit that bounced.
+    pub reflect_skill: Option<u32>,
 }
 
 impl DamageEvent {
@@ -97,6 +112,32 @@ impl DamageEvent {
     /// them). Reflected damage still lands on someone, so it isn't one.
     pub fn is_avoided(&self) -> bool {
         self.damage.is_none() && matches!(self.result, 1 | 4..=8)
+    }
+
+    /// Damage reflected back on whoever landed a hit: the attacker is the reflector, the
+    /// target the one whose hit bounced. Its skill is 0 in the message; the tick that
+    /// comes with it names the reflecting skill ([`DamageEvent::is_reflect_tick`]).
+    pub fn is_reflected(&self) -> bool {
+        !self.is_dot && self.result == RESULT_REFLECTED
+    }
+
+    /// The tick that comes with each reflected hit, for the same amount (before shields:
+    /// the hit's is after). The victim's HP falls once, by the hit's, so it isn't damage.
+    pub fn is_reflect_tick(&self) -> bool {
+        self.is_dot && self.flags & TICK_REFLECT != 0
+    }
+
+    /// The target parried it: it still lands, for about half its damage (a median 0.45 of
+    /// the same player's same skill and result, 416 hits). Never from behind (0 of 62,519
+    /// back hits on bosses) and never on a training dummy (0 of 96,266), to 2026-12-19.
+    pub fn is_parried(&self) -> bool {
+        self.special & SPECIAL_PARRIED != 0
+    }
+
+    /// A crowd-control effect the target resisted: no damage, and not the hit's own miss
+    /// (the hit of the same cast mostly lands). [`DamageEvent::is_avoided`] counts it too.
+    pub fn is_cc_resisted(&self) -> bool {
+        self.damage.is_none() && self.result == RESULT_RESISTED
     }
 
     pub fn is_perfect(&self) -> bool {
@@ -201,6 +242,7 @@ pub fn parse(p: &[u8]) -> Option<DamageEvent> {
         is_dot: false,
         instance: None,
         healed: 0,
+        reflect_skill: None,
     };
     // Everything up to the damage value is solid. The rest is best effort: if it
     // doesn't line up, keep the event and mark it as not fully parsed.
@@ -230,12 +272,16 @@ pub fn parse_fall(p: &[u8]) -> Option<(u64, u64)> {
 /// ```text
 /// varint target, u8 flags, varint attacker, varint instance, u32 unknown_a,
 /// [flags & 0x02: varint amount], [flags & 0x01: varint unknown],
-/// u32 skill (absent on some self-effects)
+/// u32 skill (absent on some self-effects), [flags & 0x40: u32 reflecting skill]
 /// ```
 ///
 /// Flag 0x02 means an amount is present; flag 0x01 marks a heal (Recuperation's ticks are
 /// 0x09 then 0x0b; damage ticks are 0x0a/0x08). `instance` is the effect's instance ID from
 /// the buff messages. Worked out from our own captures (997 of 998 parse exactly).
+///
+/// Flag 0x40 is a reflect's (0x4a): `skill` is then the skill of the hit that bounced and
+/// the last u32 the skill that reflected it. In 128,970 ticks to 2026-12-18 it was on 50,
+/// each with a reflected hit (see [`crate::reflects`]).
 pub fn parse_dot(p: &[u8]) -> Option<DamageEvent> {
     let mut i = 0;
     let target = read_varint(p, &mut i)?;
@@ -253,6 +299,7 @@ pub fn parse_dot(p: &[u8]) -> Option<DamageEvent> {
         read_varint(p, &mut i)?;
     }
     let skill = if p.len() - i >= 4 { u32_at(p, &mut i)? } else { 0 };
+    let reflect_skill = if flags & TICK_REFLECT != 0 && p.len() - i >= 4 { Some(u32_at(p, &mut i)?) } else { None };
     Some(DamageEvent {
         target,
         attacker,
@@ -271,6 +318,7 @@ pub fn parse_dot(p: &[u8]) -> Option<DamageEvent> {
         is_dot: true,
         instance: Some(instance),
         healed: 0,
+        reflect_skill,
     })
 }
 
@@ -446,7 +494,7 @@ mod tests {
 
     #[test]
     fn dot_tick() {
-        // Rafaela (15585), a Cleric, ticking 416 damage with skill 17400000.
+        // Testpal (15585), a Cleric, ticking 416 damage with skill 17400000.
         let ev = parse_dot(&hex("9c c0 02 0a e1 79 02 0b 4b b6 67 a0 03 c0 80 09 01")).unwrap();
         assert_eq!(ev.attacker, 15585);
         assert_eq!(ev.damage, Some(416));
@@ -592,6 +640,93 @@ mod tests {
         // A damage tick isn't a heal.
         let dot = parse_dot(&hex("9c c0 02 0a e1 79 02 0b 4b b6 67 a0 03 c0 80 09 01")).unwrap();
         assert!(!dot.is_heal());
+    }
+
+    #[test]
+    fn a_reflect_is_a_tick_naming_both_skills_and_a_hit_with_result_9() {
+        use crate::protocol::tests::encode_varint;
+        // Made up in the form recorded on 2026-12-17: a Gladiator (4000) with Wave Armor
+        // (11410040, effect and level 1141004012) reflects 1 of a scarecrow's (5000) hit of
+        // 1247410. The tick's last 4 bytes are the reflecting skill: `78 1a ae 00`.
+        let mut p = encode_varint(5000);
+        p.push(0x4a);
+        p.extend(encode_varint(4000));
+        p.extend(encode_varint(77));
+        p.extend(1_141_004_012u32.to_le_bytes());
+        p.extend(encode_varint(1));
+        p.extend(1_247_410u32.to_le_bytes());
+        p.extend([0x78, 0x1a, 0xae, 0x00]);
+        let tick = parse_dot(&p).unwrap();
+        assert_eq!((tick.target, tick.attacker, tick.damage), (5000, 4000, Some(1)));
+        assert_eq!((tick.skill, tick.reflect_skill), (1_247_410, Some(11_410_040)));
+        assert!(tick.fully_parsed && tick.is_reflect_tick() && !tick.is_reflected());
+        // Other ticks have no reflecting skill.
+        let dot = parse_dot(&hex("9c c0 02 0a e1 79 02 0b 4b b6 67 a0 03 c0 80 09 01")).unwrap();
+        assert_eq!(dot.reflect_skill, None);
+        assert!(!dot.is_reflect_tick());
+
+        // The hit: no skill, no cast, result 9, the damage after shields.
+        let mut p = encode_varint(5000);
+        p.extend(0x04u16.to_le_bytes());
+        p.extend(encode_varint(4000));
+        p.extend(0u32.to_le_bytes());
+        p.extend([0, 9]);
+        p.extend(12_474_101u32.to_le_bytes());
+        p.extend(0u32.to_le_bytes());
+        p.extend([0, 1, 0, 0]);
+        let hit = parse(&p).unwrap();
+        assert_eq!((hit.skill, hit.result, hit.damage), (0, RESULT_REFLECTED, Some(1)));
+        assert!(hit.fully_parsed && hit.is_reflected() && !hit.is_avoided() && !hit.is_reflect_tick());
+    }
+
+    /// A made-up hit in the message's layout: `special` and `position` in the outcome
+    /// block when `flags` has 0x02, the damage when it has 0x04, the effects when 0x100.
+    fn made_up_hit(flags: u16, result: u8, special: u8, position: u8, damage: u64, effects: &[u32]) -> Vec<u8> {
+        use crate::protocol::tests::encode_varint;
+        let mut p = encode_varint(9000);
+        p.extend(flags.to_le_bytes());
+        p.extend(encode_varint(4000));
+        p.extend(17_050_240u32.to_le_bytes());
+        p.extend([7, result]);
+        if flags & 0x02 != 0 {
+            p.extend([special, 0, position]);
+        }
+        p.extend(0u32.to_le_bytes());
+        p.extend(1u32.to_le_bytes());
+        p.extend(encode_varint(0));
+        if flags & 0x04 != 0 {
+            p.extend(encode_varint(damage));
+        }
+        if flags & 0x100 != 0 {
+            p.extend(encode_varint(effects.len() as u64));
+            for e in effects {
+                p.extend(e.to_le_bytes());
+            }
+        }
+        p.extend(1u16.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn a_parried_hit_and_a_resisted_stun() {
+        // special 0x02 from the front: parried, and it still did damage (crit or not).
+        let parried = parse(&made_up_hit(0x06, 3, 0x02, 2, 1500, &[])).unwrap();
+        assert!(parried.fully_parsed && parried.is_parried() && parried.is_crit());
+        assert_eq!((parried.damage, parried.position()), (Some(1500), Position::Front));
+        assert!(!parried.is_avoided() && !parried.is_cc_resisted());
+        // With perfect and the unknown 0x80 beside it, still parried.
+        assert!(parse(&made_up_hit(0x06, 2, 0x86, 0, 700, &[])).unwrap().is_parried());
+        // 0x01, a shield block on a hit a player takes, is not a parry; nor is a plain hit.
+        assert!(!parse(&made_up_hit(0x06, 2, 0x01, 2, 900, &[])).unwrap().is_parried());
+        assert!(!parse(&made_up_hit(0x04, 2, 0, 0, 900, &[])).unwrap().is_parried());
+
+        // Result 6 with an effect list and no damage: a stun (100000311) resisted. It is
+        // still a miss to the accuracy column, as before.
+        let resisted = parse(&made_up_hit(0x102, 6, 0, 2, 0, &[100_000_311])).unwrap();
+        assert!(resisted.fully_parsed && resisted.is_cc_resisted() && resisted.is_avoided());
+        assert!(!resisted.is_parried());
+        // An evade isn't a resisted effect.
+        assert!(!parse(&made_up_hit(0x02, 1, 0, 2, 0, &[])).unwrap().is_cc_resisted());
     }
 
     #[test]

@@ -85,9 +85,11 @@ async function refresh() {
   } catch {
     return;
   }
-  // Nothing new (the time to its enrage counts down by itself): the frame stays as it is.
-  const enrageIn = t && t.berserk_us ? Math.round((t.berserk_us / 1000 - Date.now()) / 500) : null;
-  if (unchanged("target", [t, enrageIn, setup])) return;
+  // Nothing new (the clock its enrage counts from moves on every time, its line only each
+  // second): the frame stays as it is.
+  const enrageNow = t ? enrageLine(t.enrage, t.time_to_kill_s) : null;
+  const still = t && t.enrage ? { ...t, enrage: { ...t.enrage, now_us: 0 } } : t;
+  if (unchanged("target", [still, enrageNow, setup])) return;
   $("frame").hidden = !t;
   $("empty").hidden = !!t;
   if (!t) return;
@@ -113,11 +115,7 @@ async function refresh() {
   att.textContent = t.attacking ? `→ ${t.attacking_you ? "you" : t.attacking}` : "";
   att.classList.toggle("you", !!t.attacking_you);
   att.title = "Who it's attacking";
-  const left = t.berserk_us ? t.berserk_us / 1000 - Date.now() : null;
-  const enrage = $("tf-enrage");
-  enrage.hidden = left == null || left < -60_000 || left > 3_600_000;
-  enrage.textContent = left > 0 ? `enrage ${clock(left / 1000)}` : "enraged";
-  enrage.classList.toggle("soon", left != null && left < 30_000);
+  drawEnrage($("tf-enrage"), enrageNow);
   // Your best against this boss: green while you're doing better.
   const b = t.best;
   $("tf-best-line").hidden = !b;

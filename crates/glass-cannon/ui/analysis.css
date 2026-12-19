@@ -380,3 +380,17 @@ table.grid {
 }
 #boss-table td.alert-mark { cursor: pointer; color: var(--faint); white-space: nowrap; }
 #boss-table td.alert-mark.on { color: var(--bad); }
+
+/* How the boss held up (holdup.js): a rate's count and range after it, greyed when it
+   rests on too few hits. */
+#held-up-table .held-up-n { font-size: 0.85em; }
+#held-up-table td.thin, #held-up-table td.thin .muted { color: var(--faint); }
+
+/* Buff uptime: the picked player's column stands out, and a click on a name picks one. */
+.grid th.clickable { cursor: pointer; }
+.grid th.clickable:hover { color: var(--text); }
+.grid td.selected, .grid th.selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#party-uptime th .cell-name { justify-content: flex-end; max-width: 9em; margin-left: auto; }
+
+/* Crits: the likely range beside a rate. */
+.grid td .range { color: var(--faint); font-size: 0.85em; }

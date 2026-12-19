@@ -102,6 +102,9 @@ pub struct SettingsStatus {
     window_look: Option<crate::menus::WindowLook>,
     /// The global hotkeys.
     hotkeys: Vec<Hotkey>,
+    faction_artifacts: bool,
+    checklist_daily: bool,
+    invasion_from_game: bool,
 }
 
 /// A hotkey: what it does and the keys it uses ("Ctrl+Shift+F10", "AltRight").
@@ -233,6 +236,9 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
                 state: crate::hotkeys::state_of(&app, action),
             })
             .collect(),
+        faction_artifacts: s.faction_artifacts,
+        checklist_daily: s.checklist_daily,
+        invasion_from_game: s.invasion_from_game,
     }
 }
 

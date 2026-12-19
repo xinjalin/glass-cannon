@@ -528,6 +528,10 @@ pub struct GameData {
     /// What the meter takes from here (boss types, mechanics, skill groups) has changed
     /// since it was last given it: loaded late, or a skill renamed.
     meter_stale: bool,
+    /// Bosses' usual enrage limits (optional).
+    enrage: crate::enrage::Catalog,
+    /// The debuffs cleanses have been seen to take off (optional; see `cleanse`).
+    pub(crate) cleansable: crate::cleanse::Known,
 }
 
 impl GameData {
@@ -564,6 +568,8 @@ impl GameData {
             problem: None,
             last_attempt: None,
             meter_stale: false,
+            enrage: crate::enrage::Catalog::default(),
+            cleansable: crate::cleanse::Known::default(),
         };
         d.reload();
         d
@@ -607,6 +613,8 @@ impl GameData {
                     self.pantheon = read_json::<PantheonFile>(&dir.join(PANTHEON_FILE)).unwrap_or_default();
                     self.mechanics = read_json(&dir.join(MECHANICS_FILE)).unwrap_or_default();
                     self.cast_defaults = read_json(&dir.join(CAST_DEFAULTS_FILE)).unwrap_or_default();
+                    self.enrage = read_json(&dir.join(crate::enrage::FILE)).unwrap_or_default();
+                    self.cleansable = read_json(&dir.join(crate::cleanse::FILE)).unwrap_or_default();
                     // NPCs' names fill in the types the mob lists don't name (your own names
                     // still go on top, below).
                     let npc_names = read_json::<NpcNameFile>(&dir.join(NPC_NAMES_FILE)).unwrap_or_default();
@@ -711,6 +719,12 @@ impl GameData {
         self.dungeons.mobs.len()
     }
 
+    /// A place's name by its key (a dungeon's, or a Dimensional Invasion's from
+    /// places.json).
+    pub fn place_name(&self, key: &str) -> Option<&str> {
+        self.dungeons.dungeons.get(key).map(|d| d.name.as_str())
+    }
+
     /// How many Theostones (by name) have their effect in the data.
     pub fn theostone_count(&self) -> usize {
         let effects: std::collections::HashSet<&str> = self.theostones.theostones.values().map(|t| t.effect.as_str()).collect();
@@ -795,6 +809,12 @@ impl GameData {
         (!e.name.is_empty()).then(|| (e.name.clone(), e.custom))
     }
 
+    /// This very effect's name, never its skill's: one you gave it, else the game's
+    /// (`effects.json`). One buff's builds have the same; a skill's other effects don't.
+    pub fn effect_own_name(&self, effect: u32) -> Option<String> {
+        self.effect_name(effect).map(|(n, _)| n).or_else(|| self.effect_names.get(&effect).cloned())
+    }
+
     /// Fills in skill names and icon keys, and the target's name and boss flag.
     pub fn annotate(&self, snap: &mut Snapshot) {
         if let Some(enc) = snap.encounter.as_mut() {
@@ -822,6 +842,10 @@ impl GameData {
         // A mob's cast: most mob skills are only "Attack" in the data, which says nothing.
         if let Some(c) = t.cast.as_mut() {
             c.skill_name = self.boss_skill_name(c.skill);
+        }
+        // Its usual enrage limit, until the game says this pull's.
+        if let Some(e) = t.enrage.as_mut() {
+            self.enrage.annotate(t.mob_type, e);
         }
     }
 
@@ -1052,8 +1076,7 @@ impl GameData {
         if let Some(t) = enc.target.as_mut() {
             tidy(t);
         }
-        // Death recaps: skills and mobs by name.
-        let skill_name = |id: u32| self.resolve_skill(id).map(|(_, e)| e.name.clone()).filter(|n| !n.is_empty());
+        // Boss casts and death recaps: skills and mobs by name.
         let mob_name = |t: Option<u32>| t.and_then(|t| self.npc(t)).map(|(name, _)| name);
         for c in &mut enc.boss_casts {
             c.skill_name = self.boss_skill_name(c.skill);
@@ -1066,26 +1089,40 @@ impl GameData {
             c.skill_name = self.boss_skill_name(c.skill);
         }
         for d in &mut enc.deaths {
-            d.skill_name = self.move_name(d.skill);
-            for c in &mut d.casts {
-                c.skill_name = self.boss_skill_name(c.skill);
+            self.annotate_death(d);
+        }
+    }
+
+    /// Names a death's recap (the analysis's, the death popup's): its skills, the mobs, and
+    /// the effects that were on them.
+    pub fn annotate_death(&self, d: &mut meter_core::meter::DeathView) {
+        let skill_name = |id: u32| self.resolve_skill(id).map(|(_, e)| e.name.clone()).filter(|n| !n.is_empty());
+        let mob_name = |t: Option<u32>| t.and_then(|t| self.npc(t)).map(|(name, _)| name);
+        d.skill_name = self.move_name(d.skill);
+        for c in &mut d.casts {
+            c.skill_name = self.boss_skill_name(c.skill);
+        }
+        if let Some(name) = mob_name(d.killer_type) {
+            d.killer = Some(name);
+        }
+        if let Some(k) = d.killer.as_mut() {
+            tidy(k);
+        }
+        for h in d.hits.iter_mut().chain(d.last_heal.as_mut()) {
+            h.skill_name = if h.from_type.is_some() { self.move_name(h.skill) } else { skill_name(h.skill) };
+            if h.reflected {
+                h.skill_name = Some(self.reflect_name(h.skill));
             }
-            if let Some(name) = mob_name(d.killer_type) {
-                d.killer = Some(name);
+            if let Some(name) = mob_name(h.from_type) {
+                h.from = name;
             }
-            if let Some(k) = d.killer.as_mut() {
-                tidy(k);
-            }
-            for h in d.hits.iter_mut().chain(d.last_heal.as_mut()) {
-                h.skill_name = if h.from_type.is_some() { self.move_name(h.skill) } else { skill_name(h.skill) };
-                if let Some(name) = mob_name(h.from_type) {
-                    h.from = name;
-                }
-            }
-            // The hits came from mobs (the last heal, from a player, keeps its label).
-            for h in &mut d.hits {
-                tidy(&mut h.from);
-            }
+        }
+        // The hits came from mobs (the last heal, from a player, keeps its label).
+        for h in &mut d.hits {
+            tidy(&mut h.from);
+        }
+        for e in &mut d.effects {
+            (e.name, e.icon_key) = self.effect_meta(e.effect);
         }
     }
 
@@ -1217,6 +1254,18 @@ impl GameData {
             return self.resolve_skill(skill).map(|(_, e)| e.name.clone()).filter(|n| !n.is_empty());
         }
         self.boss_skill_name(skill).or_else(|| self.boss_skill_name(skill - skill % 10))
+    }
+
+    /// What reflected damage is called, by the skill that reflected it: the skill's name,
+    /// unless the data only says "Attack" (Lakshmi's 1605910), then its effect's (the
+    /// skill's ID and a 1: 16059101 "Damage Reflection", as for 1227050's 12270501), and
+    /// with no skill or no name, "reflected damage".
+    pub fn reflect_name(&self, skill: u32) -> String {
+        let named = || {
+            let effect = skill.checked_mul(10).map(|e| e + 1);
+            self.boss_skill_name(skill).or_else(|| effect.and_then(|e| self.effect_names.get(&e)).cloned())
+        };
+        (skill != 0).then(named).flatten().unwrap_or_else(|| "reflected damage".to_string())
     }
 
     /// The skills that give shields, by base ID.
@@ -1417,6 +1466,18 @@ impl GameData {
             return None;
         }
         Some(format!("data:{mime};base64,{}", base64(&fs::read(path).ok()?)))
+    }
+
+    /// The dungeon a map event is part of, by the game's name for the event: the dungeon
+    /// lists' key it starts with (`BakronIsland_Normal_MapEvent` is Vakron Sky Island's),
+    /// the longest when two do. Events the lists don't key (invasions, trials) have none.
+    pub fn map_event_place(&self, event: &str) -> Option<&str> {
+        self.dungeons
+            .dungeons
+            .iter()
+            .filter(|(key, _)| event.strip_prefix(key.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('_')))
+            .max_by_key(|(key, _)| key.len())
+            .map(|(_, d)| d.name.as_str())
     }
 }
 
@@ -2066,5 +2127,25 @@ mod tests {
         assert_eq!(has(18_710_000), None, "a passive");
         assert!(chanter.iter().all(|(s, _)| s / 1_000_000 == 18 && s % 10_000 == 0));
         assert!(d.is_stigma(18_140_340) && !d.is_stigma(18_010_000));
+    }
+
+    #[test]
+    fn reflected_damage_is_named_after_what_reflected_it() {
+        let dir = temp_dir("reflects");
+        fs::write(dir.join(EFFECTS_FILE), r#"{ "names": { "16059101": "Damage Reflection", "12270501": "Not this" } }"#).unwrap();
+        fs::write(
+            dir.join(SKILLS_FILE),
+            r#"{ "skills": { "1227050": { "name": "Damage Reflection" }, "1605910": { "name": "Attack" }, "11410000": { "name": "Wave Armor" } } }"#,
+        )
+        .unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        assert_eq!(d.reflect_name(1_227_050), "Damage Reflection");
+        assert_eq!(d.reflect_name(11_410_040), "Wave Armor");
+        // Lakshmi's is only "Attack" in the skill data: its effect's name.
+        assert_eq!(d.reflect_name(1_605_910), "Damage Reflection");
+        // The game didn't say, or nothing names it.
+        assert_eq!(d.reflect_name(0), "reflected damage");
+        assert_eq!(d.reflect_name(1_999_990), "reflected damage");
+        fs::remove_dir_all(dir).ok();
     }
 }
