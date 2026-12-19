@@ -294,17 +294,42 @@ pub fn reset_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>) -> App
 
 /// Every setting and keybind back to its default, the appearance too. Kept: what you've
 /// picked rather than set (the pets each character tracks, starred, alerted and pinned
-/// events, the market's starred items, each class's action bars, boss skills you marked,
-/// the dummy label), and whether
+/// events, the market's starred and pinned items and your price alerts, each class's action
+/// bars, boss skills you marked, the dummy label), and whether
 /// the overlay and the launcher's keep-on-top are on. The overlay's layout and the history
-/// aren't settings. The overlay and the settings start again with what's left.
+/// aren't settings. The overlay and the settings start again with what's left. Market
+/// prices come back on (their default): the reader, the market window and the market pins
+/// widget are set as the switch would set them.
 #[tauri::command]
 pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
     let mut s = lock(&app.settings);
     let old = std::mem::take(&mut *s);
+    let prices_were_on = old.market_prices;
+    *s = reset_from(old);
+    s.save(&app.config_dir);
+    restyle_windows(&handle, &s.appearance);
+    let prices_on = s.market_prices;
+    drop(s);
+    app.hud_hidden.store(false, Ordering::SeqCst);
+    // The reader and the market pins widget as prices are now (off, what each read is
+    // forgotten), and the market window told if they changed.
+    crate::marketpins::prices_switched(&handle, &app, prices_on);
+    if prices_on != prices_were_on {
+        let _ = handle.emit("market-prices", prices_on);
+    }
+    // The overlay's widgets and their looks, and the settings pages, read again (as after
+    // a setup's taken in): they'd show what was until the next start otherwise.
+    let _ = handle.emit("setup-imported", ["theme", "settings"]);
+}
+
+/// The settings after a reset ([`reset_settings`]): the defaults, with what's kept of `old`.
+fn reset_from(old: crate::store::Settings) -> crate::store::Settings {
+    let mut s = crate::store::Settings::default();
     s.tracked_pets = old.tracked_pets;
     s.timer_favourites = old.timer_favourites;
     s.market_favourites = old.market_favourites;
+    s.market_pins = old.market_pins;
+    s.market_alerts = old.market_alerts;
     s.alerts = old.alerts;
     s.timer_pins = old.timer_pins;
     s.bars = old.bars;
@@ -314,13 +339,7 @@ pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
     s.dummy_label = old.dummy_label;
     s.overlay_on = old.overlay_on;
     s.launcher_on_top = old.launcher_on_top;
-    s.save(&app.config_dir);
-    restyle_windows(&handle, &s.appearance);
-    drop(s);
-    app.hud_hidden.store(false, Ordering::SeqCst);
-    // The overlay's widgets and their looks, and the settings pages, read again (as after
-    // a setup's taken in): they'd show what was until the next start otherwise.
-    let _ = handle.emit("setup-imported", ["theme", "settings"]);
+    s
 }
 
 /// Installed font families for the font picker.
@@ -714,5 +733,27 @@ mod tests {
         assert!(!moves_when_shown(false, false, false, true, true));
         assert!(moves_when_shown(false, false, false, false, true));
         assert!(moves_when_shown(false, true, true, false, true));
+    }
+
+    #[test]
+    fn a_reset_keeps_the_pins_and_alerts_and_turns_prices_on() {
+        use crate::marketpins::{PinsLook, PriceAlert};
+        let mut old = crate::store::Settings::default();
+        old.market_prices = false;
+        old.market_pins = vec![100_000_001, 100_000_002];
+        old.market_alerts = vec![PriceAlert { item: 100_000_001, below: Some(900), above: None }];
+        old.market_favourites = vec![100_000_003];
+        old.market_world = Some(1301);
+        old.market_pins_look.rows = 3;
+        old.hide_after_s = 77;
+        let s = super::reset_from(old);
+        // Picked, so kept: the pins, the alerts, the stars.
+        assert_eq!(s.market_pins, [100_000_001, 100_000_002]);
+        assert_eq!(s.market_alerts, [PriceAlert { item: 100_000_001, below: Some(900), above: None }]);
+        assert_eq!(s.market_favourites, [100_000_003]);
+        // Set, so back to the defaults: prices on (the caller sets the reader so), the world,
+        // the widget's look.
+        assert!(s.market_prices);
+        assert_eq!((s.market_world, s.market_pins_look.clone(), s.hide_after_s), (None, PinsLook::default(), crate::store::Settings::default().hide_after_s));
     }
 }

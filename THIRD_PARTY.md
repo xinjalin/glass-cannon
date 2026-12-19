@@ -178,37 +178,77 @@ doesn't list), taking the same things from it.
 
 The market window shows a world's market prices as [A2-Tracker](https://a2-tracker.com)
 has them: the lowest ask it saw for each item, how many were listed and when, an item's
-ask on every world, and its price history. The prices are A2-Tracker's public guest view
-(5 minutes behind), read from its public data endpoints (`/api.database.ashx`,
-`/api.serverprices.ashx`, `/api.history.ashx`) for the world the player picks.
+ask on every world, and its price history; in its [world market] tab, A2-Tracker's World
+Market board for the world shown (each item's ask there beside the World Market's own and
+its pool's, region's and all worlds', and the World Market's terms); in its [drops] tab,
+A2-Tracker's market drops feed (asks that dropped, on every world or one); in its [kina]
+tab, the three Kina chests' asks, compared by what a million Kina costs in each. The
+prices are A2-Tracker's public guest view (5 minutes behind), read from its public data
+endpoints (`/api.database.ashx`, `/api.serverprices.ashx`, `/api.history.ashx`,
+`/api.servercompare.ashx`, `/api.a2market.ashx`) for the world the player picks.
 
-A2-Tracker licensed this in writing on 2026-12-19, for Glass Cannon (not for forks), on
-these conditions, which the app keeps:
+A2-Tracker licensed this in writing on 2026-12-19, for Glass Cannon (not for forks), and
+widened it in a written addendum on 2026-12-20 (the World Market board and the market
+drops feed, and an overlay widget), on these conditions, which the app keeps:
 
-- the market view links to the matching page of A2-Tracker's site (its list, or the
-  item's page), opened in the player's browser;
+- every view of its prices in the market window links to the matching page of
+  A2-Tracker's site, opened in the player's browser: [market] and [favourites] to its
+  list, an item to the item's page, [world market] to its World Market page
+  (https://a2-tracker.com/world-market) and each of its items to the item's page,
+  [drops] to its market deals page (https://a2-tracker.com/market-deals) and each drop to
+  the item's page, [kina] to its Kina pricing page;
+- the addendum approves an overlay widget of its prices without that link back (this
+  record is its attribution): the overlay's market pins widget, which keeps every other
+  term below (a refresh on a click only, the same memory and one request at a time). Its
+  settings page and its heading's tooltip say whose prices they are ("A2-Tracker's asks,
+  5 minutes behind, asks not sales") and link to https://a2-tracker.com/;
+- the World Market's fees are read from the board's answer (its `worldMarket` block), never
+  written in the app; the estimates made from them are said to be estimates from asks, not
+  sales; Kina chests ("kina-chests") are a market of their own and never taken for Kina
+  (A2-Tracker's "Kinah") or mixed with items in one figure; the drops feed's threshold and period are shown as it
+  gives them, never worked out again;
 - its rate and technical limits are respected. As agreed with A2-Tracker: one request at
-  a time across the three endpoints, only when the player does something in the window (a
+  a time across the five endpoints, only when the player does something in the window (a
   search, a page, a sort, a filter, a world, current asks or the whole catalogue, an item
   opened, a history's days, their favourites shown: one list for all of them, by their
-  item IDs, at most 100), never when the window opens or while it's hidden, nothing on
-  a timer but one more try at a busy history (30 to 60 s later, while it's still open and
-  the window up), and nothing fetched ahead; each answer is served from memory for 5
-  minutes (and kept up to 30 minutes to show, marked as old, when A2-Tracker can't be
-  asked); a 429's Retry-After is waited out in full, and after a refusal (403) nothing is
-  asked for an hour and its ref is shown; both waits hold across a restart of the app
-  (only their end time is kept, nothing of A2-Tracker's data);
+  item IDs, at most 100; the [kina] tab opened with no answer for that world under 5
+  minutes old, its ↻ or another world picked there: one list of the three Kina chests,
+  by their item IDs; the [world market] tab opened the same way, its ↻ or another world:
+  the world's whole board in one request, then sorted, filtered and paged in the window
+  without asking; the [drops] tab opened the same way, its ↻, its pick of every world or
+  the world shown, or another world), never when the window opens or while it's hidden,
+  nothing on a timer but one more try at a busy history (30 to 60 s later, while it's
+  still open and the window up), and nothing fetched ahead. The market pins widget's ↻ is
+  one more action of the player's that asks, through the same reader and its limits, with
+  a gate of its own (prices on, the overlay up and showing, the widget on): one request a
+  click, for the items pinned to it (one list by their item IDs, the three Kina chests in
+  it when its Kina row is on), or, with its World Market column on, the world's board
+  instead (never both; the chests in the board, else one more list of them, so two
+  requests a click with the World Market column and the Kina row both on when the board
+  doesn't carry the chests); never as the overlay loads, on a timer, while the overlay or
+  the widget is hidden, nor because the market window opened. A click asks nothing while
+  the reader's answer for the same ask (the same world, pins and choices) is under 5
+  minutes old; a pin added or taken off, or a column or the Kina row switched, is another
+  ask, and the next click asks. What it read is kept in memory only, and forgotten when
+  prices are turned off (an answer still coming then is let go). Each answer is served
+  from memory for 5 minutes (and kept up to 30 minutes to show, marked as old, when
+  A2-Tracker can't be asked); a 429's Retry-After is waited out in full, and after a
+  refusal (403) nothing is asked for an hour and its ref is shown; both waits hold across
+  a restart of the app (only their end time is kept, nothing of A2-Tracker's data);
 - only the public endpoints and data: never around the delay, and never member data;
 - no redistribution: nothing of it is written to disk, exported, put in a shared setup,
   or passed on through a feed, file or API of the app's.
 
 The window also says, beside the prices, that they are A2-Tracker's public view, asks and
-not sales, and 5 minutes behind.
+not sales, and 5 minutes behind. So do the market pins widget's settings page and its
+heading's tooltip.
 
 The app identifies itself on every request as
 `Mozilla/5.0 (compatible; glass-cannon/<version>)`, with no cookies, Referer or Origin,
 and sends nothing of the player's but the world and items asked about. The favourites
-are kept by the app as item IDs only (none of A2-Tracker's names or prices). The items' icons
+and the widget's pins are kept by the app as item IDs only, and the player's price alerts
+as an item ID and the player's own two thresholds (none of A2-Tracker's names or prices);
+none of them goes in a shared setup. The items' icons
 are the app's own, never A2-Tracker's. Prices can be turned off in the settings
 (general → market prices), and then nothing is asked of A2-Tracker at all.
 

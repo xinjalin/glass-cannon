@@ -277,6 +277,19 @@ pub struct Settings {
     /// in a shared setup. One that can't be read is left out, not the whole file.
     #[serde(default, deserialize_with = "crate::market::favourites_read")]
     pub market_favourites: Vec<u32>,
+    /// The items pinned to the market pins widget (📌 in the market window), by item ID, in
+    /// the order pinned: each once, at most [`crate::marketpins::PINS_MOST`]. Their IDs only,
+    /// on this computer: not in a shared setup. One that can't be read is left out.
+    #[serde(default, deserialize_with = "crate::marketpins::pins_read")]
+    pub market_pins: Vec<u32>,
+    /// Your price alerts (set in the market window's item view, shown and checked on the
+    /// market pins widget): an item's "at or below" and or "at or above", whole Kina; one an
+    /// item, at most [`crate::marketpins::ALERTS_MOST`]. Yours: not in a shared setup.
+    #[serde(default, deserialize_with = "crate::marketpins::alerts_read")]
+    pub market_alerts: Vec<crate::marketpins::PriceAlert>,
+    /// What the market pins widget shows (its settings beside it on the overlay).
+    #[serde(default)]
+    pub market_pins_look: crate::marketpins::PinsLook,
     /// Your character's server, as a party roster or your own spawn last said it (the
     /// legions window opens on it, and the inspect window's search starts there).
     #[serde(default)]
@@ -959,6 +972,9 @@ impl Settings {
             s.market_world = None;
         }
         s.market_favourites = crate::market::favourites_clean(std::mem::take(&mut s.market_favourites));
+        s.market_pins = crate::marketpins::pins_clean(std::mem::take(&mut s.market_pins));
+        s.market_alerts = crate::marketpins::alerts_clean(std::mem::take(&mut s.market_alerts));
+        s.market_pins_look = std::mem::take(&mut s.market_pins_look).sanitized();
         if !HISTORY_KEEPS.contains(&s.history_keep) {
             s.history_keep = default_history_keep();
         }

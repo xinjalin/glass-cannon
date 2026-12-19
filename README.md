@@ -50,7 +50,22 @@ window's links open market sites in your own browser, when you click one.
   opens on a market site of your choice (A2-Tracker, aion2.exchange, QuestLog, DaevaOS,
   aion2.market) in your browser, or its ID is copied. Star an item (☆) to keep it in
   **favourites**: its own tab, with all their asks on one list (up to 100 items, kept on
-  your PC). And **my trades**: your own
+  your PC). **World market**: A2-Tracker's World Market board for your world, every item
+  with your ask beside the World Market's own and its pool's (median, lowest, your place
+  in it, the region's and all worlds' medians), and an estimate of the profit either way
+  (out to the World Market, or in from it) with the fees A2-Tracker gives; sorted,
+  filtered, searched and paged in the window from one request. **Drops**: A2-Tracker's
+  market drops, asks that dropped on every world or on yours, the newest first, each with
+  the reference it dropped from and how available it was. **Kina**: the three Kina chests
+  on your world compared by what a million Kina costs in each, the cheapest marked. Pin
+  items (📌) to the overlay's **market pins** widget: their asks as of your last click on
+  its ↻ (one request a click, two with its World Market column and Kina row both on when
+  the board doesn't carry the chests; nothing asked while the answer for the same pins and
+  figures is under 5 minutes old), how they moved since the click before, optionally the
+  World Market's own ask, the pool's median and cheapest and the Kina chests' best deal,
+  and your price alerts (a row flashes when a refresh meets one).
+  And
+  **my trades**: your own
   listings and their fees, sales, the Kina you collected and what you bought and paid,
   per character, as the game sent them, with totals and per-item sums. (Other players'
   prices never reach the meter: the prices shown are A2-Tracker's.)
@@ -169,16 +184,29 @@ Both hotkeys can be changed in the settings. The full guide is in
   window to go (settings → general turns that off).
 - **Market prices**: with them on (settings → general → **market prices (online,
   A2-Tracker)**), the market window asks A2-Tracker's public data for a page of its list,
-  an item's asks on every world or an item's history, only when you search, turn a page,
-  sort, filter, pick a world, open an item or open your favourites there (one list for
-  them all; starring an item asks nothing): never at start or with the window
-  hidden, and on a timer only once: a busy price history is asked once more about 45 s
-  later, while that item is still open and the window up. It asks one thing at a time
+  an item's asks on every world, an item's history, a world's World Market board or the
+  market drops feed, only when you search, turn a page, sort, filter, pick a world, open
+  an item, open your favourites (one list for them all; starring an item asks nothing),
+  open the **[world market]** tab (one request for that world's whole board, when what's
+  held is over 5 minutes old), its ↻ or another world there (sorting, filtering,
+  searching and paging the board ask nothing), open the **[drops]** tab (the feed for
+  every world or for the world shown, the same way), its ↻, its every-world / this-world
+  pick or another world there, or open the Kina chests tab (one list of the three, the
+  same way) there, and when you click the market pins widget's ↻ (one request: your pins'
+  list, or the world's World Market board with its World Market column on; one more, a
+  list of the three Kina chests, when its Kina row is on too and the board doesn't carry
+  them; nothing while the answer for the same pins and figures is under 5 minutes old;
+  pinning asks nothing): never at start or with the window (or the widget) hidden, and on
+  a timer only once: a busy price history is asked once more about 45 s later, while that
+  item is still open and the window up. It asks one thing at a time
   under the app's own name, serves an answer from memory for 5 minutes (and keeps it up to
   30, to show, marked as old, when A2-Tracker can't be asked), and sends nothing of yours
-  but the world asked about (and, for your favourites, their item IDs). When A2-Tracker
+  but the world asked about (and, for your favourites, your pins and the Kina chests,
+  their item IDs). When A2-Tracker
   asks it to wait (or refuses), it waits that long, across a restart too. Nothing of
-  A2-Tracker's is saved or shared (your favourites are kept as item IDs only). Off,
+  A2-Tracker's is saved or shared (your favourites and pins are kept as item IDs only,
+  your price alerts as an item ID and your own thresholds; the widget's figures are kept in
+  memory only). Off,
   nothing is asked of A2-Tracker.
 - **Links**: the market window opens a market site's page in your own browser only when
   you click one of its buttons. An address is made from an item's ID and English name and

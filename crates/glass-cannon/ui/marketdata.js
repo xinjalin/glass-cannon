@@ -373,6 +373,348 @@ const ordinalText = (n) => `${Math.round(n).toLocaleString("en-US")}${n % 100 >=
 // app's own hold on it (`waitS`), in that span.
 const historyRetryS = (waitS) => Math.min(60, Math.max(30, Math.ceil(isAmount(waitS) ? waitS : 45) + 1));
 
+// ---------------------------------------------------------------- the World Market, the drops, the Kina chests
+
+// A2-Tracker's own pages for the [world market], [drops] and [kina] tabs.
+const A2T_WORLD_MARKET = `${A2T_ORIGIN}/world-market`;
+const A2T_MARKET_DEALS = `${A2T_ORIGIN}/market-deals`;
+const A2T_KINA = `${A2T_ORIGIN}/kina-pricing`;
+
+// A whole number as a BigInt (to work with exactly), or null: not a whole number a page holds
+// exactly, or below 0.
+const bigWhole = (n) => (Number.isSafeInteger(n) && n >= 0 ? BigInt(n) : null);
+
+// a ÷ b (BigInts, b above 0), rounded half away from zero to a whole number.
+function divRound(a, b) {
+  const neg = a < 0n;
+  const q = ((neg ? -a : a) * 2n + b) / (2n * b);
+  return neg ? -q : q;
+}
+
+// A rate of the World Market's terms as the app sends it ({ ppm, given }: millionths of a
+// whole, read exactly from the answer's own text; "0.25" is 250,000), as a BigInt; null when
+// it wasn't given. No fee is the app's own: each comes from the board's answer.
+const PPM = 1_000_000;
+const ratePpm = (r) => (r && Number.isSafeInteger(r.ppm) && r.ppm >= 0 && r.ppm <= PPM ? BigInt(r.ppm) : null);
+// A rate as text: as given, and as a percentage ("0.25 (25%)").
+const rateText = (r) => (ratePpm(r) == null ? "not given" : `${r.given} (${Number(r.ppm) / 10_000}%)`);
+
+// [world market]'s estimate: the two formulas, here and nowhere else. `yours`: your world's
+// lowest ask; `basis`: the World Market side's figure (its own lowest ask, or its pool's
+// median: boardBasis); `terms`: the board's World Market terms, whose rates are the fees.
+//   out (buy on your world, sell on the World Market, which keeps its fee, terms.fee_rate):
+//     profit = basis × (1 − feeRate) − yours
+//   in (buy on the World Market, sell on your world, whose broker keeps terms.server_fee_rate):
+//     profit = yours × (1 − serverFeeRate) − basis
+// `profit` in whole Kina; `pct`: the profit against what's paid to buy (yours out, basis in),
+// in percent to a tenth. Worked out exactly (BigInt, the rates in millionths, so nothing
+// overflows or drifts) and rounded half away from zero only at the end. Any side missing (no
+// ask, no rate given) gives null for both: no data, never 0; a buy at 0 gives no percentage.
+// An estimate from asks, not sales.
+function boardEstimate(direction, yours, basis, terms) {
+  const y = bigWhole(yours);
+  const b = bigWhole(basis);
+  const t = terms || {};
+  const fee = direction === "out" ? ratePpm(t.fee_rate) : direction === "in" ? ratePpm(t.server_fee_rate) : null;
+  if (y == null || b == null || fee == null) return { profit: null, pct: null };
+  const whole = BigInt(PPM);
+  // The profit in millionths of a Kina, exactly.
+  const exact = direction === "out" ? b * (whole - fee) - y * whole : y * (whole - fee) - b * whole;
+  const paid = direction === "out" ? y : b;
+  return { profit: Number(divRound(exact, whole)), pct: paid > 0n ? Number(divRound(exact * 1000n, paid * whole)) / 10 : null };
+}
+
+// Which World Market figure the estimate goes by: picked ("world": its own lowest ask;
+// "median": its pool's median), else ("auto") the pool's median while the World Market isn't
+// open (the board's terms say open: true), its own ask once it is.
+const boardBasis = (terms, pick) => (pick === "world" || pick === "median" ? pick : terms && terms.open === true ? "world" : "median");
+
+// Your world's ask's place in its World Market pool (one ask a world), from the pool's lowest,
+// median and highest (the board gives no rank): 0 lowest, 1 below the median, 2 at it, 3
+// above it, 4 highest; null with no ask or no pool to go by.
+const PLACES = ["lowest", "below median", "at median", "above median", "highest"];
+function placeInPool(yours, group) {
+  const y = bigWhole(yours);
+  if (y == null || !group) return null;
+  const min = bigWhole(group.min);
+  const med = bigWhole(group.median);
+  const max = bigWhole(group.max);
+  if (min != null && y <= min) return 0;
+  if (max != null && y >= max) return 4;
+  if (med == null) return null;
+  return y < med ? 1 : y === med ? 2 : 3;
+}
+
+// A board row's figures as [world market] shows them (`o`: { direction, basis }): its asks
+// (yours, the World Market's, the pool's median and lowest, the region's and all worlds'
+// medians), the estimate on the basis picked, where it's cheaper to buy, its place in the
+// pool. A figure with nothing to go on is null (no data), never 0. A Kina chest's asks aren't
+// Kina: no estimate in Kina is made for one.
+// Stale (`o.now`, `o.staleAfterS`: the answer's stale time): your ask or the World Market's
+// seen longer ago than that, or not known when (isStale, as [market] has it). A stale ask is
+// still shown and still counts (in the estimate, the sort and the filters, as A2-Tracker's
+// own board); an estimate resting on one is said to (estStale). No `now`: nothing stale.
+function boardFigures(row, terms, o) {
+  const r = row || {};
+  const ask = (a) => (a && bigWhole(a.price) != null ? a.price : null);
+  const of = (p, k) => (p && bigWhole(p[k]) != null ? p[k] : null);
+  const now = o && typeof o.now === "number" && Number.isFinite(o.now) ? o.now : null;
+  const staleAsk = (a) => now != null && !!a && isStale(ask(a), a.observed_ms, now, o.staleAfterS);
+  const chest = r.market_kind === "kina-chests";
+  const basis = boardBasis(terms, o && o.basis);
+  const yours = ask(r.yours);
+  const wm = ask(r.world);
+  const median = of(r.group, "median");
+  const basisPrice = basis === "world" ? wm : median;
+  const est = chest ? { profit: null, pct: null } : boardEstimate(o && o.direction === "in" ? "in" : "out", yours, basisPrice, terms);
+  const place = placeInPool(yours, r.group);
+  const yoursStale = staleAsk(r.yours);
+  const wmStale = staleAsk(r.world);
+  return {
+    item: r.item,
+    name: r.name || r.app_name || `item ${r.item}`,
+    chest,
+    basis,
+    yours,
+    wm,
+    median,
+    basisPrice,
+    yoursStale,
+    wmStale,
+    yoursSeen: r.yours && typeof r.yours.observed_ms === "number" ? r.yours.observed_ms : null,
+    wmSeen: r.world && typeof r.world.observed_ms === "number" ? r.world.observed_ms : null,
+    estStale: est.profit != null && (yoursStale || (basis === "world" && wmStale)),
+    profit: est.profit,
+    pct: est.pct,
+    cheaper: yours == null || wm == null ? null : wm < yours ? "World Market" : yours < wm ? "your world" : "same",
+    cheaperBy: yours == null || wm == null ? null : yours - wm,
+    cheapest: of(r.group, "min"),
+    cheapestServer: r.group && r.group.min_server != null ? r.group.min_server : null,
+    servers: r.group && Number.isSafeInteger(r.group.servers) ? r.group.servers : null,
+    place,
+    placeText: place == null ? null : PLACES[place],
+    region: of(r.region, "median"),
+    global: of(r.global, "median"),
+  };
+}
+
+// [world market]'s view of the board, all in the page (nothing asked): the rows kept by the
+// filters, sorted over all of them, then paged, 50 a page. `v`:
+//   direction "out" | "in"; basis "auto" | "world" | "median";
+//   least: the least of the pool's worlds with an ask (0: any, a row with no pool too);
+//   category, grade: as the board names them ("" any); q: a name's part, or an item's ID;
+//   minProfit: the least profit in Kina (null: any; set, a row with no estimate is left out);
+//   mine: only items with an ask on your world;
+//   sort (a BOARD_SORTS key), dir "asc" | "desc", page;
+//   now, staleAfterS: what's stale (boardFigures), which changes no row's place or count.
+// No data last whichever the direction; ties by name, then item ID.
+const BOARD_PER_PAGE = 50;
+const BOARD_SORTS = { name: "name", profit: "profit", pct: "pct", yours: "yours", median: "median", wm: "wm", cheaper: "cheaperBy", cheapest: "cheapest", place: "place", region: "region", global: "global" };
+const boardName = (f) => f.name.toLowerCase();
+function boardView(rows, terms, v) {
+  const o = v || {};
+  const q = String(o.q || "").trim().toLowerCase();
+  const least = Number.isSafeInteger(o.least) && o.least > 0 ? o.least : 0;
+  const kept = (rows || [])
+    .filter((r) => r && isItem(r.item))
+    .map((r) => ({ r, f: boardFigures(r, terms, o) }))
+    .filter(
+      ({ r, f }) =>
+        (!least || (f.servers != null && f.servers >= least)) &&
+        (!o.category || r.category === o.category) &&
+        (!o.grade || r.grade === o.grade) &&
+        (!q || boardName(f).includes(q) || (!!r.app_name && r.app_name.toLowerCase().includes(q)) || String(r.item) === q) &&
+        (o.minProfit == null || (f.profit != null && f.profit >= o.minProfit)) &&
+        (!o.mine || f.yours != null),
+    );
+  const key = BOARD_SORTS[o.sort] ? o.sort : "profit";
+  const up = o.dir === "asc" ? 1 : -1;
+  const val = (x) => (key === "name" ? boardName(x.f) : x.f[BOARD_SORTS[key]]);
+  const byName = (a, b) => (boardName(a.f) < boardName(b.f) ? -1 : boardName(a.f) > boardName(b.f) ? 1 : 0) || a.r.item - b.r.item;
+  kept.sort((a, b) => {
+    const va = val(a);
+    const vb = val(b);
+    if ((va == null) !== (vb == null)) return va == null ? 1 : -1;
+    if (va != null && va !== vb && key !== "name") return up * (va < vb ? -1 : 1);
+    if (key === "name") return up * byName(a, b);
+    return byName(a, b);
+  });
+  const pages = Math.max(1, Math.ceil(kept.length / BOARD_PER_PAGE));
+  const page = Math.min(pages, Math.max(1, Number.isSafeInteger(o.page) ? o.page : 1));
+  return { rows: kept.slice((page - 1) * BOARD_PER_PAGE, page * BOARD_PER_PAGE), matched: kept.length, total: (rows || []).length, page, pages };
+}
+
+// What the board's rows offer to filter by, as it names them: its categories (sorted) and
+// grades (in the grades' order).
+function boardFacets(rows) {
+  const cats = new Set();
+  const grades = new Set();
+  for (const r of rows || []) {
+    if (r && r.category) cats.add(r.category);
+    if (r && r.grade) grades.add(r.grade);
+  }
+  return { categories: [...cats].sort(), grades: gradeOrder([...grades]) };
+}
+
+// A drop's size from its basis points (hundredths of a percent), exactly: 2053 is "20.53%".
+const dropPctText = (bp) => (Number.isSafeInteger(bp) && bp >= 0 ? `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, "0")}%` : "no data");
+
+// The drops as [drops] shows them: the newest alert first (as the feed sends them; one with no
+// time after those with one, in the feed's order), each once by its id, at most 100. Nothing
+// else is left out or worked out again: the feed's threshold and period are its own.
+const DROPS_MOST = 100;
+function dropsShown(deals) {
+  const seen = new Set();
+  return (deals || [])
+    .filter((d) => d && d.id != null && !seen.has(d.id) && seen.add(d.id))
+    .map((d, i) => ({ d, i }))
+    .sort((a, b) => (a.d.sent_ms == null) - (b.d.sent_ms == null) || (a.d.sent_ms != null && b.d.sent_ms != null ? b.d.sent_ms - a.d.sent_ms : 0) || a.i - b.i)
+    .slice(0, DROPS_MOST)
+    .map((x) => x.d);
+}
+
+// A drop's figure with what it's in: an item's in the feed's currency, as given ("Kinah");
+// a Kina chest's never as Kina (a market of its own).
+const isChestDeal = (d) => !!d && d.market_kind === "kina-chests";
+function dealPriceText(n, d) {
+  if (!isAmount(n)) return "no data";
+  const cur = d && typeof d.currency === "string" && d.currency && !(isChestDeal(d) && /^kina/i.test(d.currency)) ? ` ${d.currency}` : "";
+  return `${kinaText(n)}${cur}`;
+}
+
+// What the feed says of the drops it sends, as given (`time`: a Unix ms as text): its
+// threshold, its period, how many it recorded, its limit and whether it's cut short, and
+// since when it tracks listings. Each part only when the answer gives it.
+function dropsPeriodParts(answer, time) {
+  const a = answer || {};
+  const p = a.period || {};
+  const t = (ms) => (typeof ms === "number" ? time(ms) : null);
+  const parts = [];
+  if (a.minimum_drop != null) parts.push(`drops of at least ${a.minimum_drop}% (the feed's own threshold)`);
+  const span = [p.days != null ? `the last ${p.days} ${p.days === "1" ? "day" : "days"}` : null, t(p.since_ms) ? `since ${t(p.since_ms)}` : null, t(p.until_ms) ? `until ${t(p.until_ms)}` : null].filter(Boolean);
+  if (span.length) parts.push(span.join(", "));
+  if (isAmount(p.recorded_drops)) parts.push(`${countText(p.recorded_drops)} recorded`);
+  if (isAmount(p.limit)) parts.push(`the newest ${countText(p.limit)} sent${p.truncated === true ? " (cut short of those recorded)" : p.truncated === false ? " (all of those recorded)" : ""}`);
+  else if (p.truncated != null) parts.push(p.truncated ? "cut short of those recorded" : "all of those recorded");
+  if (t(p.listed_since_ms)) parts.push(`listings tracked since ${t(p.listed_since_ms)}`);
+  return parts;
+}
+
+// The Kina chests compared on a world (the [kina] tab): what a million Kina costs in each,
+// by its lowest ask and the Kina it holds. `rows`: the list's rows (a chest's has
+// `chest_kinah`); `chests`: [{ item, kinah }], the chests to show, in that order (one the
+// list left out too), else the rows' own. An ask seen over `afterS` ago (or not known when)
+// is stale: shown, marked, and left out of the comparison; a chest with no ask is "none" (no
+// data), and left out too. Asks are compared only within one market and one currency
+// (`mixed` when the ones left aren't: none is named cheapest then). Exact (BigInt) up to the
+// last rounding:
+//   perMillionX100: ask × 1,000,000 ÷ the Kina held, in hundredths, rounded half up;
+//   cheapest: the lowest of those, found on the exact figures (a tie: each of them);
+//   overPct: how much more a million Kina costs in it than in the cheapest, in percent,
+//     (ask × cheapest's Kina − cheapest's ask × Kina) × 100 ÷ (cheapest's ask × Kina),
+//     rounded half up to a tenth;
+//   pool: the chest's World Market pool, when the list gives one: its cheapest and median
+//     per million the same way (else null).
+function kinaPricing(rows, chests, now, afterS) {
+  const all = (rows || []).filter((r) => r && isItem(r.item));
+  const byItem = new Map(all.map((r) => [r.item, r]));
+  const wanted = Array.isArray(chests) && chests.length ? chests : all.map((r) => ({ item: r.item, kinah: r.chest_kinah }));
+  const list = wanted.filter((c) => c && isItem(c.item) && bigWhole(c.kinah) != null && c.kinah > 0);
+  const perX100 = (price, kinah) => Number(divRound(price * 100_000_000n, kinah));
+  const exact = new Map();
+  const out = list.map((c) => {
+    const r = byItem.get(c.item) || null;
+    const kinah = BigInt(c.kinah);
+    const ask = r ? bigWhole(r.price) : null;
+    const p = r && r.pool && typeof r.pool === "object" ? r.pool : null;
+    const pMin = p ? bigWhole(p.min) : null;
+    const pMed = p ? bigWhole(p.median) : null;
+    const chest = {
+      item: c.item,
+      kinah: c.kinah,
+      name: r ? r.name || r.app_name || null : null,
+      grade: r ? r.grade_class || null : null,
+      ask: ask == null ? null : r.price,
+      listings: r && isAmount(r.listings) ? r.listings : null,
+      observed_ms: r && typeof r.observed_ms === "number" ? r.observed_ms : null,
+      currency: r && typeof r.currency === "string" ? r.currency : null,
+      market_kind: r && typeof r.market_kind === "string" ? r.market_kind : null,
+      state: ask == null ? "none" : isStale(r.price, r.observed_ms, now, afterS) ? "stale" : "ok",
+      perMillionX100: ask == null ? null : perX100(ask, kinah),
+      cheapest: false,
+      overPct: null,
+      pool: p && (pMin != null || pMed != null) ? { cheapestX100: pMin == null ? null : perX100(pMin, kinah), medianX100: pMed == null ? null : perX100(pMed, kinah), servers: Number.isSafeInteger(p.servers) ? p.servers : null } : null,
+    };
+    if (ask != null) exact.set(chest, { ask, kinah });
+    return chest;
+  });
+  const fresh = out.filter((c) => c.state === "ok");
+  const mixed = new Set(fresh.map((c) => `${c.market_kind}|${c.currency}`)).size > 1;
+  if (!mixed && fresh.length) {
+    let low = null;
+    for (const c of fresh) {
+      const x = exact.get(c);
+      if (!low || x.ask * low.kinah < low.ask * x.kinah) low = x;
+    }
+    for (const c of fresh) {
+      const x = exact.get(c);
+      const over = x.ask * low.kinah - low.ask * x.kinah;
+      const base = low.ask * x.kinah;
+      c.cheapest = over === 0n;
+      c.overPct = base > 0n ? Number(divRound(over * 1000n, base)) / 10 : null;
+    }
+  }
+  return { chests: out, compared: mixed ? 0 : fresh.length, mixed, currency: !mixed && fresh.length ? fresh[0].currency : null };
+}
+
+// A figure in hundredths as text: "171.00", "1,234.50"; "no data" for none.
+const hundredthsText = (x100) => (Number.isSafeInteger(x100) && x100 >= 0 ? `${Math.floor(x100 / 100).toLocaleString("en-US")}.${String(x100 % 100).padStart(2, "0")}` : "no data");
+
+// A percentage with its sign, to a tenth: "+12.5%", "−3.0%", "0.0%"; "no data" for none.
+const pctText = (p) => (typeof p === "number" && Number.isFinite(p) ? `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p).toFixed(1)}%` : "no data");
+
+// Whole Kina with its sign: "+1,234", "−56", "0"; "no data" for none.
+const signedKinaText = (n) => (typeof n === "number" && Number.isFinite(n) ? `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.round(Math.abs(n)).toLocaleString("en-US")}` : "no data");
+
+// Kina short enough for the board's narrow columns: whole below a million ("999,999"), then
+// to three figures with M or B ("1.23M", "12.3M", "123M", "1.5B"); `signed`: with its sign,
+// as an estimate ("+4.57M", "−12.3M"); "no data" for none. The exact figure is on the row's
+// line two (what a screen reader reads, shown in full on focus) and in its tooltip.
+function columnKinaText(n, signed) {
+  if (typeof n !== "number" || !Number.isFinite(n) || (!signed && n < 0)) return "no data";
+  const sign = signed ? (n > 0 ? "+" : n < 0 ? "−" : "") : "";
+  const a = Math.round(Math.abs(n));
+  if (a < 1e6) return sign + a.toLocaleString("en-US");
+  const three = (v) => Number(v.toPrecision(3));
+  const m = three(a / 1e6);
+  return m < 1000 ? `${sign}${m}M` : `${sign}${three(a / 1e9)}B`;
+}
+
+// A percentage short enough for the board's narrow column: to a tenth below 1,000%
+// ("+14.6%"), whole below 10,000% ("+1400%"), then to two figures with k or M ("+12k%");
+// "no data" for none. The exact one as columnKinaText's.
+function columnPctText(p) {
+  if (typeof p !== "number" || !Number.isFinite(p)) return "no data";
+  const a = Math.abs(p);
+  if (a < 999.95) return pctText(p);
+  const sign = p > 0 ? "+" : "−";
+  if (a < 9999.5) return `${sign}${Math.round(a)}%`;
+  const two = (v) => Number(v.toPrecision(2));
+  const k = two(a / 1e3);
+  return k < 1000 ? `${sign}${k}k%` : `${sign}${two(a / 1e6)}M%`;
+}
+
+// A2-Tracker's stale time in words: "15 minutes", "1 minute 30 seconds", "24 hours"; its
+// 15 minutes when the answer gives none (as isStale).
+function staleAfterWords(s) {
+  const t = isAmount(s) ? Math.round(s) : 900;
+  const n = (v, one) => `${v} ${one}${v === 1 ? "" : "s"}`;
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = t % 60;
+  return [h && n(h, "hour"), m && n(m, "minute"), sec && n(sec, "second")].filter(Boolean).join(" ") || n(0, "second");
+}
+
 // ---------------------------------------------------------------- the history's chart
 
 // A y axis for prices from `lo` to `hi`: round steps (1, 2 or 5 of a power of ten), about

@@ -398,6 +398,56 @@ finishes. The widgets:
   or only yours), how long a **card stays** (3 to 30 s, 8 at first), how many **last
   hits** (3 to 8, 5 at first), the **effects on them**, and a **sound** with each card
   (off at first; under alert sound's switch). While arranging, a made-up card shows.
+- **market pins** (off until you turn it on; needs market prices on): the items you pin
+  in the market window (**📌** beside an item's star), a row each in the order pinned (up
+  to 20), with [A2-Tracker](https://a2-tracker.com)'s asks for them as of your last click
+  on its **↻**. Each row: the item's icon and name, its lowest ask on the world shown (the
+  market window's world: the one you picked there, else yours), and how it moved since
+  the click before (an arrow, ▲ up, ▼ down, ▬ level, and the percentage at first; the
+  amount too if you want it); under it, when that ask was seen (**stale** once it's over
+  15 minutes old) and your price alert on it, if you set one. No ask reads **no data**,
+  never 0. The heading says the world, how long ago the figures were read, and has **↻**,
+  the only part of the widget that takes the mouse and the only thing that asks
+  A2-Tracker anything: one request a click (two with its World Market column and Kina
+  row both on, when the board doesn't carry the chests), never as the overlay starts,
+  never on a timer, never while the overlay or the widget is hidden. A click asks nothing
+  while the answer for the same pins and figures is under 5 minutes old (the market
+  window's read of the same items counts too), and shows that read, saying how old it is;
+  a pin added or taken off, or another figure or the Kina row switched, is a new ask, so
+  the next click asks. A change is always between two of the widget's own refreshes, and
+  the line under the rows says how far apart they were. When A2-Tracker
+  asks the app to wait, or refuses it, the widget says so (with the time left, or the
+  refusal's ref) and **↻** asks nothing until then. What it read is kept in memory only:
+  after a restart it reads **not read yet**, with your pins by name; with prices off it
+  shows them by name and says prices are off.
+
+  Set beside it while the overlay is arranged (**⚙**): **[show]**: the figures (the
+  **server ask**; the **World Market ask**, the World Market's own lowest: with it on,
+  **↻** asks for the world's World Market board instead of the list of your pins; the
+  **pool median**; the **cheapest in pool**: the first one on is
+  the row's own, the others go under it), the change as **arrow**, **amount** and or
+  **percent**, a last row with the **Kina chests' best deal** (which chest is the
+  cheapest per million Kina as of the last refresh, its figure, and how it moved; the
+  chests come in the same request as your pins, or, with the World Market ask on, in the
+  board when it has them and else in one more request), **rows shown at most** (3, 5, 10
+  or 20; a pin past them whose alert a refresh meets is named on the **+n more** line),
+  and the
+  alerts' **flash** (on at first) and **sound** (off at first, the chime or a sound of
+  yours, under alert sound's switch). **[pins]**: your pins, to move up or down or take
+  off. **[prices]**: where the prices come from (A2-Tracker's asks, 5 minutes behind,
+  asks not sales), and a link to its site.
+
+  **Price alerts**: open an item in the market window and, under its ask, **price
+  alert**: **at or below** and or **at or above** a price you type (a whole number, in
+  Kina; for a Kina chest, in its own currency), the first under the second if you set
+  both, then **[set]** (or **Enter**); **[clear]** takes it away. It's kept in the
+  settings, on this PC only, and shown on the item's row in the widget. It's checked
+  against the item's ask on the world the widget reads, the market window's (the one you
+  picked there, else yours; the line under the boxes names it). When **↻** brings new
+  figures, a row whose ask there meets its alert flashes a few seconds, then keeps a mark
+  (**⚑**) until the next refresh, and one sound plays if you want one; with the server
+  ask not the row's own figure, the ask that met it is said beside the alert. Only a
+  current ask counts: never a stale one, never **no data**. Nothing repeats by itself.
 
 **Alt+E** hides the overlay's widgets from in game, and brings them back. That's for now
 only: the overlay stays on (and the next start shows them again), the launcher says
@@ -412,8 +462,8 @@ game gets it as well: Alt shows its cursor.
 **Close with the game** (settings → general) closes Glass Cannon a few seconds after the game
 closes. **Reset settings & keybinds** (settings → general, click twice) puts every setting,
 keybind and the appearance back to the defaults; the pets you track, starred, alerted and
-pinned events, the items starred in the market window, each class's action bars, boss skills
-you marked, the overlay's layout and the history stay.
+pinned events, the items starred and pinned in the market window and your price alerts,
+each class's action bars, boss skills you marked, the overlay's layout and the history stay.
 
 **Hide for game menus** (settings, on by default): the overlay steps aside while a
 full-screen game menu is open, the world map among them. Menus send the server nothing, the game keeps its keys from
@@ -578,7 +628,8 @@ background, Windows lightly blurs the game behind each widget.
   class than the one it was exported on, your bars take its bars' look (size, spacing,
   countdown, hiding out of combat, what each tracks) with your own skills. What's yours
   alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label,
-  the market window's world and its starred items, and what's kept by character (tickets,
+  the market window's world, its starred and pinned items and your price alerts, and
+  what's kept by character (tickets,
   the checklist, your trades at the broker).
   The search over the tabs (**Ctrl+F** or **/**) is forgiving: letters in order find a
   setting ("alrt snd": alert sound), a slip is fine ("soudn"), and common words find
@@ -809,9 +860,10 @@ Glass Cannon; and it opens the market sites in your own browser.
   the period's row it is, if any, is marked; the **mouse wheel** over it zooms in and out
   about the pointer (**+** and **-**, with it focused, about the point read), a **drag**
   moves a zoomed chart along, and a **double-click**, **0** or **[reset]** shows the whole
-  time again; zooming asks nothing; a scroll of the window that carries on over the chart
-  goes on scrolling, and so does the wheel past the widest or the narrowest view (15
-  minutes); in your local time), and its ask **on every
+  time again; zooming asks nothing; with the pointer over the chart every turn of the
+  wheel is the chart's, so the window never scrolls under it, and at the widest or the
+  narrowest view (15 minutes) a turn further does nothing; move the pointer off the chart
+  to scroll the window; in your local time), and its ask **on every
   world** (world, region, side, ask, listings, when seen; click a head to sort; your
   world and the one shown are marked, and the line says where the world shown stands).
   **[← list]** or **Esc** goes back to the list as it was, without asking again; **Esc**
@@ -825,14 +877,16 @@ Glass Cannon; and it opens the market sites in your own browser.
   What's asked, and when: a page of the list when you search, turn a page, sort, filter,
   pick a world or switch current asks and the whole catalogue; an item's asks on every
   world when you open it, then its history (one after the other); a history when you pick
-  its days; your favourites' list when you open **[favourites]** (below). Nothing when a
+  its days; your favourites' list when you open **[favourites]**, and the World Market
+  board, the drops and the Kina chests when you open **[world market]**, **[drops]** and
+  **[kina]** (below). Nothing when a
   star is clicked, when the window opens or while it's hidden (an ask still waiting its
   turn when the window is closed is dropped), nothing on a timer but one more try at a
   busy price history (below), and nothing is fetched ahead. Glass Cannon asks one thing at
   a time, keeps each answer for 5
   minutes (the same view comes from memory, and says how old it is; **↻** asks again
   after that), and sends nothing of yours but the world asked about (and, for your
-  favourites, their item IDs). What it says when
+  favourites and the Kina chests, their item IDs). What it says when
   there's no answer: **asking A2-Tracker…**; nothing found (with a way to the whole
   catalogue or to clear the filters); **A2-Tracker asked us to wait N s** (nothing is
   asked of it till then, however long that is; **↻** comes back once it's over); a busy
@@ -887,6 +941,90 @@ Glass Cannon; and it opens the market sites in your own browser.
   With prices off, it's your favourites as the app's own item data has them (the newest
   first; one the app doesn't know reads **item** and its ID), each with its site link and
   **[copy ID]**, and nothing is asked of A2-Tracker.
+- **Pins and price alerts**: beside every star there's a **📌**: click it to pin the item
+  to the overlay's **market pins** widget (turn it on in settings → overlay), again to
+  take it off. Up to 20 are kept, in the settings, on this PC only (their IDs; not in a
+  shared setup); pinning asks nothing of anyone. An item's own view has its **price
+  alert** under its ask (see the overlay's market pins above): your thresholds, kept the
+  same way.
+- **[world market]** (prices on; **3**): A2-Tracker's **World Market board** for the world
+  shown: every item it tracks there, with your world's lowest ask beside the World
+  Market's own and the asks on its **pool** (the worlds that share a World Market with
+  yours), the region and every world. It's asked in one request when you open the tab and
+  there's no board for that world under 5 minutes old, on **↻**, and when you pick another
+  world; never at start, while the window is hidden, or on a timer. Then everything else
+  is done in the window and asks nothing: the column heads sort the whole board (not just
+  a page; no data last either way, ties by name), 50 a page; the search box (**/**) finds
+  an item by name or ID; **[out]** and **[in]** pick the way; **by** picks what the
+  estimate goes by; and **[filters]** has the least of the pool's worlds with an ask (3 to
+  begin with, 0 for any), category, rarity, the least profit in Kina and **[listed on my
+  world]**.
+
+  The columns: the item, **profit** and **%** (the estimate, below), **yours** (your
+  world's lowest ask), **pool med.** (the median of the pool's asks, one a world), **WM
+  ask** (the World Market's own lowest), **cheaper** (where it costs less to buy, your
+  world or the World Market), **pool low**, **place** (your ask among the pool's: lowest,
+  below, at or above its median, highest), and the **region**'s and **all** worlds'
+  medians. A row is two lines: the item and the columns the window has room for (profit
+  and % always; yours and pool med. from its usual width; more as it widens), then, small
+  and on one line, the rest run together (cut short at the window's edge). A column shows
+  a million and up short, to three figures (**12.3M**, **+4.57M**, **1.5B**); the exact
+  figure is in the row's tooltip, and while the row has the keyboard's focus it shows
+  whole: its full name and every figure exact. A screen reader reads each figure with its
+  name. No ask reads **no data**, never 0. An ask seen over 15 minutes ago (A2-Tracker's
+  own stale time), or with no time given for it, is marked stale (**!**, as in [market]),
+  and its line says why, as **(stale: seen 40 min ago)** or **(stale: not known when
+  seen)**. It's still shown and still counts in the estimate, the order and the filters,
+  as on A2-Tracker's own board, and an estimate that rests on one is in italics and says
+  **from a stale ask**. In a window under 500 px wide the **by** picker says only
+  **auto**, **WM ask** or **median**; the line above the board names the basis in full.
+
+  The estimate is from asks, not sales, and says so. **Out** (buy on your world, sell on
+  the World Market): basis × (1 − the World Market's fee) − your ask. **In** (buy on the
+  World Market, sell on your world): your ask × (1 − your world's fee) − basis. The
+  **basis** is the pool's median while the World Market isn't open, and its own lowest ask
+  once it is (**auto**), or the one you pick. Both fees come from A2-Tracker's answer
+  (none is written in the app), worked out exactly and rounded half away from zero to a
+  whole Kina, and **%** (against what's paid to buy) to a tenth; no ask or no fee given
+  reads no data. The note under the board gives both formulas with the fees, and the World
+  Market's terms as A2-Tracker gives them (open or not, when it opens, its fee, your
+  world's, the sales tax, the registration fee, the daily listing limit, membership,
+  scope). A Kina chest's asks aren't in Kina: no estimate is made for one. Stars work here,
+  and a row opens the item as in [market] (**[← world market]** or **Esc** comes back to
+  the board as it was). Each row's **[↗]** opens the item on A2-Tracker, and **[A2-Tracker's
+  World Market ↗]** its own World Market page. With prices off, it says so and how to
+  turn them on, and asks nothing.
+- **[drops]** (prices on; **4**): A2-Tracker's **market drops**: asks that dropped by at
+  least its threshold, on **all worlds** or the world shown (**drops on**), the newest
+  first, at most 100. Each row: the item, its world (and **World Market** when the drop is
+  there), the drop in percent, its ask against the reference it dropped from, named as
+  A2-Tracker names it (a 7-day average, the previous ask, …), whether it was still
+  available as of the time A2-Tracker gives (it may have changed since), and when the
+  **alert was sent** (not when the ask was seen). Above them: the threshold, the period,
+  how many were recorded and whether the list is cut short, and the delay, all as
+  A2-Tracker gives them (nothing is filtered or worked out again here), and that these
+  are asks, not sales: a listing can sell or change before you get there. A Kina chest's
+  figures are never said to be in Kina. A row opens its item on the drop's own world (its
+  asks there now; **[← drops]** or **Esc** comes back); one on a world the app doesn't
+  know only has its **[↗]** link. Asked when you open the tab with no answer under 5
+  minutes old, on **↻**, when you change **drops on**, and (on the world shown) when you
+  pick another world. **[A2-Tracker's market deals ↗]** opens its own page for them. With
+  prices off, it says so and asks nothing.
+- **[kina]** (prices on; **5**): the trade broker's three **Kina chests** (10,000,000,
+  2,000,000 and 400,000 Kina) on the world shown, by what **a million Kina** costs in each:
+  the chest's lowest ask × 1,000,000 ÷ the Kina it holds, worked out exactly and rounded
+  half up to a hundredth at the end. The cheapest is marked (found on the exact figures; a
+  tie marks each), and the others say how much more a million costs in them, rounded half
+  up to a tenth of a percent. Each row also has the ask, its listings and how long ago it
+  was seen, and the chest's World Market pool per million when A2-Tracker gives one. An
+  ask seen over 15 minutes ago is shown, marked **stale**, and left out of the comparison;
+  a chest with no ask reads **no data** and is left out too. The figures are in the
+  currency A2-Tracker names for them; when its answer names none (as now), none is named
+  here. One request asks for the three by their item IDs, when you open the tab and
+  there's no answer for that world under 5 minutes old, on **↻**, and when you pick
+  another world there; never at start, while the window is hidden, or on a timer.
+  **[A2-Tracker's Kina pricing ↗]** opens A2-Tracker's own page for it. With prices off,
+  it says so and how to turn them on, and asks nothing.
 - **[my trades]**: your own trades at the broker, as the game sent them to the meter
   while it was open, per character, the newest first: what you **listed** (and the fee it
   cost), which of your listings **sold** (and, when its listing was seen, when it was
@@ -919,9 +1057,13 @@ Glass Cannon; and it opens the market sites in your own browser.
   (asks once more) forgets the shown character's trades.
 
   A market site is opened only when you click one of its buttons, in your browser; with
-  prices off, this window asks no site for anything. **1**, **2** and **3** pick its tabs, **/**
-  goes to the search, and **Esc** closes it (from an item, it goes back to the list
-  first).
+  prices off, this window asks no site for anything. **1** to **6** pick its tabs
+  ([market], [favourites], [world market], [drops], [kina], [my trades]: [my trades]
+  moved from **3** to **6**; **3**, **4** and **5** are the new [world market], [drops]
+  and [kina]), **/** goes to the search (on [world market]'s board
+  when one is shown, with prices on), and **Esc** closes it (from an item, it goes back to
+  the list first). In a narrow window the longer tab names are shortened ([favs],
+  [w.market], [trades]) so the six fit on one line.
 
 **Collection** (the hanger on the launcher): every skin, outfit, wing and Pantheon
 decoration in the data, by kind (weapons, armour, accessories, outfits, wings, pantheon)

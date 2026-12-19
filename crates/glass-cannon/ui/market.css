@@ -1,8 +1,18 @@
-/* The market window (market.html): three tabs. [market]: the site picked, its market, and
+/* The market window (market.html): six tabs. [market]: the site picked, its market, and
    either A2-Tracker's prices (a world, a search, a page of its list; an item's ask on every
    world and its history) or, with prices off, a search over the app's items; each item with
    its star, its site link and its ID to copy. [favourites]: the same parts, with the items
-   starred in place of the search. [my trades]: your trades' totals, per item, and the log. */
+   starred in place of the search. [world market]: A2-Tracker's World Market board, its
+   columns giving way as the window narrows. [drops]: the market drops, one to a row. [kina]:
+   the Kina chests, one to a row. [my trades]: your trades' totals, per item, and the log. */
+
+/* The tabs: in a narrow window the longer names are shortened, so the six fit on a line. */
+.tab-short { display: none; }
+@media (max-width: 499px) {
+  #tabs .tab-long { display: none; }
+  #tabs .tab-short { display: inline; }
+  #tabs button { padding: 0 0.15em; }
+}
 
 .mk-tab { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .mk-tab[hidden] { display: none; }
@@ -67,6 +77,16 @@
 html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
 .mk-star:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 0.2em; }
 .mk-star-gap { flex: none; width: 1.3em; font-size: 1.1em; }
+/* The pin beside it (the overlay's market pins widget): grey until pinned, as the timers' pins. */
+.mk-pin { flex: none; width: 1.3em; padding: 0; font-size: 0.9em; line-height: 1.45; text-align: center; filter: grayscale(1); opacity: 0.45; }
+.mk-pin:hover { opacity: 0.85; background: none; }
+.mk-pin.on { filter: none; opacity: 1; }
+.mk-pin:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 0.2em; }
+/* Your price alert on an item, under its ask. */
+.mk-alert-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.9em; }
+.mk-alert-field { display: inline-flex; align-items: baseline; gap: 0.4em; color: var(--muted); }
+.mk-alert-field .mk-alert-in { width: 14ch; text-align: right; padding: 0.1em 0.35em; font-variant-numeric: tabular-nums; }
+.mk-alert-where { font-weight: normal; }
 .mk-result .mk-star { margin-right: -0.2em; }
 .mk-fav-note { flex: none; margin: 0 0 0.35em; }
 .mk-fav-note.full { color: var(--warn); }
@@ -88,6 +108,11 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
   .mk-tab.prices .mk-open { flex-wrap: nowrap; align-items: center; }
   .mk-tab.prices .mk-host { min-width: 0; }
 }
+/* [kina], [world market] and [drops] open nothing on the site picked (their items' links are
+   A2-Tracker's pages, where their prices are from): no sites there. */
+.mk-tab.kina .mk-sites, .mk-tab.kina .mk-open, .mk-tab.kina .mk-site-note, .mk-tab.kina .mk-site-pick,
+.mk-tab.wm .mk-sites, .mk-tab.wm .mk-open, .mk-tab.wm .mk-site-note, .mk-tab.wm .mk-site-pick,
+.mk-tab.drops .mk-sites, .mk-tab.drops .mk-open, .mk-tab.drops .mk-site-note, .mk-tab.drops .mk-site-pick { display: none; }
 
 /* ---------------------------------------------------------------- A2-Tracker's prices */
 
@@ -177,9 +202,141 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
   .c-count, .c-seen, .h-count, .h-seen { display: none; }
   .mk-psub { display: block; }
 }
+/* [world market]: the board, as a list's parts, a row in two lines. Line one: the star, the
+   pin, the icon, the name (all the width the columns leave it), the columns, the links. The
+   columns: the estimate and its percentage always; from 500 px your ask and the pool's median;
+   from 680 px the World Market's ask and where it's cheaper; from 1040 px the pool's lowest,
+   your place in it, the region's and every world's medians. A column's figure is short
+   (market.js: "12.3M" from a million) and its stale "!" has a place of its own, so neither
+   is cut. Line two, small, under the name and the columns: the figures with no column, run
+   together on one line ("·" between), cut with an ellipsis at its end. Every figure is in
+   line two's markup, exact and named, the estimate first: those with a column are hidden
+   but read (the columns are hidden from a screen reader, so it reads line two). While the
+   row has the keyboard's focus, line two shows every figure, wrapping, and the name wraps
+   too; everything is also in the row's tooltip. The estimate is always hidden but there, so
+   the second figure is the first one that can show and never has a "·"; past that, the
+   ones with a column come first (so the first one shown loses its "·" by the same widths). */
+.mk-board, .mk-drops { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.mk-board[hidden], .mk-drops[hidden] { display: none; }
+.mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em; --acts-w: 3.9em; }
+@media (min-width: 680px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em 4.4em 6.2em; } }
+@media (min-width: 1040px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em 4.4em 6.2em 4.4em 6.6em 4.4em 4.4em; } }
+@media (max-width: 499px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em; } }
+.mk-board .mk-pcols, .mk-board .mk-prow-main { column-gap: 0.3em; }
+/* The tools on one line: the basis whole where there's room, its short words under 500 px
+   (market.js fillBasis; the cap only a guard); the search narrower in a narrow window. */
+.mk-board #wm-basis { max-width: 19ch; }
+@media (max-width: 499px) {
+  .mk-board #wm-basis { max-width: 12ch; }
+  .mk-board .mk-search { flex: 1 1 9ch; min-width: 9ch; }
+}
+/* The heads start where the rows' icons do (past the star and the pin). */
+.mk-board .mk-star-gap { width: 3em; font-size: 1em; }
+.mk-brow { align-items: flex-start; }
+.mk-brow > .mk-star, .mk-brow > .mk-pin, .mk-brow > .mk-acts { margin-top: 0.2em; }
+.mk-brow .mk-prow-main { grid-template-rows: auto auto; padding: 0.15em 0.3em 0.2em; line-height: 1.3; }
+.mk-brow .mk-prow-main > .icon { grid-row: 1 / span 2; grid-column: 1; align-self: center; }
+/* A figure's cell: the figure (cut at its end only if it must), then the stale "!" in a
+   place of its own. */
+.c-profit, .c-pct, .c-yours, .c-med, .c-wm, .c-cheaper, .c-low, .c-place, .c-region, .c-global { display: flex; grid-row: 1; justify-self: end; justify-content: flex-end; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
+.mk-brow .mk-fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mk-brow .mk-stale-mark { flex: none; }
+.mk-brow .c-name { grid-row: 1; }
+.c-profit { color: var(--accent-2); }
+.c-profit.loss, .c-pct, .c-cheaper, .c-place { color: var(--muted); }
+.c-profit.none, .c-pct.none { color: var(--faint); }
+/* An estimate from a stale ask: in italics, in the muted colour that stays readable (the ask
+   itself carries the stale mark, line two says "from a stale ask"). */
+.c-profit.on-stale, .c-pct.on-stale { color: var(--muted); font-style: italic; }
+.c-wm, .c-cheaper, .c-low, .c-place, .c-region, .c-global, .h-wm, .h-cheaper, .h-low, .h-place, .h-region, .h-global { display: none; }
+.mk-brow .mk-prow-main { position: relative; }
+.mk-bsub { display: block; position: relative; grid-row: 2; grid-column: 2 / -1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mk-bsub > span + span::before { content: " · "; color: var(--faint); }
+.mk-bsub > .s-est + span::before { content: none; }
+.mk-bsub .s-chest { color: var(--warn); }
+/* Hidden but read: the estimate always (it has its columns), and below each figure that has a
+   column at the width. */
+.mk-bsub .s-est { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 499px) {
+  .c-yours, .c-med, .h-yours, .h-med { display: none; }
+}
+@media (min-width: 500px) {
+  .mk-bsub .s-yours, .mk-bsub .s-med { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (min-width: 500px) and (max-width: 679px) {
+  .mk-bsub > .s-est + .s-yours ~ .s-wm::before { content: none; }
+}
+@media (min-width: 680px) {
+  .c-wm, .c-cheaper { display: flex; }
+  .h-wm, .h-cheaper { display: block; }
+  .mk-bsub .s-wm, .mk-bsub .s-cheaper { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (min-width: 680px) and (max-width: 1039px) {
+  .mk-bsub > .s-est + .s-yours ~ .s-low::before { content: none; }
+}
+@media (min-width: 1040px) {
+  .c-low, .c-place, .c-region, .c-global { display: flex; }
+  .h-low, .h-place, .h-region, .h-global { display: block; }
+  .mk-bsub .s-low, .mk-bsub .s-place, .mk-bsub .s-region, .mk-bsub .s-global { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .mk-bsub:not(:has(.s-chest, .s-stale)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* The keyboard's focus on a row: the name whole (wrapping), line two with every figure. */
+.mk-brow .mk-prow-main:focus-visible .mk-name { white-space: normal; overflow-wrap: anywhere; }
+.mk-brow .mk-prow-main:focus-visible .mk-bsub { position: relative; width: auto; height: auto; clip-path: none; white-space: normal; }
+.mk-brow .mk-prow-main:focus-visible .mk-bsub > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+.mk-brow .mk-prow-main:focus-visible .mk-bsub > span + span::before { content: " · "; }
+.mk-board .mk-filters .mk-kinah-in { width: 11ch; }
+.mk-pool, .mk-wm-note { flex: none; margin: 0.1em 0 0.25em; }
+.mk-wm-note { margin: 0.4em 0.3em 0.2em; }
+
+/* [drops]: a drop to a row: the item, its world, the drop; under it, its ask against the
+   reference named, then how available it was (as of when) and when the alert was sent. */
+.mk-drops .mk-status { flex-wrap: wrap; }
+.mk-drows { margin: 0; padding: 0; list-style: none; transition: opacity 0.2s; }
+.mk-drops.asking .mk-drows { opacity: 0.5; }
+.mk-drow { padding: 0.3em 0.1em 0.3em 0.2em; border-radius: 0.25em; }
+.mk-drow + .mk-drow { border-top: 1px solid var(--line-faint); }
+.mk-dhead { display: flex; align-items: center; gap: 0.4em; }
+.mk-drow-main { display: flex; flex: 1; align-items: center; gap: 0.5em; min-width: 0; padding: 0.1em 0.2em; text-align: left; border-radius: 0.25em; }
+.mk-drow-main:hover { background: var(--line-faint); }
+.mk-drow-main:disabled { cursor: default; background: none; }
+.mk-drow .icon { width: 1.5em; height: 1.5em; }
+.mk-drow .mk-what { flex: 1; min-width: 0; }
+.mk-drow .mk-sub { display: block; white-space: nowrap; }
+.mk-dpct { flex: none; color: var(--ok); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-dpct.none { color: var(--faint); font-weight: 400; }
+.mk-dline { margin: 0.1em 0 0 3.6em; font-variant-numeric: tabular-nums; }
+.mk-drow.chest .d-ask { color: var(--warn); }
+.mk-honest { color: var(--muted); }
+
 /* While a page is being asked for, the one shown dims (it stays until the answer). */
 .mk-prows, .mk-worlds, .mk-hist { transition: opacity 0.2s; }
 .asking .mk-prows, .mk-worlds.asking, .mk-hist.asking { opacity: 0.5; }
+
+/* [kina]: a chest to a row: its name, what a million Kina costs in it, how it compares;
+   under it, its ask, listings and when seen, then its pool (if A2-Tracker gives one). */
+.mk-chests { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.mk-chests[hidden] { display: none; }
+.mk-krows { margin: 0; padding: 0; list-style: none; transition: opacity 0.2s; }
+.mk-chests.asking .mk-krows { opacity: 0.5; }
+.mk-krow { padding: 0.35em 0.3em; border-radius: 0.25em; }
+.mk-krow + .mk-krow { border-top: 1px solid var(--line-faint); }
+.mk-krow.cheapest { background: var(--line-faint); }
+.mk-khead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2em 0.5em; }
+.mk-khead .icon { width: 1.5em; height: 1.5em; }
+.mk-khead .mk-what { flex: 1 1 12em; min-width: 0; }
+.mk-khead .mk-name { display: block; }
+.mk-kfig { flex: none; color: var(--accent-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mk-kper { font-size: 1.15em; font-weight: 700; }
+.mk-kper.none { font-size: 1em; font-weight: 400; }
+.mk-kmark { flex: none; min-width: 8.5em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mk-kbest { color: var(--ok); font-weight: 700; }
+.mk-kover { color: var(--muted); }
+.mk-kline { margin: 0.1em 0 0 2em; font-variant-numeric: tabular-nums; }
+.mk-k-note { margin-top: 0.6em; }
+@media (max-width: 499px) {
+  .mk-kmark { min-width: 0; margin-left: 2em; text-align: left; }
+}
 .mk-pempty { padding: 1.5em 0.5em; }
 .mk-pempty .mk-link { margin: 0.4em 0.2em 0; }
 .mk-pages { display: flex; flex: none; align-items: baseline; justify-content: center; gap: 0.35em; padding-top: 0.25em; border-top: 1px solid var(--line-faint); }

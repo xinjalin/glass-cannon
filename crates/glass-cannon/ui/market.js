@@ -4,9 +4,17 @@
 // opened on the market site picked here, or its ID copied; the site's market for your
 // server. [favourites]: the items you starred (☆ by an item, kept in the settings by ID): with
 // prices on, A2-Tracker's list of them all (one ask, by their IDs, when you open the tab, page,
-// sort, pick a world or ↻), else the app's own data for them. [my trades]: your own trades at
-// the trade broker, as the game sent them to the meter (market.rs), per character, the newest
-// first, with sums for the time shown.
+// sort, pick a world or ↻), else the app's own data for them. [world market] (prices on):
+// A2-Tracker's World Market board for the world shown (one request: every item, with the
+// world's ask, the World Market's and its pool's, and the World Market's terms as given),
+// sorted, filtered, searched and paged in the page, with an estimate of the profit either
+// way (marketdata.js boardEstimate, the fees the answer's). [drops] (prices on): A2-Tracker's
+// market drops feed, on every world or the world shown, the newest first. [kina] (prices on):
+// the three Kina chests on the world shown, by what a million Kina costs in each (one list,
+// by their IDs). [world market], [drops] and [kina] ask when the tab is opened with no answer
+// under 5 minutes old, on ↻ and on another world (or, [drops], another pick). [my trades]:
+// your own trades at the trade broker, as the game sent them to the meter (market.rs), per
+// character, the newest first, with sums for the time shown.
 //
 // The sites, their addresses, the region rule and the prices' figures are marketdata.js's.
 // Every site address is made from an item's ID and English name and a server's number,
@@ -17,18 +25,30 @@
 // minutes) only when you do something here with prices on: a search (Enter, [search], or a
 // pause in typing), a page, a sort, a filter, a world, current asks or the whole catalogue,
 // an item opened (its every-world asks, then its history, one after the other), a history's
-// days, [favourites] opened. A star asks nothing (taking one off in [favourites] takes its
-// row away from what's shown), nor does zooming the history's chart. Nothing when the page loads, while the window is hidden, or on a timer, but for one
-// thing: a busy history is asked once more after 30 to 60 s, while it's still open and the
-// window up. Going back from an item shows the list as it was, unasked.
+// days, [favourites] opened, [world market], [drops] or [kina] opened (with no answer for it
+// under 5 minutes old). A star asks nothing (taking one off in [favourites] takes its row away
+// from what's shown), nor does sorting, filtering, searching or paging [world market]'s board,
+// switching tabs back and forth, or zooming the history's chart. Nothing when the page loads, while
+// the window is hidden, or on a timer, but for one thing: a busy history is asked once more
+// after 30 to 60 s, while it's still open and the window up. Going back from an item shows
+// the list as it was, unasked.
 //
 // Item and character names, and everything A2-Tracker sends, are set with textContent,
 // never innerHTML.
 
 let setup = null;
-const TABS = ["market", "favourites", "trades"];
+// In the order of their keys, 1 to 6.
+const TABS = ["market", "favourites", "worldmarket", "drops", "kina", "trades"];
 let tab = TABS.includes(stored("market-tab")) ? stored("market-tab") : "market";
 const favs = () => tab === "favourites";
+const wmTab = () => tab === "worldmarket";
+const kinaTab = () => tab === "kina";
+const dropsTab = () => tab === "drops";
+// The tabs that open an item (each its own view of one, P: see LIST_PARTS): [market]'s and
+// [favourites]' lists are P's too; [world market]'s board and [drops]' feed are their own
+// (B, D), all in the page.
+const LIST_TABS = ["market", "favourites", "worldmarket", "drops"];
+const ownTab = () => tab === "worldmarket" || tab === "drops";
 let found = [];
 let foundFor = "";
 // The search in flight: a later one makes an earlier one's answer stale.
@@ -139,6 +159,52 @@ function star(item, name) {
   b.dataset.name = what;
   b.dataset.focus = `star:${item}`;
   return b;
+}
+
+// ---------------------------------------------------------------- pins
+
+// The items pinned to the overlay's market pins widget (📌, by ID, in the order pinned):
+// a pin asks nothing of anyone; only the widget's own ↻ asks A2-Tracker for them.
+const pins = () => (setup && Array.isArray(setup.pins) ? setup.pins : []);
+const pinsMost = () => (setup && setup.pins_most) || 20;
+const isPinned = (item) => pins().includes(item);
+
+// The pin beside an item's star: pressed for a pinned item; a click pins it or takes it off.
+function pinButton(item, name) {
+  const on = isPinned(item);
+  const what = name || `item ${item}`;
+  const full = !on && pins().length >= pinsMost();
+  const b = button("mk-pin" + (on ? " on" : ""), "📌", on ? `${what} is pinned to the overlay's market pins widget · click to take it off` : full ? `The widget's pins are full (${pinsMost()}, the most it takes): take one off to pin ${what}` : `Pin ${what} to the overlay's market pins widget (turn the widget on in settings → overlay)`, () => setPin(item, !on));
+  b.setAttribute("aria-pressed", String(on));
+  b.setAttribute("aria-label", `pin to the overlay: ${what}`);
+  b.dataset.pin = String(item);
+  b.dataset.name = what;
+  b.dataset.focus = `pin:${item}`;
+  return b;
+}
+
+async function setPin(item, on) {
+  let list;
+  try {
+    list = await invoke("set_market_pin", { item, on });
+  } catch (e) {
+    say(String(e));
+    return;
+  }
+  pinsChanged(list);
+}
+
+// The pins as the app has them now (a 📌 here, or the event): every pin follows, the focus
+// kept on the one it was on. Asks nothing.
+function pinsChanged(list) {
+  if (!setup || !Array.isArray(list)) return;
+  setup.pins = list;
+  for (const b of document.querySelectorAll("[data-pin]")) {
+    const again = pinButton(Number(b.dataset.pin), b.dataset.name);
+    const had = document.activeElement === b;
+    b.replaceWith(again);
+    if (had) again.focus({ preventScroll: true });
+  }
 }
 
 async function setFavourite(item, on) {
@@ -294,7 +360,7 @@ function drawOpen() {
 
 function resultRow(f) {
   const li = el("li", "mk-result");
-  li.append(star(f.item, f.name), itemIcon(f.item, f.name, f.grade));
+  li.append(star(f.item, f.name), pinButton(f.item, f.name), itemIcon(f.item, f.name, f.grade));
   const what = el("div", "mk-what");
   what.append(nameEl("mk-name", f.item, f.name, f.grade));
   // What it is, cut short when the window is narrow; its ID (what tells same-named items
@@ -340,7 +406,7 @@ const favouriteFinds = () => {
   const known = new Map((favFinds || []).map((f) => [f.item, f]));
   return [...favourites()].reverse().map((item) => known.get(item) || { item, name: null, grade: null, kind: null, level: null, slot: null });
 };
-const NO_FAVOURITES = "no favourites yet: click ☆ by an item (a row in [market], or an item's own page) to keep it here · with prices on, their asks come in one list from A2-Tracker when you open this tab";
+const NO_FAVOURITES = "no favourites yet: click ☆ by an item (a row in [market], [world market] or [drops], or an item's own page) to keep it here · with prices on, their asks come in one list from A2-Tracker when you open this tab";
 async function loadFavouriteFinds() {
   const key = favourites().join(",");
   if (!up || favFindsFor === key) return;
@@ -374,27 +440,52 @@ function drawFavouriteNote() {
   note.hidden = !note.textContent;
 }
 
-// The [market] and [favourites] tabs: the sites, then the prices (on) or the app's own items
-// (off): found by a search in [market], the ones starred in [favourites].
+// With prices off, what the tabs that are prices alone say instead (nothing is asked).
+const PRICES_OFF = {
+  market: "A2-Tracker's prices are off (settings → general → market prices)",
+  worldmarket: "[world market] is A2-Tracker's World Market board for your world (its asks beside the World Market's and its pool's): its prices are off, so nothing is asked · settings → general → market prices turns them on",
+  drops: "[drops] is A2-Tracker's market drops feed (asks that dropped, on every world or yours): its prices are off, so nothing is asked · settings → general → market prices turns them on",
+  kina: "[kina] compares the Kina chests by A2-Tracker's asks for them: its prices are off, so nothing is asked · settings → general → market prices turns them on",
+};
+
+// The [market], [favourites], [world market], [drops] and [kina] tabs: the sites, then the
+// prices (on) or the app's own items (off): found by a search in [market], the ones starred in
+// [favourites]; [world market], [drops] and [kina] are prices only (off, they say so).
 function drawMarket() {
   drawSites();
   drawOpen();
   const on = pricesOn();
   const fav = favs();
-  $("market-tab").classList.toggle("prices", on);
-  $("market-tab").classList.toggle("favs", fav);
-  $("market-tab").classList.toggle("item-view", on && P.view === "item" && !!P.item);
+  const wm = wmTab();
+  const kina = kinaTab();
+  const drops = dropsTab();
+  const mt = $("market-tab");
+  mt.classList.toggle("prices", on);
+  mt.classList.toggle("favs", fav);
+  mt.classList.toggle("wm", wm);
+  mt.classList.toggle("drops", drops);
+  mt.classList.toggle("kina", kina);
+  mt.classList.toggle("item-view", on && !kina && P.view === "item" && !!P.item);
   for (const id of ["p-world", "go", "priced", "filters-open", "p-credit"]) $(id).hidden = !on;
-  $("tools").hidden = fav;
-  $("filters").hidden = !on || !filtersOpen || fav;
-  $("results-box").hidden = on;
+  $("tools").hidden = fav || kina || wm || drops;
+  $("filters").hidden = !on || !filtersOpen || fav || kina || wm || drops;
+  $("results-box").hidden = on || wm || kina || drops;
   $("found").hidden = on;
+  $("prices-off").textContent = PRICES_OFF[tab] || PRICES_OFF.market;
   $("prices-off").hidden = on || !setup || !setup.prices;
+  $("kina").hidden = !on || !kina;
+  if (!on) {
+    $("wm").hidden = true;
+    $("drops").hidden = true;
+  }
   $("search").placeholder = on ? "item name, or ID and Enter ( / )" : "item name or ID ( / )";
   $("search").setAttribute("aria-label", on ? "Search A2-Tracker's prices by an item's name, or open an item by its ID" : "Find an item by name or ID");
   drawFavouriteNote();
   if (on) drawPrices();
-  else if (fav) {
+  else if (wm || kina || drops) {
+    $("p-list").hidden = true;
+    $("p-item").hidden = true;
+  } else if (fav) {
     $("p-list").hidden = true;
     $("p-item").hidden = true;
     drawFavouriteFinds();
@@ -498,22 +589,28 @@ const P = {
 let filtersOpen = stored("market-filters") === "1";
 
 // [market] and [favourites] show their lists in the same parts (the price list, an item, the
-// world, the credit): P holds the list of the tab shown, and the other's waits here, as it
-// was, till its tab is back. An answer still coming for the one put aside isn't shown (the
-// app keeps it 5 minutes: asked again, it's there at once).
+// world, the credit), and [world market] and [drops] their items in the same item view: P
+// holds the list and the item of the tab shown, and the others' wait here, as they were, till
+// their tab is back. An answer still coming for one put aside
+// isn't shown (the app keeps it 5 minutes: asked again, it's there at once).
 // `picked`: the player asked for something in a list while it was put aside (a pick that
 // settled after its tab was left, or an ask still under way when it was): asked for when
 // its tab is back, and nothing else is (a world that changed on its own, yours learned, isn't:
 // ↻ asks for it).
 const LIST_PARTS = ["ask", "list", "listKey", "error", "levelWhy", "listScroll", "picked"];
 let listMode = "market";
-const lists = { market: null, favourites: null };
+const lists = { market: null, favourites: null, worldmarket: null, drops: null };
+// Each list's order and choice of items, as kept: "market-sort", "market-fav-sort" and so on.
+const PREFS = { market: "market", favourites: "market-fav" };
+const pref = (name, mode) => `${PREFS[mode || listMode] || "market"}-${name}`;
 const favouritesAsk = () => ({
   page: 1,
-  sort: SORT_SAID[stored("market-fav-sort")] ? stored("market-fav-sort") : "name",
-  dir: stored("market-fav-dir") === "desc" ? "desc" : "asc",
+  sort: SORT_SAID[stored(pref("sort", "favourites"))] ? stored(pref("sort", "favourites")) : "name",
+  dir: stored(pref("dir", "favourites")) === "desc" ? "desc" : "asc",
   favourites: true,
 });
+// [world market]'s and [drops]' (whose list isn't P's: never asked for).
+const ownAsk = () => ({ page: 1, sort: "name", dir: "asc", priced: "current", q: null, grade: null, category: null, tier: null, minlevel: null, maxlevel: null });
 function useList(mode) {
   if (mode === listMode) return;
   if (P.view === "item") showList();
@@ -522,7 +619,7 @@ function useList(mode) {
   P.asking = null;
   const aside = {};
   for (const k of LIST_PARTS) aside[k] = P[k];
-  const back = lists[mode] || { ask: favouritesAsk(), list: null, listKey: null, error: null, levelWhy: null, listScroll: 0, picked: false };
+  const back = lists[mode] || { ask: mode === "favourites" ? favouritesAsk() : ownAsk(), list: null, listKey: null, error: null, levelWhy: null, listScroll: 0, picked: false };
   for (const k of LIST_PARTS) P[k] = back[k];
   lists[listMode] = aside;
   lists[mode] = null;
@@ -652,23 +749,28 @@ function drawWorld() {
 // on the way isn't asked for.
 const SETTLE_MS = 500;
 let settleTimer = null;
-// `fn` is given the list the pick was made in ([market] or [favourites]).
+// Where a pick is made: an item's tab ([market], [favourites], [world market], [drops]), or
+// [kina].
+const pickMode = () => (kinaTab() ? "kina" : listMode);
+// `fn` is given where the pick was made.
 function settle(fn) {
   clearTimeout(settleTimer);
-  const mode = listMode;
+  const mode = pickMode();
   settleTimer = setTimeout(() => {
     settleTimer = null;
     fn(mode);
   }, SETTLE_MS);
 }
-// A pick that settled: asked for in the list it was made in; that list put aside meanwhile
-// (its tab left), it's asked for when its tab is back, not before.
+// A pick that settled: asked for where it was made; that tab left meanwhile, a list's is
+// asked for when its tab is back, not before ([kina]'s, when it's opened again: its answer
+// is then another world's).
 function askPicked(mode, changes) {
-  if (mode === listMode) return askList(changes || {});
-  const aside = lists[mode];
-  if (!aside) return;
-  Object.assign(aside.ask, changes || {});
-  aside.picked = true;
+  if (mode === pickMode()) return mode === "kina" ? askKina() : mode === "worldmarket" || mode === "drops" ? null : askList(changes || {});
+  if (mode === "kina") return;
+  const L = mode === listMode ? P : lists[mode];
+  if (!L) return;
+  Object.assign(L.ask, changes || {});
+  L.picked = true;
 }
 
 $("world").addEventListener("change", () => {
@@ -678,6 +780,10 @@ $("world").addEventListener("change", () => {
   setup.prices.world = world;
   setup.prices.shown = world != null ? world : worldOf(server()) ? server() : null;
   drawWorld();
+  // (Another world's chests, board or drops are never shown as this one's.)
+  if (kinaTab()) drawKina();
+  if (wmTab() && P.view === "list") drawBoard();
+  if (dropsTab() && P.view === "list") drawDrops();
   settle(async (mode) => {
     let saved;
     try {
@@ -689,19 +795,23 @@ $("world").addEventListener("change", () => {
     }
     setup.prices.world = saved;
     setup.prices.shown = saved != null ? saved : worldOf(server()) ? server() : null;
-    // Picked in the list shown: it's asked for. Its tab left meanwhile: the tab now shown
+    // Picked in the tab shown: it's asked for. Its tab left meanwhile: the tab now shown
     // was asked for as it opened; the one the world was picked in is, when it's back.
-    if (mode === listMode) return worldChanged();
+    if (mode === pickMode()) return mode === "kina" ? kinaWorldChanged() : worldChanged();
     drawWorld();
     askPicked(mode, { page: 1 });
   });
 });
 
-// Another world: the item open is asked for it, else the list's first page.
+// Another world: the item open is asked for it (one opened from a drop stays on the drop's
+// world), else the list's first page, the board, or the world's drops.
 function worldChanged() {
   drawWorld();
+  if (dropsTab() && P.view === "item" && P.item) return drawPrices();
   if (P.view === "item" && P.item && shownWorld() != null) return openItem(P.item.row, true);
   if (P.view === "item") backToList();
+  if (wmTab()) return askBoard();
+  if (dropsTab()) return D.all ? drawDrops() : askDrops();
   askList({ page: 1 });
 }
 
@@ -838,9 +948,11 @@ function drawColumns() {
       ...COLUMNS.map(([label, key, cls]) => {
         if (!key) return el("span", cls);
         const on = P.ask.sort === key;
-        const b = button(`mk-col ${cls}${on ? " on" : ""}`, `${label}${on ? (P.ask.dir === "asc" ? " ▲" : " ▼") : ""}`, `Sort by ${SORT_SAID[key]}${on ? " the other way" : ""}`, () => sortBy(key));
+        const dir = P.ask.dir;
+        const said = SORT_SAID[key];
+        const b = button(`mk-col ${cls}${on ? " on" : ""}`, `${label}${on ? (dir === "asc" ? " ▲" : " ▼") : ""}`, `Sort by ${said}${on ? " the other way" : ""}`, () => sortBy(key));
         b.dataset.focus = `col:${key}`;
-        b.setAttribute("aria-label", `${SORT_SAID[key]}${on ? `, sorted ${P.ask.dir === "asc" ? "up" : "down"}` : ""}: sort by it`);
+        b.setAttribute("aria-label", `${said}${on ? `, sorted ${dir === "asc" ? "up" : "down"}` : ""}: sort by it`);
         return b;
       }),
     ),
@@ -849,11 +961,10 @@ function drawColumns() {
 function sortBy(key) {
   const dir = P.ask.sort === key ? (P.ask.dir === "asc" ? "desc" : "asc") : SORT_FIRST[key] || "asc";
   // Each tab's list keeps its own order.
-  store(P.ask.favourites ? "market-fav-sort" : "market-sort", key);
-  store(P.ask.favourites ? "market-fav-dir" : "market-dir", dir);
+  store(pref("sort"), key);
+  store(pref("dir"), dir);
   askList({ sort: key, dir, page: 1 });
 }
-
 // A favourite A2-Tracker's answer leaves out, as a row of the list (`f`: the app's own item
 // data for it, or only its ID): no figures, said so.
 const UNLISTED = "not in A2-Tracker's list";
@@ -865,7 +976,7 @@ const unlistedRow = (f) => ({ item: f.item, name: f.name || null, app_name: f.na
 function priceRow(r, now, after, world) {
   const li = el("li", "mk-prow");
   const name = r.name || r.app_name || `item ${r.item}`;
-  li.append(star(r.item, name));
+  li.append(star(r.item, name), pinButton(r.item, name));
   const main = el("button", "mk-prow-main");
   main.type = "button";
   main.dataset.focus = `row:${r.item}`;
@@ -1054,7 +1165,7 @@ function drawFilters() {
   const n = [P.ask.grade, P.ask.category, P.ask.tier, P.ask.minlevel, P.ask.maxlevel].filter((v) => v != null && v !== "").length;
   $("filters-open").textContent = n ? `[filters · ${n}]` : "[filters]";
   $("filters-open").setAttribute("aria-expanded", String(filtersOpen));
-  $("filters").hidden = !filtersOpen || favs();
+  $("filters").hidden = !filtersOpen || favs() || kinaTab() || ownTab();
   $("f-clear").disabled = !n;
   for (const b of document.querySelectorAll("#priced [data-priced]")) b.setAttribute("aria-selected", String(b.dataset.priced === P.ask.priced));
 }
@@ -1082,14 +1193,14 @@ for (const id of ["f-min", "f-max"]) {
 }
 $("f-sort").addEventListener("change", () => {
   const key = $("f-sort").value;
-  store("market-sort", key);
-  store("market-dir", SORT_FIRST[key] || "asc");
+  store(pref("sort"), key);
+  store(pref("dir"), SORT_FIRST[key] || "asc");
   Object.assign(P.ask, { sort: key, dir: SORT_FIRST[key] || "asc", page: 1 });
   settle((mode) => askPicked(mode));
 });
 $("f-dir").addEventListener("click", () => {
   const dir = P.ask.dir === "asc" ? "desc" : "asc";
-  store("market-dir", dir);
+  store(pref("dir"), dir);
   askList({ dir, page: 1 });
 });
 function clearFilters() {
@@ -1106,7 +1217,7 @@ $("filters-open").addEventListener("click", () => {
   drawFilters();
 });
 function pickPriced(priced) {
-  store("market-priced", priced);
+  store(pref("priced"), priced);
   askList({ priced, page: 1 });
 }
 for (const b of document.querySelectorAll("#priced [data-priced]")) b.addEventListener("click", () => pickPriced(b.dataset.priced));
@@ -1135,7 +1246,17 @@ function backToList() {
   showList();
   drawPrices();
   $("p-box").scrollTop = P.listScroll;
-  const row = item != null ? document.querySelector(`[data-focus="row:${item}"]`) : null;
+  const row = item != null && !ownTab() ? document.querySelector(`[data-focus="row:${item}"]`) : null;
+  if (ownTab()) {
+    // [world market]'s board or [drops]' feed, as it was; asked again only when what's held
+    // for it is over 5 minutes old or another world's.
+    $(wmTab() ? "wm-box" : "dr-box").scrollTop = wmTab() ? B.scroll : D.scroll;
+    const key = wmTab() ? (item != null ? `wrow:${item}` : null) : D.focus != null ? `drow:${D.focus}` : null;
+    const back = key ? document.querySelector(`[data-focus="${CSS.escape(key)}"]`) : null;
+    if (back) back.focus({ preventScroll: true });
+    else $(wmTab() ? "wm-tab" : "drops-tab").focus();
+    return wmTab() ? boardOpened() : dropsOpened();
+  }
   if (row) row.focus({ preventScroll: true });
   else if (favs()) $("fav-tab").focus();
   else $("search").focus();
@@ -1145,15 +1266,17 @@ $("i-back").addEventListener("click", backToList);
 
 // Opens an item: its asks on every world first, then its history (never together).
 // `rowWorld`: the world the row's figures are for (the list's; none for an item opened by
-// its ID); asked again (another world), it stays the row's.
-function openItem(r, again, rowWorld) {
-  if (!canAsk() || shownWorld() == null) return;
+// its ID, or from a drop); asked again (another world), it stays the row's. `onWorld`: the
+// world it's opened on (a drop's), else the world shown.
+function openItem(r, again, rowWorld, onWorld) {
+  const world = onWorld != null ? onWorld : shownWorld();
+  if (!canAsk() || world == null) return;
   clearTimeout(searchTimer);
   if (!again) P.listScroll = $("p-box").scrollTop;
   const from = rowWorld !== undefined ? rowWorld : P.item ? P.item.rowWorld : null;
   if (P.item) clearTimeout(P.item.retry);
   P.view = "item";
-  P.item = { row: r, rowWorld: from, item: r.item, world: shownWorld(), days: P.days, seq: ++P.itemSeq, worlds: null, worldsError: null, askingWorlds: false, history: null, historyError: null, askingHistory: false, histSeq: 0, retry: null, retryAt: null };
+  P.item = { row: r, rowWorld: from, item: r.item, world, days: P.days, seq: ++P.itemSeq, worlds: null, worldsError: null, askingWorlds: false, history: null, historyError: null, askingHistory: false, histSeq: 0, retry: null, retryAt: null };
   drawPrices();
   $("i-box").scrollTop = 0;
   if (!again) $("i-back").focus();
@@ -1243,7 +1366,7 @@ function drawItemHead(it) {
   what.append(nameEl("mk-name", it.item, name, grade));
   const sub = [`ID ${it.item}`, r.category, r.sub_category, r.tier, r.level != null ? `Lv ${r.level}` : null, r.grade].filter(Boolean).join(" · ");
   what.append(el("span", "note mk-sub", sub));
-  $("i-head").replaceChildren(itemIcon(it.item, name, grade), what, star(it.item, name));
+  $("i-head").replaceChildren(itemIcon(it.item, name, grade), what, star(it.item, name), pinButton(it.item, name));
   return name;
 }
 
@@ -1254,6 +1377,7 @@ function drawAsk(it, name, now) {
   const w = it.worlds;
   const here = w ? w.rows.find((x) => x.shown) : null;
   const row = it.rowWorld != null && it.rowWorld === it.world ? it.row : null;
+  const chest = isChest(it);
   const read = !!w || !!row;
   const price = here ? here.price : w ? w.primary_price : row ? row.price : null;
   const listings = here ? here.listings : w || !row ? null : row.listings;
@@ -1266,7 +1390,7 @@ function drawAsk(it, name, now) {
   const head = el("div", "mk-ask-head");
   head.append(el("span", "note", `lowest ask on ${world ? world.name : `world ${it.world}`}${world ? ` (${world.region} · ${world.side})` : ""}`), itemActs(it.item, it.row.app_name || name, false));
   const line = el("div", "mk-ask-line");
-  line.append(el("span", "mk-ask-price" + (price == null ? " none" : ""), price != null ? `${kinaText(price)} Kina` : read ? "no data" : "not read"));
+  line.append(el("span", "mk-ask-price" + (price == null ? " none" : ""), price != null ? `${kinaText(price)}${chest ? "" : " Kina"}` : read ? "no data" : "not read"));
   const bits = [];
   if (!read) bits.push(it.askingWorlds ? "asking A2-Tracker…" : it.worldsError ? `couldn't be read: ${refusalSaid(it.worldsError)}` : "not asked yet");
   else {
@@ -1277,11 +1401,103 @@ function drawAsk(it, name, now) {
   }
   line.append(el("span", "note", ` · ${bits.join(" · ")}`));
   if (stale) line.append(el("span", "note stale", seenMs == null ? " · stale: not known when it was seen" : ` · stale: seen over ${Math.round(after / 60)} min ago`));
-  const kind = (here && here.market_kind) || (row && row.market_kind);
   const parts = [head, line];
-  if (kind === "kina-chests") parts.push(el("div", "note", "a Kina chest: a market of its own, apart from items"));
+  if (chest) parts.push(el("div", "note", "a Kina chest: a market of its own, apart from items; its asks aren't in Kina"));
   if (!w && it.askingWorlds && read) parts.push(el("div", "note", "asking A2-Tracker…"));
   box.replaceChildren(...parts);
+}
+
+// An item that's a Kina chest (a market of its own: its asks aren't in Kina): by what
+// A2-Tracker said of it (its every-world answer, the row it was opened from), or by its ID
+// (the app's three chests).
+function isChest(it) {
+  const w = it.worlds;
+  const here = w ? w.rows.find((x) => x.shown) : null;
+  if ((here && here.market_kind === "kina-chests") || (it.row && it.row.market_kind === "kina-chests")) return true;
+  const chests = setup && setup.prices && Array.isArray(setup.prices.chests) ? setup.prices.chests : [];
+  return chests.some((c) => c.item === it.item);
+}
+
+// ---- your price alert on it (the overlay's market pins widget shows and checks it)
+
+const alerts = () => (setup && Array.isArray(setup.alerts) ? setup.alerts : []);
+const alertOf = (item) => alerts().find((a) => a.item === item) || null;
+// The item whose alert the boxes were last filled for: they aren't filled again while
+// you type, nor for the same item.
+let alertFor = null;
+
+// A price typed in a box: none when empty, else a whole number (of Kina, or a Kina chest's
+// own currency), 1 or more (commas, dots and spaces between its digits are let pass);
+// `false` when it isn't one.
+function alertPrice(text) {
+  const t = String(text).trim().replace(/[,.\s_]/g, "");
+  if (!t) return null;
+  if (!/^\d+$/.test(t)) return false;
+  const n = Number(t);
+  return Number.isSafeInteger(n) && n >= 1 ? n : false;
+}
+
+function drawAlert(it, again) {
+  const a = alertOf(it.item);
+  const below = $("i-alert-below");
+  const above = $("i-alert-above");
+  const typing = [below, above].includes(document.activeElement);
+  if (again || (alertFor !== it.item && !typing)) {
+    below.value = a && a.below != null ? kinaText(a.below) : "";
+    above.value = a && a.above != null ? kinaText(a.above) : "";
+    alertFor = it.item;
+  }
+  $("i-alert-clear").hidden = !a;
+  // A chest's asks aren't in Kina: its alert is in its own currency.
+  const chest = isChest(it);
+  const unit = chest ? " in the chest's own currency (not Kina)" : " in Kina";
+  below.setAttribute("aria-label", `Alert when its ask on the market window's world is at or below this,${unit}`);
+  above.setAttribute("aria-label", `Alert when its ask on the market window's world is at or above this,${unit}`);
+  // The world the widget reads and checks: the market window's (the one picked, else yours),
+  // which isn't always the one this item is shown on (a drop's).
+  const shown = shownWorld();
+  const wo = shown != null ? worldOf(shown) : null;
+  const on = shown == null ? "the market window's world (none known yet)" : `${wo ? wo.name : `world ${shown}`}, the market window's world`;
+  const said = [];
+  if (a) said.push(`set: ${[a.below != null ? `at or below ${kinaText(a.below)}` : null, a.above != null ? `at or above ${kinaText(a.above)}` : null].filter(Boolean).join(" · ")}${chest ? " (its own currency, not Kina)" : " Kina"}`);
+  else said.push("none set");
+  said.push(isPinned(it.item) ? `checked when the widget's ↻ lands, against a current ask on ${on}` : "📌 pin it to see it on the widget");
+  $("i-alert-said").textContent = said.join(" · ");
+}
+
+async function saveAlert(clear) {
+  const it = P.item;
+  if (!it) return;
+  const below = clear ? null : alertPrice($("i-alert-below").value);
+  const above = clear ? null : alertPrice($("i-alert-above").value);
+  if (below === false || above === false) {
+    $("i-alert-said").textContent = `a price is a whole number${isChest(it) ? " (in the chest's own currency, not Kina)" : " of Kina"}, 1 or more (or leave the box empty)`;
+    return;
+  }
+  // Both set: a band, "at or below" under "at or above" (else every price meets one of them).
+  if (below != null && above != null && below >= above) {
+    $("i-alert-said").textContent = "'at or below' must be under 'at or above' (else every price meets one of them)";
+    return;
+  }
+  let list;
+  try {
+    list = await invoke("set_market_alert", { item: it.item, below, above });
+  } catch (e) {
+    $("i-alert-said").textContent = String(e);
+    return;
+  }
+  if (setup) setup.alerts = list;
+  if (P.item === it) drawAlert(it, true);
+}
+
+$("i-alert-set").addEventListener("click", () => saveAlert(false));
+$("i-alert-clear").addEventListener("click", () => saveAlert(true));
+for (const id of ["i-alert-below", "i-alert-above"]) {
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    saveAlert(false);
+  });
 }
 
 function drawItem() {
@@ -1290,6 +1506,7 @@ function drawItem() {
   const now = Date.now();
   const name = drawItemHead(it);
   drawAsk(it, name, now);
+  drawAlert(it, false);
   drawWorlds(it, now);
   drawHistory();
   drawCredit();
@@ -1457,9 +1674,10 @@ function drawPeriod(h) {
 // moves a zoomed chart along, a double click (or 0, or [reset]) shows the whole period
 // again. It only draws again what the page has, at most once a frame while the wheel or a
 // drag moves, and nothing between; it never asks A2-Tracker anything. A new item, number of
-// days or world starts from the whole period. Fully zoomed out, a turn of the wheel
-// outwards scrolls the page as it did (fully zoomed in, inwards does too), and so does a
-// scroll of the page that carries on over the chart.
+// days or world starts from the whole period. With the pointer over the chart, every turn
+// of the wheel is the chart's: it zooms if it can, and does nothing at the widest or the
+// narrowest view; the window never scrolls under it. With the pointer off the chart, the
+// wheel scrolls the window as anywhere else.
 const SVG = "http://www.w3.org/2000/svg";
 function svg(tag, cls, attrs) {
   const e = document.createElementNS(SVG, tag);
@@ -1475,18 +1693,6 @@ const FOLD_PX = 3;
 let chartWidth = 0;
 // The chart shown: its marks, the whole period and the view of it, what's being read.
 let C = null;
-// When the wheel last scrolled the page (not over the chart): a turn over the chart less
-// than this after it goes on scrolling the page (the chart came under the pointer as the
-// page moved), and so does each turn after it till the wheel is still this long.
-const WHEEL_STILL_MS = 400;
-let pageWheelAt = 0;
-document.addEventListener(
-  "wheel",
-  (e) => {
-    if (!(e.target && e.target.closest && e.target.closest("#i-chart"))) pageWheelAt = Date.now();
-  },
-  { passive: true },
-);
 
 function drawChart(h) {
   const box = $("i-chart");
@@ -1657,32 +1863,23 @@ function wireChart(c) {
   chart.addEventListener("pointerleave", () => {
     if (!c.drag) leaveChart(c);
   });
+  // Over the chart, every turn of the wheel is the chart's (the window never scrolls under
+  // it): it zooms, or moves a zoomed chart along, if it can, and else does nothing.
   chart.addEventListener(
     "wheel",
     (e) => {
-      const zoomed = zoomedIn(c.view, c.whole);
-      if (e.ctrlKey) return;
-      // A scroll of the page that carries on as the chart comes under the pointer scrolls
-      // on: the chart takes the wheel once it has been still a moment.
-      const now = Date.now();
-      if (now - pageWheelAt < WHEEL_STILL_MS) {
-        pageWheelAt = now;
-        return;
-      }
+      e.preventDefault();
+      const was = c.view;
       // Sideways (or Shift and the wheel): along a zoomed chart.
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
-        if (!zoomed) return;
-        e.preventDefault();
         const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-        c.view = panBy(c.view, c.whole, d * (e.deltaMode === 1 ? 33 : 1) * msPerPx());
-        return repaint(c);
+        if (zoomedIn(was, c.whole)) c.view = panBy(was, c.whole, d * (e.deltaMode === 1 ? 33 : 1) * msPerPx());
+      } else if (e.deltaY) c.view = zoomAt(was, c.whole, wheelZoom(e.deltaY, e.deltaMode), timeAt(e.clientX));
+      // At the widest or the narrowest (or an end, moving along): nothing to draw.
+      if (Math.abs(c.view.from - was.from) < 1 && Math.abs(c.view.to - was.to) < 1) {
+        c.view = was;
+        return;
       }
-      // Outwards with the whole period shown, or inwards with the narrowest: the page
-      // scrolls, as it did.
-      if (!(e.deltaY < 0) && !zoomed) return;
-      if (e.deltaY < 0 && c.view.to - c.view.from < Math.min(ZOOM_LEAST_MS, c.whole.to - c.whole.from) + 1) return;
-      e.preventDefault();
-      c.view = zoomAt(c.view, c.whole, wheelZoom(e.deltaY, e.deltaMode), timeAt(e.clientX));
       repaint(c);
     },
     { passive: false },
@@ -1799,7 +1996,7 @@ function leaveChart(c) {
   c.at = -1;
   c.gapAt = null;
   placeMark(c);
-  $("i-read").replaceChildren(el("span", "r-hint", `point at the chart (or focus it and use ← →) to read ${c.what}`), el("span", "r-hint", "wheel or + − to zoom, drag to move along, double-click or 0 for it all"));
+  $("i-read").replaceChildren(el("span", "r-hint", `point at the chart (or focus it and use ← →) to read ${c.what}`), el("span", "r-hint", "over it the wheel zooms it (not the window), as do + −; drag to move along, double-click or 0 for it all"));
   for (const tr of $("i-period").children) tr.classList.remove("on");
 }
 
@@ -1871,32 +2068,888 @@ new ResizeObserver(() => {
 // ---- whose prices, and their page
 
 function drawCredit() {
-  const delay = (P.list && P.list.delay_s) || (setup && setup.prices && setup.prices.delay_s) || 300;
+  const item = LIST_TABS.includes(tab) && P.view === "item" && P.item ? P.item.item : null;
+  const held = item != null ? null : wmTab() ? boardHeld() : dropsTab() ? dropsHeld() : kinaTab() ? kinaHeld() : P.list;
+  const delay = (held && held.delay_s) || (setup && setup.prices && setup.prices.delay_s) || 300;
   const s = site();
-  const elsewhere = s.id !== MARKET_SITES[0].id ? ` · items open on ${s.name}; the prices are A2-Tracker's` : "";
-  $("credit-said").textContent = `prices: A2-Tracker's public view · lowest asks, not sales · ${Math.round(delay / 60)} min behind${elsewhere}`;
-  const item = P.view === "item" && P.item ? P.item.item : null;
+  const elsewhere = s.id !== MARKET_SITES[0].id && (item != null || !ownTab()) ? ` · items open on ${s.name}; the prices are A2-Tracker's` : "";
+  const whose = item != null ? "prices: A2-Tracker's public view · lowest asks, not sales" : wmTab() ? "prices: A2-Tracker's World Market board · lowest asks, not sales" : dropsTab() ? "drops: A2-Tracker's market drops feed · asks, not sales" : "prices: A2-Tracker's public view · lowest asks, not sales";
+  $("credit-said").textContent = `${whose} · ${Math.round(delay / 60)} min behind${elsewhere}`;
+  const b = $("credit-link");
+  // [kina]: A2-Tracker's own page comparing the chests.
+  if (kinaTab()) {
+    b.textContent = "[A2-Tracker's Kina pricing ↗]";
+    b.title = `Opens ${A2T_KINA} in your browser: A2-Tracker's own page comparing the Kina chests`;
+    b.onclick = () => openLink({ url: A2T_KINA, host: "a2-tracker.com" });
+    return;
+  }
+  // [world market]'s board: A2-Tracker's own World Market page; [drops]': its market deals.
+  if (wmTab() && item == null) {
+    b.textContent = "[A2-Tracker's World Market ↗]";
+    b.title = `Opens ${A2T_WORLD_MARKET} in your browser: A2-Tracker's own World Market page`;
+    b.onclick = () => openLink({ url: A2T_WORLD_MARKET, host: "a2-tracker.com" });
+    return;
+  }
+  if (dropsTab() && item == null) {
+    b.textContent = "[A2-Tracker's market deals ↗]";
+    b.title = `Opens ${A2T_MARKET_DEALS} in your browser: A2-Tracker's own page of the market drops`;
+    b.onclick = () => openLink({ url: A2T_MARKET_DEALS, host: "a2-tracker.com" });
+    return;
+  }
   // The favourites' page there: its whole catalogue (A2-Tracker's address takes no IDs).
   const url = item != null ? a2tItemLink(item) : P.list && !P.asking && P.list.link ? P.list.link : a2tListLink(P.ask.favourites ? { ...P.ask, page: 1, priced: "all" } : P.ask);
-  const b = $("credit-link");
   b.textContent = item != null ? "[this item on A2-Tracker ↗]" : "[A2-Tracker ↗]";
   b.title = item == null && P.ask.favourites ? `Opens ${url} in your browser: A2-Tracker's own list (its page can't be opened on your favourites alone)` : `Opens ${url} in your browser: A2-Tracker's own page for what's shown`;
   b.onclick = () => openLink({ url, host: "a2-tracker.com" });
 }
 
+const BACK = { favourites: ["[← favourites]", "Back to your favourites (Esc)"], worldmarket: ["[← world market]", "Back to the World Market board (Esc)"], drops: ["[← drops]", "Back to the drops (Esc)"] };
 function drawPrices() {
   const world = shownWorld();
   drawWorld();
+  $("wm").hidden = true;
+  $("drops").hidden = true;
+  if (kinaTab()) {
+    $("p-list").hidden = true;
+    $("p-item").hidden = true;
+    drawKina();
+    drawCredit();
+    return;
+  }
   drawFilters();
-  const item = P.view === "item" && P.item && world != null;
-  $("market-tab").classList.toggle("item-view", !!item);
-  $("p-list").hidden = item;
+  // (An item opened from a drop is on the drop's world, whatever world is shown.)
+  const item = P.view === "item" && !!P.item && (world != null || dropsTab());
+  $("market-tab").classList.toggle("item-view", item);
+  $("p-list").hidden = item || ownTab();
   $("p-item").hidden = !item;
-  $("i-back").textContent = favs() ? "[← favourites]" : "[← list]";
-  $("i-back").title = favs() ? "Back to your favourites (Esc)" : "Back to the list (Esc)";
+  $("wm").hidden = item || !wmTab();
+  $("drops").hidden = item || !dropsTab();
+  const [back, backTitle] = BACK[listMode] || ["[← list]", "Back to the list (Esc)"];
+  $("i-back").textContent = back;
+  $("i-back").title = backTitle;
   if (item) drawItem();
+  else if (wmTab()) drawBoard();
+  else if (dropsTab()) drawDrops();
   else drawPriceList();
   drawCredit();
+}
+
+// ---------------------------------------------------------------- [kina]: the Kina chests
+
+// The chests' list on the world shown (the app asks for the three by their IDs, by name,
+// whatever their ask): asked when the tab is opened with no answer for this world under 5
+// minutes old, on ↻ (the app's kept answer within 5 minutes), and when another world is
+// picked here; never at load, while hidden, or on a timer. `asking`: the world being asked
+// for; a later ask (another world) makes an earlier answer stale.
+const KINA_FRESH_MS = 300_000;
+const K = { answer: null, error: null, asking: null, seq: 0 };
+const kinaChests = () => (setup && setup.prices && Array.isArray(setup.prices.chests) ? setup.prices.chests : null);
+
+function askKina() {
+  const world = shownWorld();
+  if (!pricesOn() || world == null || !canAsk()) return drawKina();
+  if (K.asking === world) return;
+  const mine = ++K.seq;
+  K.asking = world;
+  drawKina();
+  invoke("market_prices", { ask: { world, chests: true } }).then(
+    (answer) => {
+      if (mine !== K.seq) return;
+      K.asking = null;
+      K.answer = landed(answer);
+      K.error = null;
+      if (kinaTab()) drawKina();
+    },
+    (e) => {
+      if (mine !== K.seq) return;
+      K.asking = null;
+      const r = refusal(e);
+      r.world = world;
+      K.error = r;
+      if (r.kind === "off") setup.prices.enabled = false;
+      if (r.kind === "no_world") setup.prices.shown = null;
+      if (kinaTab()) drawMarket();
+    },
+  );
+}
+
+// The answer held for the world shown, if any (another world's is never shown as this one's).
+const kinaHeld = () => (K.answer && K.answer.world === shownWorld() ? K.answer : null);
+
+// [kina] opened: asked for unless the answer held for this world is under 5 minutes old (or
+// what came back last can't be asked again yet).
+function kinaOpened() {
+  const held = kinaHeld();
+  if (held && !held.warning && Date.now() - (held.fetched_ms || 0) < KINA_FRESH_MS) return;
+  if (K.error && K.error.world === shownWorld() && !canRetry(K.error)) return;
+  askKina();
+}
+
+// Another world picked in [kina]: its chests are asked for.
+function kinaWorldChanged() {
+  drawWorld();
+  askKina();
+}
+
+$("k-again").addEventListener("click", () => askKina());
+
+// What a million Kina costs, as the tab says it: "171.00", with the answer's currency when
+// it names one.
+const perMillionText = (x100, currency) => `${hundredthsText(x100)}${currency ? ` ${currency}` : ""}`;
+
+function kinaRow(c, now, after) {
+  const li = el("li", `mk-krow ${c.state}${c.cheapest ? " cheapest" : ""}`);
+  const name = c.name || `Kina chest: ${whole(c.kinah)} Kina`;
+  const head = el("div", "mk-khead");
+  head.append(itemIcon(c.item, name, c.grade));
+  const what = el("span", "mk-what");
+  what.append(nameEl("mk-name", c.item, name, c.grade));
+  what.append(el("span", "note mk-sub", `holds ${whole(c.kinah)} Kina · ID ${c.item}`));
+  head.append(what);
+  const fig = el("span", "mk-kfig");
+  if (c.state === "none") fig.append(el("span", "mk-kper none", "no data"));
+  else {
+    fig.append(el("span", "mk-kper", perMillionText(c.perMillionX100, c.currency)), el("span", "note mk-kunit", " per 1M Kina"));
+  }
+  head.append(fig);
+  const mark = el("span", "mk-kmark");
+  if (c.cheapest) mark.append(el("span", "mk-kbest", "cheapest"));
+  else if (c.overPct != null) mark.append(el("span", "mk-kover", `${pctText(c.overPct)} vs cheapest`));
+  else if (c.state === "stale") mark.append(el("span", "stale", "stale: not compared"));
+  else if (c.state === "none") mark.append(el("span", "none", "not compared"));
+  head.append(mark);
+  li.append(head);
+  // Its ask, listings and when seen (stale marked); then its World Market pool, if given.
+  const seen = agoText(c.observed_ms, now);
+  const bits =
+    c.state === "none"
+      ? [c.listings == null ? "no ask seen" : `no ask seen · ${plural(c.listings, "listing")}`]
+      : [`ask ${kinaText(c.ask)}${c.currency ? ` ${c.currency}` : ""}`, c.listings == null ? "listings: no data" : plural(c.listings, "listing"), seen ? `seen ${seen}` : "not known when seen"];
+  const line = el("div", "note mk-kline" + (c.state === "stale" ? " stale" : ""), bits.join(" · "));
+  if (c.state === "stale") line.append(el("span", "", c.observed_ms == null ? " · stale: not known when it was seen, left out of the comparison" : ` · stale: seen over ${Math.round(after / 60)} min ago, left out of the comparison`));
+  li.append(line);
+  if (c.pool) {
+    const p = c.pool;
+    li.append(el("div", "note mk-kline mk-kpool", `World Market pool, per 1M Kina: lowest ${p.cheapestX100 == null ? "no data" : perMillionText(p.cheapestX100, c.currency)} · median ${p.medianX100 == null ? "no data" : perMillionText(p.medianX100, c.currency)}${p.servers != null ? ` · ${plural(p.servers, "server")} with an ask` : ""}`));
+  }
+  li.title = [
+    `${name} · ID ${c.item} · holds ${whole(c.kinah)} Kina`,
+    c.state === "none" ? "no data: no ask seen" : `lowest ask ${kinaText(c.ask)}${c.currency ? ` ${c.currency}` : " (A2-Tracker doesn't name the currency)"} · per 1,000,000 Kina: ${kinaText(c.ask)} × 1,000,000 ÷ ${whole(c.kinah)} = ${hundredthsText(c.perMillionX100)}`,
+    c.observed_ms ? `seen ${new Date(c.observed_ms).toLocaleString()}` : "",
+    c.cheapest ? "the cheapest a million Kina comes in" : c.overPct != null ? `a million Kina costs ${pctText(c.overPct)} more in it than in the cheapest` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return li;
+}
+
+function drawKina() {
+  const world = shownWorld();
+  const now = Date.now();
+  const A = kinaHeld();
+  const asking = K.asking != null && K.asking === world;
+  const e = K.error && K.error.world === world ? K.error : null;
+  $("kina").classList.toggle("asking", asking);
+  // The line over the chests: the world, when read; ↻ once there's an answer or a refusal.
+  const said = A ? [A.world_name || `world ${A.world}`, `read ${agoText(A.fetched_ms, now)}${A.cached ? " (kept from before)" : ""}`].join(" · ") : "";
+  $("k-status").textContent = world == null ? "" : asking ? (said ? `asking A2-Tracker… · ${said}` : "asking A2-Tracker…") : said;
+  $("k-again").hidden = world == null || (!A && !e) || (!!e && !holdOver(e));
+  const warn = $("k-warn");
+  warn.replaceChildren();
+  warn.hidden = true;
+  warn.classList.remove("bad");
+  if (e && A) refusalLine(warn, e, "the chests below are as read before");
+  else if (A && A.warning) refusalLine(warn, refusal(A.warning), `these are the chests as read ${agoText(A.fetched_ms, now)}`);
+  const after = (A && A.stale_after_s) || (setup && setup.prices && setup.prices.stale_after_s) || 900;
+  const k = A ? kinaPricing(A.items, kinaChests(), now, after) : null;
+  keepFocus(() => $("k-rows").replaceChildren(...(k ? k.chests.map((c) => kinaRow(c, now, after)) : [])));
+  // Nothing to show: say why, with what can be done.
+  const empty = $("k-empty");
+  const moves = [];
+  const wName = (worldOf(world) || {}).name || "this world";
+  if (world == null) empty.replaceChildren(el("div", "", "pick a world above to compare its Kina chests: their asks are a world's own"));
+  else if (e && !A) {
+    const words = el("div", "mk-warn bad");
+    refusalLine(words, e);
+    empty.replaceChildren(words);
+    if (canRetry(e)) moves.push(button("mk-link", "[try again]", "Ask A2-Tracker again", () => askKina()));
+  } else if (!A && asking) empty.replaceChildren(el("div", "", "asking A2-Tracker…"));
+  else if (!A) {
+    empty.replaceChildren(el("div", "", `the three Kina chests on ${wName}, by what a million Kina costs in each: asked of A2-Tracker when you open this tab (in one request)`));
+    moves.push(button("mk-link", "[show the chests' asks]", "Ask A2-Tracker for the Kina chests' asks on this world", () => askKina()));
+  } else empty.replaceChildren();
+  if (moves.length) empty.append(el("div", "", ""), ...moves);
+  empty.hidden = !empty.childNodes.length;
+  // How it's worked out, and in what.
+  const notes = [];
+  if (k && k.mixed) notes.push("these asks aren't all in one market and currency, so none is named the cheapest");
+  else if (k && k.compared && !k.currency) notes.push("A2-Tracker's answer doesn't name the currency the chests sell for, so none is named here");
+  if (k) notes.push("per 1M Kina: the lowest ask × 1,000,000 ÷ the Kina the chest holds, worked out exactly and rounded half up to a hundredth; the cheapest is found on the exact figures, and the others' difference from it rounded half up to a tenth of a percent", `an ask seen over ${Math.round(after / 60)} minutes ago is shown, marked stale and left out of the comparison, as is a chest with no ask (no data)`);
+  $("k-note").textContent = notes.join(" · ");
+}
+
+// ---------------------------------------------------------------- [world market]: the board
+
+// The world shown's World Market board, A2-Tracker's: every item it tracks there, with the
+// world's lowest ask, the World Market's own, and the asks on the World Market pool's worlds,
+// the region's and every world's; and the World Market's terms (its fees among them, as
+// given: none is the app's own). One request, asked when the tab is opened with no answer for
+// the world under 5 minutes old, on ↻ and on another world picked here; never at load, while
+// hidden, or on a timer. Sorting, filtering, searching and paging it ask nothing: the whole
+// board is in the page (boardView). `asking`: the world being asked for; a later ask makes an
+// earlier answer stale.
+const BOARD_FRESH_MS = 300_000;
+const B = { answer: null, error: null, asking: null, seq: 0, scroll: 0 };
+// What's shown of it: the way, the basis, the least servers and the order kept between runs;
+// the rest for this run.
+const BV = {
+  direction: stored("market-board-direction") === "in" ? "in" : "out",
+  basis: ["world", "median"].includes(stored("market-board-basis")) ? stored("market-board-basis") : "auto",
+  least: /^\d{1,2}$/.test(stored("market-board-least") || "") ? Number(stored("market-board-least")) : 3,
+  category: "",
+  grade: "",
+  q: "",
+  minProfit: null,
+  mine: false,
+  sort: BOARD_SORTS[stored("market-board-sort")] ? stored("market-board-sort") : "profit",
+  dir: stored("market-board-dir") === "asc" ? "asc" : "desc",
+  page: 1,
+};
+const BOARD_LEAST = 3;
+let boardFiltersOpen = stored("market-board-filters") === "1";
+// What's typed in a filter's box when it isn't a figure.
+let boardWhy = null;
+
+function askBoard() {
+  const world = shownWorld();
+  if (!pricesOn() || world == null || !canAsk()) return drawBoard();
+  if (B.asking === world) return;
+  const mine = ++B.seq;
+  B.asking = world;
+  drawBoard();
+  invoke("market_board", { world }).then(
+    (answer) => {
+      if (mine !== B.seq) return;
+      B.asking = null;
+      if (!answer || !B.answer || B.answer.world !== answer.world) BV.page = 1;
+      B.answer = landed(answer);
+      B.error = null;
+      if (wmTab() && P.view === "list") {
+        $("wm-box").scrollTop = 0;
+        drawBoard();
+        drawCredit();
+      }
+    },
+    (e) => {
+      if (mine !== B.seq) return;
+      B.asking = null;
+      const r = refusal(e);
+      r.world = world;
+      B.error = r;
+      if (r.kind === "off") setup.prices.enabled = false;
+      if (r.kind === "no_world") setup.prices.shown = null;
+      if (wmTab()) drawMarket();
+    },
+  );
+}
+
+// The board held for the world shown, if any (another world's is never shown as this one's).
+const boardHeld = () => (B.answer && Array.isArray(B.answer.rows) && B.answer.world === shownWorld() ? B.answer : null);
+
+// [world market] opened (or back to it from an item): asked for unless the board held for this
+// world is under 5 minutes old (or what came back last can't be asked again yet).
+function boardOpened() {
+  const held = boardHeld();
+  if (held && !held.warning && Date.now() - (held.fetched_ms || 0) < BOARD_FRESH_MS) return drawBoard();
+  if (B.error && B.error.world === shownWorld() && !canRetry(B.error)) return drawBoard();
+  askBoard();
+}
+
+$("wm-again").addEventListener("click", () => askBoard());
+
+// The columns: each sorts the whole board (nothing asked); again, the other way.
+const BOARD_COLUMNS = [
+  ["", null, "h-icon"],
+  ["item", "name", "h-name"],
+  ["profit", "profit", "h-profit"],
+  ["%", "pct", "h-pct"],
+  ["yours", "yours", "h-yours"],
+  ["pool med.", "median", "h-med"],
+  ["WM ask", "wm", "h-wm"],
+  ["cheaper", "cheaper", "h-cheaper"],
+  ["pool low", "cheapest", "h-low"],
+  ["place", "place", "h-place"],
+  ["region", "region", "h-region"],
+  ["all", "global", "h-global"],
+];
+const BOARD_SAID = {
+  name: "name",
+  profit: "the estimated profit",
+  pct: "the estimated profit in percent",
+  yours: "your world's lowest ask",
+  median: "the pool's median ask",
+  wm: "the World Market's own lowest ask",
+  cheaper: "where it's cheaper to buy (your ask less the World Market's)",
+  cheapest: "the pool's lowest ask",
+  place: "your ask's place in the pool",
+  region: "the region's median ask",
+  global: "every world's median ask",
+};
+const BOARD_FIRST = { name: "asc", profit: "desc", pct: "desc", yours: "asc", median: "asc", wm: "asc", cheaper: "desc", cheapest: "asc", place: "asc", region: "asc", global: "asc" };
+const BOARD_BASIS_SAID = { world: "the World Market's own lowest ask", median: "the pool's median ask" };
+
+function drawBoardColumns() {
+  keepFocus(() =>
+    $("wm-cols").replaceChildren(
+      ...BOARD_COLUMNS.map(([label, key, cls]) => {
+        if (!key) return el("span", cls);
+        const on = BV.sort === key;
+        const b = button(`mk-col ${cls}${on ? " on" : ""}`, `${label}${on ? (BV.dir === "asc" ? " ▲" : " ▼") : ""}`, `Sort the whole board by ${BOARD_SAID[key]}${on ? " the other way" : ""} (nothing is asked)`, () => sortBoard(key));
+        b.dataset.focus = `wcol:${key}`;
+        b.setAttribute("aria-label", `${BOARD_SAID[key]}${on ? `, sorted ${BV.dir === "asc" ? "up" : "down"}` : ""}: sort by it`);
+        return b;
+      }),
+    ),
+  );
+}
+function sortBoard(key) {
+  BV.dir = BV.sort === key ? (BV.dir === "asc" ? "desc" : "asc") : BOARD_FIRST[key] || "asc";
+  BV.sort = key;
+  BV.page = 1;
+  store("market-board-sort", key);
+  store("market-board-dir", BV.dir);
+  drawBoard();
+}
+
+// A board's or a drop's item: its page on A2-Tracker (where these prices are from), and its ID
+// to copy.
+function a2tActs(item, name, link) {
+  const url = link || a2tItemLink(item);
+  const what = name || `item ${item}`;
+  const go = button("mk-link", "[↗]", url ? `Opens ${url} in your browser: ${what} on A2-Tracker` : "", () => openLink({ url, host: "a2-tracker.com", why: "no page for it" }));
+  go.disabled = !url;
+  go.setAttribute("aria-label", `open ${what} on A2-Tracker`);
+  const copy = button("mk-link", "[ID]", `Copies ${item} to paste in a site's search`, () => copyId({ item, name: what }));
+  copy.setAttribute("aria-label", `copy ID ${item}`);
+  const acts = el("div", "mk-acts");
+  acts.append(go, copy);
+  return acts;
+}
+
+// A world as the board names it (an ID's text): the app's name for it, if it knows it.
+const worldText = (s) => (s == null ? null : (worldOf(Number(s)) || {}).name || String(s));
+
+// An item of the board, as the item view takes it: its world's ask is the board's own.
+function boardItemRow(r) {
+  const y = r.yours || {};
+  return { item: r.item, name: r.name, app_name: r.app_name, grade: r.grade, grade_class: r.grade_class, category: r.category, sub_category: r.sub_category, price: y.price ?? null, listings: y.listings ?? null, observed_ms: y.observed_ms ?? null, status: null, market_kind: r.market_kind, link: r.link };
+}
+function openBoardItem(r, world) {
+  B.scroll = $("wm-box").scrollTop;
+  openItem(boardItemRow(r), false, world);
+}
+
+// A row of the board, two lines. Line one: the star, the pin, the item (its icon, its name in
+// its grade's colour, as wide as the row lets it be), the columns the window has room for
+// (the estimate and its percentage always; then your ask and the pool's median; then the World
+// Market's ask and where it's cheaper; then the pool's lowest, your place in the pool, the
+// region's and every world's medians), its links. Line two, the same figures run together
+// (CSS shows there only those with no column; the rest are hidden but read), the estimate
+// first, then "from a stale ask" when it rests on one. The columns are short (a million and
+// up to three figures: "12.3M") and hidden from a screen reader: line two has every figure
+// exact, with its name, and what makes an ask stale in words; it's what a screen reader
+// reads, and it shows whole (every figure, the name unwrapped) while the row has the
+// keyboard's focus. "no data" where there's nothing to go on, never 0. A stale ask (your
+// world's, the World Market's) is marked as [market] marks one (the warning colour and "!"),
+// still shown and counted; an estimate from one is set in italics. Every figure in full in
+// the tooltip. A click opens the item, as in [market]; [↗] is its page on A2-Tracker.
+function boardRow(r, f, A, now) {
+  const li = el("li", "mk-prow mk-brow" + (f.chest ? " chest" : "") + (f.estStale ? " on-stale" : ""));
+  const name = f.name;
+  li.append(star(r.item, name), pinButton(r.item, name));
+  const main = el("button", "mk-prow-main");
+  main.type = "button";
+  main.dataset.focus = `wrow:${r.item}`;
+  main.append(itemIcon(r.item, name, r.grade_class));
+  const cell = el("span", "c-name");
+  cell.append(nameEl("mk-name", r.item, name, r.grade_class));
+  main.append(cell);
+  // The stale mark: the warning colour (the caller's class) and "!" in a place of its own,
+  // never cut with the figure.
+  const marked = (node, stale) => {
+    if (stale) node.append(el("span", "mk-stale-mark", "!"));
+    return node;
+  };
+  const dim = f.estStale ? " on-stale" : "";
+  const fig = (cls, v, text, stale) => {
+    const node = el("span", cls + (v == null ? " none" : stale ? " stale" : ""));
+    node.append(el("span", "mk-fig", v == null ? "no data" : text));
+    node.setAttribute("aria-hidden", "true");
+    return marked(node, stale && v != null);
+  };
+  main.append(
+    fig("c-profit" + (f.profit != null && f.profit < 0 ? " loss" : "") + dim, f.profit, columnKinaText(f.profit, true)),
+    fig("c-pct" + dim, f.pct, columnPctText(f.pct)),
+    fig("c-yours", f.yours, columnKinaText(f.yours), f.yoursStale),
+    fig("c-med", f.median, columnKinaText(f.median)),
+    fig("c-wm", f.wm, columnKinaText(f.wm), f.wmStale),
+    fig("c-cheaper", f.cheaper, f.cheaper),
+    fig("c-low", f.cheapest, columnKinaText(f.cheapest)),
+    fig("c-place", f.placeText, f.placeText),
+    fig("c-region", f.region, columnKinaText(f.region)),
+    fig("c-global", f.global, columnKinaText(f.global)),
+  );
+  // Why an ask is stale, in words (a screen reader doesn't say "!"): when it was seen, or
+  // that it isn't known.
+  const staleSaid = (ms) => ` (stale: ${ms != null ? `seen ${agoText(ms, now) || "a while ago"}` : "not known when seen"})`;
+  const sub = el("span", "note mk-bsub");
+  const bit = (cls, text, stale, seen) => {
+    const node = marked(el("span", cls + (stale ? " stale" : ""), text), stale);
+    if (stale && seen !== undefined) node.append(staleSaid(seen));
+    sub.append(node);
+  };
+  bit("s-est", f.chest ? "profit: no estimate" : `profit ${signedKinaText(f.profit)}${f.pct != null ? ` (${pctText(f.pct)})` : ""}`);
+  if (f.estStale) bit("s-stale stale", "from a stale ask");
+  if (f.chest) bit("s-chest", "Kina chest: not in Kina");
+  bit("s-yours", `yours ${kinaText(f.yours)}`, f.yoursStale && f.yours != null, f.yoursSeen);
+  bit("s-med", `pool med. ${kinaText(f.median)}`);
+  bit("s-wm", `WM ${kinaText(f.wm)}`, f.wmStale && f.wm != null, f.wmSeen);
+  bit("s-cheaper", `cheaper: ${f.cheaper || "no data"}`);
+  bit("s-low", `pool low ${kinaText(f.cheapest)}`);
+  bit("s-place", `place: ${f.placeText || "no data"}`);
+  bit("s-region", `region ${kinaText(f.region)}`);
+  bit("s-global", `all ${kinaText(f.global)}`);
+  main.append(sub);
+  const y = r.yours || {};
+  const w = r.world || {};
+  // When an ask was seen, and if it's stale (the words [market]'s rows use, with the
+  // answer's own stale time).
+  const seenSaid = (ms, stale) => (ms != null ? ` · seen ${new Date(ms).toLocaleString()}${stale ? ` · stale: seen over ${staleAfterWords(A.stale_after_s)} ago` : ""}` : stale ? " · stale: not known when it was seen" : "");
+  main.title = [
+    `${name}${r.app_name && r.app_name !== r.name ? ` (in the app: ${r.app_name})` : ""} · ID ${r.item}`,
+    [r.category, r.sub_category, r.grade].filter(Boolean).join(" · "),
+    `your world's lowest ask: ${kinaText(f.yours)}${isAmount(y.listings) ? ` (${plural(y.listings, "listing")})` : ""}${f.yours != null ? seenSaid(f.yoursSeen, f.yoursStale) : ""}`,
+    `the World Market's own lowest ask: ${kinaText(f.wm)}${isAmount(w.listings) ? ` (${plural(w.listings, "listing")})` : ""}${f.wm != null ? seenSaid(f.wmSeen, f.wmStale) : ""}${f.cheaper ? ` · cheaper to buy: ${f.cheaper}` : ""}`,
+    r.group ? `its pool (${f.servers == null ? "no data" : plural(f.servers, "world")} with an ask): lowest ${kinaText(f.cheapest)}${f.cheapestServer ? ` on ${worldText(f.cheapestServer)}` : ""} · median ${kinaText(f.median)} · highest ${kinaText(r.group.max)}${r.group.max_server ? ` on ${worldText(r.group.max_server)}` : ""}` : "its pool: no data",
+    `your ask's place in the pool: ${f.placeText || "no data"}`,
+    `the region's median ${kinaText(f.region)} · every world's median ${kinaText(f.global)}`,
+    f.chest
+      ? "a Kina chest: its asks aren't in Kina (a market of its own), so no estimate is made"
+      : `estimate (${BV.direction}, by ${BOARD_BASIS_SAID[f.basis]}): ${signedKinaText(f.profit)}${f.pct != null ? ` (${pctText(f.pct)})` : ""}: from asks, not sales${f.estStale ? " · from a stale ask: it may have sold or changed since" : ""}`,
+    "click to see it on every world, and its history",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  main.addEventListener("click", () => openBoardItem(r, A.world));
+  li.append(main, a2tActs(r.item, r.app_name || r.name, r.link));
+  return li;
+}
+
+// The line over the board: its World Market pool, its worlds, whether the World Market is
+// open, and the estimate's basis; short (one line in the window's usual width, "WM" as the
+// columns and the basis say it), or in full words (its tooltip).
+function boardPoolSaid(A, short) {
+  const t = A.terms;
+  const pool = A.pool_label || (A.pool_id ? `pool ${A.pool_id}` : null);
+  const basis = boardBasis(t, BV.basis);
+  const auto = BV.basis === "auto" ? " (auto)" : "";
+  const worlds = A.pool_servers != null ? ` · ${plural(A.pool_servers, "world")}` : "";
+  if (short) {
+    return [
+      `WM pool${pool ? `: ${pool}` : ""}${worlds}`,
+      t && t.open === true ? "WM open" : t && t.open === false ? "WM not open yet" : "not said if the WM is open",
+      `by ${basis === "world" ? "WM ask" : "pool median"}${auto}`,
+    ].join(" · ");
+  }
+  return [
+    `World Market pool${pool ? `: ${pool}` : ""}${worlds}`,
+    t && t.open === true ? "the World Market is open" : t && t.open === false ? "the World Market isn't open yet" : "A2-Tracker's answer doesn't say if the World Market is open",
+    `estimates by ${BOARD_BASIS_SAID[basis]}${auto}`,
+  ].join(" · ");
+}
+
+// The World Market's terms, as A2-Tracker's answer gives them (nothing added).
+function termsSaid(t) {
+  if (!t) return "A2-Tracker's answer gives none, so no estimate is made";
+  const parts = [];
+  if (t.open != null) parts.push(t.open ? "open" : "not open");
+  if (t.opens_at) parts.push(`opens ${t.opens_at}`);
+  parts.push(`fee ${rateText(t.fee_rate)}`, `your world's fee ${rateText(t.server_fee_rate)}`, `sales tax ${rateText(t.sales_tax)}`, `registration fee ${rateText(t.registration_fee)}`);
+  if (t.daily_listing_limit != null) parts.push(`${countText(t.daily_listing_limit)} listings a day`);
+  if (t.membership_required != null) parts.push(t.membership_required ? "membership required" : "no membership required");
+  if (t.scope) parts.push(`scope: ${t.scope}`);
+  return parts.join(", ");
+}
+
+// The note under the board: what the estimate is (from asks, not sales), its two formulas
+// with the fees the answer gives, its rounding; the terms as given.
+function boardNote(A) {
+  const t = A.terms || {};
+  const fee = t.fee_rate ? t.fee_rate.given : "the World Market's fee (not given)";
+  const here = t.server_fee_rate ? t.server_fee_rate.given : "your world's fee (not given)";
+  return [
+    `profit is an estimate from asks, not sales: out (buy on your world, sell on the World Market): basis × (1 − ${fee}) − your ask; in (buy on the World Market, sell on your world): your ask × (1 − ${here}) − basis`,
+    "basis: the pool's median while the World Market isn't open and its own lowest ask once it is (auto), or the one picked; % is the profit against what's paid to buy; worked out exactly and rounded half away from zero to a whole Kina and a tenth of a percent; no ask or no fee given: no data",
+    "place: your ask among the pool's (lowest, below, at or above its median, highest); cheaper: where it costs less to buy, your world or the World Market",
+    "a listing can sell or change before you get there; a Kina chest's asks aren't in Kina (a market of its own): no estimate is made for one",
+    `“!”: a stale ask (seen over ${staleAfterWords(A.stale_after_s)} ago, or not known when it was seen), still shown and counted; an estimate from one is in italics`,
+    `the World Market's terms, as A2-Tracker gives them: ${termsSaid(A.terms)}`,
+  ].join(" · ");
+}
+
+// The basis picker: its choices in full ("auto (pool median)"), or short in a window under
+// 500 px wide ("auto", "WM ask", "median"), where the line over the board names the basis in
+// full; redone when the window crosses 500 px (an event, nothing on a timer).
+const BASIS_NARROW = typeof matchMedia === "function" ? matchMedia("(max-width: 499px)") : null;
+function fillBasis(A) {
+  const narrow = !!(BASIS_NARROW && BASIS_NARROW.matches);
+  const auto = boardBasis(A ? A.terms : null, "auto");
+  const sel = $("wm-basis");
+  sel.replaceChildren(new Option(narrow ? "auto" : `auto (${auto === "world" ? "WM ask" : "pool median"})`, "auto"), new Option("WM ask", "world"), new Option(narrow ? "median" : "pool median", "median"));
+  sel.value = BV.basis;
+  sel.title = `What the estimate goes by: auto is the pool's median while the World Market isn't open, its own lowest ask once it is${BV.basis === "auto" ? ` (now: ${auto === "world" ? "its own lowest ask" : "the pool's median"})` : ""}`;
+}
+if (BASIS_NARROW) BASIS_NARROW.addEventListener("change", () => fillBasis(boardHeld()));
+
+// The board's controls: the way, the basis, the filters (the categories and grades are the
+// board's own), the search.
+function drawBoardTools(A) {
+  for (const b of document.querySelectorAll("#wm-dir [data-dir]")) b.setAttribute("aria-selected", String(b.dataset.dir === BV.direction));
+  fillBasis(A);
+  const f = boardFacets(A ? A.rows : []);
+  fillFacet($("wm-category"), f.categories, BV.category);
+  fillFacet($("wm-grade"), f.grades, BV.grade);
+  if (document.activeElement !== $("wm-least") && !$("wm-least").classList.contains("bad")) $("wm-least").value = String(BV.least);
+  if (document.activeElement !== $("wm-profit") && !$("wm-profit").classList.contains("bad")) $("wm-profit").value = BV.minProfit == null ? "" : String(BV.minProfit);
+  $("wm-mine").setAttribute("aria-pressed", String(BV.mine));
+  $("wm-mine").textContent = BV.mine ? "[✓ listed on my world]" : "[listed on my world]";
+  const n = [BV.category, BV.grade, BV.minProfit != null, BV.mine, BV.least !== BOARD_LEAST].filter(Boolean).length;
+  $("wm-filters-open").textContent = n ? `[filters · ${n}]` : "[filters]";
+  $("wm-filters-open").setAttribute("aria-expanded", String(boardFiltersOpen));
+  $("wm-filters").hidden = !A || !boardFiltersOpen;
+  $("wm-clear").disabled = !n;
+  if (document.activeElement !== $("wm-search") && $("wm-search").value !== BV.q) $("wm-search").value = BV.q;
+}
+
+function drawBoard() {
+  const world = shownWorld();
+  const now = Date.now();
+  const A = boardHeld();
+  const asking = B.asking != null && B.asking === world;
+  const e = B.error && B.error.world === world ? B.error : null;
+  $("wm").classList.toggle("asking", asking);
+  // The line over the board: the world, how many items, when read; ↻ once there's an answer
+  // or a refusal.
+  const said = A ? [A.world_name || `world ${A.world}`, `${plural(A.rows.length, "item")} on its board`, `read ${agoText(A.fetched_ms, now)}${A.cached ? " (kept from before)" : ""}`].join(" · ") : "";
+  $("wm-status").textContent = world == null ? "" : asking ? (said ? `asking A2-Tracker… · ${said}` : "asking A2-Tracker…") : said;
+  $("wm-again").hidden = world == null || (!A && !e) || (!!e && !holdOver(e));
+  const warn = $("wm-warn");
+  warn.replaceChildren();
+  warn.hidden = true;
+  warn.classList.remove("bad");
+  if (e && A) refusalLine(warn, e, "the board below is the one read before");
+  else if (A && A.warning) refusalLine(warn, refusal(A.warning), `this is the board as read ${agoText(A.fetched_ms, now)}`);
+  if (boardWhy) {
+    warn.prepend(el("span", "", warn.hidden ? boardWhy : `${boardWhy} · `));
+    warn.hidden = false;
+  }
+  $("wm-pool").textContent = A ? boardPoolSaid(A, true) : "";
+  const poolWorlds = A ? (A.pool_worlds || []).map((w) => w.name || w.label || (w.world != null ? `world ${w.world}` : "")).filter(Boolean).join(", ") : "";
+  $("wm-pool").title = A ? boardPoolSaid(A) + (poolWorlds ? `\nthe pool's worlds: ${poolWorlds}` : "") : "";
+  $("wm-pool").hidden = !A;
+  $("wm-tools").hidden = !A;
+  drawBoardTools(A);
+  // All of it in the page: filtered, sorted over every row, then 50 a page; stale asks by the
+  // answer's own stale time.
+  const view = A ? boardView(A.rows, A.terms, { ...BV, now, staleAfterS: A.stale_after_s }) : null;
+  if (view) BV.page = view.page;
+  const rows = view ? view.rows.map(({ r, f }) => boardRow(r, f, A, now)) : [];
+  $("wm-cols").parentElement.hidden = !rows.length;
+  drawBoardColumns();
+  keepFocus(() => $("wm-rows").replaceChildren(...rows));
+  // Nothing to show: say why, with what can be done.
+  const empty = $("wm-empty");
+  const moves = [];
+  const wName = (worldOf(world) || {}).name || "this world";
+  if (world == null) empty.replaceChildren(el("div", "", "pick a world above to see its World Market board: it's a world's own, and the meter hasn't seen yours yet"));
+  else if (e && !A) {
+    const words = el("div", "mk-warn bad");
+    refusalLine(words, e);
+    empty.replaceChildren(words);
+    if (canRetry(e)) moves.push(button("mk-link", "[try again]", "Ask A2-Tracker again", () => askBoard()));
+  } else if (!A && asking) empty.replaceChildren(el("div", "", "asking A2-Tracker…"));
+  else if (!A) {
+    empty.replaceChildren(el("div", "", `${wName}'s World Market board, A2-Tracker's: each item's ask here beside the World Market's and its pool's, with an estimate either way · asked when you open this tab, in one request; then sorting, filtering and paging ask nothing`));
+    moves.push(button("mk-link", "[show the board]", "Ask A2-Tracker for this world's World Market board", () => askBoard()));
+  } else if (!rows.length) {
+    empty.replaceChildren(el("div", "", A.rows.length ? `nothing on the board${BV.q ? ` matching “${BV.q}”` : ""} with these filters` : `A2-Tracker's board for ${A.world_name || wName} has no items`));
+    if (A.rows.length) moves.push(button("mk-link", "[clear the filters]", "Every category and rarity, any profit, the least servers back to 3, and no search", clearBoardFilters));
+  } else empty.replaceChildren();
+  if (moves.length) empty.append(el("div", "", ""), ...moves);
+  empty.hidden = !empty.childNodes.length;
+  // The pages.
+  $("wm-pages").hidden = !rows.length;
+  if (view) {
+    const go = (id, page, what) => {
+      $(id).disabled = page == null;
+      $(id).title = page == null ? "" : `${what}: page ${page}`;
+      $(id).setAttribute("aria-label", page == null ? what : `${what}: page ${page}`);
+      $(id).onclick = page == null ? null : () => pageBoard(page);
+    };
+    go("wm-first", view.page > 1 ? 1 : null, "The first page");
+    go("wm-prev", view.page > 1 ? view.page - 1 : null, "The page before");
+    go("wm-next", view.page < view.pages ? view.page + 1 : null, "The next page");
+    go("wm-last", view.page < view.pages ? view.pages : null, "The last page");
+    $("wm-pg-said").textContent = `page ${whole(view.page)} of ${whole(view.pages)} · ${plural(view.matched, "item")}${view.matched !== view.total ? ` of ${whole(view.total)}` : ""}`;
+  }
+  $("wm-note").textContent = A ? boardNote(A) : "";
+  $("wm-note").hidden = !A;
+}
+
+function pageBoard(page) {
+  BV.page = page;
+  drawBoard();
+  $("wm-box").scrollTop = 0;
+}
+
+function clearBoardFilters() {
+  for (const id of ["wm-least", "wm-profit"]) $(id).classList.remove("bad");
+  boardWhy = null;
+  Object.assign(BV, { category: "", grade: "", minProfit: null, mine: false, least: BOARD_LEAST, q: "", page: 1 });
+  store("market-board-least", String(BOARD_LEAST));
+  $("wm-search").value = "";
+  drawBoard();
+}
+
+// What's typed in the least servers and the least profit: a whole number each (the profit
+// may be below 0), else said and left as it was.
+function boardFiguresTyped() {
+  const least = $("wm-least").value.trim();
+  const profit = $("wm-profit").value.trim().replace(/[,\s]/g, "").replace("−", "-");
+  const leastOk = least === "" || /^\d{1,2}$/.test(least);
+  const profitOk = profit === "" || /^-?\d{1,12}$/.test(profit);
+  $("wm-least").classList.toggle("bad", !leastOk);
+  $("wm-profit").classList.toggle("bad", !profitOk);
+  boardWhy = [leastOk ? null : "servers: a whole number, 0 to 99", profitOk ? null : "profit: a whole number of Kina"].filter(Boolean).join(" · ") || null;
+  if (leastOk) {
+    BV.least = least === "" ? 0 : Number(least);
+    store("market-board-least", String(BV.least));
+  }
+  if (profitOk) BV.minProfit = profit === "" ? null : Number(profit);
+  BV.page = 1;
+  drawBoard();
+}
+
+$("wm-search").addEventListener("input", () => {
+  BV.q = $("wm-search").value;
+  BV.page = 1;
+  drawBoard();
+});
+for (const b of document.querySelectorAll("#wm-dir [data-dir]")) {
+  b.addEventListener("click", () => {
+    BV.direction = b.dataset.dir === "in" ? "in" : "out";
+    store("market-board-direction", BV.direction);
+    BV.page = 1;
+    drawBoard();
+  });
+}
+$("wm-basis").addEventListener("change", () => {
+  const v = $("wm-basis").value;
+  BV.basis = v === "world" || v === "median" ? v : "auto";
+  store("market-board-basis", BV.basis);
+  BV.page = 1;
+  drawBoard();
+});
+for (const [id, key] of [["wm-category", "category"], ["wm-grade", "grade"]]) {
+  $(id).addEventListener("change", () => {
+    BV[key] = $(id).value || "";
+    BV.page = 1;
+    drawBoard();
+  });
+}
+for (const id of ["wm-least", "wm-profit"]) {
+  $(id).addEventListener("change", boardFiguresTyped);
+  $(id).addEventListener("keydown", (e) => {
+    if (e.key === "Enter") boardFiguresTyped();
+  });
+}
+$("wm-mine").addEventListener("click", () => {
+  BV.mine = !BV.mine;
+  BV.page = 1;
+  drawBoard();
+});
+$("wm-clear").addEventListener("click", clearBoardFilters);
+$("wm-filters-open").addEventListener("click", () => {
+  boardFiltersOpen = !boardFiltersOpen;
+  store("market-board-filters", boardFiltersOpen ? "1" : "0");
+  drawBoard();
+});
+
+// ---------------------------------------------------------------- [drops]: the market drops feed
+
+// A2-Tracker's market drops feed: alerts for asks that dropped (by at least the feed's own
+// threshold), on every world or on the world shown (picked here), the newest first, at most
+// 100. One request, asked when the tab is opened with no answer for what's picked under 5
+// minutes old, on ↻, and when the pick changes (or, on the world shown, another world is
+// picked); never at load, while hidden, or on a timer. Nothing in it is filtered or worked out
+// again: its threshold, period and times are the feed's own. `asking`: what's being asked for
+// ("all", or a world's ID as text).
+const DROPS_FRESH_MS = 300_000;
+const D = { answer: null, error: null, asking: null, seq: 0, scroll: 0, focus: null, all: stored("market-drops-on") !== "world" };
+const dropsKey = () => (D.all ? "all" : shownWorld() == null ? null : String(shownWorld()));
+const dropsKeyOf = (a) => (a ? (a.all ? "all" : String(a.world)) : null);
+const dropsHeld = () => (D.answer && Array.isArray(D.answer.deals) && dropsKeyOf(D.answer) === dropsKey() ? D.answer : null);
+
+function askDrops() {
+  const key = dropsKey();
+  if (!pricesOn() || key == null || !canAsk()) return drawDrops();
+  if (D.asking === key) return;
+  const mine = ++D.seq;
+  D.asking = key;
+  drawDrops();
+  invoke("market_drops", key === "all" ? { all: true } : { world: Number(key) }).then(
+    (answer) => {
+      if (mine !== D.seq) return;
+      D.asking = null;
+      D.answer = landed(answer);
+      D.error = null;
+      if (dropsTab() && P.view === "list") {
+        $("dr-box").scrollTop = 0;
+        drawDrops();
+        drawCredit();
+      }
+    },
+    (e) => {
+      if (mine !== D.seq) return;
+      D.asking = null;
+      const r = refusal(e);
+      r.key = key;
+      D.error = r;
+      if (r.kind === "off") setup.prices.enabled = false;
+      if (r.kind === "no_world") setup.prices.shown = null;
+      if (dropsTab()) drawMarket();
+    },
+  );
+}
+
+// [drops] opened (or back to it from an item): asked for unless the drops held for what's
+// picked are under 5 minutes old (or what came back last can't be asked again yet).
+function dropsOpened() {
+  const held = dropsHeld();
+  if (held && !held.warning && Date.now() - (held.fetched_ms || 0) < DROPS_FRESH_MS) return drawDrops();
+  if (D.error && D.error.key === dropsKey() && !canRetry(D.error)) return drawDrops();
+  askDrops();
+}
+
+$("dr-again").addEventListener("click", () => askDrops());
+$("dr-pick").addEventListener("change", () => {
+  D.all = $("dr-pick").value !== "world";
+  store("market-drops-on", D.all ? "all" : "world");
+  askDrops();
+});
+
+// A drop's world as said: the app's name for it, else the feed's.
+const dealWorldSaid = (d) => d.world_name || d.world_label || (d.world != null ? `world ${d.world}` : "world not given");
+
+// A drop opened: the same item view, on the drop's world (its asks there now, not the drop's).
+function openDropItem(d) {
+  D.scroll = $("dr-box").scrollTop;
+  D.focus = d.id;
+  openItem({ item: d.item, name: d.name, app_name: d.app_name, grade: d.grade, grade_class: d.grade_class, category: null, market_kind: d.market_kind, link: d.link, price: null, listings: null, observed_ms: null, status: null }, false, null, d.world);
+}
+
+// A drop: the item (its icon, its name in its grade's colour), its world, the drop; its ask and
+// the reference it dropped from (named as the feed names it); how available it was and when
+// (the feed's time, never this PC's: it may have changed since); when the alert was sent (not
+// when the ask was seen). A chest's figures are never said to be in Kina. A click opens the item
+// on the drop's world (one the app knows); [↗] is its page on A2-Tracker.
+function dropRow(d) {
+  const chest = isChestDeal(d);
+  const li = el("li", "mk-drow" + (chest ? " chest" : ""));
+  const name = d.name || d.app_name || `item ${d.item}`;
+  const head = el("div", "mk-dhead");
+  head.append(star(d.item, name), pinButton(d.item, name));
+  const main = el("button", "mk-drow-main");
+  main.type = "button";
+  main.dataset.focus = `drow:${d.id}`;
+  main.append(itemIcon(d.item, name, d.grade_class));
+  const what = el("span", "mk-what");
+  what.append(nameEl("mk-name", d.item, name, d.grade_class));
+  // (A chest's warning first: the line is cut at the window's edge, and it mustn't be what's cut.)
+  what.append(el("span", "note mk-sub", [chest ? "Kina chest: not in Kina" : null, dealWorldSaid(d), d.world_market === true ? "World Market" : null].filter(Boolean).join(" · ")));
+  main.append(what, el("span", "mk-dpct" + (d.drop_bp == null ? " none" : ""), d.drop_bp == null ? "no data" : `−${dropPctText(d.drop_bp)}`));
+  const canOpen = d.world != null && !!worldOf(d.world);
+  main.disabled = !canOpen;
+  if (canOpen) main.addEventListener("click", () => openDropItem(d));
+  head.append(main, a2tActs(d.item, d.app_name || d.name, d.link));
+  li.append(head);
+  const ref = `${d.reference_label || "reference (not named)"} ${dealPriceText(d.reference_price, d)}`;
+  li.append(el("div", "note mk-dline d-ask", `ask ${dealPriceText(d.price, d)} · ${ref}`));
+  const avail = d.status ? `${d.status}${d.availability_ms != null ? ` as of ${dateAndTime(d.availability_ms)}` : " (not said as of when)"}, may have changed since` : "availability: not given";
+  li.append(el("div", "note mk-dline d-when", `${avail} · alert sent ${d.sent_ms != null ? dateAndTime(d.sent_ms) : "(not said when)"}`));
+  main.title = [
+    `${name}${d.app_name && d.app_name !== d.name ? ` (in the app: ${d.app_name})` : ""} · ID ${d.item}`,
+    `on ${dealWorldSaid(d)}${d.world_market === true ? " (the World Market)" : ""}`,
+    `dropped ${dropPctText(d.drop_bp)}: ask ${dealPriceText(d.price, d)} against ${d.reference_label || "a reference not named"} ${dealPriceText(d.reference_price, d)}${isAmount(d.previous_price) ? ` · the ask before: ${dealPriceText(d.previous_price, d)}` : ""}`,
+    chest ? "a Kina chest: a market of its own, its figures not in Kina" : "",
+    d.sent_ms != null ? `the alert was sent ${new Date(d.sent_ms).toLocaleString()} (not when the ask was seen)` : "",
+    d.url_same === false ? "the feed's own link for it isn't the item's page: [↗] opens the item's page" : "",
+    canOpen ? `click to see it on every world, and its history (on ${dealWorldSaid(d)})` : "the app doesn't know this world: [↗] opens it on A2-Tracker",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return li;
+}
+
+function drawDrops() {
+  const world = shownWorld();
+  const now = Date.now();
+  const key = dropsKey();
+  const A = dropsHeld();
+  const asking = D.asking != null && D.asking === key;
+  const e = D.error && D.error.key === key ? D.error : null;
+  $("drops").classList.toggle("asking", asking);
+  // The pick: every world's drops, or the world shown's.
+  const w = worldOf(world);
+  const pick = $("dr-pick");
+  pick.replaceChildren(new Option("all worlds", "all"), new Option(w ? w.name : "the world shown", "world"));
+  pick.value = D.all ? "all" : "world";
+  const deals = A ? dropsShown(A.deals) : [];
+  const said = A ? [plural(deals.length, "drop"), `read ${agoText(A.fetched_ms, now)}${A.cached ? " (kept from before)" : ""}`].join(" · ") : "";
+  $("dr-status").textContent = key == null ? "" : asking ? (said ? `asking A2-Tracker… · ${said}` : "asking A2-Tracker…") : said;
+  $("dr-again").hidden = key == null || (!A && !e) || (!!e && !holdOver(e));
+  const warn = $("dr-warn");
+  warn.replaceChildren();
+  warn.hidden = true;
+  warn.classList.remove("bad");
+  if (e && A) refusalLine(warn, e, "the drops below are the ones read before");
+  else if (A && A.warning) refusalLine(warn, refusal(A.warning), `these are the drops as read ${agoText(A.fetched_ms, now)}`);
+  // Over the rows: the feed's threshold and period, as it gives them; its delay; what these are.
+  const head = A ? dropsPeriodParts(A, dateAndTime) : [];
+  if (A) head.push(`A2-Tracker's delay: ${spanText(A.delay_s) || "not given"}${A.delayed === true ? " (delayed)" : ""}`);
+  $("dr-head").textContent = head.join(" · ");
+  $("dr-head").hidden = !A;
+  $("dr-honest").hidden = !A;
+  keepFocus(() => $("dr-rows").replaceChildren(...deals.map((d) => dropRow(d))));
+  // Nothing to show: say why, with what can be done.
+  const empty = $("dr-empty");
+  const moves = [];
+  const what = D.all ? "every world" : w ? w.name : "the world shown";
+  if (key == null) empty.replaceChildren(el("div", "", "pick a world above, or all worlds here, to see its drops (the meter hasn't seen your world yet)"));
+  else if (e && !A) {
+    const words = el("div", "mk-warn bad");
+    refusalLine(words, e);
+    empty.replaceChildren(words);
+    if (canRetry(e)) moves.push(button("mk-link", "[try again]", "Ask A2-Tracker again", () => askDrops()));
+  } else if (!A && asking) empty.replaceChildren(el("div", "", "asking A2-Tracker…"));
+  else if (!A) {
+    empty.replaceChildren(el("div", "", `A2-Tracker's market drops on ${what}: asks that dropped, the newest first · asked when you open this tab, in one request`));
+    moves.push(button("mk-link", "[show the drops]", `Ask A2-Tracker for the drops on ${what}`, () => askDrops()));
+  } else if (!deals.length) empty.replaceChildren(el("div", "", `no drops on ${what} in A2-Tracker's feed`));
+  else empty.replaceChildren();
+  if (moves.length) empty.append(el("div", "", ""), ...moves);
+  empty.hidden = !empty.childNodes.length;
+  $("dr-note").textContent = A ? `${A.source ? `source: ${A.source} · ` : ""}a drop is the ask against the reference named (as A2-Tracker gives it, by its basis points: a hundredth of a percent each) · a Kina chest's figures aren't in Kina: a market of its own · a row opens its item on its own world` : "";
 }
 
 // ---------------------------------------------------------------- [my trades]
@@ -2101,33 +3154,50 @@ for (const b of document.querySelectorAll("#span [data-span]")) {
 function drawTab() {
   drawWhere();
   for (const b of document.querySelectorAll("#tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
-  // [market] and [favourites] share one section (each with its own list).
+  // [market], [favourites], [world market], [drops] and [kina] share one section (each with
+  // its own list, board, feed or chests).
   $("market-tab").hidden = tab === "trades";
   $("trades-tab").hidden = tab !== "trades";
   $("fav-tab").title = pricesOn()
     ? "The items you starred: A2-Tracker's asks for them all on the world shown, asked when you open this (2)"
     : "The items you starred, from the app's own item data (2)";
+  $("wm-tab").title = pricesOn()
+    ? "A2-Tracker's World Market board for the world shown: your asks beside the World Market's and its pool's, with an estimate either way; asked when you open this (3)"
+    : "The World Market board: A2-Tracker's prices, which are off (3)";
+  $("drops-tab").title = pricesOn()
+    ? "A2-Tracker's market drops: asks that dropped, on every world or the world shown, the newest first; asked when you open this (4)"
+    : "The market drops: A2-Tracker's prices, which are off (4)";
+  $("kina-tab").title = pricesOn()
+    ? "The Kina chests: what a million Kina costs in each, the cheapest marked; asked when you open this (5)"
+    : "The Kina chests compared: A2-Tracker's prices, which are off (5)";
   if (tab === "trades") {
     drawTrades();
     loadTrades();
   } else drawMarket();
 }
-// A tab picked by the player. [favourites] then asks for its list (the one thing that asks
-// when a tab is picked): if it hasn't one for these favourites and this world, or the one it
-// has was read over 5 minutes ago (the app's kept answer is used till then). [market] asks
-// only for what the player asked of it while it was put aside (`picked`: a pick that
-// settled after the tab was left, or an ask still under way when it was); a world that
-// changed on its own meanwhile (yours learned) isn't asked for: ↻ does.
+// A tab picked by the player. [favourites], [world market], [drops] and [kina] then ask for
+// theirs (the only things that ask when a tab is picked): [favourites] if it hasn't a list
+// for these favourites and this world, or the one it has was read over 5 minutes ago (the
+// app's kept answer is used till then); [world market], [drops] and [kina] if they haven't
+// their board, drops or chests (for this world, or this pick) read under 5 minutes ago.
+// [market] asks only for what the player asked of it while it was put aside (`picked`: a
+// pick that settled after the tab was left, or an ask still under way when it was); a world
+// that changed on its own meanwhile (yours learned) isn't asked for: ↻ does. So switching
+// back and forth asks nothing while what's held is under 5 minutes old.
 function showTab(t) {
   disarmClear();
   if (pricesOn()) clearTimeout(searchTimer);
   tab = t;
   store("market-tab", t);
-  if (t !== "trades") useList(t);
+  if (LIST_TABS.includes(t)) useList(t);
   drawTab();
-  if (t === "trades" || !pricesOn() || P.view !== "list" || !canAsk()) return;
+  if (t === "trades" || !pricesOn() || !canAsk()) return;
+  if (t === "kina") return kinaOpened();
+  if (P.view !== "list") return;
   const picked = P.picked;
   P.picked = false;
+  if (t === "worldmarket") return boardOpened();
+  if (t === "drops") return dropsOpened();
   if (t === "market") {
     if (picked) askList({});
     return;
@@ -2143,7 +3213,7 @@ for (const b of document.querySelectorAll("#tabs [data-tab]")) b.addEventListene
 window.addEventListener(
   "keydown",
   (e) => {
-    if (e.key !== "Escape" || tab === "trades" || !pricesOn() || P.view !== "item") return;
+    if (e.key !== "Escape" || !LIST_TABS.includes(tab) || !pricesOn() || P.view !== "item") return;
     e.preventDefault();
     e.stopPropagation();
     backToList();
@@ -2151,11 +3221,18 @@ window.addEventListener(
   true,
 );
 
-// 1, 2 and 3 pick the tabs, / finds an item (Ctrl+F too); Esc closes (panel.js).
+// 1 to 6 pick the tabs, in their order; / finds an item (Ctrl+F too: on [world market]'s
+// board, with prices on and a board shown, else in [market]); Esc closes (panel.js).
 document.addEventListener("keydown", (e) => {
   const typing = e.target && e.target.closest && e.target.closest("input, textarea, select");
   if ((e.key === "f" && e.ctrlKey && !e.altKey) || (e.key === "/" && !typing)) {
     e.preventDefault();
+    if (tab === "worldmarket" && pricesOn() && boardHeld()) {
+      if (P.view === "item") backToList();
+      $("wm-search").focus();
+      $("wm-search").select();
+      return;
+    }
     if (tab !== "market") showTab("market");
     if (pricesOn() && P.view === "item") backToList();
     $("search").focus();
@@ -2163,9 +3240,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (typing || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.key === "1") showTab("market");
-  else if (e.key === "2") showTab("favourites");
-  else if (e.key === "3") showTab("trades");
+  const n = /^[1-9]$/.test(e.key) ? Number(e.key) : 0;
+  if (n && n <= TABS.length) showTab(TABS[n - 1]);
 });
 
 // Only what the app has: the settings and your server (no site is asked anything). The
@@ -2192,6 +3268,10 @@ function forgetPrices() {
   P.picked = false;
   P.seq++;
   for (const aside of Object.values(lists)) if (aside) Object.assign(aside, { list: null, listKey: null, error: null, picked: false });
+  // [kina]'s, [world market]'s and [drops]' too.
+  Object.assign(K, { answer: null, error: null, asking: null, seq: K.seq + 1 });
+  Object.assign(B, { answer: null, error: null, asking: null, seq: B.seq + 1 });
+  Object.assign(D, { answer: null, error: null, asking: null, seq: D.seq + 1 });
 }
 
 tauri.event.listen("market-shown", () => {
@@ -2200,6 +3280,16 @@ tauri.event.listen("market-shown", () => {
 });
 // A star taken off or put on (here, or by another window): nothing is asked.
 tauri.event.listen("market-favourites", (e) => favouritesChanged(e.payload));
+// A pin or an alert changed (here, the widget's settings, a setup taken in): nothing is asked.
+tauri.event.listen("market-pins", (e) => {
+  const said = e.payload;
+  if (!setup || !said || typeof said !== "object") return;
+  if (Array.isArray(said.pins)) pinsChanged(said.pins);
+  if (Array.isArray(said.alerts)) {
+    setup.alerts = said.alerts;
+    if (P.item) drawAlert(P.item, false);
+  }
+});
 tauri.event.listen("market-source", (e) => {
   if (!setup || setup.source === e.payload) return;
   setup.source = e.payload;
@@ -2221,6 +3311,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("focus", () => load());
 setInterval(loadTrades, POLL_MS);
 
-// Opened last on [favourites]: its list in place (nothing asked till the player does).
-if (tab === "favourites") useList("favourites");
+// Opened last on [favourites], [world market] or [drops]: its own in place (nothing asked till
+// the player does).
+if (LIST_TABS.includes(tab) && tab !== "market") useList(tab);
 load();

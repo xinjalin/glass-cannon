@@ -125,10 +125,15 @@ fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
 }
 
 /// Every sound choice in the settings that names a file: the alerts', the boss casts',
-/// every class's action bars' and the vitals arcs' Rage alert's.
+/// every class's action bars', the vitals arcs' Rage alert's and the market pins widget's.
 fn file_choices(s: &Settings) -> impl Iterator<Item = &String> {
     let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ended]);
-    s.sounds.values().chain(s.boss_skill_sounds.values()).chain(bars).chain(std::iter::once(&s.vitals.rage_sound)).filter(|c| *c != NONE && *c != CHIME)
+    s.sounds
+        .values()
+        .chain(s.boss_skill_sounds.values())
+        .chain(bars)
+        .chain([&s.vitals.rage_sound, &s.market_pins_look.sound_choice])
+        .filter(|c| *c != NONE && *c != CHIME)
 }
 
 /// How many things play each sound file.
@@ -156,6 +161,10 @@ fn forget(s: &mut Settings, name: &str) -> bool {
     }
     if s.vitals.rage_sound == name {
         s.vitals.rage_sound = NONE.into();
+    }
+    // The market pins widget's alert has a switch of its own: it plays the chime again.
+    if s.market_pins_look.sound_choice == name {
+        s.market_pins_look.sound_choice = CHIME.into();
     }
     before > 0
 }
@@ -446,5 +455,13 @@ mod tests {
         assert_eq!(vitals.map(|v| v.rage_sound), Some(NONE.to_string()));
         assert_eq!(s.vitals.rage_sound, NONE);
         assert_eq!(forget_deleted(&mut s, "run.mp3"), (false, None));
+        // The market pins widget's alert sound: a file in use, and the chime again once it's
+        // deleted (the widget has a switch of its own for no sound).
+        s.market_pins_look.sound_choice = "bell.ogg".into();
+        assert_eq!(uses(&s)["bell.ogg"], 1);
+        assert!(setup(&s).files.contains(&"bell.ogg".to_string()));
+        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None));
+        assert_eq!(s.market_pins_look.sound_choice, CHIME);
+        assert!(!uses(&s).contains_key("bell.ogg"));
     }
 }

@@ -4,13 +4,18 @@
 //!
 //! A page is asked for only when a window shows its list, under the app's own name, one
 //! request at a time, and its text is kept for a while so going back and forth asks
-//! nothing. Nothing is sent but the address.
+//! nothing. Nothing is sent but the address. The connection is kept between requests; a
+//! request that fails at once because the site had closed it, unsent, is made once more on
+//! a new one, straight away and in its place (see connection.rs). Nothing else is made
+//! again here (the HTTP library itself sends a GET once more when a kept connection is
+//! reset under it as it asks, as it always has).
 
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::connection::Connection;
 use crate::lock;
 
 /// How long a page read is kept.
@@ -32,20 +37,24 @@ pub enum Miss {
 pub struct Pages {
     /// The site's name, for the words of an error ("kisk.app").
     site: &'static str,
-    agent: ureq::Agent,
+    line: Connection,
     kept: Mutex<HashMap<String, (Instant, Arc<str>)>>,
     /// One request at a time.
     gate: Mutex<()>,
 }
 
+/// The connection's agent: its time limits and the app's own name.
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(6))
+        .timeout(Duration::from_secs(15))
+        .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
 impl Pages {
     pub fn new(site: &'static str) -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(6))
-            .timeout(Duration::from_secs(15))
-            .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
-            .build();
-        Self { site, agent, kept: Mutex::new(HashMap::new()), gate: Mutex::new(()) }
+        Self { site, line: Connection::new(agent), kept: Mutex::new(HashMap::new()), gate: Mutex::new(()) }
     }
 
     /// A page: as last read, if that was a while ago at most, else asked for.
@@ -59,7 +68,8 @@ impl Pages {
         }
         let site = self.site;
         let _one = lock(&self.gate);
-        let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
+        // (Uncompressed, and made once more only as connection.rs says, under this gate.)
+        let answer = match self.line.get(url).map_err(|e| *e) {
             Ok(a) => a,
             Err(ureq::Error::Status(404, _)) => return Err(Miss::Missing),
             Err(ureq::Error::Status(429, _)) => return Err(Miss::Other(format!("{site} is asking us to slow down: try again in a minute"))),

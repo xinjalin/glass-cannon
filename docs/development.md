@@ -33,11 +33,18 @@ analysis window's crit maths (`ui/crits.js`), its killing blow and its tab keys
 popup's cards: one death, deaths within 2 s on one card, a wipe counted (`ui/deathpopup.js`),
 and the market window's links, server-to-region rule and trade sums, and how it shows
 A2-Tracker's prices: figures, ages, the stale mark, A2-Tracker's page addresses, the
-history chart's scales and runs (`ui/marketdata.js`, in `market.test.mjs`); and the market
+history chart's scales and runs, the World Market board's estimate (both formulas, the
+basis, exact and rounded once), its sort over every row, filters and pages, the drops' rows
+as the feed gives them, and the Kina chests' exact arithmetic and rounding
+(`ui/marketdata.js`, in `market.test.mjs`); and the market
 window's page itself with prices on (`ui/market.js`, in `marketpage.test.mjs`, on
 `market.html`'s elements and a made-up app): nothing asked of A2-Tracker at load, hidden
 or after the window closed, a busy history asked once more and once only, the list shown
-and its controls one view, and the base window with prices off.
+and its controls one view, the chart keeping every wheel turn over it, [world market],
+[drops] and [kina] asking once on opening (not again within 5 minutes, and nothing when the
+board is sorted, filtered, searched or paged), the drops' rows (the reference named, the
+availability's time, the alert's time, the period as given, a chest's figures apart), the
+keys 1 to 6, and the base window with prices off.
 They run with Node (no packages, no test runner; each exits non-zero on a failure), from
 any folder.
 `cargo test` and CI don't run them, so run them after changing those pages:
@@ -145,3 +152,62 @@ What's known about the protocol is in [docs/protocol.md](protocol.md). Captures 
   at a time, answers kept 5 minutes, its waits and refusals honoured, only on something
   the player did in the market window. Tests use made-up answers in its shapes, never its
   data; and a fork isn't covered by the licence.
+- The market window's [world market] tab is A2-Tracker's World Market board
+  (`/api.servercompare.ashx?server=`, `market_board`): the whole board in one answer
+  (about 600 KB and 800 items for a world in December 2026, under the reader's 4 MB
+  limit), sorted, filtered and paged in the page. Its estimate's two formulas are
+  `boardEstimate` in `ui/marketdata.js`, with the fees read from the answer's
+  `worldMarket` block (rates exactly, in millionths: `a2tracker::Rate`), never written in
+  the app. The board gives no rank in the pool, so "place" is your ask against the pool's
+  lowest, median and highest. A stale ask (`isStale` against the answer's
+  `staleAfterSeconds`, as [market] marks one) is flagged in `boardFigures` but still
+  counts in the estimate, the sort and the filters, so the tab agrees with the site's own
+  board row for row. Its `opensAt` came as a date alone, so it's shown as given. A row's
+  columns are short (`columnKinaText`, `columnPctText`: "12.3M" from a million) and
+  `aria-hidden`; its line two holds every figure exact and named, with a stale ask's
+  reason in words, and is what a screen reader reads: those with a column are hidden but
+  read (clipped, never `display: none`), and all of it shows on `:focus-visible`.
+  The [drops] tab is the market drops feed (`/api.a2market.ashx`, every world or
+  `?server=`, `market_drops`), shown as sent; a row opens its item on its own world with
+  the commands every item view uses. The [kina] tab asks for the three chests by item ID
+  (`a2tracker::KINA_CHESTS`); in December 2026 A2-Tracker's answer for them named no
+  currency and gave no item pool, so the tab names no currency and shows a pool line only
+  when one is given. A Kina chest ("kina-chests") is never taken for Kina, on any tab.
+- The overlay's market pins widget (`marketpins.rs`, `ui/marketpins.js`, its settings
+  `ui/marketpinssettings.js`) is the overlay widget A2-Tracker approved (without a link
+  back) in its addendum of 2026-12-20. The market window's price commands answer only
+  while that window is up and showing (`a2tracker::gate`, `market_up`); the widget has a
+  gate of its own (`marketpins::may_ask`: prices on, the overlay up and showing, the
+  widget on), checked again when its ask's turn comes, and asks only on its ↻ through the
+  same reader: one request a click, the list by item IDs (`Reader::by_ids`, the pins and,
+  with the Kina row on, the three chests) or, with the World Market column on, the board
+  (`Reader::board`) instead, never both; the chests ride in the board when it has them,
+  else one more list (so two requests a click with both on: the boards seen so far don't
+  carry them). The reader's 5-minute memory, kept by address, makes a click soon after a
+  read of the same ask (world, pins, choices) ask nothing; a pin or a column changed is
+  another address. Its figures are kept in `AppState::market_pins` (`marketpins::Memory`:
+  the last refresh and the one before, in memory only); a read by the market window of
+  the same address can show on the next click, but only a refresh of the widget moves
+  "before", and an answer older than the one shown (a kept answer for pins asked before)
+  never moves it. `marketpins::prices_switched` sets the reader on or off for every path
+  that changes prices (the switch, a setup taken in, a reset) and, off, forgets the
+  widget's figures; a refresh still out then lands nothing (`Memory`'s epoch).
+  The pins (`market_pins`) and price alerts (`market_alerts`) are settings kept out of a
+  shared setup (`setup::SETTINGS_KEYS` names `market_pins_look` alone); the alerts are
+  checked in the page, when a refresh with new figures lands, against a current ask on
+  the world shown (the market window's), on every pin (one past the rows shown is named
+  on the "+n more" line). The Kina row uses `kinaPricing` in `ui/marketdata.js`. Its
+  page test is `ui-tests/marketpins.test.mjs`.
+- The other online readers (the character index in `inspect.rs`; kisk.app's and
+  aion2index.com's pages in `pages.rs`) keep their connections between requests, so a
+  lookup soon after another pays no new handshake. A request that fails within a few
+  milliseconds (under `connection::QUICK`, and under a quarter of the quickest answer
+  those connections had) with a reset or an abort, because the site had reset a kept
+  connection (the HTTP library's check of it fails, and the request is never sent), is
+  made once more at once on new connections (`connection.rs`), in its own place under
+  the reader's limits; never a slower failure, another kind of I/O error, a time-out or
+  an HTTP error, and never more than once. These readers make nothing else again (apart
+  from the HTTP library's own second send of a GET whose reused connection is reset under
+  it, which it has always done). Going to new connections lets go of all the kept ones,
+  the healthy too: requests under way at the time finish, but their connections aren't
+  kept, so the next few lookups each pay a handshake.

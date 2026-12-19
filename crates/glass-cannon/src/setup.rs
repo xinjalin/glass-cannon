@@ -3,7 +3,8 @@
 //! file in the `exports` folder beside the app, and taken in from one, each part or not.
 //!
 //! What's yours alone never goes in a file: the pets you track (by character), hotkeys,
-//! recording, the dummy's label, and how the launcher and the app start and stop. Nor do
+//! recording, the dummy's label, how the launcher and the app start and stop, and the
+//! market window's world, favourites, pins and price alerts. Nor do
 //! the files kept by character (tickets, checklist, your trades at the broker): they
 //! aren't settings.
 //!
@@ -98,6 +99,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "farm_all",
     "farm_show",
     "death_popup",
+    "market_pins_look",
     "faction_artifacts",
     "checklist_daily",
     "invasion_from_game",
@@ -242,7 +244,9 @@ pub fn import_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, json: Stri
     let prices_on = loaded.market_prices;
     let prices_were_on = lock(&app.settings).market_prices;
     *lock(&app.settings) = loaded;
-    app.a2tracker.set_enabled(prices_on);
+    // The reader, and the market pins widget (its look may have come with it; its pins and
+    // alerts never do): prices off, what each read is forgotten.
+    crate::marketpins::prices_switched(&handle, &app, prices_on);
     if prices_on != prices_were_on {
         let _ = handle.emit("market-prices", prices_on);
     }
