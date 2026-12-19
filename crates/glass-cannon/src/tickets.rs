@@ -319,12 +319,18 @@ pub fn tickets_view(app: State<'_, Arc<AppState>>, character: Option<String>) ->
 /// started after you logged in, maybe on an alt): then it's kept for no one, and the next
 /// whole list (at a zone change) says it again.
 pub(crate) fn you(app: &AppState) -> Option<String> {
+    you_and_login(app).0
+}
+
+/// [`you`], and this login's own entity ID (the same until you log in again), when the
+/// meter has it.
+pub(crate) fn you_and_login(app: &AppState) -> (Option<String>, Option<u64>) {
     let (name, id) = {
         let meter = app.engine.meter();
         let registry = meter.registry();
         (registry.self_name().map(str::to_string), registry.self_id())
     };
-    name.or_else(|| lock(&app.profile).confirmed_name(id).map(str::to_string))
+    (name.or_else(|| lock(&app.profile).confirmed_name(id).map(str::to_string)), id)
 }
 
 /// Called with what the meter read since its last snapshot: the tickets go to the

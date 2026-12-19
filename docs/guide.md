@@ -14,9 +14,9 @@ colours whatever the theme:
   running, the overlay, how the fight is going or how it ended, your DPS and share, the
   party's, and the history;
 - **the bar**: buttons for the analysis, the overlay's start/stop, the history, the pet
-  map, the boss casts (the warning sign), inspect (the eye), legions (the two people),
-  battles (the crossed swords), arranging the overlay (again to save and finish) and the
-  settings;
+  map, the black market (the shop), the market (the price tag), the boss casts (the
+  warning sign), inspect (the eye), legions (the two people), battles (the crossed
+  swords), arranging the overlay (again to save and finish) and the settings;
 - **the lights** at the top right: minimise, keep on top, and close (which closes the
   app).
 
@@ -577,7 +577,8 @@ background, Windows lightly blurs the game behind each widget.
   each class's own: the file's classes replace yours (your others stay), and on another
   class than the one it was exported on, your bars take its bars' look (size, spacing,
   countdown, hiding out of combat, what each tracks) with your own skills. What's yours
-  alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label.
+  alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label,
+  and what's kept by character (tickets, the checklist, your trades at the broker).
   The search over the tabs (**Ctrl+F** or **/**) is forgiving: letters in order find a
   setting ("alrt snd": alert sound), a slip is fine ("soudn"), and common words find
   theirs ("opacity": tint, "fps": update rate). **Enter** goes to the best match, **Esc**
@@ -768,6 +769,125 @@ you go through the pages, it stays closed), and goes again when you leave the me
 Exit back to the Shop, or closing the Shop (the game's cursor hiding). Turn that off in the
 settings (general → **open the black market with the game's**).
 
+**Market** (the price tag on the launcher): the market's prices, an item looked up on a
+market site, and your own trades at the trade broker. Prices of other players' listings
+never reach the meter: the game sends them over its own encrypted web connections, not
+the one Glass Cannon reads. So the prices this window shows are
+[A2-Tracker](https://a2-tracker.com)'s, read from its public data under a licence it gave
+Glass Cannon; and it opens the market sites in your own browser.
+
+- **[market]** with prices on (settings → general → **market prices (online,
+  A2-Tracker)**, on to begin with): A2-Tracker's list for one world. It opens on your own
+  world (the meter learns it the first time it sees you in game); **prices on** picks
+  another (kept in the settings), and the line beside it says which world is shown. With
+  no world known and none picked, it asks you to pick one and asks A2-Tracker nothing.
+  Nothing is asked when the window opens: type an item's name and press **Enter** (or
+  **[search]**, or stop typing for a moment), or **[show the current asks]** for the
+  first page. **[current asks]** lists the items someone is selling now, **[whole
+  catalogue]** every item A2-Tracker knows. Click a column's head to sort by it (again:
+  the other way): name, ask, listings, last seen, and in a wide window grade and level;
+  **[filters]** narrows the list by grade, category, tier and a level range (the choices
+  are the ones A2-Tracker's answer offers) and sorts by any of them. The list comes 50 a
+  page (**«** **‹** **›** **»**, and which page of how many). Each row has the item's
+  icon (the app's own, where it has one), its name in its grade's colour, the lowest ask
+  in whole Kina, how many are listed, and how long ago A2-Tracker saw that ask; one seen
+  over 15 minutes ago, or with no time given for it, is marked stale (**!**), and an item
+  with no ask says **no data**,
+  never 0. **[↗]** opens the item on the site picked above, **[ID]** copies its ID. In a
+  narrow window the grade and level go first, then listings and when seen move under the
+  name; the name, the ask and the buttons stay.
+
+  Click a row (or **Enter** on it), or type an item's ID and press **Enter**, to open the
+  item: its ask on the world shown (with its listings and how long ago it was seen), its
+  **price history** over **[1 day]**, **[7 days]** or **[30 days]** (the lowest, highest,
+  first and last ask of the time, and a chart: each hour's average lowest ask as a line,
+  the hour's lowest to highest as a band behind it, or, where A2-Tracker has no hourly
+  rows, the asks it saw as steps; a gap where no ask was seen; point at it, or focus it
+  and use the arrow keys, to read an hour; in your local time), and its ask **on every
+  world** (world, region, side, ask, listings, when seen; click a head to sort; your
+  world and the one shown are marked, and the line says where the world shown stands).
+  **[← list]** or **Esc** goes back to the list as it was, without asking again; **Esc**
+  on the list closes the window.
+
+  Under it all, always: that the prices are A2-Tracker's public view, the lowest asks
+  (not what sold) and 5 minutes behind, with **[A2-Tracker ↗]** to open the matching page
+  of its site (the list, or the item) in your browser. The site picked to open items on
+  doesn't change that: the prices are A2-Tracker's whichever it is.
+
+  What's asked, and when: a page of the list when you search, turn a page, sort, filter,
+  pick a world or switch current asks and the whole catalogue; an item's asks on every
+  world when you open it, then its history (one after the other); a history when you pick
+  its days. Nothing when the window opens or while it's hidden (an ask still waiting its
+  turn when the window is closed is dropped), nothing on a timer but one more try at a
+  busy price history (below), and nothing is fetched ahead. Glass Cannon asks one thing at
+  a time, keeps each answer for 5
+  minutes (the same view comes from memory, and says how old it is; **↻** asks again
+  after that), and sends nothing of yours but the world asked about. What it says when
+  there's no answer: **asking A2-Tracker…**; nothing found (with a way to the whole
+  catalogue or to clear the filters); **A2-Tracker asked us to wait N s** (nothing is
+  asked of it till then, however long that is; **↻** comes back once it's over); a busy
+  price history, asked once more after about 45 s while the item is still open and the
+  window up, then the history read before (if any) or "still busy"; a refusal, with the
+  ref A2-Tracker gave (to give it if it goes on: the app asks nothing for an hour); both
+  waits hold if the app is restarted meanwhile (it keeps when they end, in
+  `a2tracker-hold.json`, and nothing else); couldn't reach A2-Tracker. A list, a world or
+  a filter picked from its list is asked for once the pick settles (half a second), so
+  the arrow keys can go through them. When asking can't be done, an answer read in the
+  last half hour is shown instead, saying why and how old it is. Nothing of it is saved
+  or goes in a shared setup.
+
+- **[market]** with prices off: type an item's name (two letters or more) or its ID (**/** or **Ctrl+F**
+  goes to the box). It's found in the app's own item data: materials, consumables,
+  currencies, gear and the shop's items. Each comes with its icon where the app has one,
+  its name in its grade's colour, and what tells items of one name apart (gear's names
+  repeat: its level, grade and ID). **[open ↗ site]** opens the item's page on the site
+  picked above (**open on**: A2-Tracker to begin with, aion2.exchange, QuestLog, DaevaOS
+  or aion2.market; kept in the settings), and **[copy ID]** copies its ID to paste in
+  any site's search. **[open the market on …]** opens the site's market, for your
+  server where the site has one (QuestLog and DaevaOS do; the meter learns your server
+  the first time it sees you in game). Every button says where it goes (the site) before
+  you click. A site that can't open what you asked says so instead of opening a wrong
+  page: QuestLog has no item page we know the address of (its market opens for your
+  server), DaevaOS finds an item on your server's market (so it needs your server), and
+  aion2.market covers Europe only. An address is made from the item's ID, its English
+  name (for DaevaOS) and your server's number: never your character's name. Nothing is
+  asked of A2-Tracker.
+- **[my trades]**: your own trades at the broker, as the game sent them to the meter
+  while it was open, per character, the newest first: what you **listed** (and the fee it
+  cost), which of your listings **sold** (and, when its listing was seen, when it was
+  listed and its fee), the Kina you **collected** for sales (what the broker paid out:
+  about 10% less than the price, judging by the sales seen so far), and what you
+  **bought** (and what you paid). Totals at the top for the time picked (24
+  hours, 7 days, 30 days or all), and per item: how many you bought, for how much, and
+  the average paid each; how many you listed, and the fees; how many sold. Hover a row for
+  the game's ID of it.
+
+  What it can't know: the game sends no price with a sale (its Kina comes when you
+  collect it), and no message says which sale a collection is for. When a collection's
+  Kina fits the fee of one sold listing only (every sold listing's fee seen so far was 2%
+  of a price, and its collection 90% of it), the row says **probably for** that listing,
+  marked as a guess; but not after a sale the meter can't check (one whose fee it didn't
+  read, or of a listing it never saw), since the Kina could be that one's. A fee or a
+  price the meter couldn't read says **Kina unknown** (never 0), and so does a total of
+  nothing but those (one with some says **at least**): the meter learns your Kina at
+  login and at each zone change, so with the app started mid-session the first trades
+  can lack it. Gear or a timed item you bought can show as **item not read**. Listings
+  cancelled or run out aren't known yet (none has been recorded), so an unsold listing
+  stays "not sold yet, as far as the meter saw". It's all from one October recording of
+  one character's trades at the broker; Season 2's hasn't been checked yet.
+
+  The log is kept on this PC in `trades.json` (the newest 2,000 trades per character),
+  never in a shared setup. A trade goes to the character the meter knew you as when it
+  came; one that came before the meter knew it was you shows under **[not known whose]**,
+  and goes to you (and is kept) once the same login shows who you are (at a zone
+  change); else it stays there until the app closes, and isn't kept. **[clear this log]**
+  (asks once more) forgets the shown character's trades.
+
+  A market site is opened only when you click one of its buttons, in your browser; with
+  prices off, this window asks no site for anything. **1** and **2** pick its tabs, **/**
+  goes to the search, and **Esc** closes it (from an item, it goes back to the list
+  first).
+
 **Collection** (the hanger on the launcher): every skin, outfit, wing and Pantheon
 decoration in the data, by kind (weapons, armour, accessories, outfits, wings, pantheon)
 and slot, with which of them your
@@ -956,8 +1076,8 @@ A character comes in a couple of seconds and the pieces' lines fill in after, to
 bottom. A look is kept for five minutes (**↻** asks again); the index itself can be a few
 minutes behind the game, and knows nothing of a character who has never been listed.
 
-This is one of the four things Glass Cannon goes online for (legion lists, the
-character search and battles are the others). A lookup asks the official index
+This is one of the five things Glass Cannon goes online for (legion lists, the
+character search, battles and market prices are the others). A lookup asks the official index
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in the settings
 (general → **character lookups (online)**): the eyes go, and nothing is asked at all.
@@ -1181,7 +1301,7 @@ capture. Reinstall Npcap with it unticked.
 
 ## Windows
 
-The launcher, settings, history, attempts, checklist, black market, collection, inspect, legions, battles, map and analysis are windows, with the same lights at
+The launcher, settings, history, attempts, checklist, black market, market, collection, inspect, legions, battles, map and analysis are windows, with the same lights at
 the top right of their title bars (keep on top, and close; each with a small mark). The
 launcher also has minimise; the other windows don't, since they have no taskbar button to
 come back from: close one, and its button brings it back. Each opens where you last left it

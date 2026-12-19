@@ -8,10 +8,10 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 
 | | opcodes | messages |
 | --- | ---: | ---: |
-| Decoded and used by the meter | 57 | 2,971,962 |
+| Decoded and used by the meter | 61 | 2,971,986 |
 | Understood, not used yet | 49 | 1,707,170 |
 | Named elsewhere only | 108 | 645,155 |
-| Unknown | 214 | 13,325 |
+| Unknown | 210 | 13,301 |
 | Named elsewhere, never seen | 17 | 0 |
 
 ## Decoded and used by the meter
@@ -79,6 +79,10 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0xe328` | 2 | an arena match's result, for you: your rating after it, kills and deaths (2026-11-20): the overlay steps aside for the result screen |  |  |
 | `0x6001` | 222 | a world event's state: an invasion's entry open, its fight, or over (event, state, cycle, from, to; decoded 2026-12-19, see protocol.md) |  |  |
 | `0x6000` | 39 | every world event on now, at each connection (decoded 2026-12-19, see protocol.md) |  |  |
+| `0xe265` | 10 | a broker listing registered: its ID (a GUID); the stack and the fee are the `0x561b` just before (decoded 2026-12-19, see protocol.md) |  |  |
+| `0xe26e` | 6 | one of your broker listings sold: its ID, item, count; no price (decoded 2026-12-19) |  |  |
+| `0xe270` | 6 | a broker sale's Kina collected: an ID of its own; the Kina is the `0x561b` just after (decoded 2026-12-19) |  |  |
+| `0xe26d` | 2 | you bought a broker listing: an ID; Kina paid just before, the item just after (decoded 2026-12-19) |  |  |
 
 ## Understood, not used yet
 
@@ -186,7 +190,7 @@ Where a row says "ours:", that much was looked at on our captures; the name itse
 | `0x8d52` | 115 | 4 | 3.0 | yes | NpcFirstAggro_NT | decoded 2026-10-24: a boss's pull (boss timelines start there) |
 | `0x5613` | 97 | 4 | 14.0 |  |  | Aion DPS Meter: an item used |
 | `0x4001` | 86 | 8 | 15.4 |  |  | Aion2Flow: state |
-| `0xe262` | 85 | 6 | 118.0 |  |  | Aion DPS Meter: login block, sent again during play |
+| `0xe262` | 85 | 6 | 118.0 |  |  | Aion DPS Meter: login block, sent again during play; ours (2026-12-19): the trade broker's status block, four entries (i64 0, a limit, a time), all 89 to 2026-12-18 with values 0, trades or not; see protocol.md |
 | `0x3623` | 84 | 8 | 24.0 |  |  | Aion2Flow: map arrival; A2Tools: zone change; a2_protocol-research: zone; Aion DPS Meter: your position after loading; AionMeter: teleport |
 | `0x3649` | 84 | 8 | 847.4 |  | CharAllStats_RS | Aion2Flow: state; A2Tools: all stats; RATmeter: player stats |
 | `0x4301` | 84 | 8 | 1.0 |  |  | Aion DPS Meter: airspace battle state at zone entry (00 = none) |
@@ -225,7 +229,7 @@ Where a row says "ours:", that much was looked at on our captures; the name itse
 | `0x8d33` | 35 | 4 | 25.0 |  | GatherSourceCompleted_NT |  |
 | `0x3611` | 34 | 4 | 276.0 |  |  | a2_protocol-research: server RSA handshake |
 | `0x3615` | 34 | 4 | 296.5 |  | Login_RS | a2_protocol-research: login or server transfer |
-| `0xe261` | 30 | 3 | 2.0 |  |  | Aion DPS Meter: right after a `0xe262` |
+| `0xe261` | 30 | 3 | 2.0 |  |  | Aion DPS Meter: right after a `0xe262`; ours (2026-12-19): `00 00` |
 | `0x920d` | 29 | 4 | 145.1 |  | PartyAddMember_NT | Aion2Flow: party profile; read now: a member joined your party (confirmed 2026-10-24) |
 | `0x3907` | 28 | 2 | 21.4 |  |  | Aion DPS Meter: one skill's specialization slots; read now: a stigma specced (put on) |
 | `0x3650` | 27 | 3 | 3098.7 |  |  | Aion DPS Meter: another player's character window (inspect) |
@@ -384,7 +388,6 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x383e` | 10 | 2 | 5.7 | yes | `cb 44 01 99 a2 01` |
 | `0x5623` | 10 | 1 | 15.0 |  | `3c 03 08 5f 14 00 00 94 00 00` |
 | `0x9227` | 10 | 3 | 121.0 |  | `05 00 00 00 00 00 00 00 00 00` |
-| `0xe265` | 10 | 1 | 82.0 |  | `00 00 24 32 42 35 39 46 37 42` |
 | `0x4005` | 9 | 2 | 2.0 |  | `00 00` |
 | `0x5647` | 9 | 2 | 62.0 |  | `5d 03 37 0f 08 00 00 7e 01 00` |
 | `0x8d3f` | 9 | 3 | 0.0 |  | `` |
@@ -410,8 +413,6 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x5608` | 6 | 3 | 12.5 |  | `0f 00 00 06 00 c0 44 13 01 01` (your hotbar changed) |
 | `0x5673` | 6 | 3 | 9.0 |  | `e6 2f 00 00 85 fb 69 02 00` |
 | `0x8d4e` | 6 | 3 | 6.0 | yes | `84 39 24 f4 cb 1f` |
-| `0xe26e` | 6 | 1 | 51.0 |  | `24 32 42 35 39 46 37 42 32 2d` |
-| `0xe270` | 6 | 1 | 41.0 |  | `00 00 24 34 31 46 46 37 37 36` |
 | `0xe293` | 6 | 3 | 272.7 |  | `01 0c 03 01 00 90 cf 12 01 04` |
 | `0x3811` | 5 | 2 | 3.0 |  | `02 2f 00` |
 | `0x5645` | 5 | 1 | 72.0 |  | `10 04 00 00 00 00 03 bb ef 01` |
@@ -452,7 +453,6 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0x9333` | 2 | 1 | 13.0 |  | `02 e0 05 01 90 12 c0 02 8b 01` |
 | `0x9339` | 2 | 1 | 2.0 |  | `00 00` |
 | `0x933b` | 2 | 1 | 0.0 |  | `` |
-| `0xe26d` | 2 | 1 | 53.0 |  | `00 00 24 35 33 31 44 42 45 46` |
 | `0xe290` | 2 | 1 | 6.0 |  | `00 00 02 01 00 00` |
 | `0xe33f` | 2 | 1 | 14.0 |  | `00 00 ac 02 00 00 00 00 00 00` |
 | `0x3737` | 1 | 1 | 30.0 | yes | `df 56 01 01 0f b4 14 47 04 1d` |

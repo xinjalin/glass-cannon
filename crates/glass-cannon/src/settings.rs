@@ -93,6 +93,7 @@ pub struct SettingsStatus {
     legion_lookups: bool,
     battle_lookups: bool,
     search_lookups: bool,
+    market_prices: bool,
     legion_members: String,
     party_sort: String,
     /// The menu check's last results (how X-like and arrow-like the corner was) and their bars.
@@ -221,6 +222,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         legion_lookups: s.legion_lookups,
         battle_lookups: s.battle_lookups,
         search_lookups: s.search_lookups,
+        market_prices: s.market_prices,
         legion_members: s.legion_members.clone(),
         party_sort: s.party_sort.clone(),
         menu_checks: lock(&app.menu_checks).iter().copied().collect(),

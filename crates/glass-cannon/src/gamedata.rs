@@ -195,6 +195,26 @@ struct ItemEntry {
     /// None for Common.
     #[serde(default)]
     grade: Option<String>,
+    /// Kina, Abyss Points and such.
+    #[serde(default)]
+    currency: bool,
+}
+
+/// An item as the market window lists it: its name and grade, what it is, and what tells
+/// items of one name apart (gear's names repeat: its level; a skin's slot). Its ID too.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MarketFind {
+    pub item: u32,
+    pub name: String,
+    /// None for Common, or not known.
+    pub grade: Option<String>,
+    /// "item" (a material or consumable), "currency", "gear", or the shop's kind ("skin",
+    /// "pet", "wings", "theostone", "emote", "skin chest").
+    pub kind: String,
+    /// A piece of gear's item level.
+    pub level: Option<u32>,
+    /// A skin's slot.
+    pub slot: Option<String>,
 }
 
 /// Pets' names, by the ID their souls come with (optional).
@@ -1230,6 +1250,73 @@ impl GameData {
         found.into_iter().take(limit).map(|(_, id, name, grade)| (id, name.clone(), grade.clone())).collect()
     }
 
+    /// One item, as the market window lists it: from the materials' list, else gear, else
+    /// the shop's (a shop item's kind wins over "item" for one both lists have).
+    pub fn market_item(&self, item: u32) -> Option<MarketFind> {
+        let shop = self.shop_items.items.get(&item);
+        if let Some(i) = self.items.items.get(&item) {
+            let kind = match shop {
+                Some(s) => s.kind.clone(),
+                None if i.currency => "currency".into(),
+                None => "item".into(),
+            };
+            return Some(MarketFind { item, name: i.name.clone(), grade: i.grade.clone(), kind, level: None, slot: shop.and_then(|s| s.slot.clone()) });
+        }
+        if let Some(g) = self.gear.gear.get(&item) {
+            return Some(MarketFind { item, name: g.name.clone(), grade: g.grade.clone(), kind: "gear".into(), level: g.level, slot: None });
+        }
+        shop.map(|s| MarketFind { item, name: s.name.clone(), grade: s.grade.clone(), kind: s.kind.clone(), level: None, slot: s.slot.clone() })
+    }
+
+    /// Items for the market window, `limit` at most, from every list the app has
+    /// (materials, consumables and currencies, gear, and the shop's): by name as
+    /// [`Self::find_items`] finds them (two letters or more, any case, those that begin
+    /// with it first, then by name), or by ID: digits find the item with that ID first,
+    /// then (four digits or more) those whose ID begins with them, then names with them.
+    pub fn find_market_items(&self, query: &str, limit: usize) -> Vec<MarketFind> {
+        let q = query.trim().to_lowercase();
+        let digits = !q.is_empty() && q.bytes().all(|b| b.is_ascii_digit());
+        if !digits && q.chars().count() < 2 {
+            return Vec::new();
+        }
+        let items = self.items.items.iter().map(|(id, i)| (*id, &i.name));
+        let gear = self.gear.gear.iter().filter(|(id, _)| !self.items.items.contains_key(id)).map(|(id, g)| (*id, &g.name));
+        let shop = self
+            .shop_items
+            .items
+            .iter()
+            .filter(|(id, _)| !self.items.items.contains_key(id) && !self.gear.gear.contains_key(id))
+            .map(|(id, s)| (*id, &s.name));
+        let mut found: Vec<(u8, &String, u32)> = items
+            .chain(gear)
+            .chain(shop)
+            .filter_map(|(id, name)| {
+                let lower = name.to_lowercase();
+                let rank = if digits {
+                    let text = id.to_string();
+                    if text == q {
+                        0
+                    } else if q.len() >= 4 && text.starts_with(&q) {
+                        1
+                    } else if lower.contains(&q) {
+                        2
+                    } else {
+                        return None;
+                    }
+                } else if lower.starts_with(&q) {
+                    0
+                } else if lower.contains(&q) {
+                    1
+                } else {
+                    return None;
+                };
+                Some((rank, name, id))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)).then_with(|| a.2.cmp(&b.2)));
+        found.into_iter().take(limit).filter_map(|(_, _, id)| self.market_item(id)).collect()
+    }
+
     /// The pet whose souls a mob type gives.
     pub fn pet_of_mob(&self, mob_type: u32) -> Option<u32> {
         self.pet_spawns.monsters.get(&mob_type).copied()
@@ -1610,6 +1697,38 @@ mod tests {
         assert_eq!(names("stone"), ["Refining Stone"]);
         assert_eq!(d.find_items("kin", 2).len(), 2);
         assert!(names("k").is_empty() && names("  ").is_empty() && names("zzz").is_empty());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_market_finds_items_gear_and_shop_items_by_name_or_id() {
+        let dir = temp_dir("market-items");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "11100000": { "name": "Ruinous Blow" } } }"#).unwrap();
+        fs::write(dir.join(ITEMS_FILE), r#"{ "items": { "610610013": { "name": "Odyle" }, "930100031": { "name": "Kina", "currency": true }, "610511014": { "name": "Wrathful Will", "grade": "Unique" }, "503700005": { "name": "Weapon Skin Chest: Eternal Sun" } } }"#).unwrap();
+        fs::write(dir.join(GEAR_FILE), r#"{ "gear": { "110120003": { "name": "Ludra's Blade", "grade": "Unique", "level": 102 }, "110120014": { "name": "Ludra's Blade", "grade": "Unique", "level": 102 }, "110120020": { "name": "Ludra's Blade", "grade": "Epic", "level": 95 } } }"#).unwrap();
+        fs::write(dir.join(SHOP_ITEMS_FILE), r#"{ "items": { "503700005": { "kind": "skin chest", "name": "Not this name" }, "200000001": { "kind": "skin", "name": "Odyle Robe", "slot": "chest", "grade": "Epic" } } }"#).unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        let ids = |q: &str| d.find_market_items(q, 10).into_iter().map(|f| f.item).collect::<Vec<_>>();
+        // By name: those that begin with it first, then by name and ID; every list.
+        assert_eq!(ids("ODYLE"), [610610013, 200000001]);
+        // Gear of one name: each piece, told apart by grade and level (and its ID).
+        let blades = d.find_market_items("blade", 10);
+        assert_eq!(blades.iter().map(|f| (f.item, f.grade.as_deref(), f.level)).collect::<Vec<_>>(), [(110120003, Some("Unique"), Some(102)), (110120014, Some("Unique"), Some(102)), (110120020, Some("Epic"), Some(95))]);
+        assert!(blades.iter().all(|f| f.kind == "gear"));
+        // By ID: the one with it, then (four digits or more) those it begins.
+        assert_eq!(ids("610610013"), [610610013]);
+        assert_eq!(ids("1101200"), [110120003, 110120014, 110120020]);
+        assert!(ids("61").is_empty() && ids("x").is_empty() && ids("  ").is_empty());
+        // What each is: a currency, a shop item's kind over "item", its name from the items.
+        let kina = d.market_item(930100031).unwrap();
+        assert_eq!((kina.kind.as_str(), kina.grade), ("currency", None));
+        let chest = d.market_item(503700005).unwrap();
+        assert_eq!((chest.name.as_str(), chest.kind.as_str()), ("Weapon Skin Chest: Eternal Sun", "skin chest"));
+        let robe = d.market_item(200000001).unwrap();
+        assert_eq!((robe.kind.as_str(), robe.slot.as_deref(), robe.grade.as_deref()), ("skin", Some("chest"), Some("Epic")));
+        assert_eq!(d.market_item(7), None);
+        assert_eq!(d.find_market_items("o", 1).len(), 0);
+        assert_eq!(d.find_market_items("od", 1).len(), 1);
         fs::remove_dir_all(dir).ok();
     }
 

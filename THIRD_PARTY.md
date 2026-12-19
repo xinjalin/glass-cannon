@@ -169,6 +169,42 @@ The legions window can read a legion's members from aion2index's legion page in 
 way (one page when a legion is opened, with that source chosen or asked for a legion kisk
 doesn't list), taking the same things from it.
 
+## A2-Tracker's market prices (asked while running, never bundled)
+
+The market window shows a world's market prices as [A2-Tracker](https://a2-tracker.com)
+has them: the lowest ask it saw for each item, how many were listed and when, an item's
+ask on every world, and its price history. The prices are A2-Tracker's public guest view
+(5 minutes behind), read from its public data endpoints (`/api.database.ashx`,
+`/api.serverprices.ashx`, `/api.history.ashx`) for the world the player picks.
+
+A2-Tracker licensed this in writing on 2026-12-19, for Glass Cannon (not for forks), on
+these conditions, which the app keeps:
+
+- the market view links to the matching page of A2-Tracker's site (its list, or the
+  item's page), opened in the player's browser;
+- its rate and technical limits are respected. As agreed with A2-Tracker: one request at
+  a time across the three endpoints, only when the player does something in the window (a
+  search, a page, a sort, a filter, a world, current asks or the whole catalogue, an item
+  opened, a history's days), never when the window opens or while it's hidden, nothing on
+  a timer but one more try at a busy history (30 to 60 s later, while it's still open and
+  the window up), and nothing fetched ahead; each answer is served from memory for 5
+  minutes (and kept up to 30 minutes to show, marked as old, when A2-Tracker can't be
+  asked); a 429's Retry-After is waited out in full, and after a refusal (403) nothing is
+  asked for an hour and its ref is shown; both waits hold across a restart of the app
+  (only their end time is kept, nothing of A2-Tracker's data);
+- only the public endpoints and data: never around the delay, and never member data;
+- no redistribution: nothing of it is written to disk, exported, put in a shared setup,
+  or passed on through a feed, file or API of the app's.
+
+The window also says, beside the prices, that they are A2-Tracker's public view, asks and
+not sales, and 5 minutes behind.
+
+The app identifies itself on every request as
+`Mozilla/5.0 (compatible; glass-cannon/<version>)`, with no cookies, Referer or Origin,
+and sends nothing of the player's but the world and item asked about. The items' icons
+are the app's own, never A2-Tracker's. Prices can be turned off in the settings
+(general → market prices), and then nothing is asked of A2-Tracker at all.
+
 ## Npcap (installed separately)
 
 Packet capture uses [Npcap](https://npcap.com), loaded at runtime from its install folder.

@@ -651,6 +651,16 @@ enum Cmd {
         /// Session folders (all their game connections) or flow folders
         paths: Vec<PathBuf>,
     },
+    /// List your own trades at the trade broker in a recording, as the meter reads them:
+    /// listings with their fee, sales, Kina collected, purchases with their price, and which
+    /// broker messages didn't read. Item names only, never a player's
+    Trades {
+        /// A session folder (all its game connections) or a flow folder
+        path: PathBuf,
+        /// Print the trades as JSON (what the app is given, without whose they are)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -799,6 +809,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Export { paths, out } => export(&paths, &out),
         Cmd::Duty { paths } => duty_cmd(&paths),
         Cmd::Events { paths } => events_cmd(&paths),
+        Cmd::Trades { path, json } => trades_cmd(&path, json),
         Cmd::Dups { path } => dups::run(&path),
         Cmd::Holdup { path, everyone, party } => holdup::run(&path, scope(everyone, party)),
         Cmd::Uptime { fight, json } => uptime_cmd(&fight, json),
@@ -2497,5 +2508,122 @@ fn events_cmd(paths: &[PathBuf]) -> Result<()> {
         }
     }
     println!("{lists} lists of events on and {changes} changes read, {unread} not read; {invasions} invasion entries opened");
+    Ok(())
+}
+
+/// Item names by item ID from `gamedata` (in or above the current folder): items.json, then
+/// gear.json, then shop-items.json. Empty when it isn't there.
+fn item_names() -> HashMap<u32, String> {
+    let mut names = HashMap::new();
+    let Some(dir) = std::env::current_dir().ok().and_then(|d| d.ancestors().map(|a| a.join("gamedata")).find(|p| p.join("items.json").exists()))
+    else {
+        return names;
+    };
+    for (file, key) in [("items.json", "items"), ("gear.json", "gear"), ("shop-items.json", "items")] {
+        let Some(json) = std::fs::read_to_string(dir.join(file)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        for (id, e) in json[key].as_object().into_iter().flatten() {
+            if let (Ok(id), Some(name)) = (id.parse::<u32>(), e["name"].as_str()) {
+                names.entry(id).or_insert_with(|| name.to_string());
+            }
+        }
+    }
+    names
+}
+
+/// A number with thousands separators: 1,979,988.
+fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn trades_cmd(path: &Path, json: bool) -> Result<()> {
+    use meter_core::trades::{parse_status, proceeds_fit, TradeEvent, TradeKind, OPCODE_BOUGHT, OPCODE_COLLECTED, OPCODE_LISTED, OPCODE_SOLD, OPCODE_STATUS};
+    let names = item_names();
+    let (mut messages, mut statuses, mut unread_statuses, mut moved, mut apart) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut all: Vec<(String, TradeEvent)> = Vec::new();
+    for flow in game_flows(path)? {
+        let name = flow.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let m = session::read_messages(&flow, Side::In)?;
+        let mut meter = Meter::default();
+        for msg in &m.messages {
+            meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+            match msg.opcode {
+                OPCODE_LISTED | OPCODE_BOUGHT | OPCODE_SOLD | OPCODE_COLLECTED => messages += 1,
+                OPCODE_STATUS => match parse_status(&msg.payload) {
+                    Some(s) => {
+                        statuses += 1;
+                        moved += usize::from(s.entries.iter().any(|e| e.value != 0));
+                        // Entries' times that differ: some stop at your first trade of a kind.
+                        apart += usize::from(s.entries.windows(2).any(|w| w[0].at_ms != w[1].at_ms));
+                    }
+                    None => unread_statuses += 1,
+                },
+                _ => continue,
+            }
+            all.extend(meter.take_trades().into_iter().map(|e| (name.clone(), e)));
+        }
+        all.extend(meter.flush_trades().into_iter().map(|e| (name.clone(), e)));
+    }
+    if json {
+        // Without `owner`: whose a trade was is a character's name.
+        let rows: Vec<Value> = all
+            .iter()
+            .map(|(flow, e)| {
+                json!({ "flow": flow, "kind": e.kind, "at_us": e.at_us, "id": e.id, "item": e.item,
+                        "item_name": e.item.and_then(|i| names.get(&i)), "count": e.count, "kina": e.kina })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&rows)?);
+        return Ok(());
+    }
+    let item = |e: &TradeEvent| match (e.item, e.count) {
+        (Some(i), count) => format!(
+            "{} ({i}) x{}",
+            names.get(&i).map_or("not in our item data", String::as_str),
+            count.map_or("?".to_string(), |c| c.to_string())
+        ),
+        (None, _) => "item not known".to_string(),
+    };
+    let kina = |k: Option<u64>| k.map_or("not known".to_string(), |k| format!("{} Kina", grouped(k)));
+    let fees: Vec<(&str, u64)> = all.iter().filter(|(_, e)| e.kind == TradeKind::Listed).filter_map(|(_, e)| Some((e.id.as_str(), e.kina?))).collect();
+    let mut count = HashMap::new();
+    for (flow, e) in &all {
+        *count.entry(e.kind).or_insert(0usize) += 1;
+        let at = utc(e.at_us / 1000);
+        let what = match e.kind {
+            TradeKind::Listed => format!("listed     {}  fee {}", item(e), kina(e.kina)),
+            TradeKind::Sold => format!("sold       {}  (no price is sent)", item(e)),
+            TradeKind::Bought => format!("bought     {}  paid {}", item(e), kina(e.kina)),
+            TradeKind::Collected => {
+                // Which listings' fees this Kina fits at 2 % and 90 % (a lead, not the game's word).
+                let fits: Vec<&str> = e.kina.map(|k| fees.iter().filter(|(_, f)| proceeds_fit(*f, k)).map(|(id, _)| *id).collect()).unwrap_or_default();
+                let lead = if fits.is_empty() { String::new() } else { format!("  (fits the fee of {})", fits.join(", ")) };
+                format!("collected  {}{lead}", kina(e.kina))
+            }
+        };
+        println!("{flow} {at}  {what}  [{}]", e.id);
+    }
+    let n = |k| count.get(&k).copied().unwrap_or(0);
+    let with = |k, f: fn(&TradeEvent) -> bool| all.iter().filter(|(_, e)| e.kind == k && f(e)).count();
+    println!(
+        "{messages} trade messages: {} listed ({} with item, count and fee), {} sold, {} collected ({} with their Kina), {} bought ({} with price, {} with item and count); {} not read",
+        n(TradeKind::Listed),
+        with(TradeKind::Listed, |e| e.item.is_some() && e.count.is_some() && e.kina.is_some()),
+        n(TradeKind::Sold),
+        n(TradeKind::Collected),
+        with(TradeKind::Collected, |e| e.kina.is_some()),
+        n(TradeKind::Bought),
+        with(TradeKind::Bought, |e| e.kina.is_some()),
+        with(TradeKind::Bought, |e| e.item.is_some() && e.count.is_some()),
+        messages - all.len()
+    );
+    println!("{statuses} broker status blocks (0xe262) read, {unread_statuses} not; {moved} with a value other than 0, {apart} whose entries' times differ");
     Ok(())
 }

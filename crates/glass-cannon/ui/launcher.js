@@ -54,6 +54,7 @@ const ACTIONS = {
   inspect: () => invoke("open_inspect", { name: null, server: null }).catch(() => {}),
   legions: () => invoke("open_legions").catch(() => {}),
   battles: () => invoke("open_battles").catch(() => {}),
+  market: () => invoke("open_market").catch(() => {}),
 };
 
 // The list's rows: "key - value" on the left, something short on the right. Each is only
@@ -201,6 +202,7 @@ $("pet-map").addEventListener("click", ACTIONS.petMap);
 $("attempts").addEventListener("click", ACTIONS.attempts);
 $("checklist").addEventListener("click", ACTIONS.checklist);
 $("black-market").addEventListener("click", ACTIONS.blackMarket);
+$("market").addEventListener("click", ACTIONS.market);
 $("collection").addEventListener("click", ACTIONS.collection);
 $("boss-casts").addEventListener("click", ACTIONS.bossCasts);
 $("inspect").addEventListener("click", ACTIONS.inspect);

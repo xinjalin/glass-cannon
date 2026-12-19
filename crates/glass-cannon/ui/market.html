@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon market</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="market.css">
+  <link rel="stylesheet" href="window.css">
+</head>
+<!-- Two tabs. [market]: with prices on (settings → general), A2-Tracker's prices for a world:
+     its list (searched, sorted, filtered, 50 a page) and an item's ask on every world and its
+     history, asked of A2-Tracker by the app only when you do something here (a search, a
+     page, a sort, a filter, a world, an item opened); with them off, the game's items from
+     the app's own item data, found by name or ID. Either way each item opens on the market
+     site picked here, in your own browser (never in a window of the app's), or its ID is
+     copied. [my trades]: your own trades at the trade broker, as the game sent them to the
+     meter. A link is opened only when you click it. -->
+<body data-panel="market">
+  <main id="panel">
+    <header id="bar" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>market</span>
+      <span id="where" class="note" data-tauri-drag-region></span>
+      <span class="lights">
+        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
+      </span>
+    </header>
+    <nav id="tabs" class="tabs" role="tablist" aria-label="Show">
+      <button type="button" role="tab" data-tab="market" title="Prices and items: look an item up, open it on a market site in your browser (1)">[market]</button>
+      <button type="button" role="tab" data-tab="trades" title="Your own trades at the trade broker, as the game sent them to the meter (2)">[my trades]</button>
+    </nav>
+
+    <section id="market-tab" class="mk-tab">
+      <!-- The site items open on (kept in the settings), and its market. -->
+      <div class="mk-sites">
+        <span class="note">open on</span>
+        <nav id="sites" class="tabs mk-site-tabs" role="tablist" aria-label="Market site"></nav>
+      </div>
+      <div class="mk-open">
+        <!-- (Prices in a narrow window: the sites as a list, on this line.) -->
+        <label class="note mk-site-pick" for="site-pick">open on</label>
+        <select id="site-pick" class="mk-select mk-site-pick" aria-label="Market site"></select>
+        <button id="open-market" type="button" class="mk-link"></button>
+        <span id="open-host" class="note mk-host"></span>
+      </div>
+      <p id="site-note" class="note mk-site-note" hidden></p>
+      <!-- Prices: the world they're for (yours, or one picked, kept in the settings). -->
+      <div id="p-world" class="mk-world" hidden>
+        <label class="note" for="world">prices on</label>
+        <select id="world" class="mk-select" aria-label="The world whose prices are shown"></select>
+        <span id="world-said" class="note mk-world-said"></span>
+      </div>
+      <div class="mk-tools">
+        <input id="search" class="mk-search" type="search" placeholder="item name or ID ( / )" autocomplete="off" spellcheck="false" maxlength="48" aria-label="Find an item by name or ID">
+        <button id="go" type="button" class="mk-link" title="Ask A2-Tracker for this search (Enter) · with the box empty, its whole list" hidden>[search]</button>
+        <nav id="priced" class="tabs mk-priced" role="tablist" aria-label="Which items" hidden>
+          <button type="button" role="tab" data-priced="current" title="Only items someone is selling now">[current asks]</button>
+          <button type="button" role="tab" data-priced="all" title="Every item A2-Tracker knows, with or without an ask">[whole catalogue]</button>
+        </nav>
+        <button id="filters-open" type="button" class="mk-link" aria-expanded="false" aria-controls="filters" title="Grade, category, tier, level, and the order" hidden>[filters]</button>
+        <span id="found" class="note"></span>
+      </div>
+      <!-- Prices: what the list is narrowed to, and its order (the values are the answer's). -->
+      <div id="filters" class="mk-filters" hidden>
+        <label class="mk-filter"><span class="note">grade</span><select id="f-grade" class="mk-select" data-filter="grade"></select></label>
+        <label class="mk-filter"><span class="note">category</span><select id="f-category" class="mk-select" data-filter="category"></select></label>
+        <label class="mk-filter"><span class="note">tier</span><select id="f-tier" class="mk-select" data-filter="tier"></select></label>
+        <span class="mk-filter"><span class="note">level</span><input id="f-min" class="mk-level" type="text" inputmode="numeric" maxlength="3" placeholder="0" aria-label="Lowest level"><span class="note">–</span><input id="f-max" class="mk-level" type="text" inputmode="numeric" maxlength="3" placeholder="200" aria-label="Highest level"></span>
+        <label class="mk-filter"><span class="note">sort</span><select id="f-sort" class="mk-select" aria-label="Order by"></select><button id="f-dir" type="button" class="mk-link" title="Ascending or descending"></button></label>
+        <button id="f-clear" type="button" class="mk-link" title="Every grade, category, tier and level">[clear]</button>
+      </div>
+
+      <!-- Prices off: the app's own item data. -->
+      <div class="scroll" id="results-box">
+        <ol id="results" class="mk-results"></ol>
+        <p id="results-empty" class="empty"></p>
+      </div>
+      <p id="prices-off" class="note mk-prices-off" hidden>A2-Tracker's prices are off (settings → general → market prices)</p>
+
+      <!-- Prices: a page of the list. -->
+      <section id="p-list" class="mk-plist" hidden aria-label="Prices">
+        <div class="mk-status">
+          <span id="p-status" class="note mk-status-text" aria-live="polite"></span>
+          <button id="p-again" type="button" class="mk-link mk-again" title="Ask A2-Tracker for this page again (an answer is kept for 5 minutes)" aria-label="ask again">↻</button>
+        </div>
+        <p id="p-warn" class="note mk-warn" hidden></p>
+        <div class="mk-cols-line">
+          <div id="p-cols" class="mk-pcols"></div>
+          <span class="mk-acts-gap"></span>
+        </div>
+        <div class="scroll" id="p-box">
+          <ol id="p-rows" class="mk-prows"></ol>
+          <div id="p-empty" class="empty mk-pempty" hidden></div>
+        </div>
+        <nav id="p-pages" class="mk-pages" aria-label="Pages">
+          <button id="pg-first" type="button" class="mk-link" title="The first page" aria-label="The first page">«</button>
+          <button id="pg-prev" type="button" class="mk-link" title="The page before" aria-label="The page before">‹</button>
+          <span id="pg-said" class="note mk-pg-said"></span>
+          <button id="pg-next" type="button" class="mk-link" title="The next page" aria-label="The next page">›</button>
+          <button id="pg-last" type="button" class="mk-link" title="The last page" aria-label="The last page">»</button>
+        </nav>
+      </section>
+
+      <!-- Prices: one item, on the world shown and on every world, and its history. -->
+      <section id="p-item" class="mk-pitem" hidden aria-label="An item's prices">
+        <div class="mk-item-top">
+          <button id="i-back" type="button" class="mk-link" title="Back to the list (Esc)">[← list]</button>
+          <span id="i-head" class="mk-item-head"></span>
+        </div>
+        <div class="scroll" id="i-box">
+          <section id="i-ask" class="ck-box mk-ask-box" aria-label="Its ask"></section>
+          <section class="ck-box" aria-label="Price history">
+            <h2 class="ck-head mk-box-head">price history
+              <nav id="i-days" class="tabs mk-days" role="tablist" aria-label="Over">
+                <button type="button" role="tab" data-days="1">[1 day]</button>
+                <button type="button" role="tab" data-days="7">[7 days]</button>
+                <button type="button" role="tab" data-days="30">[30 days]</button>
+              </nav>
+            </h2>
+            <p id="i-hist-said" class="note mk-said" aria-live="polite"></p>
+            <div id="i-hist" class="mk-hist">
+              <div class="mk-chart-box">
+                <div id="i-chart" class="mk-chart"></div>
+                <p id="i-read" class="note mk-read" aria-live="polite"></p>
+              </div>
+              <table class="mk-period" aria-label="The period's asks"><tbody id="i-period"></tbody></table>
+            </div>
+            <p id="i-chart-note" class="note mk-said"></p>
+          </section>
+          <section class="ck-box" aria-label="On every world">
+            <h2 class="ck-head">on every world <span id="i-worlds-count" class="note"></span></h2>
+            <p id="i-worlds-said" class="note mk-said" aria-live="polite"></p>
+            <div id="i-wcols" class="mk-wrow mk-wcols"></div>
+            <ol id="i-worlds" class="mk-worlds"></ol>
+          </section>
+        </div>
+      </section>
+
+      <div class="mk-foot">
+        <!-- Whose prices they are, and their page: always shown with them (A2-Tracker's terms). -->
+        <div id="p-credit" class="history-foot mk-credit" hidden>
+          <p id="credit-said" class="note">prices: A2-Tracker's public view · lowest asks, not sales · 5 min behind</p>
+          <span class="foot-buttons"><button id="credit-link" type="button" title="Open A2-Tracker's own page for what's shown, in your browser">[A2-Tracker ↗]</button></span>
+        </div>
+        <p id="copied" class="note mk-copied" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section id="trades-tab" class="mk-tab" hidden>
+      <nav id="characters" class="tabs" role="tablist" aria-label="Character"></nav>
+      <nav id="span" class="tabs" role="tablist" aria-label="Since">
+        <button type="button" role="tab" data-span="1">[24 hours]</button>
+        <button type="button" role="tab" data-span="7">[7 days]</button>
+        <button type="button" role="tab" data-span="30">[30 days]</button>
+        <button type="button" role="tab" data-span="0">[all]</button>
+      </nav>
+      <div id="totals" class="mk-totals"></div>
+      <div class="scroll" id="log-box">
+        <section class="ck-box">
+          <h2 class="ck-head">trades <span id="log-count" class="note"></span></h2>
+          <ol id="log" class="mk-log"></ol>
+        </section>
+        <section id="per-item" class="ck-box">
+          <h2 class="ck-head">per item</h2>
+          <ul id="items" class="mk-items"></ul>
+        </section>
+      </div>
+      <p id="trades-empty" class="empty" hidden></p>
+      <div class="history-foot">
+        <p class="note">only your own trades reach the meter: other players' listings, searches and prices aren't sent over the game's connection</p>
+        <span class="foot-buttons"><button id="clear" type="button" title="Forget this character's trades (asks once more)">[clear this log]</button></span>
+      </div>
+    </section>
+  </main>
+  <script src="theme.js"></script>
+  <script src="window.js"></script>
+  <script src="panel.js"></script>
+  <script src="marketdata.js"></script>
+  <script src="market.js"></script>
+</body>
+</html>
