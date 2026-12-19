@@ -121,6 +121,8 @@ const DEFAULTS = {
   farm: { x: 0.79, y: 0.26, w: 300, h: 90 },
   // Over the middle, under the target frame: a death is told where you look.
   "death-popup": { x: 0.36, y: 0.14, w: 360, h: 180 },
+  // Top right, out of the fight's way, over the farming widget.
+  "market-pins": { x: 0.79, y: 0.08, w: 300, h: 120 },
 };
 
 // The side widgets: their page, label, whether they take the mouse (the world timers have
@@ -164,6 +166,10 @@ const SIDE_WIDGETS = {
   farm: { page: "farm.html", label: "farming", passive: false, hot: true, grows: true, settings: "farmsettings.html" },
   // Cards with no box, as tall as they are; set up beside it while arranging (⚙).
   "death-popup": { page: "deathpopup.html", label: "death popup", passive: true, grows: true, bare: true, settings: "settings.html?frame=death-popup" },
+  // A row a pinned item, as tall as they are; set up beside it while arranging (⚙). Clicks
+  // go through it to the game, but for its refresh button (a hot spot): the one thing
+  // that asks A2-Tracker for its prices.
+  "market-pins": { page: "marketpins.html", label: "market pins", passive: false, hot: true, grows: true, settings: "marketpinssettings.html" },
 };
 // The other widgets' settings, beside them while arranging (⚙): their sections of the
 // settings page (settings.html?frame=…), or a page of their own.
@@ -210,6 +216,7 @@ const LABELS = [
   ["pets", "pet tracker"],
   ["farm", "farming"],
   ["death-popup", "death popup"],
+  ["market-pins", "market pins"],
 ];
 // The grids widgets can snap to while arranging (CSS pixels; 0: none), and the default.
 const GRIDS = [0, 8, 16, 32, 64];

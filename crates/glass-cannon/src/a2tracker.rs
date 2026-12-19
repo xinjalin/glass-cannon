@@ -3,18 +3,31 @@
 //! A2-Tracker gave Glass Cannon (see THIRD_PARTY.md).
 //!
 //! This is one more thing the app goes online for, and only when you do something in the
-//! market window's [market] or [favourites] tab with prices on: a search, a page, a sort or a
-//! filter, a world, "current asks" or "whole catalogue", an item opened, the favourites shown
-//! (one list for them all, by ID: [`favourite_ids`]). Nothing is asked when its page
-//! loads, while the window is hidden, or on a timer, and nothing is fetched ahead. Turned off
-//! (settings → general), nothing is asked of A2-Tracker at all and what was read is
-//! forgotten. Nothing of it is written to disk or goes in a shared setup.
+//! market window's [market], [favourites], [world market], [drops] or [kina] tab with prices
+//! on: a search, a page, a sort or a filter, a world, "current asks" or "whole catalogue", an
+//! item opened, the favourites shown (one list for them all, by ID: [`favourite_ids`]), the
+//! Kina chests shown (one list for the three, by ID: [`KINA_CHESTS`]), a world's World Market
+//! board shown ([world market]: one request for the whole board, which the page then sorts,
+//! filters and pages without asking), the market drops shown ([drops]: every world's, or
+//! one world's). Nothing is asked when its page loads, while the window is hidden, or on a
+//! timer, and nothing is fetched ahead. One more of your actions asks, through the same
+//! reader and its limits: a click on the market pins widget's refresh (overlay → market
+//! pins: one list of the pinned items by ID, or the world's board; see
+//! [`crate::marketpins`]), which has a gate of its own (the overlay showing with that widget
+//! on) in place of the market window's. Turned off (settings → general), nothing is asked of
+//! A2-Tracker at all and what was read is forgotten. Nothing of it is written to disk or goes
+//! in a shared setup.
 //!
-//! Three routes, plain GETs answered in JSON, under the app's own name ([`USER_AGENT`]), with
+//! Five routes, plain GETs answered in JSON, under the app's own name ([`USER_AGENT`]), with
 //! no cookies, Referer or Origin: the list (`/api.database.ashx`), one item on every world
-//! (`/api.serverprices.ashx`) and one item's price history (`/api.history.ashx`). The limits
-//! agreed with A2-Tracker are kept here, where a page can't get round them:
-//! - one request at a time across all three, at least [`GAP`] after the last one ended; an
+//! (`/api.serverprices.ashx`), one item's price history (`/api.history.ashx`), a world's World
+//! Market board (`/api.servercompare.ashx?server=`, [`Reader::board`]) and the market drops
+//! feed (`/api.a2market.ashx`, with `?server=` or without, [`Reader::drops`]). The World
+//! Market's fees are read from the board's answer ([`WorldMarketTerms`], its rates exactly:
+//! [`Rate`]), never written in the app; a Kina chest's figures ("kina-chests") are never
+//! taken for Kina. The limits agreed with A2-Tracker are kept here, where a page can't get
+//! round them:
+//! - one request at a time across all five, at least [`GAP`] after the last one ended; an
 //!   address asked again while it's under way, or waiting its turn, waits for that answer
 //!   rather than asking twice; at most [`QUEUE_MOST`] wait their turn, and a newer ask
 //!   takes the oldest one's place (that one is told so and asks nothing);
@@ -65,10 +78,17 @@ pub const USER_AGENT: &str = concat!("Mozilla/5.0 (compatible; glass-cannon/", e
 pub const PER_PAGE: u32 = 50;
 /// How long an answer is served from memory without asking again.
 const FRESH: Duration = Duration::from_secs(300);
+/// The same, in seconds, for what tells the player how old figures are.
+pub const FRESH_S: u64 = FRESH.as_secs();
 /// How long an answer is kept to show, marked, when asking again can't be done.
 const KEEP_OLD: Duration = Duration::from_secs(1800);
 /// Answers kept at most (the oldest goes first).
 const KEPT_MOST: usize = 48;
+/// World Market boards past their 5 minutes kept at most, of those (the oldest goes first):
+/// a board is the whole of a world's market, about a megabyte in memory now and several at
+/// its most, and stepping through the worlds asks for one each. (One under 5 minutes old is
+/// kept: it's what's served instead of asking again.)
+const BOARDS_KEPT: usize = 4;
 /// The least time between the end of one request and the start of the next.
 const GAP: Duration = Duration::from_secs(1);
 /// Asks waiting for their turn at most; a newer one takes the oldest one's place.
@@ -118,6 +138,12 @@ pub const DIRS: [&str; 2] = ["asc", "desc"];
 pub const PRICED: [&str; 2] = ["current", "all"];
 /// Items one list asks for by ID at most (its `ids`, as A2-Tracker takes them).
 pub const IDS_MOST: usize = 100;
+/// The trade broker's three Kina chests, by the game's item ID, with the Kina each holds
+/// (as their names say, in A2-Tracker's list and in the game's data: "Kina Chest:
+/// 10,000,000 Kina" is 516130001, the dearest first). The [kina] tab asks for the three in
+/// one list ([`ListAsk::chests`]); a list's row for one says what it holds
+/// ([`Row::chest_kinah`]).
+pub const KINA_CHESTS: [(u32, u64); 3] = [(516_130_001, 10_000_000), (516_140_001, 2_000_000), (516_150_001, 400_000)];
 /// Text from an answer is never longer than this; a facet's value never longer than
 /// [`FACET_MOST`], nor a list of them longer than [`FACETS_MOST`].
 const TEXT_MOST: usize = 120;
@@ -157,7 +183,7 @@ pub struct PriceError {
 }
 
 impl PriceError {
-    fn new(kind: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: &'static str, message: impl Into<String>) -> Self {
         Self { kind, message: message.into(), wait_s: None, reference: None, code: None, status: None, link: None }
     }
 
@@ -175,7 +201,7 @@ impl PriceError {
     }
 }
 
-fn off() -> PriceError {
+pub(crate) fn off() -> PriceError {
     PriceError::new("off", "prices are off (settings → general)")
 }
 
@@ -323,8 +349,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// An ISO time with its offset (`2026-12-19T15:06:28.346+09:00`, `…06:21:08.865Z`, up to
-/// nine digits of a second) as Unix milliseconds; none for anything else, or before 1970.
+/// An ISO time with its offset (`2026-12-19T15:06:28.346+09:00`, `…06:21:08.865Z`, or hours
+/// alone, `…+00`; up to nine digits of a second) as Unix milliseconds; none for anything
+/// else, or before 1970.
 pub fn epoch_ms(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     let num = |from: usize, len: usize| -> Option<i64> {
@@ -353,6 +380,13 @@ pub fn epoch_ms(s: &str) -> Option<u64> {
     }
     let offset_min = match &b[i..] {
         b"Z" => 0,
+        [sign @ (b'+' | b'-'), h1, h2] if h1.is_ascii_digit() && h2.is_ascii_digit() => {
+            let oh = i64::from((h1 - b'0') * 10 + (h2 - b'0'));
+            if oh > 14 {
+                return None;
+            }
+            if *sign == b'-' { -oh * 60 } else { oh * 60 }
+        }
         [sign @ (b'+' | b'-'), h1, h2, b':', m1, m2] if [h1, h2, m1, m2].iter().all(|c| c.is_ascii_digit()) => {
             let (oh, om) = (i64::from((h1 - b'0') * 10 + (h2 - b'0')), i64::from((m1 - b'0') * 10 + (m2 - b'0')));
             if oh > 14 || om > 59 {
@@ -414,6 +448,12 @@ pub struct Row {
     pub stale: bool,
     /// "items" or "kina-chests": different markets, never one figure.
     pub market_kind: Option<String>,
+    /// What the price is in, in A2-Tracker's word for it ("Kinah" for items).
+    pub currency: Option<String>,
+    /// The item's World Market pool (its asks on the worlds that share one), if given.
+    pub pool: Option<ItemPool>,
+    /// The Kina it holds, for one of the [`KINA_CHESTS`].
+    pub chest_kinah: Option<u64>,
     /// The item's page on A2-Tracker.
     pub link: String,
     /// The app's own data has this item ID (its icon is asked by ID: `market_icon`).
@@ -425,6 +465,56 @@ pub struct Row {
     pub grade_class: Option<String>,
 }
 
+/// An item's World Market pool, as the list gives it with each item: the item's lowest ask
+/// on each world that shares its World Market (one a world), summed up. Each figure is
+/// none when missing or not a number, never 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItemPool {
+    /// The middle of those asks, whole: one between two asks (a half) is rounded half up.
+    pub median: Option<u64>,
+    /// The cheapest of them, and the dearest.
+    pub min: Option<u64>,
+    pub max: Option<u64>,
+    /// How many of the pool's worlds have an ask for it.
+    pub servers: Option<u64>,
+}
+
+/// The World Market pool the list's world is in, as its answer says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListPool {
+    /// A2-Tracker's ID for the pool.
+    pub id: Option<String>,
+    /// Its name ("Region · Side").
+    pub label: Option<String>,
+    /// How many worlds share it.
+    pub servers: Option<u64>,
+    /// An item asked on fewer of them than this is thinly priced.
+    pub min_servers: Option<u64>,
+}
+
+/// An item's pool: none when it isn't an object or has none of its four figures.
+fn item_pool(v: &Value) -> Option<ItemPool> {
+    if !v.is_object() {
+        return None;
+    }
+    let p = ItemPool { median: kina(&v["median"]), min: kina(&v["min"]), max: kina(&v["max"]), servers: count(&v["servers"]) };
+    (p.median.is_some() || p.min.is_some() || p.max.is_some() || p.servers.is_some()).then_some(p)
+}
+
+fn list_pool(v: &Value) -> Option<ListPool> {
+    if !v.is_object() {
+        return None;
+    }
+    let id = text(v, "worldMarketId").or_else(|| uint(&v["worldMarketId"]).map(|n| n.to_string()));
+    let p = ListPool { id, label: text(v, "label"), servers: count(&v["servers"]), min_servers: count(&v["minServers"]) };
+    (p.id.is_some() || p.label.is_some() || p.servers.is_some() || p.min_servers.is_some()).then_some(p)
+}
+
+/// The Kina one of the [`KINA_CHESTS`] holds.
+pub fn chest_kinah(item: u32) -> Option<u64> {
+    KINA_CHESTS.iter().find(|c| c.0 == item).map(|c| c.1)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListBody {
     total: Option<u64>,
@@ -432,6 +522,7 @@ pub struct ListBody {
     pages: Option<u64>,
     rows: Vec<Row>,
     facets: Facets,
+    pool: Option<ListPool>,
     delay_s: u64,
     market_available: Option<bool>,
 }
@@ -463,6 +554,9 @@ fn row_from(v: &Value) -> Option<Row> {
         observed_ms: time(&v["priceObservedAt"]),
         stale: false,
         market_kind: text(v, "marketKind"),
+        currency: text(v, "currency"),
+        pool: item_pool(&v["pool"]),
+        chest_kinah: chest_kinah(item),
         link: item_link(item),
         known: false,
         app_name: None,
@@ -480,6 +574,7 @@ fn list_from(v: &Value) -> Option<Parsed> {
         pages: uint(&v["pages"]),
         rows: items.iter().filter_map(row_from).take(ROWS_MOST).collect(),
         facets: Facets { grades: words(&facets["grades"]), categories: words(&facets["categories"]), tiers: words(&facets["tiers"]) },
+        pool: list_pool(&v["pool"]),
         delay_s: uint(&v["priceDelaySec"]).unwrap_or(DELAY_S).min(86_400),
         market_available: v["marketAvailable"].as_bool(),
     })))
@@ -630,12 +725,415 @@ fn history_from(v: &Value) -> Option<Parsed> {
     })))
 }
 
+// ---------------------------------------------------------------- the board and the drops
+
+/// Rows read at most from one World Market board (an answer is the whole board: some 800
+/// items on a world in December 2026).
+const BOARD_ROWS_MOST: usize = 5000;
+/// Drops kept at most from one answer (the feed sends its newest 100).
+const DEALS_MOST: usize = 100;
+/// Worlds a World Market pool is read with at most.
+const POOL_WORLDS_MOST: usize = 64;
+/// A whole, in parts per million (a rate of 0.25 is 250,000 of them).
+pub const PPM: u64 = 1_000_000;
+
+/// A rate as A2-Tracker gives it, a fraction of a whole ("0.25" is 25%): read exactly, in
+/// parts per million ([`PPM`]), and kept as it was given (to show).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Rate {
+    pub ppm: u64,
+    pub given: String,
+}
+
+/// A rate's text read exactly in parts per million: digits, then optionally a point and
+/// digits; none for anything else, finer than a millionth, or over a whole.
+fn rate_ppm(text: &str) -> Option<u64> {
+    let (whole, fraction) = match text.split_once('.') {
+        Some((w, f)) if !f.is_empty() => (w, f),
+        Some(_) => return None,
+        None => (text, ""),
+    };
+    let digits = |p: &str| p.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || whole.len() > 3 || !digits(whole) || !digits(fraction) {
+        return None;
+    }
+    let kept = fraction.trim_end_matches('0');
+    if kept.len() > 6 {
+        return None;
+    }
+    let w: u64 = whole.parse().ok()?;
+    let f: u64 = if kept.is_empty() { 0 } else { format!("{kept:0<6}").parse().ok()? };
+    let ppm = w * PPM + f;
+    (ppm <= PPM).then_some(ppm)
+}
+
+/// A rate given as a decimal string ("0.25"), or as a plain number, read from the shortest
+/// text that gives that number back (0.25 is "0.25", as the answer wrote it): never through
+/// sums of floats that drift.
+fn rate(v: &Value) -> Option<Rate> {
+    let given = match v {
+        Value::String(s) => plain(s, 24)?,
+        Value::Number(n) => match n.as_u64() {
+            Some(u) => u.to_string(),
+            None => format!("{}", n.as_f64()?),
+        },
+        _ => return None,
+    };
+    Some(Rate { ppm: rate_ppm(&given)?, given })
+}
+
+/// A value as the answer gives it, to show as given: text, or a number's own text.
+fn as_given(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => plain(s, 48),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// Text from a value given as text or as a whole number (an ID: "1300" or 1300).
+fn label(v: &Value, key: &str) -> Option<String> {
+    text(v, key).or_else(|| uint(&v[key]).map(|n| n.to_string()))
+}
+
+/// One world's lowest ask for an item on the board: yours, or the World Market's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BoardAsk {
+    /// Whole Kina; none: no data.
+    pub price: Option<u64>,
+    pub listings: Option<u64>,
+    /// When it was seen (Unix ms).
+    pub observed_ms: Option<u64>,
+}
+
+/// An item's asks over a set of worlds, one ask a world, as the board gives them: the World
+/// Market pool's (`group`), the region's, or all worlds' (`global`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BoardPool {
+    pub min: Option<u64>,
+    /// The world with the lowest ask, as A2-Tracker names it.
+    pub min_server: Option<String>,
+    /// The middle of the asks, whole (one between two asks is rounded half up).
+    pub median: Option<u64>,
+    pub max: Option<u64>,
+    pub max_server: Option<String>,
+    /// How many of the worlds have an ask.
+    pub servers: Option<u64>,
+    pub listings: Option<u64>,
+}
+
+fn board_ask(v: &Value) -> Option<BoardAsk> {
+    if !v.is_object() {
+        return None;
+    }
+    let a = BoardAsk { price: kina(&v["price"]), listings: count(&v["listings"]), observed_ms: time(&v["observedAt"]) };
+    (a.price.is_some() || a.listings.is_some() || a.observed_ms.is_some()).then_some(a)
+}
+
+fn board_pool(v: &Value) -> Option<BoardPool> {
+    if !v.is_object() {
+        return None;
+    }
+    let p = BoardPool { min: kina(&v["min"]), min_server: label(v, "minServer"), median: kina(&v["median"]), max: kina(&v["max"]), max_server: label(v, "maxServer"), servers: count(&v["servers"]), listings: count(&v["listings"]) };
+    (p.min.is_some() || p.median.is_some() || p.max.is_some() || p.servers.is_some() || p.listings.is_some()).then_some(p)
+}
+
+/// An item on the World Market board.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardRow {
+    pub item: u32,
+    /// A2-Tracker's name for it (English).
+    pub name: String,
+    pub grade: Option<String>,
+    pub grade_rank: Option<u64>,
+    pub category: Option<String>,
+    pub sub_category: Option<String>,
+    pub auction_category: Option<String>,
+    pub max_stack: Option<u64>,
+    /// "items" or "kina-chests", when given (one of the [`KINA_CHESTS`] is "kina-chests"
+    /// whether it's given or not): different markets, never one figure.
+    pub market_kind: Option<String>,
+    pub currency: Option<String>,
+    /// Its lowest ask on the board's world.
+    pub yours: Option<BoardAsk>,
+    /// Its asks on the World Market pool's worlds, the region's, every world's.
+    pub group: Option<BoardPool>,
+    pub region: Option<BoardPool>,
+    pub global: Option<BoardPool>,
+    /// The World Market's own lowest ask.
+    pub world: Option<BoardAsk>,
+    /// The item's page on A2-Tracker.
+    pub link: String,
+    pub known: bool,
+    pub app_name: Option<String>,
+    pub app_grade: Option<String>,
+    pub grade_class: Option<String>,
+}
+
+fn board_row(v: &Value) -> Option<BoardRow> {
+    let item = u32::try_from(uint(&v["itemId"])?).ok().filter(|i| *i > 0)?;
+    Some(BoardRow {
+        item,
+        name: text(v, "name").or_else(|| text(&v["localized"], "name")).unwrap_or_default(),
+        grade: text(v, "grade"),
+        grade_rank: uint(&v["gradeRank"]),
+        category: text(v, "category"),
+        sub_category: text(v, "subCategory"),
+        auction_category: text(v, "auctionCategory"),
+        max_stack: count(&v["maxStack"]),
+        market_kind: text(v, "marketKind").or_else(|| chest_kinah(item).map(|_| "kina-chests".to_string())),
+        currency: text(v, "currency"),
+        yours: board_ask(&v["yours"]),
+        group: board_pool(&v["group"]),
+        region: board_pool(&v["region"]),
+        global: board_pool(&v["global"]),
+        world: board_ask(&v["world"]),
+        link: item_link(item),
+        known: false,
+        app_name: None,
+        app_grade: None,
+        grade_class: None,
+    })
+}
+
+/// The World Market's terms as the board's answer gives them: none of them is the app's own
+/// (its fees above all: what a trade pays is read here, never written in the app).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorldMarketTerms {
+    /// When it opens (Unix ms), and as given.
+    pub opens_ms: Option<u64>,
+    pub opens_at: Option<String>,
+    pub open: Option<bool>,
+    pub sales_tax: Option<Rate>,
+    pub registration_fee: Option<Rate>,
+    /// What a trade on the World Market pays, in all; and one on a world's own broker.
+    pub fee_rate: Option<Rate>,
+    pub server_fee_rate: Option<Rate>,
+    pub daily_listing_limit: Option<u64>,
+    pub membership_required: Option<bool>,
+    pub scope: Option<String>,
+}
+
+fn terms(v: &Value) -> Option<WorldMarketTerms> {
+    if !v.is_object() {
+        return None;
+    }
+    Some(WorldMarketTerms {
+        opens_ms: time(&v["opensAt"]),
+        opens_at: text(v, "opensAt"),
+        open: v["open"].as_bool(),
+        sales_tax: rate(&v["salesTax"]),
+        registration_fee: rate(&v["registrationFee"]),
+        fee_rate: rate(&v["feeRate"]),
+        server_fee_rate: rate(&v["serverFeeRate"]),
+        daily_listing_limit: count(&v["dailyListingLimit"]),
+        membership_required: v["membershipRequired"].as_bool(),
+        scope: as_given(&v["scope"]),
+    })
+}
+
+/// A world of the World Market pool: its ID, A2-Tracker's name for it, the app's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PoolWorld {
+    pub world: Option<u16>,
+    pub label: Option<String>,
+    pub name: Option<String>,
+}
+
+fn pool_world(v: &Value) -> Option<PoolWorld> {
+    let (id, said) = if v.is_object() {
+        (uint(&v["serverId"]).or_else(|| uint(&v["id"])), text(v, "serverLabel").or_else(|| text(v, "label")).or_else(|| text(v, "name")))
+    } else {
+        (uint(v), None)
+    };
+    let world = id.and_then(|w| u16::try_from(w).ok());
+    let said = said.or_else(|| v.as_str().filter(|_| world.is_none()).and_then(|s| plain(s, TEXT_MOST)));
+    let p = PoolWorld { world, label: said, name: world.and_then(world_name) };
+    (p.world.is_some() || p.label.is_some()).then_some(p)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoardBody {
+    world_label: Option<String>,
+    region_name: Option<String>,
+    faction_name: Option<String>,
+    pool_id: Option<String>,
+    pool_label: Option<String>,
+    pool_worlds: Vec<PoolWorld>,
+    pool_servers: Option<u64>,
+    terms: Option<WorldMarketTerms>,
+    delayed: Option<bool>,
+    delay_s: u64,
+    stale_after_s: u64,
+    last_observed_ms: Option<u64>,
+    as_of_ms: Option<u64>,
+    total: Option<u64>,
+    rows: Vec<BoardRow>,
+}
+
+fn board_from(v: &Value) -> Option<Parsed> {
+    let items = v.get("items")?.as_array()?;
+    let group = &v["groupServers"];
+    let pool_worlds: Vec<PoolWorld> = group.as_array().map(|a| a.iter().filter_map(pool_world).take(POOL_WORLDS_MOST).collect()).unwrap_or_default();
+    let pool_servers = group.as_array().map(|a| a.len() as u64).or_else(|| count(group));
+    Some(Parsed::Board(Box::new(BoardBody {
+        world_label: text(v, "serverLabel"),
+        region_name: text(v, "regionName"),
+        faction_name: text(v, "factionName"),
+        pool_id: label(v, "worldMarketId"),
+        pool_label: text(v, "worldMarketLabel"),
+        pool_worlds,
+        pool_servers,
+        terms: terms(&v["worldMarket"]),
+        delayed: v["delayed"].as_bool(),
+        delay_s: uint(&v["delaySeconds"]).unwrap_or(DELAY_S).min(86_400),
+        stale_after_s: uint(&v["staleAfterSeconds"]).unwrap_or(STALE_AFTER_S).clamp(60, 86_400),
+        last_observed_ms: time(&v["lastObservedAt"]),
+        as_of_ms: time(&v["asOf"]),
+        total: count(&v["total"]),
+        rows: items.iter().filter_map(board_row).take(BOARD_ROWS_MOST).collect(),
+    })))
+}
+
+/// A drop in an item's ask, as the market drops feed sent the alert for it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Deal {
+    /// The feed's own key for it (stable: the same drop is never shown twice).
+    pub id: String,
+    pub identity_key: Option<String>,
+    /// "items" or "kina-chests": different markets, never one figure.
+    pub market_kind: Option<String>,
+    pub item: u32,
+    pub name: String,
+    pub grade: Option<String>,
+    /// The ask that dropped, the one before, and the one the drop is measured against (whole,
+    /// in `currency`; none: no data).
+    pub price: Option<u64>,
+    pub previous_price: Option<u64>,
+    pub reference_price: Option<u64>,
+    /// What the reference is (an average over some days, the ask before), as given.
+    pub reference_label: Option<String>,
+    /// The size of the drop, in hundredths of a percent.
+    pub drop_bp: Option<u64>,
+    /// When the alert was sent (Unix ms): the only time a drop has, not when the ask was seen.
+    pub sent_ms: Option<u64>,
+    pub world: Option<u16>,
+    /// A2-Tracker's name for the world, and the app's.
+    pub world_label: Option<String>,
+    pub world_name: Option<String>,
+    /// The drop is on the World Market itself (not a world's own broker), as given.
+    pub world_market: Option<bool>,
+    /// "Kinah" for items; none for a chest's (not Kina).
+    pub currency: Option<String>,
+    /// "available", "unavailable" or "unknown", as of `availability_ms` (a snapshot).
+    pub status: Option<String>,
+    pub availability_ms: Option<u64>,
+    /// The item's page on A2-Tracker, as the app makes it from the item ID (the only address
+    /// opened); `url_same`: the feed's own link for it is that same page (its path: the feed
+    /// may add the world to it, as `?server=`).
+    pub link: String,
+    pub url_same: bool,
+    pub known: bool,
+    pub app_name: Option<String>,
+    pub app_grade: Option<String>,
+    pub grade_class: Option<String>,
+}
+
+fn deal(v: &Value) -> Option<Deal> {
+    let id = label(v, "id")?;
+    let item = u32::try_from(uint(&v["itemId"])?).ok().filter(|i| *i > 0)?;
+    let world = uint(&v["serverId"]).and_then(|w| u16::try_from(w).ok());
+    let path = format!("/item/{item}");
+    Some(Deal {
+        id,
+        identity_key: label(v, "identityKey"),
+        market_kind: text(v, "marketKind"),
+        item,
+        name: text(v, "name").unwrap_or_default(),
+        grade: text(v, "grade"),
+        price: kina(&v["price"]),
+        previous_price: kina(&v["previousPrice"]),
+        reference_price: kina(&v["referencePrice"]),
+        reference_label: text(v, "referenceLabel"),
+        drop_bp: count(&v["dropBasisPoints"]),
+        sent_ms: time(&v["sentAt"]),
+        world,
+        world_label: text(v, "serverLabel"),
+        world_name: world.and_then(world_name),
+        world_market: v["worldMarket"].as_bool(),
+        currency: text(v, "currency"),
+        status: text(v, "status"),
+        availability_ms: time(&v["availabilityAsOf"]),
+        link: item_link(item),
+        url_same: v["url"].as_str().is_some_and(|u| u.split('?').next() == Some(path.as_str())),
+        known: false,
+        app_name: None,
+        app_grade: None,
+        grade_class: None,
+    })
+}
+
+/// What the feed's list covers, as it says (never worked out again from the rows).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DropsPeriod {
+    /// Its days, as given.
+    pub days: Option<String>,
+    pub since_ms: Option<u64>,
+    pub until_ms: Option<u64>,
+    /// How many drops were recorded in it.
+    pub recorded_drops: Option<u64>,
+    /// The most the list holds, and whether it is cut short of what was recorded.
+    pub limit: Option<u64>,
+    pub truncated: Option<bool>,
+    /// Since when listings have been tracked.
+    pub listed_since_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DropsBody {
+    deals: Vec<Deal>,
+    minimum_drop: Option<String>,
+    source: Option<String>,
+    as_of_ms: Option<u64>,
+    observation_times: Option<bool>,
+    period: Option<DropsPeriod>,
+    delayed: Option<bool>,
+    delay_s: u64,
+}
+
+fn drops_from(v: &Value) -> Option<Parsed> {
+    let deals = v.get("deals")?.as_array()?;
+    let mut seen = HashSet::new();
+    let p = &v["period"];
+    Some(Parsed::Drops(Box::new(DropsBody {
+        // Newest first, as sent; each drop once (by its key), the first kept.
+        deals: deals.iter().filter_map(deal).filter(|d| seen.insert(d.id.clone())).take(DEALS_MOST).collect(),
+        minimum_drop: as_given(&v["minimumDropPercent"]),
+        source: text(v, "source"),
+        as_of_ms: time(&v["asOf"]),
+        observation_times: v["observationTimesAvailable"].as_bool(),
+        period: p.is_object().then(|| DropsPeriod {
+            days: as_given(&p["days"]),
+            since_ms: time(&p["since"]),
+            until_ms: time(&p["until"]),
+            recorded_drops: count(&p["recordedDrops"]),
+            limit: count(&p["limit"]),
+            truncated: p["truncated"].as_bool(),
+            listed_since_ms: time(&p["listedSince"]),
+        }),
+        delayed: v["delayed"].as_bool(),
+        delay_s: uint(&v["delaySeconds"]).unwrap_or(DELAY_S).min(86_400),
+    })))
+}
+
 /// An answer, read.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Parsed {
     List(Box<ListBody>),
     Worlds(WorldsBody),
     History(Box<HistoryBody>),
+    Board(Box<BoardBody>),
+    Drops(Box<DropsBody>),
 }
 
 // ---------------------------------------------------------------- what's asked
@@ -659,7 +1157,7 @@ pub fn is_world(world: u16) -> bool {
 
 /// The world asked about: the one asked for (it must be one the app knows), else the one
 /// picked in the window, else yours; with none of them, the player is to pick one.
-fn world_for(asked: Option<i64>, picked: Option<u16>, yours: Option<u16>) -> Result<u16, PriceError> {
+pub(crate) fn world_for(asked: Option<i64>, picked: Option<u16>, yours: Option<u16>) -> Result<u16, PriceError> {
     match asked {
         Some(w) => u16::try_from(w).ok().filter(|w| is_world(*w)).ok_or_else(|| invalid("that isn't a world the app knows")),
         None => picked.filter(|w| is_world(*w)).or_else(|| yours.filter(|w| is_world(*w))).ok_or_else(|| PriceError::new("no_world", "pick a world to see its prices")),
@@ -698,6 +1196,10 @@ pub struct ListAsk {
     /// apply.
     #[serde(default)]
     pub favourites: bool,
+    /// The Kina chests (the [kina] tab): the three [`KINA_CHESTS`] by ID, whatever their ask,
+    /// on one page; nothing else of the ask but the world applies.
+    #[serde(default)]
+    pub chests: bool,
 }
 
 /// The list as it's asked of A2-Tracker: every value checked.
@@ -716,6 +1218,8 @@ pub struct Asked {
     pub maxlevel: Option<u32>,
     /// The favourites' list: `ids` asked for (and none of the rest narrows it).
     pub favourites: bool,
+    /// The Kina chests' list: the [`KINA_CHESTS`] asked for by ID, as `ids`.
+    pub chests: bool,
     /// The items asked for by ID: in order, each once, at most [`IDS_MOST`] (none: any).
     #[serde(skip)]
     pub ids: Vec<u32>,
@@ -724,7 +1228,12 @@ pub struct Asked {
 impl Asked {
     /// The list's first page as it opens.
     fn first(world: u16) -> Self {
-        Self { world, page: 1, sort: SORTS[0], dir: DIRS[0], priced: PRICED[0], q: None, grade: None, category: None, tier: None, minlevel: None, maxlevel: None, favourites: false, ids: Vec::new() }
+        Self { world, page: 1, sort: SORTS[0], dir: DIRS[0], priced: PRICED[0], q: None, grade: None, category: None, tier: None, minlevel: None, maxlevel: None, favourites: false, chests: false, ids: Vec::new() }
+    }
+
+    /// The Kina chests' list: all three by ID, by name, whatever their ask.
+    fn chests(world: u16) -> Self {
+        Self { priced: PRICED[1], chests: true, ids: KINA_CHESTS.iter().map(|c| c.0).collect(), ..Self::first(world) }
     }
 }
 
@@ -783,6 +1292,12 @@ fn query(said: Option<&str>) -> Option<String> {
 /// only for the favourites' list, which asks for them by ID, whatever their ask, and for
 /// nothing else: with none, nothing is asked).
 fn asked_from(world: u16, ask: &ListAsk, facets: Option<&Facets>, favourites: &[u32]) -> Result<Asked, PriceError> {
+    if ask.chests {
+        if ask.favourites {
+            return Err(invalid("one list at a time: the favourites or the Kina chests"));
+        }
+        return Ok(Asked::chests(world));
+    }
     let page = match ask.page {
         None => 1,
         Some(p) if (1..=PAGE_MOST).contains(&p) => p as u32,
@@ -822,6 +1337,7 @@ fn asked_from(world: u16, ask: &ListAsk, facets: Option<&Facets>, favourites: &[
         minlevel,
         maxlevel,
         favourites: false,
+        chests: false,
         ids: Vec::new(),
     })
 }
@@ -866,10 +1382,26 @@ fn history_url(item: u32, world: u16, days: u32) -> String {
     format!("{ORIGIN}/api.history.ashx?item={item}&server={world}&days={days}")
 }
 
+/// The World Market board of a world: the whole board, in one answer.
+fn board_url(world: u16) -> String {
+    format!("{ORIGIN}/api.servercompare.ashx?server={world}")
+}
+
+/// The market drops feed: one world's, or (none) every world's; its newest 100 either way.
+fn drops_url(world: Option<u16>) -> String {
+    match world {
+        Some(w) => format!("{ORIGIN}/api.a2market.ashx?server={w}"),
+        None => format!("{ORIGIN}/api.a2market.ashx"),
+    }
+}
+
 /// A2-Tracker's own page for the same list (its address takes no search text). For the
 /// favourites (its address takes no IDs either): its whole catalogue's first page, in the
-/// same order.
+/// same order. For the Kina chests: its page comparing them.
 fn list_link(a: &Asked) -> String {
+    if a.chests {
+        return kina_link();
+    }
     let page = if a.favourites { 1 } else { a.page };
     format!("{ORIGIN}/database?page={page}&limit={PER_PAGE}&locale=en-US&sort={}&dir={}&priced={}", a.sort, a.dir, a.priced)
 }
@@ -877,6 +1409,20 @@ fn list_link(a: &Asked) -> String {
 /// An item's page on A2-Tracker.
 fn item_link(item: u32) -> String {
     format!("{ORIGIN}/item/{item}")
+}
+
+/// A2-Tracker's page comparing the Kina chests.
+fn kina_link() -> String {
+    format!("{ORIGIN}/kina-pricing")
+}
+
+/// A2-Tracker's World Market page (its board), and its market drops page.
+fn board_link() -> String {
+    format!("{ORIGIN}/world-market")
+}
+
+fn drops_link() -> String {
+    format!("{ORIGIN}/market-deals")
 }
 
 // ---------------------------------------------------------------- asking
@@ -1204,13 +1750,26 @@ impl Inner {
         Err(e)
     }
 
-    fn keep(&mut self, url: String, kept: Kept, keep_old: Duration) {
-        self.kept.retain(|_, k| k.at.elapsed() < keep_old);
+    /// Keeps an answer: those past `keep_old` go, then the oldest boards past `fresh` (kept
+    /// only to stand in when asking can't be done) beyond [`BOARDS_KEPT`] of them, then the
+    /// oldest answers past [`KEPT_MOST`]. A board under `fresh` is never let go for being a
+    /// board: it's served from memory its 5 minutes, as every answer is. What went, to be
+    /// let go of with no lock held (a board takes a while to free).
+    fn keep(&mut self, url: String, kept: Kept, fresh: Duration, keep_old: Duration) -> Vec<Kept> {
+        let mut gone = Vec::new();
+        let old: Vec<String> = self.kept.iter().filter(|(_, k)| k.at.elapsed() >= keep_old).map(|(u, _)| u.clone()).collect();
+        gone.extend(old.iter().filter_map(|u| self.kept.remove(u)));
         self.kept.insert(url, kept);
+        let old_board = |k: &Kept| matches!(*k.answer, Parsed::Board(_)) && k.at.elapsed() >= fresh;
+        while self.kept.values().filter(|k| old_board(k)).count() > BOARDS_KEPT {
+            let Some(oldest) = self.kept.iter().filter(|(_, k)| old_board(k)).min_by_key(|(_, k)| k.at).map(|(u, _)| u.clone()) else { break };
+            gone.extend(self.kept.remove(&oldest));
+        }
         while self.kept.len() > KEPT_MOST {
             let Some(oldest) = self.kept.iter().min_by_key(|(_, k)| k.at).map(|(u, _)| u.clone()) else { break };
-            self.kept.remove(&oldest);
+            gone.extend(self.kept.remove(&oldest));
         }
+        gone
     }
 }
 
@@ -1249,6 +1808,13 @@ impl Reader {
         Self::with(Box::new(Web::new()), Limits::default(), Some(config_dir.join(HOLD_FILE)))
     }
 
+    /// A reader for other modules' tests: answers from `transport`, kept `fresh`, no gap
+    /// between requests, and a 429's or 403's hold kept in `hold_file` if given.
+    #[cfg(test)]
+    pub(crate) fn for_tests(transport: Box<dyn Transport>, fresh: Duration, hold_file: Option<PathBuf>) -> Self {
+        Self::with(transport, Limits { fresh, keep_old: KEEP_OLD, gap: Duration::ZERO, turn_most: Duration::from_secs(10) }, hold_file)
+    }
+
     fn with(transport: Box<dyn Transport>, limits: Limits, hold_file: Option<PathBuf>) -> Self {
         let hold = hold_file.as_deref().and_then(|p| read_hold(p, crate::hotkeys::now_ms()));
         Self { transport, inner: Mutex::new(Inner { hold, ..Inner::default() }), turn: Condvar::new(), enabled: AtomicBool::new(true), limits, hold_file }
@@ -1266,15 +1832,20 @@ impl Reader {
     pub fn set_enabled(&self, on: bool) {
         self.enabled.store(on, Ordering::SeqCst);
         if !on {
-            let mut inner = lock(&self.inner);
-            inner.kept.clear();
-            inner.facets.clear();
-            inner.generation += 1;
+            // (Let go of after the lock: this runs on the main thread, and boards are large.)
+            let gone = {
+                let mut inner = lock(&self.inner);
+                inner.facets.clear();
+                inner.generation += 1;
+                std::mem::take(&mut inner.kept)
+            };
+            drop(gone);
         }
         self.turn.notify_all();
     }
 
-    fn enabled(&self) -> bool {
+    /// Prices are on, as last set.
+    pub(crate) fn enabled(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
     }
 
@@ -1386,42 +1957,53 @@ impl Reader {
         let reply = self.transport.get(url);
         let now = Instant::now();
         let now_ms = crate::hotkeys::now_ms();
+        // What the reply means, and its answer read, before the lock is taken: an answer can
+        // be megabytes (a board), and the lock is taken on the main thread too (the widget's
+        // view, prices switched), so it's held for the bookkeeping alone. The turn stays
+        // this request's meanwhile (nothing else is asked before it's read).
+        let judged = reply.map(|reply| {
+            let read = match judge(&reply, now_ms) {
+                Verdict::Body(v) => parse(&v).ok_or_else(|| Verdict::Fail(unexpected())),
+                other => Err(other),
+            };
+            (read, reply.data_source.as_deref().and_then(|s| plain(s, 300)))
+        });
+        let mut gone = Vec::new();
         let (answer, saved) = {
             let mut inner = lock(&self.inner);
             out.armed = false;
             inner.flying = false;
             inner.last_end = Some(now);
             self.turn.notify_all();
-            match reply.map(|reply| (judge(&reply, now_ms), reply.data_source)) {
+            match judged {
                 Err(e) => (Err(e), None),
-                Ok((Verdict::Body(v), source)) => match parse(&v) {
-                    None => (Err(unexpected()), None),
-                    Some(answer) => {
-                        let kept = Kept { at: now, fetched_ms: now_ms, source: source.as_deref().and_then(|s| plain(s, 300)), answer: Arc::new(answer) };
-                        let served = kept.served(false, None);
-                        if inner.generation == generation && self.enabled() {
-                            inner.keep(url.to_string(), kept, self.limits.keep_old);
-                        }
-                        (Ok(served), None)
+                Ok((Ok(answer), source)) => {
+                    let kept = Kept { at: now, fetched_ms: now_ms, source, answer: Arc::new(answer) };
+                    let served = kept.served(false, None);
+                    if inner.generation == generation && self.enabled() {
+                        gone = inner.keep(url.to_string(), kept, self.limits.fresh, self.limits.keep_old);
                     }
-                },
-                Ok((Verdict::Wait(s), _)) => {
+                    (Ok(served), None)
+                }
+                Ok((Err(Verdict::Body(_)), _)) => (Err(unexpected()), None),
+                Ok((Err(Verdict::Wait(s)), _)) => {
                     inner.hold = Some(Hold::Wait(now + Duration::from_secs(s)));
                     (Err(wait_for(s)), Some(SavedHold { kind: "wait".into(), until_ms: now_ms.saturating_add(s.saturating_mul(1000)) }))
                 }
-                Ok((Verdict::Refused(reference), _)) => {
+                Ok((Err(Verdict::Refused(reference)), _)) => {
                     inner.hold = Some(Hold::Refused { until: now + REFUSED_FOR, reference: reference.clone() });
                     let until_ms = now_ms.saturating_add(u64::try_from(REFUSED_FOR.as_millis()).unwrap_or(u64::MAX));
                     (Err(refused(reference, REFUSED_FOR.as_secs())), Some(SavedHold { kind: "refused".into(), until_ms }))
                 }
-                Ok((Verdict::HistoryBusy, _)) => {
+                Ok((Err(Verdict::HistoryBusy), _)) => {
                     inner.busy.retain(|_, until| now < *until);
                     inner.busy.insert(url.to_string(), now + BUSY_HOLD);
                     (Err(history_busy(BUSY_HOLD.as_secs())), None)
                 }
-                Ok((Verdict::Fail(e), _)) => (Err(e), None),
+                Ok((Err(Verdict::Fail(e)), _)) => (Err(e), None),
             }
         };
+        drop(gone);
         if let Some(saved) = saved {
             self.save_hold(&saved);
         }
@@ -1435,6 +2017,21 @@ impl Reader {
         asked_from(world, ask, facets.as_ref(), favourites)
     }
 
+    /// The list of these items by ID on a world (the market pins widget's: its pins, and the
+    /// Kina chests with them when its Kina row is on): whatever their ask, by name, on one
+    /// page, as the favourites' list is asked (the same items make the same address, and the
+    /// same kept answer: the [kina] tab's for the three chests alone).
+    pub fn by_ids(&self, world: u16, ids: &[u32]) -> Result<Asked, PriceError> {
+        asked_from(world, &ListAsk { favourites: true, ..ListAsk::default() }, None, ids)
+    }
+
+    /// What holds all asking back now, if anything does: a 429's wait or a 403's refusal
+    /// (asks nothing; a busy history holds only its own address).
+    pub fn hold(&self) -> Option<PriceError> {
+        // (No address is "": a busy history's hold, kept by address, never counts here.)
+        lock(&self.inner).held(Instant::now(), "")
+    }
+
     /// A page of the list. `wanted`: as [`Reader::fetch`] has it.
     pub fn list(&self, asked: &Asked, wanted: &dyn Fn() -> bool) -> Result<PriceList, PriceError> {
         let link = list_link(asked);
@@ -1443,10 +2040,11 @@ impl Reader {
         let Parsed::List(body) = &*served.answer else { return Err(unexpected().with_link(&link)) };
         {
             // Its filter values, only from an answer still kept (not one that landed after
-            // prices went off, and what was read was forgotten), and not the favourites'
-            // (what they offer is no measure of the whole list's).
+            // prices went off, and what was read was forgotten), and not a list asked by ID
+            // (the favourites', the Kina chests': what they offer is no measure of the whole
+            // list's).
             let mut inner = lock(&self.inner);
-            if !asked.favourites && inner.kept.get(&url).is_some_and(|k| Arc::ptr_eq(&k.answer, &served.answer)) {
+            if asked.ids.is_empty() && inner.kept.get(&url).is_some_and(|k| Arc::ptr_eq(&k.answer, &served.answer)) {
                 inner.facets.insert(asked.world, body.facets.clone());
             }
         }
@@ -1465,6 +2063,7 @@ impl Reader {
             per_page: PER_PAGE,
             items,
             facets: body.facets.clone(),
+            pool: body.pool.clone(),
             market_available: body.market_available,
         })
     }
@@ -1517,6 +2116,54 @@ impl Reader {
             known: false,
             app_name: None,
             app_grade: None,
+        })
+    }
+}
+
+impl Reader {
+    /// The World Market board of a world: every item, in one answer. `wanted`: as
+    /// [`Reader::fetch`] has it.
+    pub fn board(&self, world: u16, wanted: &dyn Fn() -> bool) -> Result<Board, PriceError> {
+        let link = board_link();
+        let served = self.fetch(&board_url(world), board_from, wanted).map_err(|e| e.with_link(&link))?;
+        let Parsed::Board(b) = &*served.answer else { return Err(unexpected().with_link(&link)) };
+        let now = crate::hotkeys::now_ms();
+        let b = (**b).clone();
+        Ok(Board {
+            meta: meta(world, &served, now, b.delay_s, b.stale_after_s, link),
+            world_label: b.world_label,
+            region_name: b.region_name,
+            faction_name: b.faction_name,
+            pool_id: b.pool_id,
+            pool_label: b.pool_label,
+            pool_worlds: b.pool_worlds,
+            pool_servers: b.pool_servers,
+            terms: b.terms,
+            delayed: b.delayed,
+            last_observed_ms: b.last_observed_ms,
+            as_of_ms: b.as_of_ms,
+            total: b.total,
+            rows: b.rows,
+        })
+    }
+
+    /// The market drops feed: a world's (`Some`), or every world's.
+    pub fn drops(&self, world: Option<u16>, wanted: &dyn Fn() -> bool) -> Result<Drops, PriceError> {
+        let link = drops_link();
+        let served = self.fetch(&drops_url(world), drops_from, wanted).map_err(|e| e.with_link(&link))?;
+        let Parsed::Drops(d) = &*served.answer else { return Err(unexpected().with_link(&link)) };
+        let now = crate::hotkeys::now_ms();
+        let d = (**d).clone();
+        Ok(Drops {
+            meta: meta(world.unwrap_or(0), &served, now, d.delay_s, STALE_AFTER_S, link),
+            all: world.is_none(),
+            deals: d.deals,
+            minimum_drop: d.minimum_drop,
+            source: d.source,
+            as_of_ms: d.as_of_ms,
+            observation_times: d.observation_times,
+            period: d.period,
+            delayed: d.delayed,
         })
     }
 }
@@ -1592,6 +2239,8 @@ pub struct PriceList {
     pub per_page: u32,
     pub items: Vec<Row>,
     pub facets: Facets,
+    /// The World Market pool the world is in (each row's `pool` is the item's figures in it).
+    pub pool: Option<ListPool>,
     pub market_available: Option<bool>,
 }
 
@@ -1636,8 +2285,50 @@ pub struct ItemHistory {
     pub app_grade: Option<String>,
 }
 
+/// A world's World Market board, as the page has it: every item, in A2-Tracker's order (the
+/// page sorts, filters and pages it, asking nothing).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Board {
+    #[serde(flatten)]
+    pub meta: Meta,
+    /// A2-Tracker's name for the world, its region and side.
+    pub world_label: Option<String>,
+    pub region_name: Option<String>,
+    pub faction_name: Option<String>,
+    /// The World Market pool the world is in: its ID and name, its worlds (and how many).
+    pub pool_id: Option<String>,
+    pub pool_label: Option<String>,
+    pub pool_worlds: Vec<PoolWorld>,
+    pub pool_servers: Option<u64>,
+    /// The World Market's terms (its fees among them), as given.
+    pub terms: Option<WorldMarketTerms>,
+    pub delayed: Option<bool>,
+    pub last_observed_ms: Option<u64>,
+    pub as_of_ms: Option<u64>,
+    pub total: Option<u64>,
+    pub rows: Vec<BoardRow>,
+}
+
+/// The market drops feed, as the page has it: the newest first, as sent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Drops {
+    #[serde(flatten)]
+    pub meta: Meta,
+    /// Every world's (then `world` is 0), not one world's.
+    pub all: bool,
+    pub deals: Vec<Deal>,
+    /// The least drop the feed sends, in percent, as given (it filters by it already).
+    pub minimum_drop: Option<String>,
+    pub source: Option<String>,
+    pub as_of_ms: Option<u64>,
+    /// Whether the feed keeps when each ask was seen (it says it doesn't).
+    pub observation_times: Option<bool>,
+    pub period: Option<DropsPeriod>,
+    pub delayed: Option<bool>,
+}
+
 /// A2-Tracker's grade in the app's names (its "Legend" is the app's "Legendary").
-fn app_grade_name(site: &str) -> Option<&'static str> {
+pub(crate) fn app_grade_name(site: &str) -> Option<&'static str> {
     match site {
         "Common" => Some("Common"),
         "Rare" => Some("Rare"),
@@ -1649,16 +2340,37 @@ fn app_grade_name(site: &str) -> Option<&'static str> {
     }
 }
 
+/// What the app's own data says of an item (`own`: its name and grade, if the app has it):
+/// whether it has it, its name and grade there, and the grade to colour it by (the app's,
+/// else A2-Tracker's `grade` in the app's names).
+type Own = (bool, Option<String>, Option<String>, Option<String>);
+fn own_of(own: Option<(String, Option<String>)>, grade: Option<&str>) -> Own {
+    let known = own.is_some();
+    let (name, app_grade) = own.unzip();
+    let app_grade = app_grade.flatten();
+    let class = app_grade.clone().or_else(|| grade.and_then(app_grade_name).map(str::to_string));
+    (known, name, app_grade, class)
+}
+
 /// What the app's own data says of the list's items: whether it has each, and its name and
 /// grade. `look` gives an item's name and grade, if the app has it.
 pub fn annotate_rows(rows: &mut [Row], look: impl Fn(u32) -> Option<(String, Option<String>)>) {
     for r in rows {
-        let own = look(r.item);
-        r.known = own.is_some();
-        let (name, grade) = own.unzip();
-        r.app_name = name;
-        r.app_grade = grade.flatten();
-        r.grade_class = r.app_grade.clone().or_else(|| r.grade.as_deref().and_then(app_grade_name).map(str::to_string));
+        (r.known, r.app_name, r.app_grade, r.grade_class) = own_of(look(r.item), r.grade.as_deref());
+    }
+}
+
+/// The same for a board's rows.
+pub fn annotate_board(rows: &mut [BoardRow], look: impl Fn(u32) -> Option<(String, Option<String>)>) {
+    for r in rows {
+        (r.known, r.app_name, r.app_grade, r.grade_class) = own_of(look(r.item), r.grade.as_deref());
+    }
+}
+
+/// The same for the drops.
+pub fn annotate_deals(deals: &mut [Deal], look: impl Fn(u32) -> Option<(String, Option<String>)>) {
+    for d in deals {
+        (d.known, d.app_name, d.app_grade, d.grade_class) = own_of(look(d.item), d.grade.as_deref());
     }
 }
 
@@ -1684,6 +2396,15 @@ pub struct PricesSetup {
     pub days: [i64; 3],
     /// A2-Tracker's list page, for the link before anything was asked.
     pub link: String,
+    /// The Kina chests the [kina] tab compares, the dearest first (KINA_CHESTS).
+    pub chests: Vec<KinaChest>,
+}
+
+/// A Kina chest: its item ID and the Kina it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct KinaChest {
+    pub item: u32,
+    pub kinah: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1709,6 +2430,7 @@ pub fn prices_setup(enabled: bool, picked: Option<u16>, yours: Option<u16>) -> P
         priced: PRICED,
         days: DAYS,
         link: list_link(&Asked::first(0)),
+        chests: KINA_CHESTS.iter().map(|&(item, kinah)| KinaChest { item, kinah }).collect(),
     }
 }
 
@@ -1742,7 +2464,7 @@ fn ready(handle: &AppHandle, app: &AppState, asked: Option<i64>) -> Result<(u16,
     Ok((world_for(asked, picked, yours)?, yours))
 }
 
-fn unfinished() -> PriceError {
+pub(crate) fn unfinished() -> PriceError {
     failed("the request to A2-Tracker didn't finish")
 }
 
@@ -1756,7 +2478,8 @@ fn own_item(app: &AppState, item: u32) -> Option<(String, Option<String>)> {
 #[tauri::command]
 pub async fn market_prices(handle: AppHandle, app: State<'_, Arc<AppState>>, ask: ListAsk) -> Result<PriceList, PriceError> {
     let app = Arc::clone(&app);
-    let first = list_link(&Asked::first(0));
+    // (What's refused before anything is asked links the page it was for.)
+    let first = if ask.chests { kina_link() } else { list_link(&Asked::first(0)) };
     let (world, _) = ready(&handle, &app, ask.world).map_err(|e| e.with_link(&first))?;
     // The favourites' list asks for the items the settings keep (never IDs from the page).
     let favourites = if ask.favourites { lock(&app.settings).market_favourites.clone() } else { Vec::new() };
@@ -1802,6 +2525,41 @@ pub async fn market_item_history(handle: AppHandle, app: State<'_, Arc<AppState>
     Ok(answer)
 }
 
+/// A world's World Market board (the world picked, else yours): the whole board, one request.
+#[tauri::command]
+pub async fn market_board(handle: AppHandle, app: State<'_, Arc<AppState>>, world: Option<i64>) -> Result<Board, PriceError> {
+    let app = Arc::clone(&app);
+    let link = board_link();
+    let (world, _) = ready(&handle, &app, world).map_err(|e| e.with_link(&link))?;
+    let reader = Arc::clone(&app);
+    let h = handle.clone();
+    let mut board = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.board(world, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&link))??;
+    let data = lock(&app.data);
+    annotate_board(&mut board.rows, |i| data.market_item(i).map(|f| (f.name, f.grade)));
+    Ok(board)
+}
+
+/// The market drops feed: every world's (`all`), else a world's (the one given, else the
+/// one picked, else yours).
+#[tauri::command]
+pub async fn market_drops(handle: AppHandle, app: State<'_, Arc<AppState>>, world: Option<i64>, all: Option<bool>) -> Result<Drops, PriceError> {
+    let app = Arc::clone(&app);
+    let link = drops_link();
+    let world = if all.unwrap_or(false) {
+        let on = lock(&app.settings).market_prices;
+        gate(on, || market_up(&handle)).map_err(|e| e.with_link(&link))?;
+        None
+    } else {
+        Some(ready(&handle, &app, world).map_err(|e| e.with_link(&link))?.0)
+    };
+    let reader = Arc::clone(&app);
+    let h = handle.clone();
+    let mut drops = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.drops(world, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&link))??;
+    let data = lock(&app.data);
+    annotate_deals(&mut drops.deals, |i| data.market_item(i).map(|f| (f.name, f.grade)));
+    Ok(drops)
+}
+
 /// Prices on or off (settings → general). Off, nothing is asked of A2-Tracker and what was
 /// read is forgotten.
 #[tauri::command]
@@ -1811,7 +2569,9 @@ pub fn set_market_prices(handle: AppHandle, app: State<'_, Arc<AppState>>, on: b
         s.market_prices = on;
         s.save(&app.config_dir);
     }
-    app.a2tracker.set_enabled(on);
+    // The reader as they are now, and the market pins widget too: off, what each read is
+    // forgotten. Then the market window told.
+    crate::marketpins::prices_switched(&handle, &app, on);
     let _ = handle.emit("market-prices", on);
 }
 
@@ -1828,6 +2588,8 @@ pub fn set_market_world(handle: AppHandle, app: State<'_, Arc<AppState>>, world:
         s.save(&app.config_dir);
     }
     let _ = handle.emit_to(MARKET, "market-world", world);
+    // The market pins widget asks about the same world: it says which.
+    crate::marketpins::world_changed(&handle, &app);
     Ok(world)
 }
 
@@ -1917,7 +2679,20 @@ mod tests {
             std::thread::sleep(self.pause);
             let queued = lock(&self.replies).pop_front();
             let r = queued.unwrap_or_else(|| {
-                Ok(reply(200, if url.contains("serverprices") { WORLDS } else if url.contains("history") { HISTORY } else { LIST }))
+                Ok(reply(
+                    200,
+                    if url.contains("serverprices") {
+                        WORLDS
+                    } else if url.contains("history") {
+                        HISTORY
+                    } else if url.contains("servercompare") {
+                        BOARD
+                    } else if url.contains("a2market") {
+                        DROPS
+                    } else {
+                        LIST
+                    },
+                ))
             });
             self.out.fetch_sub(1, Ordering::SeqCst);
             lock(&self.asked).push((url.to_string(), start, Instant::now()));
@@ -2020,6 +2795,36 @@ mod tests {
         // A name only under "localized"; a fractional price rounds, a fractional count is none.
         let named = &b.rows[4];
         assert_eq!((named.name.as_str(), named.price, named.listings, named.status.as_deref()), ("Testnamed", Some(13), None, None));
+        // The World Market pool: the item's (a median between two asks rounded half up)
+        // and the world's; the price's currency as given; none where none came.
+        assert_eq!(blade.pool, Some(ItemPool { median: Some(1001), min: Some(1), max: Some(2), servers: Some(3) }));
+        assert_eq!((blade.currency.as_deref(), pebble.currency.as_deref(), chest.currency.as_deref()), (Some("Kinah"), Some("Kinah"), None));
+        assert_eq!((pebble.pool.as_ref(), chest.pool.as_ref(), named.pool.as_ref()), (None, None, None));
+        assert_eq!(b.pool, Some(ListPool { id: Some("1300".into()), label: Some("made up".into()), servers: Some(2), min_servers: Some(1) }));
+        // None of these is one of the Kina chests.
+        assert!(b.rows.iter().all(|r| r.chest_kinah.is_none()));
+    }
+
+    #[test]
+    fn pools_are_read_leniently() {
+        let item = |json: &str| item_pool(&serde_json::from_str(json).unwrap());
+        // Whole and decimal strings, plain numbers; a count that isn't whole is none.
+        assert_eq!(item(r#"{"median":"2500.0000","min":"2400","max":2600,"servers":4}"#), Some(ItemPool { median: Some(2500), min: Some(2400), max: Some(2600), servers: Some(4) }));
+        assert_eq!(item(r#"{"median":"7.5","min":"7","max":"8","servers":"2"}"#).unwrap().median, Some(8));
+        assert_eq!(item(r#"{"median":"7.4","servers":2.5}"#), Some(ItemPool { median: Some(7), min: None, max: None, servers: None }));
+        // Missing, null or not a number: none, never 0; nothing at all: no pool.
+        assert_eq!(item(r#"{"median":null,"min":"-1","max":"1e3","servers":null,"later":true}"#), None);
+        for none in ["{}", "null", "\"pool\"", "[1,2]", "12"] {
+            assert_eq!(item(none), None, "{none}");
+        }
+        assert_eq!(item(r#"{"min":"","max":" 5"}"#), None);
+        // The world's pool: an ID as a string or a number; what's left out is none.
+        let world = |json: &str| list_pool(&serde_json::from_str(json).unwrap());
+        assert_eq!(world(r#"{"worldMarketId":1300,"label":"Testland · Elyos","servers":"9","minServers":null}"#), Some(ListPool { id: Some("1300".into()), label: Some("Testland · Elyos".into()), servers: Some(9), min_servers: None }));
+        assert_eq!(world(r#"{"label":null,"servers":-2}"#), None);
+        assert_eq!(world("null"), None);
+        let Parsed::List(b) = parsed(r#"{"items":[]}"#, list_from) else { panic!() };
+        assert_eq!(b.pool, None);
     }
 
     #[test]
@@ -2094,6 +2899,16 @@ mod tests {
         use serde_json::json;
         assert_eq!((kina(&json!(null)), kina(&json!(37)), kina(&json!(2.5)), kina(&json!(-1)), kina(&json!(true))), (None, Some(37), Some(3), None, None));
         assert_eq!((count(&json!(2.5)), count(&json!(4.0)), count(&json!("4.0000")), count(&json!(1e300))), (None, Some(4), Some(4), None));
+    }
+
+    #[test]
+    fn an_offset_of_hours_alone_is_read() {
+        assert_eq!(epoch_ms("2026-01-02T03:00:00+00"), Some(JAN_2_3AM));
+        assert_eq!(epoch_ms("2026-01-02T12:00:00.5+09"), Some(JAN_2_3AM + 500));
+        assert_eq!(epoch_ms("2026-01-01T22:00:00-05"), Some(JAN_2_3AM));
+        for bad in ["2026-01-02T03:00:00+0", "2026-01-02T03:00:00+15", "2026-01-02T03:00:00+0a", "2026-01-02T03:00:00+000"] {
+            assert_eq!(epoch_ms(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -2249,6 +3064,30 @@ mod tests {
         assert_eq!(fake.calls(), KEPT_MOST + 1, "still kept");
         r.fetch(&url(1), list_from, &yes).unwrap();
         assert_eq!(fake.calls(), KEPT_MOST + 2, "asked again");
+        // Boards, large, are kept fewer once past their 5 minutes: the oldest such board goes,
+        // the other answers stay; one still fresh is never let go for being a board.
+        let fresh = Duration::from_millis(200);
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, Limits { fresh, ..quick() });
+        r.fetch(&url(1), list_from, &yes).unwrap();
+        let worlds: Vec<u16> = (0..=BOARDS_KEPT as u16 + 1).map(|n| 1301 + n).collect();
+        let boards = |r: &Reader| lock(&r.inner).kept.values().filter(|k| matches!(*k.answer, Parsed::Board(_))).count();
+        for w in &worlds[..=BOARDS_KEPT] {
+            r.fetch(&board_url(*w), board_from, &yes).unwrap();
+        }
+        assert_eq!(boards(&r), BOARDS_KEPT + 1, "fresh, all kept");
+        std::thread::sleep(fresh + Duration::from_millis(50));
+        r.fetch(&board_url(worlds[BOARDS_KEPT + 1]), board_from, &yes).unwrap();
+        assert_eq!(fake.calls(), BOARDS_KEPT + 3);
+        assert_eq!(boards(&r), BOARDS_KEPT + 1, "the old ones down to their most, the fresh one kept");
+        {
+            let inner = lock(&r.inner);
+            assert!(!inner.kept.contains_key(&board_url(worlds[0])));
+            assert!(worlds[1..].iter().all(|w| inner.kept.contains_key(&board_url(*w))));
+            assert!(inner.kept.contains_key(&url(1)), "a list isn't let go for a board");
+        }
+        r.fetch(&board_url(worlds[BOARDS_KEPT + 1]), board_from, &yes).unwrap();
+        assert_eq!(fake.calls(), BOARDS_KEPT + 3, "the fresh board served from memory");
         // Past five minutes: asked again.
         let fake = Arc::new(Fake::default());
         let r = reader(&fake, Limits { fresh: Duration::from_millis(40), ..quick() });
@@ -2598,7 +3437,7 @@ mod tests {
         assert_eq!(i[3].grade_class.as_deref(), Some("Special"));
         assert_eq!(i[4].grade_class, None);
         let json = serde_json::to_value(&list).unwrap();
-        for key in ["world", "fetched_ms", "cached", "age_s", "delay_s", "stale_after_s", "data_source", "link", "warning", "asked", "total", "pages", "items", "facets"] {
+        for key in ["world", "fetched_ms", "cached", "age_s", "delay_s", "stale_after_s", "data_source", "link", "warning", "asked", "total", "pages", "items", "facets", "pool"] {
             assert!(json.get(key).is_some(), "{key}");
         }
         assert_eq!(json["items"][1]["price"], Value::Null);
@@ -2625,6 +3464,8 @@ mod tests {
         let triniel = s.worlds.iter().find(|w| w.id == 2503).unwrap();
         assert_eq!((triniel.name.as_str(), triniel.region, triniel.side), ("Triniel", "Asia", "Asmodian"));
         assert_eq!(s.link, "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current");
+        // The Kina chests, for the [kina] tab, the dearest first.
+        assert_eq!(s.chests, [KinaChest { item: 516_130_001, kinah: 10_000_000 }, KinaChest { item: 516_140_001, kinah: 2_000_000 }, KinaChest { item: 516_150_001, kinah: 400_000 }]);
     }
 
     #[test]
@@ -2698,6 +3539,260 @@ mod tests {
         // And the command's own gate comes first: off, then hidden.
         assert_eq!(gate(false, || panic!("not asked when off")).unwrap_err().kind, "off");
         assert_eq!(gate(true, || false).unwrap_err().kind, "hidden");
+    }
+
+    // The Kina chests' list, as A2-Tracker shapes it (made-up prices and times): their market
+    // of their own, no currency named and no pool given; the world's pool all the same.
+    const CHESTS: &str = r#"{"ok":true,"game":"AION2","total":3,"page":1,"limit":50,"pages":1,"serverId":"1301",
+        "items":[
+          {"itemId":516130001,"name":"Made-up chest of ten million","grade":"Unique","category":"Usable","subCategory":"KinaBox","price":"1000.0000","listings":"5","priceStatus":"current","priceObservedAt":"2026-01-02T03:00:00Z","currency":null,"delayed":true,"marketKind":"kina-chests","pool":null,"vsPoolBps":null,"poolProfit":null},
+          {"itemId":516140001,"name":"Made-up chest of two million","price":"210.0000","listings":"6","priceStatus":"current","priceObservedAt":"2026-01-02T03:00:00Z","currency":null,"marketKind":"kina-chests","pool":null},
+          {"itemId":516150001,"name":"Made-up chest of four hundred thousand","price":null,"listings":null,"priceStatus":"awaiting_prices","priceObservedAt":null,"currency":null,"marketKind":"kina-chests","pool":null}
+        ],
+        "facets":{"grades":["Rare","Unique"],"categories":["Usable"],"tiers":[]},
+        "pool":{"worldMarketId":"1300","label":"made up","servers":2,"minServers":1},"marketAvailable":true,"priceDelaySec":300}"#;
+
+    #[test]
+    fn the_kina_chests_are_one_list_asked_for_by_id() {
+        // The three, by ID, whatever their ask, on one page by name; nothing else of the ask
+        // applies (not a page, an order, a search or a filter), and nothing of the settings'.
+        let ask = ListAsk { chests: true, page: Some(3), sort: Some("price".into()), dir: Some("desc".into()), priced: Some("current".into()), q: Some("chest".into()), grade: Some("Rare".into()), minlevel: Some(5), ..ListAsk::default() };
+        let a = asked_from(1301, &ask, None, &[100000001]).unwrap();
+        assert!(a.chests && !a.favourites && a.q.is_none() && a.grade.is_none() && a.minlevel.is_none());
+        assert_eq!(list_url(&a), "https://a2-tracker.com/api.database.ashx?server=1301&page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=all&ids=516130001,516140001,516150001");
+        assert_eq!(list_url(&asked_from(1301, &ListAsk { chests: true, ..ListAsk::default() }, None, &[]).unwrap()), list_url(&a), "the same address however it was asked");
+        // Its page on A2-Tracker: the one comparing the chests (and the app opens it).
+        assert_eq!(list_link(&a), "https://a2-tracker.com/kina-pricing");
+        assert!(crate::market::site_page(&list_link(&a)));
+        // Not both lists at once.
+        assert_eq!(asked_from(1301, &ListAsk { chests: true, favourites: true, ..ListAsk::default() }, None, &[100000001]).unwrap_err().kind, "invalid");
+        // What each chest holds, by its ID (and nothing else holds any).
+        assert_eq!(KINA_CHESTS.map(|c| chest_kinah(c.0)), [Some(10_000_000), Some(2_000_000), Some(400_000)]);
+        assert_eq!(chest_kinah(100000001), None);
+
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        let asked = r.asked(1301, &ListAsk { chests: true, ..ListAsk::default() }, &[]).unwrap();
+        // The window hidden when its turn comes: not asked.
+        assert_eq!(r.list(&asked, &|| false).unwrap_err().kind, "hidden");
+        assert_eq!(fake.calls(), 0);
+        fake.then(Ok(reply(200, CHESTS)));
+        let list = r.list(&asked, &yes).unwrap();
+        assert_eq!(fake.calls(), 1);
+        assert_eq!((list.meta.link.as_str(), list.asked.chests, list.asked.priced), ("https://a2-tracker.com/kina-pricing", true, "all"));
+        let rows: Vec<_> = list.items.iter().map(|x| (x.item, x.price, x.chest_kinah, x.market_kind.as_deref(), x.currency.as_deref(), x.pool.is_some())).collect();
+        assert_eq!(
+            rows,
+            [
+                (516130001, Some(1000), Some(10_000_000), Some("kina-chests"), None, false),
+                (516140001, Some(210), Some(2_000_000), Some("kina-chests"), None, false),
+                (516150001, None, Some(400_000), Some("kina-chests"), None, false),
+            ]
+        );
+        assert_eq!(list.pool.as_ref().and_then(|p| p.label.as_deref()), Some("made up"));
+        // From memory the second time; and its filter values aren't kept for the whole list's.
+        assert!(r.list(&asked, &yes).unwrap().meta.cached);
+        assert_eq!(fake.calls(), 1);
+        assert!(!lock(&r.inner).facets.contains_key(&1301));
+        // Prices off: nothing asked.
+        r.set_enabled(false);
+        assert_eq!(r.list(&asked, &yes).unwrap_err().kind, "off");
+        assert_eq!(fake.calls(), 1);
+    }
+
+    // A World Market board as A2-Tracker shapes it (made-up worlds' asks, names and times;
+    // unknown fields, nulls and a missing block among them).
+    const BOARD: &str = r#"{"ok":true,"game":"AION2","serverId":"1301","serverLabel":"Siel · Europe · Elyos","regionId":"eu","regionName":"Europe","factionId":"1","factionName":"Elyos",
+        "worldMarketId":"1300","worldMarketLabel":"World Market · Made up","groupServers":[{"id":"1301","name":"Siel"},{"id":1302,"name":"Madeup"},{"name":"Nowhere"},"1303",{"x":1}],
+        "worldMarket":{"opensAt":"2026-01-05","open":true,"salesTax":"0.21","registrationFee":"0.04","feeRate":"0.25","serverFeeRate":0.1,"dailyListingLimit":7,"membershipRequired":true,"scope":"made-up-scope","later":{"a":1}},
+        "delayed":true,"delaySeconds":300,"staleAfterSeconds":900,"lastObservedAt":"2026-01-02T12:00:00.000+09:00","asOf":"2026-01-02T03:00:00.1234567+00","total":4,
+        "items":[
+          {"itemId":100000001,"name":"Testblade","grade":"Legend","gradeRank":5,"category":"Equip","subCategory":"Sword","auctionCategory":"Sword","icon":"/made/up.webp","maxStack":0,
+           "yours":{"price":"1000.0000","listings":"3","observedAt":"2026-01-02T12:00:00.000+09:00"},
+           "group":{"min":"900","minServer":"1302","median":"1500.5","max":"3000","maxServer":"1303","servers":4,"listings":9},
+           "region":{"min":"800","minServer":"1305","median":"1400","max":"5000","maxServer":"1306","servers":6,"listings":20},
+           "global":{"min":"700","minServer":"2301","median":"1300","max":"9000","maxServer":"2302","servers":12,"listings":40},
+           "world":{"price":"1200","listings":"2","observedAt":"2026-01-02T03:00:00Z"},"aLaterField":[1,2]},
+          {"itemId":"100000002","name":"Testpebble","grade":"Common","category":"Misc","subCategory":null,"yours":null,"world":null,
+           "group":{"min":"5","minServer":1301,"median":"5","max":"5","maxServer":"1301","servers":1,"listings":1}},
+          {"itemId":516150001,"name":"Made-up chest","grade":"Rare","category":"Usable","yours":{"price":"77","listings":"1","observedAt":null},"group":{"min":null,"median":null,"servers":null}},
+          {"itemId":"not an id","name":"Broken"}
+        ]}"#;
+
+    // The market drops feed as A2-Tracker shapes it (made-up drops; one sent twice, a chest's,
+    // one whose link carries its world, one with nulls).
+    const DROPS: &str = r#"{"ok":true,"game":"AION2","delayed":true,"delaySeconds":300,"minimumDropPercent":12,"source":"made-up-alerts","asOf":"2026-01-02T03:00:00.0000000+00:00","observationTimesAvailable":false,
+        "period":{"days":7,"since":"2025-12-26T03:00:00.0000000+00:00","until":"2026-01-02T03:00:00.0000000+00:00","recordedDrops":4321,"limit":100,"truncated":true,"listedSince":"2025-12-20T00:00:00.000Z","later":1},
+        "deals":[
+          {"id":"aa01","identityKey":"eu/1/1301","marketKind":"items","itemId":"100000001","name":"Testblade","icon":"/made/up.webp","grade":"Legend","price":"800.0000","previousPrice":"1000.0000","referencePrice":"1000.0000","referenceLabel":"Made-up previous ask","dropBasisPoints":2000,"sentAt":"2026-01-02T03:00:00.000Z","observedAt":null,"fetchedAt":null,"serverId":"1301","serverLabel":"Siel · Europe · Elyos","worldMarket":false,"url":"/item/100000001","currency":"Kinah","status":"available","availabilityAsOf":"2026-01-02T03:00:00.0000000+00:00"},
+          {"id":"aa01","itemId":"100000001","name":"Testblade again","price":"1","sentAt":"2026-01-02T02:00:00.000Z"},
+          {"id":"aa02","identityKey":"eu/1/1301","marketKind":"kina-chests","itemId":516150001,"name":"Made-up chest","grade":"Rare","price":"60.0000","previousPrice":"80.0000","referencePrice":"75.5000","referenceLabel":"Made-up 9-day average","dropBasisPoints":"2053","sentAt":"2026-01-02T01:00:00.000Z","serverId":"1301","serverLabel":"Siel · Europe · Elyos","worldMarket":true,"url":"/item/516150001?server=1301","currency":null,"status":"unavailable","availabilityAsOf":"2026-01-02T02:00:00.0000000+00:00"},
+          {"id":7,"itemId":100000002,"name":"Testpebble","price":null,"previousPrice":null,"referencePrice":null,"referenceLabel":null,"dropBasisPoints":null,"sentAt":null,"serverId":"9999","url":"https://elsewhere.example/item/100000002","status":"unknown","availabilityAsOf":null},
+          {"id":null,"itemId":100000003,"name":"No key"},
+          {"id":"aa04","itemId":0,"name":"No item"}
+        ]}"#;
+
+    #[test]
+    fn the_board_and_the_drops_are_asked_at_their_own_addresses() {
+        assert_eq!(board_url(2503), "https://a2-tracker.com/api.servercompare.ashx?server=2503");
+        assert_eq!(drops_url(None), "https://a2-tracker.com/api.a2market.ashx");
+        assert_eq!(drops_url(Some(1301)), "https://a2-tracker.com/api.a2market.ashx?server=1301");
+        // Their pages on A2-Tracker, which the app opens.
+        assert_eq!((board_link().as_str(), drops_link().as_str()), ("https://a2-tracker.com/world-market", "https://a2-tracker.com/market-deals"));
+        assert!(crate::market::site_page(&board_link()) && crate::market::site_page(&drops_link()));
+    }
+
+    #[test]
+    fn rates_are_read_exactly() {
+        for (given, ppm) in [("0.25", Some(250_000)), ("0.13", Some(130_000)), ("0.20", Some(200_000)), ("0", Some(0)), ("1", Some(PPM)), ("1.000", Some(PPM)), ("0.000001", Some(1)), ("0.0000010", Some(1)), ("0.0000001", None), ("1.01", None), ("", None), (".2", None), ("2.", None), ("-0.1", None), ("0.2e1", None), (" 0.2", None), ("1000", None)] {
+            assert_eq!(rate_ppm(given), ppm, "{given}");
+        }
+        // A plain number is read from its own shortest text, never summed as a float.
+        let of = |json: &str| rate(&serde_json::from_str(json).unwrap());
+        assert_eq!(of("0.25"), Some(Rate { ppm: 250_000, given: "0.25".into() }));
+        assert_eq!(of("0.1"), Some(Rate { ppm: 100_000, given: "0.1".into() }));
+        assert_eq!(of("0.07"), Some(Rate { ppm: 70_000, given: "0.07".into() }));
+        assert_eq!(of("1"), Some(Rate { ppm: PPM, given: "1".into() }));
+        for none in ["null", "true", "\"x\"", "-0.5", "2", "{}"] {
+            assert_eq!(of(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn the_board_is_read_leniently() {
+        let Parsed::Board(b) = parsed(BOARD, board_from) else { panic!() };
+        assert_eq!((b.world_label.as_deref(), b.region_name.as_deref(), b.faction_name.as_deref()), (Some("Siel · Europe · Elyos"), Some("Europe"), Some("Elyos")));
+        assert_eq!((b.pool_id.as_deref(), b.pool_label.as_deref(), b.pool_servers), (Some("1300"), Some("World Market · Made up"), Some(5)));
+        // Its worlds: an ID as a string or a number, a name alone, an ID alone; not nothing.
+        let worlds: Vec<_> = b.pool_worlds.iter().map(|w| (w.world, w.label.as_deref(), w.name.as_deref())).collect();
+        assert_eq!(worlds, [(Some(1301), Some("Siel"), Some("Siel")), (Some(1302), Some("Madeup"), world_name(1302).as_deref()), (None, Some("Nowhere"), None), (Some(1303), None, world_name(1303).as_deref())]);
+        // The terms, as given; the fees read exactly, from the answer (a number too).
+        let t = b.terms.as_ref().unwrap();
+        assert_eq!((t.opens_at.as_deref(), t.opens_ms, t.open, t.daily_listing_limit, t.membership_required, t.scope.as_deref()), (Some("2026-01-05"), None, Some(true), Some(7), Some(true), Some("made-up-scope")));
+        assert_eq!(t.fee_rate, Some(Rate { ppm: 250_000, given: "0.25".into() }));
+        assert_eq!(t.server_fee_rate, Some(Rate { ppm: 100_000, given: "0.1".into() }));
+        assert_eq!((t.sales_tax.as_ref().map(|r| r.ppm), t.registration_fee.as_ref().map(|r| r.ppm)), (Some(210_000), Some(40_000)));
+        // Times, an offset of hours alone among them; the stale time and the delay.
+        assert_eq!((b.as_of_ms, b.last_observed_ms, b.stale_after_s, b.delay_s, b.total, b.delayed), (Some(JAN_2_3AM + 123), Some(JAN_2_3AM), 900, 300, Some(4), Some(true)));
+        // The rows: the one without an ID left out, the rest in order.
+        assert_eq!(b.rows.iter().map(|r| r.item).collect::<Vec<_>>(), [100000001, 100000002, 516150001]);
+        let blade = &b.rows[0];
+        assert_eq!((blade.name.as_str(), blade.grade.as_deref(), blade.grade_rank, blade.category.as_deref(), blade.sub_category.as_deref(), blade.auction_category.as_deref(), blade.max_stack), ("Testblade", Some("Legend"), Some(5), Some("Equip"), Some("Sword"), Some("Sword"), Some(0)));
+        assert_eq!(blade.yours, Some(BoardAsk { price: Some(1000), listings: Some(3), observed_ms: Some(JAN_2_3AM) }));
+        assert_eq!(blade.world, Some(BoardAsk { price: Some(1200), listings: Some(2), observed_ms: Some(JAN_2_3AM) }));
+        // A median between two asks: whole, rounded half up.
+        assert_eq!(blade.group, Some(BoardPool { min: Some(900), min_server: Some("1302".into()), median: Some(1501), max: Some(3000), max_server: Some("1303".into()), servers: Some(4), listings: Some(9) }));
+        assert_eq!((blade.region.as_ref().and_then(|p| p.median), blade.global.as_ref().and_then(|p| p.median)), (Some(1400), Some(1300)));
+        assert_eq!((blade.link.as_str(), blade.market_kind.as_deref()), ("https://a2-tracker.com/item/100000001", None));
+        // Null and missing blocks are none, never 0; a world named by a number is its ID.
+        let pebble = &b.rows[1];
+        assert_eq!((pebble.yours.as_ref(), pebble.world.as_ref(), pebble.region.as_ref(), pebble.global.as_ref(), pebble.sub_category.as_deref()), (None, None, None, None, None));
+        assert_eq!(pebble.group.as_ref().and_then(|g| g.min_server.as_deref()), Some("1301"));
+        // A Kina chest is in its own market, said or not; its pool with nothing in it is none.
+        let chest = &b.rows[2];
+        assert_eq!((chest.market_kind.as_deref(), chest.group.as_ref(), chest.yours.as_ref().and_then(|y| y.observed_ms)), (Some("kina-chests"), None, None));
+        // Not a board at all; a board with nothing else is one.
+        assert!(board_from(&serde_json::json!({ "ok": true })).is_none());
+        assert!(board_from(&serde_json::json!({ "items": {} })).is_none());
+        let Parsed::Board(bare) = parsed(r#"{"items":[],"worldMarket":null,"groupServers":3}"#, board_from) else { panic!() };
+        assert!(bare.rows.is_empty() && bare.terms.is_none() && bare.pool_worlds.is_empty() && bare.pool_servers == Some(3) && bare.stale_after_s == STALE_AFTER_S);
+        // Terms with every fee missing or not a rate: none of them, nothing put in their place.
+        let t = terms(&serde_json::json!({ "feeRate": null, "serverFeeRate": "12%", "open": "yes" })).unwrap();
+        assert_eq!((t.fee_rate, t.server_fee_rate, t.open), (None, None, None));
+    }
+
+    #[test]
+    fn the_drops_are_read_leniently() {
+        let Parsed::Drops(d) = parsed(DROPS, drops_from) else { panic!() };
+        // The threshold, the period and the rest as given (never worked out from the rows).
+        assert_eq!((d.minimum_drop.as_deref(), d.source.as_deref(), d.observation_times, d.delayed, d.delay_s), (Some("12"), Some("made-up-alerts"), Some(false), Some(true), 300));
+        assert_eq!(d.as_of_ms, Some(JAN_2_3AM));
+        let p = d.period.as_ref().unwrap();
+        assert_eq!((p.days.as_deref(), p.recorded_drops, p.limit, p.truncated), (Some("7"), Some(4321), Some(100), Some(true)));
+        assert_eq!((p.since_ms, p.until_ms, p.listed_since_ms), (Some(JAN_2_3AM - 7 * 86_400_000), Some(JAN_2_3AM), Some(JAN_2_3AM - 13 * 86_400_000 - 3 * 3_600_000)));
+        // Newest first as sent, each once (the first of a key sent twice), none without a
+        // key or an item.
+        assert_eq!(d.deals.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["aa01", "aa02", "7"]);
+        let blade = &d.deals[0];
+        assert_eq!((blade.name.as_str(), blade.price, blade.previous_price, blade.reference_price, blade.reference_label.as_deref(), blade.drop_bp), ("Testblade", Some(800), Some(1000), Some(1000), Some("Made-up previous ask"), Some(2000)));
+        assert_eq!((blade.sent_ms, blade.world, blade.world_label.as_deref(), blade.world_name.as_deref(), blade.world_market), (Some(JAN_2_3AM), Some(1301), Some("Siel · Europe · Elyos"), Some("Siel"), Some(false)));
+        assert_eq!((blade.status.as_deref(), blade.availability_ms, blade.currency.as_deref(), blade.market_kind.as_deref()), (Some("available"), Some(JAN_2_3AM), Some("Kinah"), Some("items")));
+        assert_eq!((blade.link.as_str(), blade.url_same, blade.identity_key.as_deref()), ("https://a2-tracker.com/item/100000001", true, Some("eu/1/1301")));
+        // A chest's drop: its own market, no currency (never Kinah); its link with its world
+        // is the same page; the reference read as whole (half up).
+        let chest = &d.deals[1];
+        assert_eq!((chest.market_kind.as_deref(), chest.currency.as_deref(), chest.url_same, chest.world_market, chest.reference_price, chest.drop_bp), (Some("kina-chests"), None, true, Some(true), Some(76), Some(2053)));
+        // Nulls are none; a link to another page isn't the item's (the app opens its own).
+        let pebble = &d.deals[2];
+        assert_eq!((pebble.price, pebble.reference_label.as_deref(), pebble.drop_bp, pebble.sent_ms, pebble.availability_ms, pebble.world_name.as_deref()), (None, None, None, None, None, None));
+        assert_eq!((pebble.url_same, pebble.link.as_str(), pebble.world), (false, "https://a2-tracker.com/item/100000002", Some(9999)));
+        // Not a feed; a feed with no period.
+        assert!(drops_from(&serde_json::json!({ "ok": true })).is_none());
+        let Parsed::Drops(bare) = parsed(r#"{"deals":[]}"#, drops_from) else { panic!() };
+        assert!(bare.deals.is_empty() && bare.period.is_none() && bare.minimum_drop.is_none());
+        // No more than the feed's 100.
+        let many = serde_json::json!({ "deals": (0..150).map(|i| serde_json::json!({ "id": i.to_string(), "itemId": 100000001 })).collect::<Vec<_>>() });
+        let Parsed::Drops(many) = drops_from(&many).unwrap() else { panic!() };
+        assert_eq!(many.deals.len(), DEALS_MOST);
+    }
+
+    #[test]
+    fn the_board_and_the_drops_keep_the_readers_rules() {
+        let dir = scratch("board");
+        let fake = Arc::new(Fake::default());
+        let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(dir.join(HOLD_FILE)));
+        // The window hidden when its turn comes: nothing asked.
+        assert_eq!(r.board(1301, &|| false).unwrap_err().kind, "hidden");
+        assert_eq!(r.drops(None, &|| false).unwrap_err().kind, "hidden");
+        assert_eq!(fake.calls(), 0);
+        // Each asked once, at its address; the same again comes from memory.
+        let b = r.board(1301, &yes).unwrap();
+        assert_eq!((b.meta.world, b.meta.cached, b.meta.link.as_str(), b.rows.len(), b.pool_servers), (1301, false, "https://a2-tracker.com/world-market", 3, Some(5)));
+        let all = r.drops(None, &yes).unwrap();
+        assert_eq!((all.all, all.meta.world, all.meta.link.as_str(), all.deals.len()), (true, 0, "https://a2-tracker.com/market-deals", 3));
+        let one = r.drops(Some(1301), &yes).unwrap();
+        assert!(!one.all && one.meta.world == 1301);
+        assert!(r.board(1301, &yes).unwrap().meta.cached && r.drops(None, &yes).unwrap().meta.cached);
+        assert_eq!(fake.urls(), [board_url(1301), drops_url(None), drops_url(Some(1301))]);
+        // As the page sees them.
+        let json = serde_json::to_value(&b).unwrap();
+        for key in ["world", "fetched_ms", "cached", "link", "warning", "terms", "pool_worlds", "rows", "stale_after_s"] {
+            assert!(json.get(key).is_some(), "{key}");
+        }
+        assert_eq!(json["terms"]["fee_rate"]["ppm"], 250_000);
+        assert_eq!(json["rows"][1]["yours"], Value::Null);
+        // Nothing of A2-Tracker's on disk: the folder holds no file at all.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        // A hold (a 429) stops them too, without a request; the old copy is shown, marked.
+        fake.then(Ok(Reply { status: 429, retry_after: Some("120".into()), ..Reply::default() }));
+        assert_eq!(r.board(1302, &yes).unwrap_err().kind, "wait");
+        let calls = fake.calls();
+        assert_eq!(r.drops(Some(1302), &yes).unwrap_err().kind, "wait");
+        assert_eq!(r.board(2503, &yes).unwrap_err().kind, "wait");
+        assert_eq!(fake.calls(), calls);
+        lock(&r.inner).kept.values_mut().for_each(|k| k.at -= FRESH);
+        assert_eq!(r.board(1301, &yes).unwrap().meta.warning.map(|w| w.kind), Some("wait"));
+        assert_eq!(fake.calls(), calls);
+        // Off: nothing asked, and what was read forgotten.
+        lock(&r.inner).hold = None;
+        r.set_enabled(false);
+        assert_eq!(r.board(1301, &yes).unwrap_err().kind, "off");
+        assert_eq!(r.drops(None, &yes).unwrap_err().kind, "off");
+        assert_eq!(fake.calls(), calls);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_app_s_own_data_names_the_board_and_the_drops() {
+        let Parsed::Board(b) = parsed(BOARD, board_from) else { panic!() };
+        let mut rows = b.rows.clone();
+        annotate_board(&mut rows, |i| (i == 100000001).then(|| ("Own Blade".to_string(), Some("Unique".to_string()))));
+        assert_eq!((rows[0].known, rows[0].app_name.as_deref(), rows[0].grade_class.as_deref()), (true, Some("Own Blade"), Some("Unique")));
+        assert_eq!((rows[1].known, rows[1].grade_class.as_deref()), (false, Some("Common")));
+        let Parsed::Drops(d) = parsed(DROPS, drops_from) else { panic!() };
+        let mut deals = d.deals.clone();
+        annotate_deals(&mut deals, |_| None);
+        assert_eq!(deals.iter().map(|x| x.grade_class.as_deref()).collect::<Vec<_>>(), [Some("Legendary"), Some("Rare"), None]);
     }
 
     #[test]

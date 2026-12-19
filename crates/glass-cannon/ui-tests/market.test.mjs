@@ -453,3 +453,204 @@ console.log("ok market chart zoom: limits, about the pointer, pans, the wheel, w
   assert.equal(em(rule(".mk-read", narrow), "min-height"), 8);
 }
 console.log("ok market chart read-out: room for an hour on a 12-hour clock, a steady height");
+
+// ---------------------------------------------------------------- the World Market, the drops, the Kina chests
+
+{
+  const w = new Function(`${src}\nreturn { A2T_WORLD_MARKET, A2T_MARKET_DEALS, A2T_KINA, divRound, boardEstimate, boardBasis, placeInPool, boardFigures, boardView, boardFacets, BOARD_PER_PAGE, rateText, dropPctText, dropsShown, dealPriceText, dropsPeriodParts, kinaPricing, hundredthsText, pctText, signedKinaText, columnKinaText, columnPctText, staleAfterWords };`)();
+  // A2-Tracker's own pages for the three tabs (pages the app opens: market.rs site_page).
+  assert.equal(w.A2T_WORLD_MARKET, "https://a2-tracker.com/world-market");
+  assert.equal(w.A2T_MARKET_DEALS, "https://a2-tracker.com/market-deals");
+  assert.equal(w.A2T_KINA, "https://a2-tracker.com/kina-pricing");
+  // No fee is written in the page: each comes from the board's answer.
+  const code = src.slice(src.indexOf("the World Market, the drops"), src.indexOf("// The Kina chests compared")).split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  assert.ok(!/salesTaxPct|registrationPct|WORLD_MARKET_COSTS|0\.2|220_?000|\b22\b|\b20\b/.test(code), "no fee in the code");
+  // Rounding half away from zero.
+  assert.deepEqual([[5n, 2n], [-5n, 2n], [4n, 3n], [-4n, 3n], [7n, 7n], [0n, 9n]].map(([a, b]) => w.divRound(a, b)), [3n, -3n, 1n, -1n, 1n, 0n]);
+
+  // The two formulas, with made-up terms (rates as the app sends them: millionths, as given).
+  const T = { open: false, fee_rate: { ppm: 250_000, given: "0.25" }, server_fee_rate: { ppm: 100_000, given: "0.10" } };
+  // out: 1,000 × (1 − 0.25) − 700 = 50, 50 ÷ 700 = 7.14%: 7.1.
+  assert.deepEqual(w.boardEstimate("out", 700, 1000, T), { profit: 50, pct: 7.1 });
+  // in: 1,000 × (1 − 0.10) − 700 = 200, 200 ÷ 700 = 28.57%: 28.6.
+  assert.deepEqual(w.boardEstimate("in", 1000, 700, T), { profit: 200, pct: 28.6 });
+  // A loss; rounding half away from zero at the end only: 3 × 0.75 − 2 = 0.25 → 0 (12.5%);
+  // 2 × 0.75 − 2 = −0.5 → −1 (−25.0%); 25 × 0.75 − 20 = −1.25 → −1 (−6.25%: −6.3);
+  // 1 × 0.9 − 0 → 1, no percentage for a buy at 0.
+  assert.deepEqual(w.boardEstimate("out", 1200, 1000, T), { profit: -450, pct: -37.5 });
+  assert.deepEqual(w.boardEstimate("out", 2, 3, T), { profit: 0, pct: 12.5 });
+  assert.deepEqual(w.boardEstimate("out", 2, 2, T), { profit: -1, pct: -25 });
+  assert.deepEqual(w.boardEstimate("out", 20, 25, T), { profit: -1, pct: -6.3 });
+  assert.deepEqual(w.boardEstimate("in", 1, 0, T), { profit: 1, pct: null });
+  // A rate read exactly: 0.333333 of 3 is 0.999999, so 3 × (1 − 0.333333) − 1 = 1.000001 → 1.
+  assert.equal(w.boardEstimate("out", 1, 3, { fee_rate: { ppm: 333_333, given: "0.333333" } }).profit, 1);
+  // No overflow: the largest whole a page holds, exactly.
+  const big = Number.MAX_SAFE_INTEGER;
+  assert.deepEqual(w.boardEstimate("out", big, big, { fee_rate: { ppm: 0, given: "0" } }), { profit: 0, pct: 0 });
+  assert.equal(w.boardEstimate("in", big, 0, { server_fee_rate: { ppm: 0, given: "0" } }).profit, big);
+  // A side missing (an ask, a rate, the terms), or a way not known: no data, never 0.
+  for (const [dir, y, b, t] of [["out", null, 1000, T], ["out", 700, null, T], ["out", 700, 1000, { fee_rate: null }], ["in", 700, 1000, { fee_rate: T.fee_rate }], ["out", 700, 1000, null], ["sideways", 700, 1000, T], ["out", -1, 1000, T], ["out", 1.5, 1000, T]]) {
+    assert.deepEqual(w.boardEstimate(dir, y, b, t), { profit: null, pct: null }, `${dir} ${y} ${b}`);
+  }
+  assert.equal(w.rateText(T.fee_rate), "0.25 (25%)");
+  assert.equal(w.rateText(null), "not given");
+
+  // The basis: the pool's median while the World Market isn't open, its own ask once it is;
+  // picked, as picked.
+  assert.deepEqual([w.boardBasis(T, "auto"), w.boardBasis({ open: true }, "auto"), w.boardBasis(null, "auto"), w.boardBasis({ open: true }, "median"), w.boardBasis(T, "world")], ["median", "world", "median", "median", "world"]);
+
+  // Your ask's place in the pool, from its lowest, median and highest.
+  const g = { min: 100, median: 200, max: 300 };
+  assert.deepEqual([50, 100, 150, 200, 250, 300, 400].map((p) => w.placeInPool(p, g)), [0, 0, 1, 2, 3, 4, 4]);
+  assert.deepEqual([w.placeInPool(null, g), w.placeInPool(150, null), w.placeInPool(150, { min: 100 })], [null, null, null]);
+
+  // A row's figures (made up): the basis switches with the World Market open.
+  const ask = (price) => (price == null ? null : { price, listings: 2, observed_ms: 1 });
+  const pool = (min, median, max, servers) => ({ min, min_server: "1302", median, max, max_server: "1303", servers, listings: 9 });
+  const brow = (item, name, yours, wm, group, more) => ({ item, name, grade: "Rare", category: "Equip", market_kind: null, currency: null, yours: ask(yours), world: ask(wm), group, region: pool(90, 210, 400, 20), global: pool(80, 220, 500, 40), link: `https://a2-tracker.com/item/${item}`, app_name: null, grade_class: "Rare", ...more });
+  const r1 = brow(100000001, "Made-up blade", 700, 900, pool(600, 1000, 1400, 5));
+  let f = w.boardFigures(r1, T, { direction: "out", basis: "auto" });
+  assert.deepEqual([f.basis, f.basisPrice, f.profit, f.pct, f.cheaper, f.cheaperBy, f.cheapest, f.place, f.placeText, f.region, f.global, f.servers], ["median", 1000, 50, 7.1, "your world", -200, 600, 1, "below median", 210, 220, 5]);
+  f = w.boardFigures(r1, { ...T, open: true }, { direction: "out", basis: "auto" });
+  assert.deepEqual([f.basis, f.basisPrice, f.profit], ["world", 900, -25]);
+  f = w.boardFigures(r1, { ...T, open: true }, { direction: "out", basis: "median" });
+  assert.deepEqual([f.basis, f.profit], ["median", 50], "the switch back to the median");
+  f = w.boardFigures(r1, T, { direction: "in", basis: "median" });
+  assert.deepEqual([f.profit, f.pct], [-370, -37]);
+  // No World Market ask: no data for the World Market's basis, and nowhere cheaper.
+  f = w.boardFigures(brow(3, "x", 700, null, null), { ...T, open: true }, { direction: "out", basis: "auto" });
+  assert.deepEqual([f.wm, f.profit, f.pct, f.cheaper, f.median, f.place, f.servers], [null, null, null, null, null, null, null]);
+  // A Kina chest: no estimate in Kina.
+  f = w.boardFigures(brow(516130001, "chest", 1700, 1600, pool(1500, 1650, 1800, 4), { market_kind: "kina-chests" }), T, { direction: "out", basis: "auto" });
+  assert.deepEqual([f.chest, f.profit, f.pct, f.yours], [true, null, null, 1700]);
+  // Stale asks (by the answer's stale time, as isStale): flagged, never left out or changed;
+  // an estimate resting on one (your ask always; the World Market's when it's the basis) too.
+  const T0 = 1_800_000_000_000;
+  const MIN = 60_000;
+  const seenAt = (price, ms) => ({ price, listings: 2, observed_ms: ms });
+  const st = (yours, wm, o) => w.boardFigures({ ...brow(7, "s", null, null, pool(600, 1000, 1400, 5)), yours, world: wm }, T, { direction: "out", basis: "auto", now: T0, staleAfterS: 900, ...o });
+  const flags = (x) => [x.yoursStale, x.wmStale, x.estStale, x.profit];
+  assert.deepEqual(flags(st(seenAt(700, T0 - 16 * MIN), seenAt(900, T0 - MIN))), [true, false, true, 50], "your ask stale: the estimate rests on it");
+  assert.deepEqual(flags(st(seenAt(700, T0 - MIN), seenAt(900, T0 - 16 * MIN))), [false, true, false, 50], "the World Market's stale, the estimate by the median: not from it");
+  assert.deepEqual(flags(st(seenAt(700, T0 - MIN), seenAt(900, T0 - 16 * MIN), { basis: "world" })), [false, true, true, -25], "by the World Market's ask: from it");
+  assert.deepEqual(flags(st(seenAt(700, null), null)), [true, false, true, 50], "not known when seen: stale");
+  assert.deepEqual(flags(st(seenAt(700, T0 - 14 * MIN), seenAt(900, T0))), [false, false, false, 50], "fresh");
+  assert.deepEqual(flags(st(seenAt(700, T0 - 10 * MIN), null, { staleAfterS: 300 })), [true, false, true, 50], "the answer's own stale time");
+  assert.deepEqual(flags(st(seenAt(700, T0 - 16 * MIN), null, { basis: "world" })), [true, false, false, null], "no estimate: nothing to mark");
+  assert.deepEqual(flags(st(seenAt(700, T0 - 16 * MIN), null, { now: undefined })), [false, false, false, 50], "no time given: nothing stale");
+  assert.deepEqual([st(seenAt(700, T0 - 16 * MIN), seenAt(900, T0 - 16 * MIN)).yoursSeen, st(seenAt(700, null), null).wmSeen], [T0 - 16 * MIN, null]);
+
+  // The board's view: everything in the page; sorted over all rows, then paged, 50 a page.
+  assert.equal(w.BOARD_PER_PAGE, 50);
+  const rows = [];
+  for (let i = 0; i < 120; i++) rows.push(brow(200000000 + i, `Item ${String(i).padStart(3, "0")}`, 100 + i, null, pool(50, 200, 400, (i % 5) + 1), { category: i % 2 ? "Equip" : "Usable", grade: i % 3 ? "Rare" : "Legend" }));
+  const V = (o) => w.boardView(rows, T, { direction: "out", basis: "auto", least: 0, sort: "profit", dir: "desc", page: 1, ...o });
+  let v = V({});
+  assert.deepEqual([v.total, v.matched, v.pages, v.page, v.rows.length], [120, 120, 3, 1, 50]);
+  // profit: 200 × 0.75 − (100 + i) = 50 − i: the highest is item 0, over every row, not a page.
+  assert.deepEqual(v.rows.slice(0, 3).map((x) => x.r.item), [200000000, 200000001, 200000002]);
+  assert.equal(V({ dir: "asc" }).rows[0].r.item, 200000119);
+  v = V({ page: 3 });
+  assert.deepEqual([v.page, v.rows.length, v.rows[19].r.item], [3, 20, 200000119]);
+  assert.equal(V({ page: 99 }).page, 3, "a page past the last: the last");
+  assert.equal(V({ page: 0 }).page, 1);
+  // No data last in both directions; ties by name, then item ID.
+  const nulls = [brow(5, "b", 100, null, pool(50, 200, 400, 3)), brow(4, "none", null, null, pool(50, 200, 400, 3)), brow(3, "a", 100, null, pool(50, 200, 400, 3)), brow(2, "a", 100, null, pool(50, 200, 400, 3)), brow(1, "c", 90, null, pool(50, 200, 400, 3))];
+  const order = (dir, sort) => w.boardView(nulls, T, { direction: "out", least: 0, sort: sort || "profit", dir }).rows.map((x) => x.r.item);
+  assert.deepEqual(order("desc"), [1, 2, 3, 5, 4]);
+  assert.deepEqual(order("asc"), [2, 3, 5, 1, 4]);
+  assert.deepEqual(order("asc", "yours"), [1, 2, 3, 5, 4]);
+  assert.deepEqual(order("desc", "yours"), [2, 3, 5, 1, 4]);
+  assert.deepEqual(order("asc", "name"), [2, 3, 5, 1, 4]);
+  assert.deepEqual(order("asc", "nope").length, 5, "an order not known: by profit");
+  // Each filter.
+  assert.equal(V({ least: 3 }).matched, 72, "an ask on at least 3 of the pool's worlds");
+  assert.equal(w.boardView([brow(1, "x", 1, null, null)], T, { least: 1 }).matched, 0, "no pool: none to count");
+  assert.equal(w.boardView([brow(1, "x", 1, null, null)], T, { least: 0 }).matched, 1);
+  assert.equal(V({ category: "Equip" }).matched, 60);
+  assert.equal(V({ grade: "Legend" }).matched, 40);
+  assert.equal(V({ category: "Equip", grade: "Legend" }).matched, 20);
+  assert.deepEqual(V({ q: "item 01" }).rows.map((x) => x.r.item).sort(), Array.from({ length: 10 }, (_, i) => 200000010 + i));
+  assert.deepEqual(V({ q: " 200000007 " }).rows.map((x) => x.r.item), [200000007], "an item's ID");
+  assert.equal(V({ minProfit: 45 }).matched, 6, "50 − i ≥ 45: i 0 to 5");
+  assert.equal(V({ minProfit: -1000 }).matched, 120);
+  assert.equal(w.boardView([brow(1, "x", null, null, pool(1, 2, 3, 3))], T, { minProfit: -1000 }).matched, 0, "no estimate: left out once a least profit is set");
+  assert.equal(w.boardView([brow(1, "x", null, null, pool(1, 2, 3, 3)), brow(2, "y", 5, null, pool(1, 2, 3, 3))], T, { mine: true }).matched, 1, "only items listed on my world");
+  assert.deepEqual(w.boardFacets(rows), { categories: ["Equip", "Usable"], grades: ["Rare", "Legend"] });
+  // Stale asks (these rows' were all seen at 1 ms: stale at T0) change no row's place or count.
+  for (const o of [{}, { dir: "asc" }, { sort: "yours" }, { sort: "yours", dir: "desc" }, { minProfit: 45 }, { least: 3 }, { page: 3 }]) {
+    const stale = V({ ...o, now: T0, staleAfterS: 900 });
+    const fresh = V(o);
+    assert.ok(stale.rows.every((x) => x.f.yoursStale && x.f.estStale) && fresh.rows.every((x) => !x.f.yoursStale), JSON.stringify(o));
+    assert.deepEqual([stale.matched, stale.pages, stale.rows.map((x) => [x.r.item, x.f.profit])], [fresh.matched, fresh.pages, fresh.rows.map((x) => [x.r.item, x.f.profit])], JSON.stringify(o));
+  }
+
+  // The drops: a drop's size from its basis points, exactly; newest first, each once.
+  assert.deepEqual([2053, 1500, 9969, 5, 0, null, -1, 1.5].map(w.dropPctText), ["20.53%", "15.00%", "99.69%", "0.05%", "0.00%", "no data", "no data", "no data"]);
+  const deal = (id, sent, more) => ({ id, item: 1, sent_ms: sent, market_kind: "items", currency: "Kinah", ...more });
+  assert.deepEqual(w.dropsShown([deal("a", 10), deal("b", 30), deal("a", 99), deal("c", null), deal("d", 20)]).map((d) => d.id), ["b", "d", "a", "c"]);
+  assert.equal(w.dropsShown(Array.from({ length: 130 }, (_, i) => deal(`x${i}`, i))).length, 100);
+  // A chest's figure is never Kinah; an item's in the currency given.
+  assert.equal(w.dealPriceText(1234, deal("i", 1)), "1,234 Kinah");
+  assert.equal(w.dealPriceText(1234, deal("k", 1, { market_kind: "kina-chests", currency: null })), "1,234");
+  assert.equal(w.dealPriceText(1234, deal("k", 1, { market_kind: "kina-chests", currency: "Kinah" })), "1,234");
+  assert.equal(w.dealPriceText(null, deal("i", 1)), "no data");
+  // The feed's period, as given (nothing worked out again).
+  const parts = w.dropsPeriodParts({ minimum_drop: "15", period: { days: "7", since_ms: 1000, until_ms: 2000, recorded_drops: 312, limit: 100, truncated: true, listed_since_ms: 500 } }, (ms) => `t${ms}`);
+  assert.deepEqual(parts, ["drops of at least 15% (the feed's own threshold)", "the last 7 days, since t1000, until t2000", "312 recorded", "the newest 100 sent (cut short of those recorded)", "listings tracked since t500"]);
+  assert.deepEqual(w.dropsPeriodParts({ minimum_drop: null, period: null }, String), []);
+  assert.deepEqual(w.dropsPeriodParts({ period: { days: "1", truncated: false } }, String), ["the last 1 day", "all of those recorded"]);
+
+  // The Kina chests (made-up asks): per million Kina, exactly, the cheapest, the others' difference.
+  const now = 1_800_000_000_000;
+  const CH = [{ item: 516130001, kinah: 10_000_000 }, { item: 516140001, kinah: 2_000_000 }, { item: 516150001, kinah: 400_000 }];
+  const row = (item, price, ago, extra) => ({ item, name: `made-up chest ${item}`, price, listings: 4, observed_ms: ago == null ? null : now - ago * 1000, market_kind: "kina-chests", currency: null, ...extra });
+  let k = w.kinaPricing([row(516130001, 1710, 60), row(516140001, 350, 60), row(516150001, 70, 60)], CH, now, 900);
+  assert.deepEqual(k.chests.map((c) => [c.item, c.state, c.perMillionX100, c.cheapest, c.overPct]), [
+    [516130001, "ok", 17100, true, 0],
+    [516140001, "ok", 17500, false, 2.3],
+    [516150001, "ok", 17500, false, 2.3],
+  ]);
+  assert.deepEqual([k.compared, k.mixed, k.currency], [3, false, null]);
+  assert.equal(w.hundredthsText(k.chests[0].perMillionX100), "171.00");
+  // A tie: each is the cheapest; the other's difference from it.
+  k = w.kinaPricing([row(516130001, 1800, 60), row(516140001, 350, 60), row(516150001, 70, 60)], CH, now, 900);
+  assert.deepEqual(k.chests.map((c) => [c.cheapest, c.overPct]), [[false, 2.9], [true, 0], [true, 0]]);
+  // Stale (seen over 15 minutes ago, or not known when): shown, left out; no ask: no data, left out.
+  k = w.kinaPricing([row(516130001, 1, 901), row(516140001, 350, 60), row(516150001, null, null)], CH, now, 900);
+  assert.deepEqual(k.chests.map((c) => [c.state, c.perMillionX100, c.cheapest, c.overPct]), [["stale", 10, false, null], ["ok", 17500, true, 0], ["none", null, false, null]]);
+  assert.equal(k.compared, 1);
+  assert.equal(w.kinaPricing([row(516130001, 1, null)], CH, now, 900).chests[0].state, "stale", "not known when seen");
+  // A chest the list left out: still shown, no data; the order is the chests'.
+  k = w.kinaPricing([row(516150001, 70, 60)], CH, now, 900);
+  assert.deepEqual(k.chests.map((c) => [c.item, c.state]), [[516130001, "none"], [516140001, "none"], [516150001, "ok"]]);
+  // Rounding half up to a hundredth, only at the end: 1 and 2 for 3,000,000 Kina are 0.33 and 0.67.
+  k = w.kinaPricing([row(1, 1, 60), row(2, 2, 60)], [{ item: 1, kinah: 3_000_000 }, { item: 2, kinah: 3_000_000 }], now, 900);
+  assert.deepEqual(k.chests.map((c) => c.perMillionX100), [33, 67]);
+  assert.deepEqual(k.chests.map((c) => c.overPct), [0, 100]);
+  // Another currency or market among them: none named cheapest; one currency named: said.
+  k = w.kinaPricing([row(516130001, 1710, 60, { currency: "Made-up A" }), row(516140001, 350, 60, { currency: "Made-up B" })], CH, now, 900);
+  assert.deepEqual([k.mixed, k.compared, k.chests.some((c) => c.cheapest)], [true, 0, false]);
+  k = w.kinaPricing([row(516130001, 1710, 60, { currency: "Made-up A" }), row(516140001, 350, 60, { currency: "Made-up A" })], CH, now, 900);
+  assert.deepEqual([k.mixed, k.currency], [false, "Made-up A"]);
+  // The chests from the rows' own chest_kinah when none are given; a pool per million when given.
+  k = w.kinaPricing([row(516140001, 350, 60, { chest_kinah: 2_000_000, pool: { median: 300, min: 250, servers: 6 } })], null, now, 900);
+  assert.deepEqual(k.chests.map((c) => [c.item, c.kinah, c.pool]), [[516140001, 2_000_000, { cheapestX100: 12500, medianX100: 15000, servers: 6 }]]);
+  assert.equal(w.kinaPricing([row(516140001, 350, 60)], CH, now, 900).chests[1].pool, null, "no pool given: none");
+
+  // As the tabs say them.
+  assert.deepEqual([17100, 5, 123456789, null, -1].map(w.hundredthsText), ["171.00", "0.05", "1,234,567.89", "no data", "no data"]);
+  assert.deepEqual([2.3, -16.7, 0, null, NaN].map(w.pctText), ["+2.3%", "−16.7%", "0.0%", "no data", "no data"]);
+  assert.deepEqual([-64, 1234, 0, null].map(w.signedKinaText), ["−64", "+1,234", "0", "no data"]);
+
+  // The board's narrow columns: whole below a million, then three figures with M or B (never
+  // rounded up past its letter: 999,999,999 is "1B"); with a sign for an estimate.
+  assert.deepEqual([0, 999, 999_999, 999_999.4, 999_999.6, 1_000_000, 1_234_567, 12_345_678, 99_950_000, 123_456_789, 999_499_999, 999_999_999, 1_500_000_000, 12_345_678_901, null, -5, NaN].map((n) => w.columnKinaText(n)), ["0", "999", "999,999", "999,999", "1M", "1M", "1.23M", "12.3M", "100M", "123M", "999M", "1B", "1.5B", "12.3B", "no data", "no data", "no data"]);
+  assert.deepEqual([0, 650, -999_999, 1_000_000, -1_845_678, 4_574_322, -626_543_210, null].map((n) => w.columnKinaText(n, true)), ["0", "+650", "−999,999", "+1M", "−1.85M", "+4.57M", "−627M", "no data"]);
+  assert.deepEqual([14.6, -86, 999.9, 999.96, 1400, -9_999.4, 9_999.6, 12_345, 1_234_567, null].map(w.columnPctText), ["+14.6%", "−86.0%", "+999.9%", "+1000%", "+1400%", "−9999%", "+10k%", "+12k%", "+1.2M%", "no data"]);
+  for (const n of [0, 999_999, 1e6, 99_950_000, 999_999_999, 12_345_678_901, -999_999, -626_543_210]) assert.ok(w.columnKinaText(n, true).length <= 8, n);
+  for (const n of [999.9, -999.9, 1400, -9999.4, 12_345, 99_999, 1_234_567]) assert.ok(w.columnPctText(n).length <= 7, n);
+  // The stale time in words, as given: never "1 minutes", never 90 s as "2 minutes".
+  assert.deepEqual([900, 300, 60, 90, 100, 3600, 3690, 86_400, 0, null, -1].map(w.staleAfterWords), ["15 minutes", "5 minutes", "1 minute", "1 minute 30 seconds", "1 minute 40 seconds", "1 hour", "1 hour 1 minute 30 seconds", "24 hours", "0 seconds", "15 minutes", "15 minutes"]);
+}
+console.log("ok market World Market board, drops and the Kina chests' arithmetic");

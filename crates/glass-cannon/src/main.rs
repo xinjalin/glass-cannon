@@ -52,6 +52,7 @@ mod inspect;
 mod launcher;
 mod battles;
 mod legions;
+mod connection;
 mod pages;
 mod ranks;
 mod menus;
@@ -73,6 +74,7 @@ mod intervals;
 mod enrage;
 mod cleanse;
 mod deathpopup;
+mod marketpins;
 mod tickets;
 mod corridor;
 mod invasions;
@@ -280,6 +282,8 @@ pub struct AppState {
     trades: Mutex<market::TradeLog>,
     /// A2-Tracker's prices, as read (the market window).
     a2tracker: a2tracker::Reader,
+    /// The market pins widget's last refresh and the one before (in memory only).
+    market_pins: Mutex<marketpins::Memory>,
     /// The world events the timer pins were last told of, and whether the meter heard the game.
     invasions_told: Mutex<(Vec<invasions::WorldEventView>, bool)>,
 }
@@ -1276,6 +1280,7 @@ fn main() {
         market_placed: AtomicBool::new(false),
         trades: Mutex::new(market::TradeLog::load(&config_dir_for_pvp)),
         a2tracker: a2tracker::Reader::new(&config_dir_for_pvp),
+        market_pins: Mutex::new(marketpins::Memory::default()),
         invasions_told: Mutex::new((Vec::new(), false)),
     });
     // A2-Tracker's prices on or off as saved, before any window can ask.
@@ -1451,8 +1456,16 @@ fn main() {
             a2tracker::market_prices,
             a2tracker::market_item_prices,
             a2tracker::market_item_history,
+            a2tracker::market_board,
+            a2tracker::market_drops,
             a2tracker::set_market_prices,
             a2tracker::set_market_world,
+            marketpins::market_pins_view,
+            marketpins::market_pins_refresh,
+            marketpins::set_market_pin,
+            marketpins::move_market_pin,
+            marketpins::set_market_alert,
+            marketpins::set_market_pins_look,
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,

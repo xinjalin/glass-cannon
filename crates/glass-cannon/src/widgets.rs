@@ -14,7 +14,7 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 27] = [
+pub const WIDGETS: [&str; 28] = [
     "meter",
     "boss-warnings",
     "boss-timers",
@@ -42,6 +42,7 @@ pub const WIDGETS: [&str; 27] = [
     "pets",
     "farm",
     "death-popup",
+    "market-pins",
 ];
 
 /// Shows a widget, or takes it away; saved for next time.

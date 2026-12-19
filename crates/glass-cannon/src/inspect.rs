@@ -18,6 +18,12 @@
 //! - a piece of gear's detail (its lines, stones and skills), asked piece by piece as the
 //!   window fills in, a few at a time (see [`AT_ONCE`]).
 //!
+//! Connections are kept between requests (a new one costs about half a second). A request
+//! that fails at once because the index had closed the kept connection under us, unsent,
+//! is made once more straight away on a new one, in its own place among the few at a time
+//! (see connection.rs). Nothing else is made again here (the HTTP library itself sends a
+//! GET once more when a kept connection is reset under it as it asks, as it always has).
+//!
 //! The answers are read leniently (the index says `null` for what a character lacks, and
 //! may add fields) into our own shapes: the pages never see the index's JSON. Icons are
 //! addresses on NC's two image hosts (a portrait's sends the page on to a third, which
@@ -33,6 +39,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::connection::Connection;
 use crate::{lock, AppState, INSPECT};
 
 const INDEX: &str = "https://aion2.plaync.com/api/character";
@@ -938,7 +945,7 @@ impl Drop for Landing<'_> {
 
 /// The lookups: the connection to the index and what it last said of each character.
 pub struct Inspect {
-    agent: ureq::Agent,
+    line: Connection,
     kept: Mutex<Vec<Kept>>,
     /// Each character's ID by their name (lowercase) and server, as the search gave it:
     /// for the session, so a later look at them asks one thing less.
@@ -991,17 +998,22 @@ pub struct Target {
     server: u16,
 }
 
+/// The index's connections' agent: its time limits, how many connections it keeps, and the
+/// app's own name.
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(6))
+        .timeout(Duration::from_secs(12))
+        // (A connection kept for each request made at once: fewer, and the others
+        // each cost a new handshake.)
+        .max_idle_connections_per_host(AT_ONCE)
+        .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
+        .build()
+}
+
 impl Default for Inspect {
     fn default() -> Self {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(6))
-            .timeout(Duration::from_secs(12))
-            // (A connection kept for each request made at once: fewer, and the others
-            // each cost a new handshake.)
-            .max_idle_connections_per_host(AT_ONCE)
-            .user_agent(concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))
-            .build();
-        Self { agent, kept: Mutex::new(Vec::new()), keys: Mutex::new(HashMap::new()), flying: Mutex::new(HashMap::new()), ahead: AtomicBool::new(false), gate: Gate::new(AT_ONCE), target: Mutex::new(None) }
+        Self { line: Connection::new(agent), kept: Mutex::new(Vec::new()), keys: Mutex::new(HashMap::new()), flying: Mutex::new(HashMap::new()), ahead: AtomicBool::new(false), gate: Gate::new(AT_ONCE), target: Mutex::new(None) }
     }
 }
 
@@ -1009,8 +1021,10 @@ impl Inspect {
     fn get(&self, url: &str) -> Result<Value, Failed> {
         let _pass = self.gate.enter();
         // Uncompressed (the answers are a few kilobytes): a compressed one's connection
-        // wasn't kept for the next request, and each piece then cost a new handshake.
-        let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
+        // wasn't kept for the next request, and each piece then cost a new handshake. Made
+        // once more, at once and still inside this pass, only if it failed on a kept
+        // connection the index had closed (see connection.rs).
+        let answer = match self.line.get(url).map_err(|e| *e) {
             Ok(a) => a,
             Err(ureq::Error::Status(404, _)) => return Err(Failed::Missing),
             Err(ureq::Error::Status(429, _)) => return Err(Failed::Other("the character index is asking us to slow down: try again in a minute".into())),

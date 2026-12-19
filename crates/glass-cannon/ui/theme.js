@@ -44,8 +44,10 @@ let soundVolume = 1;
 // The chimes, a note after another: a boss warning's rising pair, the boss turning to
 // you's lower pair, a hidden cube's falling one and a world timer's three; and an action
 // bar's: a skill ready again, an effect coming on you, an effect ending; a Brawler's
-// Rage full (the vitals arcs); and a death (the death popup's), falling low.
+// Rage full (the vitals arcs); a death (the death popup's), falling low; and a price alert
+// met (the market pins widget's), a quick rising three.
 const CHIMES = {
+  price: [784, 988, 1175],
   boss: [880, 1320],
   on_you: [587, 880],
   cube: [1568, 1175],

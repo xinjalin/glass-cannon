@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" class="widget">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon market pins settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="barsettings.css">
+</head>
+<!-- The market pins widget's settings, in a panel beside it while the overlay's arranged:
+     what each row shows, the Kina row, the alerts' flash and sound, how many rows; the pins
+     in their order; where the prices come from (marketpinssettings.js). -->
+<body data-panel="market-pins-settings">
+  <main id="bs">
+    <nav class="bs-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="show" aria-selected="true">[show]</button>
+      <button type="button" role="tab" data-tab="pins" aria-selected="false">[pins]</button>
+      <button type="button" role="tab" data-tab="about" aria-selected="false">[prices]</button>
+    </nav>
+
+    <section class="bs-tab" data-tab="show">
+      <p class="bs-head">figures · the first on is the row's own</p>
+      <div class="bs-line"><span title="Each pin's lowest ask on the world shown (the market window's world: the one you picked, else yours)">server ask</span><button type="button" class="bs-toggle" data-look="server"></button></div>
+      <div class="bs-line"><span title="The World Market's own lowest ask. With this on, ↻ asks for the world's World Market board instead of the list of your pins (never both; with the Kina row on too, one more request for the chests when the board doesn't carry them); a pin that isn't on the board shows no data">World Market ask</span><button type="button" class="bs-toggle" data-look="world"></button></div>
+      <div class="bs-line"><span title="The median ask over the worlds of the World Market pool the world shown is in">pool median</span><button type="button" class="bs-toggle" data-look="median"></button></div>
+      <div class="bs-line"><span title="The cheapest ask in that pool">cheapest in pool</span><button type="button" class="bs-toggle" data-look="cheapest"></button></div>
+      <p class="bs-head">change since the refresh before</p>
+      <div class="bs-line"><span title="▲ up, ▼ down, ▬ level">arrow</span><button type="button" class="bs-toggle" data-look="arrow"></button></div>
+      <div class="bs-line"><span>amount</span><button type="button" class="bs-toggle" data-look="amount"></button></div>
+      <div class="bs-line"><span>percent</span><button type="button" class="bs-toggle" data-look="percent"></button></div>
+      <p class="bs-head">more</p>
+      <div class="bs-line"><span title="A last row: which Kina chest is the cheapest per 1,000,000 Kina as of the last refresh, and its figure. The chests come in the same request as your pins (with the World Market ask on, in the board when it has them, else in one more request)">Kina chests' best deal</span><button type="button" class="bs-toggle" data-look="kina"></button></div>
+      <div class="bs-line"><span>rows shown at most</span>
+        <span class="bs-choice" id="mps-rows">
+          <button type="button" data-v="3">[3]</button>
+          <button type="button" data-v="5">[5]</button>
+          <button type="button" data-v="10">[10]</button>
+          <button type="button" data-v="20">[20]</button>
+        </span>
+      </div>
+      <p class="bs-head">price alerts</p>
+      <div class="bs-line"><span title="A row whose alert a refresh meets flashes a few seconds, then keeps a mark until the next refresh">flash</span><button type="button" class="bs-toggle" data-look="flash"></button></div>
+      <div class="bs-line"><span title="One sound when a refresh meets any alert (never again until another refresh meets one). Plays with sounds on (settings → sound)">sound</span><button type="button" class="bs-toggle" data-look="sound"></button></div>
+      <div class="bs-line"><span>sound to play</span><span class="bs-sound"><select id="mps-sound" class="sound-select" aria-label="The sound a met alert plays"></select><button type="button" id="mps-hear" title="Hear it">[▶]</button></span></div>
+      <p class="bs-note">Set an item's alert in the market window: open the item, then "price alert" (at or below, and or at or above). It's checked when ↻ brings new figures, against the item's current ask on the world the market window shows (the one picked there, else yours): never a stale one, never "no data".</p>
+    </section>
+
+    <section class="bs-tab" data-tab="pins" hidden>
+      <p class="bs-head">pinned · in the widget's order</p>
+      <div id="mps-pins" class="tp-list"></div>
+      <p class="bs-note" id="mps-pins-note"></p>
+    </section>
+
+    <section class="bs-tab" data-tab="about" hidden>
+      <p class="bs-note"><b>A2-Tracker's asks, 5 minutes behind, asks not sales.</b> The prices come from A2-Tracker, under the licence it gave Glass Cannon. The widget asks it only when you click ↻: one request a click (two with the World Market ask and the Kina row both on, when the board doesn't carry the chests), never as the overlay starts, never on a timer, never while the overlay or the widget is hidden. While the answer for the same pins and figures is under 5 minutes old, ↻ asks nothing and shows that read; a pin added or taken off, or another figure chosen, asks again. If A2-Tracker asks the app to wait, or refuses it, ↻ asks nothing until then and the widget says so.</p>
+      <p class="bs-note">What it read is kept in memory only, never on disk: after a restart the widget says "not read yet". Changes are between two of its own refreshes. Prices are turned on and off in settings → general.</p>
+      <div class="bs-line"><span>A2-Tracker</span><span class="bs-choice"><button type="button" id="mps-link" title="Open a2-tracker.com in your browser">[a2-tracker.com ↗]</button></span></div>
+      <p class="bs-note" id="mps-state"></p>
+    </section>
+  </main>
+  <script src="theme.js"></script>
+  <script src="panel.js"></script>
+  <script src="marketpinssettings.js"></script>
+</body>
+</html>

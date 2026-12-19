@@ -481,6 +481,11 @@ pub struct Setup {
     /// The items starred (the [favourites] tab), in the order added; and how many may be.
     favourites: Vec<u32>,
     favourites_most: usize,
+    /// The items pinned to the market pins widget (📌), in the order pinned; how many may
+    /// be; and your price alerts (shown and checked on that widget).
+    pins: Vec<u32>,
+    pins_most: usize,
+    alerts: Vec<crate::marketpins::PriceAlert>,
 }
 
 #[tauri::command]
@@ -488,13 +493,13 @@ pub fn market_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup {
     let your_server = crate::inspect::your_server(&app);
     // Asked of the window before the settings are locked, not while.
     let showing = handle.get_webview_window(MARKET).is_some_and(|w| crate::settings::showing(&w));
-    let (source, prices_on, picked, favourites) = {
+    let (source, prices_on, picked, favourites, pins, alerts) = {
         let s = lock(&app.settings);
-        (s.market_source.clone(), s.market_prices, s.market_world, s.market_favourites.clone())
+        (s.market_source.clone(), s.market_prices, s.market_world, s.market_favourites.clone(), s.market_pins.clone(), s.market_alerts.clone())
     };
     let server_name = your_server.and_then(|id| crate::inspect::servers().iter().find(|(s, _)| *s == id).map(|(_, n)| n.clone()));
     let prices = crate::a2tracker::prices_setup(prices_on, picked, your_server);
-    Setup { showing, your_server, server_name, source, prices, favourites, favourites_most: FAVOURITES_MOST }
+    Setup { showing, your_server, server_name, source, prices, favourites, favourites_most: FAVOURITES_MOST, pins, pins_most: crate::marketpins::PINS_MOST, alerts }
 }
 
 /// Stars an item in the market window or takes its star off (kept in the settings, on this
@@ -622,6 +627,10 @@ mod tests {
         for url in [
             "https://a2-tracker.com/item/610511014",
             "https://a2-tracker.com/database",
+            // The [kina], [world market] and [drops] tabs' pages.
+            "https://a2-tracker.com/kina-pricing",
+            "https://a2-tracker.com/world-market",
+            "https://a2-tracker.com/market-deals",
             "https://aion2.exchange/items/610511014",
             "https://questlog.gg/aion-2/en/auction-house?server=1301",
             "https://daevaos.com/market?server=GLOBAL_EU%3A1301&q=Wrathful%20Will",
@@ -640,6 +649,11 @@ mod tests {
             "https://a2-tracker.com/item/1 /c calc",
             "https://a2-tracker.com/item/\"1\"",
             "https://a2-tracker.com/item/1,2",
+            "https://a2-tracker.com/kina-pricing#x",
+            "https://a2-tracker.com/world-market@example.com",
+            "https://a2-tracker.com/market-deals#latest",
+            "https://a2-tracker.com/market-deals\\..\\x",
+            "https://a2-tracker.com./market-deals",
             "file:///C:/Windows",
         ] {
             assert!(!site_page(url), "{url}");

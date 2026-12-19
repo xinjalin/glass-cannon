@@ -1,0 +1,73 @@
+/* The market pins widget (marketpins.html): a small heading, a row a pinned item (its icon,
+   name, main figure and change; the other figures, when it was seen and your alert under
+   it), the Kina chests' best deal, a note. Sized in em, so it reads at a list widget's
+   sizes; its colours are the theme's. The only animation: a met alert's flash, on opacity
+   alone, a few times over and done. */
+body[data-panel="market-pins"] #panel { padding: 0.35em 0.55em; }
+
+.mp-head { display: flex; align-items: baseline; gap: 0.5em; min-height: 1.25em; margin: 0 0 0.15em; }
+.mp-world { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-size: 0.85em; font-weight: 700; }
+.mp-ago { color: var(--muted); font-size: 0.8em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mp-refresh { margin-left: auto; align-self: center; padding: 0 0.35em; border-radius: 0.3em; color: var(--muted); line-height: 1.2; opacity: 0.75; }
+.mp-refresh:hover { opacity: 1; color: var(--accent); background: var(--line-faint); }
+.mp-refresh.asking { opacity: 0.45; }
+.mp-refresh.held { opacity: 0.4; color: var(--warn); }
+
+.mp-note { margin: 0 0 0.2em; font-size: 0.8em; }
+.mp-note.warn { color: var(--warn); }
+.mp-note.bad { color: var(--bad); }
+
+.mp-list { margin: 0; }
+.mp-row { position: relative; isolation: isolate; padding: 0.12em 0.2em; margin: 0 -0.2em; border-radius: 0.25em; }
+.mp-line { display: flex; align-items: center; gap: 0.4em; font-variant-numeric: tabular-nums; }
+.mp-line .icon { width: 1.35em; height: 1.35em; }
+.mp-line .icon[class*="grade-"] { box-shadow: 0 0 0 1px var(--grade); }
+.mp-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+.mp-name[class*="grade-"] { color: color-mix(in srgb, var(--grade) 70%, var(--text)); }
+.mp-fig { flex: none; text-align: right; color: var(--text); font-weight: 700; white-space: nowrap; }
+.mp-row.none .mp-fig { color: var(--faint); font-weight: 400; }
+.mp-row.stale .mp-fig { color: var(--muted); }
+.mp-chg { flex: none; min-width: 3.2em; text-align: right; font-size: 0.85em; white-space: nowrap; color: var(--muted); }
+.mp-chg.up { color: var(--warn); }
+.mp-chg.down { color: var(--ok); }
+.mp-sub { padding-left: 1.75em; font-size: 0.78em; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-sub .stale { color: var(--warn); }
+.mp-sub .met { color: var(--accent); font-weight: 700; }
+/* An alert met at the last refresh: marked until the next one (the row's figure only when
+   it's the ask the alert is checked against; else the alert's own words say which ask). */
+.mp-row.met-fig .mp-fig { color: var(--accent); }
+/* ...and, as the refresh lands, a few flashes behind the row's text (its opacity only); the
+   same on the "+n more" line for a pin past the rows shown. */
+.mp-row.flash::after,
+.mp-more.flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent-fill);
+  opacity: 0;
+  pointer-events: none;
+  animation: mp-flash 0.8s ease-in-out 5;
+}
+@keyframes mp-flash {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-row.flash::after,
+  .mp-more.flash::after { animation: none; opacity: 0.35; }
+}
+
+.mp-more { position: relative; isolation: isolate; margin: 0.1em -0.2em 0; padding: 0 0.2em; border-radius: 0.25em; font-size: 0.8em; }
+.mp-more.met { color: var(--accent); font-weight: 700; }
+/* (It wraps, its change going under it, only where even its name cut to nothing can't fit
+   the rest: the overlay's narrowest widget.) */
+.mp-kina { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; margin-top: 0.2em; padding-top: 0.2em; border-top: 1px solid var(--line-faint); font-variant-numeric: tabular-nums; }
+.mp-kina .icon { width: 1.35em; height: 1.35em; }
+.mp-klabel { flex: none; color: var(--muted); font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.04em; }
+.mp-kbest { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+.mp-kunit { flex: none; font-size: 0.78em; }
+.mp-kina .note { font-size: 0.8em; }
+.mp-kina .note.bad { color: var(--bad); }
+.mp-since { margin: 0.15em 0 0; font-size: 0.75em; }
