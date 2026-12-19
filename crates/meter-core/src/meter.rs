@@ -1296,6 +1296,8 @@ pub struct Meter {
     tickets: crate::tickets::TicketTracker,
     /// Duty boards waiting for the spawn that says whose they are.
     duty: crate::duty::DutyTracker,
+    /// Your trades at the broker (see [`crate::trades`]), until taken.
+    trades: crate::trades::TradeTracker,
     /// The world events on now (the Dimensional Invasion…), as the game last said.
     world_events: crate::worldevents::WorldEvents,
     /// Casts under way: caster -> (skill, when it started, cast time in ms).
@@ -1401,6 +1403,7 @@ impl Meter {
             contents: Contents::default(),
             tickets: crate::tickets::TicketTracker::default(),
             duty: crate::duty::DutyTracker::default(),
+            trades: crate::trades::TradeTracker::default(),
             world_events: crate::worldevents::WorldEvents::default(),
             casting: HashMap::new(),
             charging: HashMap::new(),
@@ -1546,6 +1549,20 @@ impl Meter {
     /// What you carry.
     pub fn inventory(&self) -> &crate::inventory::Inventory {
         &self.inventory
+    }
+
+    /// Your trades at the broker since the last call, oldest first (see [`crate::trades`]):
+    /// listings with their fee, sales, Kina collected, purchases with their price. One
+    /// waiting for its bag change comes once it has it, or once [`crate::trades::PAIR_WAIT_US`]
+    /// has passed without it.
+    pub fn take_trades(&mut self) -> Vec<crate::trades::TradeEvent> {
+        self.trades.take(self.latest_us)
+    }
+
+    /// All the trades not taken, those waiting for a bag change without it: at the end of a
+    /// recording, or as the app closes.
+    pub fn flush_trades(&mut self) -> Vec<crate::trades::TradeEvent> {
+        self.trades.flush()
     }
 
     /// Your pets' levels and souls, for keeping between runs.
@@ -1856,6 +1873,11 @@ impl Meter {
         self.loading.feed(ts_us, opcode);
         self.pets.feed(opcode, payload);
         self.inventory.feed(opcode, payload);
+        // Bag changes and the broker's messages only, after the inventory (which says what a
+        // bag change changed).
+        if crate::trades::wanted(opcode) {
+            self.trades.feed(ts_us, opcode, payload, self.inventory.last_changes(), self.registry.self_name());
+        }
         self.collection.feed(opcode, payload);
         self.positions.feed(ts_us, opcode, payload, self.registry.self_id());
         self.gear.feed(opcode, payload);

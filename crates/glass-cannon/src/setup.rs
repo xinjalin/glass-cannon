@@ -3,7 +3,9 @@
 //! file in the `exports` folder beside the app, and taken in from one, each part or not.
 //!
 //! What's yours alone never goes in a file: the pets you track (by character), hotkeys,
-//! recording, the dummy's label, and how the launcher and the app start and stop.
+//! recording, the dummy's label, and how the launcher and the app start and stop. Nor do
+//! the files kept by character (tickets, checklist, your trades at the broker): they
+//! aren't settings.
 //!
 //! The action bars are each class's own. A file has every class's bars its maker set up,
 //! and names the class they were on (the bars they saw). Taken in, the file's classes'
@@ -60,6 +62,8 @@ const SETTINGS_KEYS: &[&str] = &[
     "battle_lookups",
     "search_lookups",
     "legion_members",
+    "market_source",
+    "market_prices",
     "meter_fit",
     "party_sort",
     "cooldowns_look",
@@ -233,7 +237,15 @@ pub fn import_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, json: Stri
         loaded.save(&app.config_dir);
     }
     let appearance = loaded.appearance.clone();
+    // A2-Tracker's prices may come on or off with it: as the switch does (off, what was read
+    // is forgotten and asks waiting give up), and the market window told.
+    let prices_on = loaded.market_prices;
+    let prices_were_on = lock(&app.settings).market_prices;
     *lock(&app.settings) = loaded;
+    app.a2tracker.set_enabled(prices_on);
+    if prices_on != prices_were_on {
+        let _ = handle.emit("market-prices", prices_on);
+    }
     // The windows' frames and every page's look, at once.
     crate::restyle_windows(&handle, &appearance);
     if let Some(hud) = hud {
@@ -255,10 +267,17 @@ mod tests {
         mine.vitals.hp_warn = true;
         mine.hide_after_s = 30;
         mine.tracked_pets.insert("Testmainchar".into(), vec![1002]);
+        mine.market_source = "aion2.market".into();
+        mine.market_prices = false;
+        mine.market_world = Some(2503);
+        mine.market_favourites = vec![610511014];
         let file = shared(&mine, serde_json::json!({ "meter": { "x": 0.5 } }), &PARTS.map(String::from), None);
         let text = serde_json::to_string(&file).unwrap();
-        // Never the characters' pets.
+        // Never the characters' pets, nor the world your prices are for, nor the items you
+        // starred in the market window.
         assert!(!text.contains("Testmainchar"));
+        assert!(!text.contains("market_world"));
+        assert!(!text.contains("market_favourites") && !text.contains("610511014"));
         assert_eq!(file.layout.as_ref().unwrap()["hud"]["meter"]["x"], 0.5);
         // Taken in by someone else, the parts picked only.
         let back: SharedSetup = serde_json::from_str(&text).unwrap();
@@ -273,6 +292,22 @@ mod tests {
         let (s, _, _) = merged(&theirs, &back, &["settings".into()], None).unwrap();
         assert!(s.vitals.hp_warn);
         assert!(s.tracked_pets.is_empty());
+        // The market window's site is shared, and its prices switch.
+        assert_eq!(s.market_source, "aion2.market");
+        assert!(!s.market_prices);
+        assert_eq!(s.market_world, None);
+        // Whoever takes a setup in keeps the items they starred: theirs stay, none come
+        // with it (not even from a file someone has put them into by hand).
+        let mut starred = Settings::default();
+        starred.market_favourites = vec![100000001, 100000002];
+        let (s, _, _) = merged(&starred, &back, &["settings".into()], None).unwrap();
+        assert_eq!(s.market_favourites, [100000001, 100000002]);
+        let mut forged: SharedSetup = serde_json::from_str(&text).unwrap();
+        forged.settings.as_mut().unwrap().insert("market_favourites".into(), serde_json::json!([610511014]));
+        let (s, _, _) = merged(&starred, &forged, &["settings".into()], None).unwrap();
+        assert_eq!(s.market_favourites, [100000001, 100000002]);
+        let (s, _, _) = merged(&theirs, &forged, &["settings".into()], None).unwrap();
+        assert!(s.market_favourites.is_empty());
         // A file without what's picked.
         let only_theme = SharedSetup { theme: back.theme, ..SharedSetup::default() };
         assert!(merged(&theirs, &only_theme, &["layout".into()], None).is_err());

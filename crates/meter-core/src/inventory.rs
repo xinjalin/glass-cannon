@@ -37,7 +37,7 @@ pub const KINA: u32 = 930_100_031;
 const ADDED: u8 = 0;
 const REMOVED: u8 = 2;
 /// A stack as far as we read it: ID, item, count, two bytes, three zero bytes.
-const STACK_LEN: usize = 25;
+pub(crate) const STACK_LEN: usize = 25;
 
 /// How many of an item you have changed: by how much, and what you have now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -51,16 +51,16 @@ pub struct ItemChange {
 
 /// A stack found in a payload: where it starts, its ID, item and count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stack {
-    at: usize,
-    id: u64,
-    item: u32,
-    count: u64,
+pub(crate) struct Stack {
+    pub(crate) at: usize,
+    pub(crate) id: u64,
+    pub(crate) item: u32,
+    pub(crate) count: u64,
 }
 
 /// Every stack in `p` from `from` on, by shape: a stack ID (never 0; its fifth and eighth
 /// bytes are), an item ID (nine digits), a count (under 2^40), two bytes and three zeros.
-fn stacks(p: &[u8], from: usize) -> Vec<Stack> {
+pub(crate) fn stacks(p: &[u8], from: usize) -> Vec<Stack> {
     let mut found = Vec::new();
     let mut i = from;
     while let Some(s) = p.get(i..i + STACK_LEN) {
@@ -85,6 +85,8 @@ pub struct Inventory {
     /// The game has sent everything you carry (this run of the meter).
     known: bool,
     changes: Vec<ItemChange>,
+    /// Where the last `0x561b`'s changes start in `changes` (for [`Self::last_changes`]).
+    last_from: usize,
 }
 
 impl Inventory {
@@ -105,6 +107,8 @@ impl Inventory {
     }
 
     fn changed(&mut self, p: &[u8]) {
+        // Before anything is read: a message left unread changed nothing.
+        self.last_from = self.changes.len();
         let found = stacks(p, 1);
         // Not what it says it holds: a shape we don't know. Leave it.
         if found.is_empty() || p.first().map(|n| usize::from(*n)) != Some(found.len()) {
@@ -154,6 +158,13 @@ impl Inventory {
     /// The changes since last asked, oldest first.
     pub fn take_changes(&mut self) -> Vec<ItemChange> {
         std::mem::take(&mut self.changes)
+    }
+
+    /// What the `0x561b` just fed changed (one entry an item; empty when it changed nothing
+    /// known). Only right after that message: the broker's trades read it (see
+    /// [`crate::trades`]).
+    pub(crate) fn last_changes(&self) -> &[ItemChange] {
+        self.changes.get(self.last_from..).unwrap_or(&[])
     }
 }
 

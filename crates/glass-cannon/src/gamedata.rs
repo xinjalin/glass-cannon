@@ -195,6 +195,30 @@ struct ItemEntry {
     /// None for Common.
     #[serde(default)]
     grade: Option<String>,
+    /// Kina, Abyss Points and such.
+    #[serde(default)]
+    currency: bool,
+    /// Its icon's name (`<icon>.png` in the data folder; packet-lab market-icons), where
+    /// gear.json and shop-items.json give it none.
+    #[serde(default)]
+    icon: Option<String>,
+}
+
+/// An item as the market window lists it: its name and grade, what it is, and what tells
+/// items of one name apart (gear's names repeat: its level; a skin's slot). Its ID too.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MarketFind {
+    pub item: u32,
+    pub name: String,
+    /// None for Common, or not known.
+    pub grade: Option<String>,
+    /// "item" (a material or consumable), "currency", "gear", or the shop's kind ("skin",
+    /// "pet", "wings", "theostone", "emote", "skin chest").
+    pub kind: String,
+    /// A piece of gear's item level.
+    pub level: Option<u32>,
+    /// A skin's slot.
+    pub slot: Option<String>,
 }
 
 /// Pets' names, by the ID their souls come with (optional).
@@ -1230,6 +1254,73 @@ impl GameData {
         found.into_iter().take(limit).map(|(_, id, name, grade)| (id, name.clone(), grade.clone())).collect()
     }
 
+    /// One item, as the market window lists it: from the materials' list, else gear, else
+    /// the shop's (a shop item's kind wins over "item" for one both lists have).
+    pub fn market_item(&self, item: u32) -> Option<MarketFind> {
+        let shop = self.shop_items.items.get(&item);
+        if let Some(i) = self.items.items.get(&item) {
+            let kind = match shop {
+                Some(s) => s.kind.clone(),
+                None if i.currency => "currency".into(),
+                None => "item".into(),
+            };
+            return Some(MarketFind { item, name: i.name.clone(), grade: i.grade.clone(), kind, level: None, slot: shop.and_then(|s| s.slot.clone()) });
+        }
+        if let Some(g) = self.gear.gear.get(&item) {
+            return Some(MarketFind { item, name: g.name.clone(), grade: g.grade.clone(), kind: "gear".into(), level: g.level, slot: None });
+        }
+        shop.map(|s| MarketFind { item, name: s.name.clone(), grade: s.grade.clone(), kind: s.kind.clone(), level: None, slot: s.slot.clone() })
+    }
+
+    /// Items for the market window, `limit` at most, from every list the app has
+    /// (materials, consumables and currencies, gear, and the shop's): by name as
+    /// [`Self::find_items`] finds them (two letters or more, any case, those that begin
+    /// with it first, then by name), or by ID: digits find the item with that ID first,
+    /// then (four digits or more) those whose ID begins with them, then names with them.
+    pub fn find_market_items(&self, query: &str, limit: usize) -> Vec<MarketFind> {
+        let q = query.trim().to_lowercase();
+        let digits = !q.is_empty() && q.bytes().all(|b| b.is_ascii_digit());
+        if !digits && q.chars().count() < 2 {
+            return Vec::new();
+        }
+        let items = self.items.items.iter().map(|(id, i)| (*id, &i.name));
+        let gear = self.gear.gear.iter().filter(|(id, _)| !self.items.items.contains_key(id)).map(|(id, g)| (*id, &g.name));
+        let shop = self
+            .shop_items
+            .items
+            .iter()
+            .filter(|(id, _)| !self.items.items.contains_key(id) && !self.gear.gear.contains_key(id))
+            .map(|(id, s)| (*id, &s.name));
+        let mut found: Vec<(u8, &String, u32)> = items
+            .chain(gear)
+            .chain(shop)
+            .filter_map(|(id, name)| {
+                let lower = name.to_lowercase();
+                let rank = if digits {
+                    let text = id.to_string();
+                    if text == q {
+                        0
+                    } else if q.len() >= 4 && text.starts_with(&q) {
+                        1
+                    } else if lower.contains(&q) {
+                        2
+                    } else {
+                        return None;
+                    }
+                } else if lower.starts_with(&q) {
+                    0
+                } else if lower.contains(&q) {
+                    1
+                } else {
+                    return None;
+                };
+                Some((rank, name, id))
+            })
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)).then_with(|| a.2.cmp(&b.2)));
+        found.into_iter().take(limit).filter_map(|(_, _, id)| self.market_item(id)).collect()
+    }
+
     /// The pet whose souls a mob type gives.
     pub fn pet_of_mob(&self, mob_type: u32) -> Option<u32> {
         self.pet_spawns.monsters.get(&mob_type).copied()
@@ -1440,6 +1531,19 @@ impl GameData {
         self.icon_data_url(&format!("{}.png", self.gear(item)?.icon.as_deref()?))
     }
 
+    /// A material's, consumable's or currency's icon (`<icon>.png`, its name in items.json;
+    /// packet-lab market-icons), by the same plain names as [`Self::icon_named`].
+    pub fn item_icon(&self, item: u32) -> Option<String> {
+        self.icon_named(self.items.items.get(&item)?.icon.as_deref()?)
+    }
+
+    /// Any item's icon, as the market window shows it: gear's, else the Black Cloud
+    /// Merchant's (a pet's portrait, a skin's icon), else a material's, consumable's or
+    /// currency's.
+    pub fn market_icon(&self, item: u32) -> Option<String> {
+        self.gear_icon(item).or_else(|| self.shop_icon(item)).or_else(|| self.item_icon(item))
+    }
+
     pub fn class_icon(&self, code: u32) -> Option<String> {
         ["webp", "png"]
             .iter()
@@ -1610,6 +1714,38 @@ mod tests {
         assert_eq!(names("stone"), ["Refining Stone"]);
         assert_eq!(d.find_items("kin", 2).len(), 2);
         assert!(names("k").is_empty() && names("  ").is_empty() && names("zzz").is_empty());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_market_finds_items_gear_and_shop_items_by_name_or_id() {
+        let dir = temp_dir("market-items");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "11100000": { "name": "Ruinous Blow" } } }"#).unwrap();
+        fs::write(dir.join(ITEMS_FILE), r#"{ "items": { "610610013": { "name": "Odyle" }, "930100031": { "name": "Kina", "currency": true }, "610511014": { "name": "Wrathful Will", "grade": "Unique" }, "503700005": { "name": "Weapon Skin Chest: Eternal Sun" } } }"#).unwrap();
+        fs::write(dir.join(GEAR_FILE), r#"{ "gear": { "110120003": { "name": "Ludra's Blade", "grade": "Unique", "level": 102 }, "110120014": { "name": "Ludra's Blade", "grade": "Unique", "level": 102 }, "110120020": { "name": "Ludra's Blade", "grade": "Epic", "level": 95 } } }"#).unwrap();
+        fs::write(dir.join(SHOP_ITEMS_FILE), r#"{ "items": { "503700005": { "kind": "skin chest", "name": "Not this name" }, "200000001": { "kind": "skin", "name": "Odyle Robe", "slot": "chest", "grade": "Epic" } } }"#).unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        let ids = |q: &str| d.find_market_items(q, 10).into_iter().map(|f| f.item).collect::<Vec<_>>();
+        // By name: those that begin with it first, then by name and ID; every list.
+        assert_eq!(ids("ODYLE"), [610610013, 200000001]);
+        // Gear of one name: each piece, told apart by grade and level (and its ID).
+        let blades = d.find_market_items("blade", 10);
+        assert_eq!(blades.iter().map(|f| (f.item, f.grade.as_deref(), f.level)).collect::<Vec<_>>(), [(110120003, Some("Unique"), Some(102)), (110120014, Some("Unique"), Some(102)), (110120020, Some("Epic"), Some(95))]);
+        assert!(blades.iter().all(|f| f.kind == "gear"));
+        // By ID: the one with it, then (four digits or more) those it begins.
+        assert_eq!(ids("610610013"), [610610013]);
+        assert_eq!(ids("1101200"), [110120003, 110120014, 110120020]);
+        assert!(ids("61").is_empty() && ids("x").is_empty() && ids("  ").is_empty());
+        // What each is: a currency, a shop item's kind over "item", its name from the items.
+        let kina = d.market_item(930100031).unwrap();
+        assert_eq!((kina.kind.as_str(), kina.grade), ("currency", None));
+        let chest = d.market_item(503700005).unwrap();
+        assert_eq!((chest.name.as_str(), chest.kind.as_str()), ("Weapon Skin Chest: Eternal Sun", "skin chest"));
+        let robe = d.market_item(200000001).unwrap();
+        assert_eq!((robe.kind.as_str(), robe.slot.as_deref(), robe.grade.as_deref()), ("skin", Some("chest"), Some("Epic")));
+        assert_eq!(d.market_item(7), None);
+        assert_eq!(d.find_market_items("o", 1).len(), 0);
+        assert_eq!(d.find_market_items("od", 1).len(), 1);
         fs::remove_dir_all(dir).ok();
     }
 
@@ -2114,6 +2250,68 @@ mod tests {
         assert_eq!(d.gear_icon(110120003).as_deref(), Some("data:image/png;base64,U0tJTg=="));
         assert_eq!(d.gear_icon(1), None);
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_market_finds_an_icon_for_gear_then_the_shop_then_items() {
+        let dir = temp_dir("market-icons");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "1": { "name": "One" } } }"#).unwrap();
+        for (file, bytes) in [("Icon_Gear.png", b"GEAR"), ("Icon_Shop.png", b"SHOP"), ("Icon_Item.png", b"ITEM"), ("pet_1001.png", b"PETS")] {
+            fs::write(dir.join(file), bytes).unwrap();
+        }
+        fs::write(dir.join(GEAR_FILE), r#"{ "gear": { "11": { "name": "Blade", "icon": "Icon_Gear" } } }"#).unwrap();
+        fs::write(
+            dir.join(SHOP_ITEMS_FILE),
+            r#"{ "items": { "11": { "kind": "skin", "name": "Not this", "icon": "Icon_Shop" }, "21": { "kind": "skin", "name": "Robe", "icon": "Icon_Shop" },
+                "22": { "kind": "pet", "name": "Fungie", "pet": 1001 }, "23": { "kind": "skin", "name": "No file", "icon": "Icon_None" } } }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join(ITEMS_FILE),
+            r#"{ "items": { "11": { "name": "Not this", "icon": "Icon_Item" }, "21": { "name": "Not this", "icon": "Icon_Item" },
+                "23": { "name": "Odd Robe", "icon": "Icon_Item" }, "31": { "name": "Odyle", "icon": "Icon_Item" },
+                "32": { "name": "Fungie's Soul", "icon": "pet_1001" }, "33": { "name": "Up", "icon": "..\\Icon_Item" },
+                "34": { "name": "Dotted", "icon": "Icon.Item" }, "35": { "name": "No such file", "icon": "Icon_Gone" },
+                "36": { "name": "No icon" } } }"#,
+        )
+        .unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        let url = |item: u32| d.market_icon(item).map(|u| u.trim_start_matches("data:image/png;base64,").to_string());
+        // Gear first, then the shop (a pet's portrait too), then the items' own.
+        assert_eq!(url(11).as_deref(), Some("R0VBUg=="), "gear's");
+        assert_eq!(url(21).as_deref(), Some("U0hPUA=="), "the shop's");
+        assert_eq!(url(22).as_deref(), Some("UEVUUw=="), "a pet's portrait");
+        assert_eq!(url(23).as_deref(), Some("SVRFTQ=="), "the shop's file isn't there: the item's");
+        assert_eq!(url(31).as_deref(), Some("SVRFTQ=="), "a material's");
+        assert_eq!(d.item_icon(32), d.pet_icon(1001), "a soul shows its pet's portrait");
+        // Names that aren't plain file names are refused; no file, no icon, or not listed: none.
+        assert_eq!(d.item_icon(33), None);
+        assert_eq!(d.item_icon(34), None);
+        assert_eq!(d.item_icon(35), None);
+        assert_eq!(d.item_icon(36), None);
+        assert_eq!(d.market_icon(36), None);
+        assert_eq!(d.market_icon(7), None);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_listed_items_have_their_icons() {
+        // The shipped data: every icon items.json names is there, and the market window has
+        // an icon for nearly every material, consumable and currency (the scrape lacks 4).
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let named: Vec<(u32, &str)> = d.items.items.iter().filter_map(|(id, i)| Some((*id, i.icon.as_deref()?))).collect();
+        assert!(named.len() > 1_900, "{} named", named.len());
+        for (id, icon) in &named {
+            assert!(d.item_icon(*id).is_some(), "{id}: {icon}.png");
+        }
+        let without = d.items.items.keys().filter(|id| d.market_icon(**id).is_none()).count();
+        assert!(without <= 4, "{without} items without an icon");
+        // Wrathful Will, a material: neither gear nor the shop's (its first letter before),
+        // now its own icon.
+        let will = 610_511_014;
+        assert!(d.gear_icon(will).is_none() && d.shop_icon(will).is_none());
+        assert_eq!(d.market_icon(will), d.item_icon(will));
+        assert!(d.market_icon(will).is_some_and(|u| u.starts_with("data:image/png;base64,")));
     }
 
     #[test]

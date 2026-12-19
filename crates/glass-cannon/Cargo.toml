@@ -15,7 +15,9 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 flate2 = "1"
-# The one thing that goes online: a character looked up in the official index (inspect.rs).
+# What goes online, each only when asked and with its own switch: the official character
+# index (inspect.rs), kisk.app (legions.rs, battles.rs), aion2index.com (ranks.rs) and
+# A2-Tracker's prices (a2tracker.rs).
 ureq = "2"
 tauri = { version = "2", features = [] }
 

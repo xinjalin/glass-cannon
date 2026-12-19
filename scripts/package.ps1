@@ -90,6 +90,10 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   "  of scraped pet and NPC databases ($($pets.source.scraped), $($npcNames.source.scraped)); removed on request."
   '- Icon_Item_Usable_*.png (scroll, potion and food icons), NCSOFT artwork from its game asset'
   '  server (assets.playnccdn.com), listed in item-icons.json; removed on request.' 
+  '- The material, consumable and currency icons items.json names (48 px; some name a pet'
+  '  portrait or a buff icon already shipped, at 64 or 96 px), NCSOFT artwork from its game asset'
+  "  server (assets.playnccdn.com, the 48 px ones fetched $((Get-Content -Raw (Join-Path $data 'items.json') | ConvertFrom-Json).source.icons.fetched)), by the same scraped"
+  '  item database''s icon names; removed on request.'
 ) | Set-Content -Encoding utf8 (Join-Path $data 'SOURCES.txt')
 
 # Every Rust crate built into the meter, with its licence.

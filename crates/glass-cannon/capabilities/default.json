@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The launcher, the settings, analysis, history, map, attempts, checklist, black market, collection, boss casts, inspect, legions and battles windows, and the overlay over the game: our own commands, events, and moving, closing, minimising, maximising, hiding and pinning windows. No network, file system or shell access from the pages (the inspect window's lookups and the legions and battles windows' lists are asked for by the app, and its pages may only show images from NC's image hosts).",
+  "description": "The launcher, the settings, analysis, history, map, attempts, checklist, black market, collection, boss casts, inspect, legions, battles and market windows, and the overlay over the game: our own commands, events, and moving, closing, minimising, maximising, hiding and pinning windows. No network, file system or shell access from the pages (the inspect window's lookups, the legions and battles windows' lists and the market window's A2-Tracker prices are asked for by the app; the market window's links are opened by the app in your browser, on the market sites only; and its pages may only show images from NC's image hosts).",
   "windows": [
     "launcher",
     "settings",
@@ -16,6 +16,7 @@
     "inspect",
     "legions",
     "battles",
+    "market",
     "hud"
   ],
   "permissions": [

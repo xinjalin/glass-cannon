@@ -94,10 +94,16 @@ pub(crate) fn fetch(agent: &ureq::Agent, icon: &str, out: &Path) -> Result<()> {
 /// An icon from the asset server, shrunk to `size` pixels a side.
 pub(crate) fn fetch_sized(agent: &ureq::Agent, icon: &str, out: &Path, size: u32) -> Result<()> {
     let bytes = crate::gamedata::get_bytes(agent, &format!("{ASSETS}/{icon}.png"), MAX_ICON_BYTES)?;
+    shrink(&bytes, out, size)
+}
+
+/// An icon from the asset server (as downloaded, full size), shrunk to `size` pixels a side
+/// and saved as a PNG: the same picture whether it was fetched now or earlier.
+pub(crate) fn shrink(bytes: &[u8], out: &Path, size: u32) -> Result<()> {
     if !bytes.starts_with(b"\x89PNG") {
         bail!("not a PNG");
     }
-    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)?;
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)?;
     img.resize_exact(size, size, FilterType::Lanczos3)
         .save_with_format(out, image::ImageFormat::Png)
         .with_context(|| format!("writing {}", out.display()))

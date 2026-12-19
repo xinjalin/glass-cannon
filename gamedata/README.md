@@ -17,7 +17,7 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `places.json` (which Sealed Dungeon, Stronghold or Dimensional Invasion each of their bosses is in, which `dungeons.json` doesn't have) | written by hand from [Legaeon](https://legaeon.co.uk/guides/sealed-dungeons.html)'s Sealed Dungeons list, [aion2data.com](https://aion2data.com/bosses)'s Stronghold Commanders and [ExpCarry](https://expcarry.com/aion-2-dimensional-invasion-guide)'s Dimensional Invasion guide, matched by name to the boss types in `npcs.json` | none (the names are NCSOFT's) |
 | `pets.json` (pets' names and genus, for the pet soul ticker) | the same bundle's pets | none: used without a licence |
 | `gear.json` (weapon, armour and accessory names, grades and item levels, for the gear players wear) | the same bundle's items | none: used without a licence |
-| `items.json` (names of materials, consumables and currencies by item ID, with their grade, for the farming widget) | the same bundle's items | none: used without a licence |
+| `items.json` (names of materials, consumables and currencies by item ID, with their grade, for the farming widget; and each one's icon name, for the market window) | the same bundle's items | none: used without a licence |
 | `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; the largest roll of each line on each slot; and the lines only the global game's gear rolls on a slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges); the global-only lines: the ones [kisk.app](https://kisk.app/scoring)'s table of shares has on a slot that the counts never do | none: used without a licence |
 | `wings.json` (wing names, grades and factions by wing ID, for your collection and the black market's wings) | the same bundle's wings | none: used without a licence |
 | `pantheon.json` (the Pantheon's artworks, statues and colossi by decoration ID: names, sides, stats and icon names, for your collection) | [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN (`Backend/src/data/aion2/pantheon.json`, from the game's text tables) | MIT (`LICENSE-MIT-AionDPSMeter.txt`) |
@@ -34,6 +34,7 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `boss-cast-defaults.json` (optional: the app's default boss cast names, and which warn and have a timer; an export from the boss casts window, `{ "casts": { "1803080": { "name": "tail swipe", "warn": true, "timer": false } } }`, put here to become everyone's start; each player's own choices still win) | a player's export, checked before it goes in | none (the IDs are NCSOFT's) |
 | `pet_<id>.png` (pet portraits, for the pet tracker) | NCSOFT's game asset server, by the bundle's pets' icon names | NCSOFT's artwork, used without a licence |
 | `Icon_*.png` (icons for what the Black Cloud Merchant sells and for gear, under each icon's own name: a skin and the gear it looks like share one) | NCSOFT's game asset server, by the icon names `shop-items.json` and `gear.json` keep from the bundle's items | NCSOFT's artwork, used without a licence |
+| `Icon_*.png` and the other icons `items.json` names (materials', consumables' and currencies' icons for the market window, under each icon's own name: the 480 `packet-lab market-icons` made are 48 px; the rest it names are pictures already shipped, reused as they are: a pet's soul names its pet's portrait, `pet_<id>` at 64 px, and some consumables a buff icon, 64 px from `item-icons` or 96 px from `effects`) | NCSOFT's game asset server (`assets.playnccdn.com`; the 48 px ones fetched 2026-11-19, the reused ones as their own rows say), by the icon names `items.json` keeps from the bundle's items | NCSOFT's artwork, used without a licence |
 | `ICON_*_SKILL_*.png` and `skill-icons.json` (the official class skill icons, 96 px, by base skill ID: the app shows them over NOIA2's, for every variant of a skill) | NCSOFT's game asset server (`assets.playnccdn.com`), by the icon names in a scrape of [aion2.app](https://aion2.app/db/skills)'s skill database | NCSOFT's artwork, used without a licence |
 | `effects.json` and the icons it names that aren't a skill's (`ICON_Abnormal_*.png` and others, 96 px): each buff's and debuff's own picture, name and description, which the app shows over its skill's | the pictures: NCSOFT's game asset server; which effect shows which, and what it's called: the table of the game's effects packed inside [NotMeter](https://notmeter.com/) (buffs' and debuffs' IDs, icon names, English names and descriptions only) | none: used without a licence, removed on request |
 | `Icon_Item_Usable_*.png` and `item-icons.json` (icons for scroll, potion and food buffs) | NCSOFT's game asset server (`assets.playnccdn.com`), matched to skills by the bundle's item names | NCSOFT's artwork, used without a licence |
@@ -90,6 +91,23 @@ sources aren't named; they're here on the same terms and will be removed on requ
   carry moves with the game's patches.
 - Item names: `packet-lab item-names <items.json> --scraped <date>` from the same kind of
   scrape: its materials, consumables and currencies, by name and grade only.
+- Item icons: `packet-lab market-icons <items.json> --fetched <date>` after `item-names`,
+  `gear-icons`, `shop-icons`, `pet-icons`, `effects`, `item-icons` and `skill-icons`:
+  gives each item in `items.json` its icon name from the same kind of scrape, and puts the
+  icons it makes into this folder at 48 px as `<icon>.png`. `--from <folder>` (more than
+  once if need be) shrinks them from icons already downloaded from NCSOFT's asset server
+  at full size; the rest are downloaded from it one at a time, a second apart
+  (`--offline`: none). One the server hasn't got (a 404) is listed and its items left
+  without an icon name; any other answer (429, a 5xx, no answer) stops the run, and
+  `items.json` is left as it was. Icons already here are kept. A name `effects.json`,
+  `item-icons.json` or `skill-icons.json` lists is that command's, at its own size (64 or
+  96 px): reused when it's here, never made at 48 px (its items get no icon name till that
+  command has run). Items `gear.json` or `shop-items.json` already show an icon for get
+  none, and a pet's soul names its pet's portrait (`pet_<id>`, 64 px), so nothing is
+  shipped twice. Last run on
+  2026-12-19 from the icons fetched on 2026-11-19, with no download: 1,934 of the 2,368
+  items named (430 more show the shop's icon or a pet's portrait; the scrape lacks 4),
+  480 new icons, 2.7 MB.
 - Pet portraits: `packet-lab pet-icons <pets.json>` from the same kind of scrape (its pets'
   icon names), downloaded from NCSOFT's asset server at 64 px.
 - Black market and gear icons: `packet-lab shop-items <items.json> --scraped <date>` keeps

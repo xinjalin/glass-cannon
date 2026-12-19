@@ -52,6 +52,7 @@ pub mod reflects;
 pub mod holdup;
 pub mod tickets;
 pub mod duty;
+pub mod trades;
 pub mod worldevents;
 mod win;
 

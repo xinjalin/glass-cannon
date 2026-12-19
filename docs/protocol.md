@@ -1025,8 +1025,16 @@ u32 item, u64 count, u8, u8 (a bag and a slot, by the look of them), three zero 
 then a name's length and the name (a crafted piece's maker) and more by the kind of item
 (a piece of gear brings its stats; a timed item its end time, u64 ms). Near the end of a
 plain entry are two bytes that say why it changed, one for a gain and one for a loss
-(a kill's reward 0x0b; loot 0x05; a buy 0x1d; Kina paid 0x1b; a Power Shard used 0x16;
-a soul used 0x26): seen, not relied on.
+(a kill's reward 0x0b; loot 0x05; a Power Shard used 0x16; a soul used 0x26; at the trade
+broker 0x1a a listing, 0x1b Kina paid, 0x1c a sale's Kina collected, 0x1d a bought item):
+seen, and relied on only for the broker's trades (below). A plain entry's tail after the
+stack is 12 to 14 bytes, all zero but that reason. A timed item's tail is as short but
+holds its end time (a varint) before the reason, so 6 to 8 of its bytes are not zero; one
+with more details (gear) is longer, and where its reason sits isn't settled. Nor is a lone
+nonzero byte always a reason: long lists (20 entries and more) have tails holding only
+0x10, 0x40, 0x80, 0xa0, 0x1f or 0x3f, flags of some kind. The meter reads a reason only
+from a tail of 16 bytes or fewer with one nonzero byte, so a bag change of one timed item
+or one piece of gear has no reason it reads.
 
 What follows a stack varies in length and isn't read: stacks are found by shape (the ID's
 two zero bytes, a nine-digit item, a count under 2^40, the three zeros). That finds
@@ -1041,6 +1049,78 @@ ones the Abyss capture's `0x5611` opens with (Abyss Points 1,541; Kina (Bound)
 3,140,602; Kina 11,522,489).
 
 Each attack also takes one Power Shard (533460001) off its stack while shards are on.
+
+### Your trades at the trade broker (confirmed 2026-12-19)
+
+The game's connection carries your own broker trades, and nothing else of the broker: no
+message in any of our recordings holds a list of other players' items with prices (every
+message was searched for item IDs), and the broker browsed in the 2026-10-24 recording
+brought nothing new to it; its searches and prices most likely ride the game's HTTPS
+connections, which can't be read. Worked out on that recording
+(an hour in town, game connections 095, 292 and 373: ten listings, six sales, six
+collections, two purchases, all by one character):
+
+| opcode | payload | what |
+| --- | --- | --- |
+| `0xe265` | u16 0, u8 36, ID (36 bytes), 41 zero bytes, u16 | a listing registered (82 bytes, 10) |
+| `0xe26e` | u8 36, ID, u32 item, u64 count, u16 | one of your listings sold, sent when it happens (51 bytes, 6) |
+| `0xe270` | u16 0, u8 36, ID, u16 | a sale's Kina collected (41 bytes, 6) |
+| `0xe26d` | u16 0, u8 36, ID, 12 zero bytes, u16 | you bought a listing (53 bytes, 2) |
+| `0xe262` | u8 7, u8 n (4), n × (u8 a, u8 a, i64 0, i64 limit, i64 ms), i64 ms, u32 5 | a status block, at every login and with broker use (118 bytes, 89) |
+| `0xe261` | u16 0 | right after some `0xe262` (30) |
+
+Sure: every ID is a GUID as uppercase text (8-4-4-4-12 hex digits, version 4); a sale's
+ID is its listing's (6 of 6), with the item and count the listing took from the bag (6 of
+6); every message of the four reads to its last byte in these shapes. Not known: the 41
+and 12 zero bytes, and the last u16, 0x30d7 (12503) in all 24 (a server's number, perhaps;
+our server IDs are four digits). The leading u16 is 0 in all 18 replies (`0xe265`, `0xe270` and
+`0xe26d`; a sale has none): a refusal may set it, so the meter reads only 0.
+
+None carries a price. The Kina is in the bag change (`0x561b`) beside each, told by its
+reason byte:
+
+- a listing: one bag change 0 to 104 ms before the `0xe265` removes the whole stack and
+  takes the fee from Kina, both entries reason 0x1a (10 of 10; fees 1,162 to 84,000);
+- a sale: no bag change;
+- a collection: each `0xe270` is followed 46 to 104 ms later by Kina rising, reason 0x1c,
+  before the next `0xe270` (6 of 6; four collected in one go 0.3 s apart);
+- a purchase: Kina falls (0x1b) 95 to 98 ms before the `0xe26d`, and the item is added
+  (0x1d) 50 to 54 ms after it (2 of 2: one Superior Soulstone for 720,000, another for
+  749,998).
+
+No other bag change in any recording has reasons 0x1a to 0x1d. A collection's ID is no
+listing's or sale's (0 of 6), and four sales were collected in one go, newest first, so
+which sale a collection's Kina is for isn't in the messages. It can be worked out: every
+sold listing's fee (6 of 6) is 2 % of a price, rounded down, whose 90 %, rounded down, is
+one collection's Kina (a 10 % cut on sales), each fee fitting exactly one collection of
+the six; the four unsold listings' fees (1,162 to 14,392) have no collection, and fit
+none of the six. A 4,200,000 listing, for one, cost 84,000 and brought 3,780,000. That is
+our reading, not the game's word.
+
+The status block's four i64 values were 0 in all 89 blocks (nine recordings, October to
+December), before and after the listings and sales; the first entry's limit is 500,000,000
+and the others' -1; the last time is a day or more before the entries'. The entries'
+times are not fixed: in the 2026-10-24 recording all four hold the same time, one per game
+connection (about when it began), until the first purchase; from then on entry 3's stays
+at the time it had when you bought, while entries 2 and 5 move on with each connection,
+and from the first listing on, entry 4's stays at the time it had then (50 of its 64
+blocks have entries' times that differ). So two of its times follow your trades (per-kind
+start times of some kind, by the look of it), but it holds no count of them. This is
+unexplained: read nothing from it. `packet-lab trades` counts the blocks whose entries'
+times differ.
+
+Not seen: a listing cancelled or running out (the four unsold listings' items never came
+back during the recording), a refused request, and anything in Season 2: the December
+recordings have no broker use, only the status block, laid out as in October. Nor whether
+a sale reaches you on another character than the one that listed it.
+
+The meter puts them together (`meter_core::trades`): a broker message takes a bag change
+waiting for it only when exactly one is, within a second; with none, or two at once, its
+event comes without the item, count or Kina it would have given, never with a guess. Nor
+does it pair one within a second of another of its kind going without its partner (it
+waited too long, or wasn't alone): the bag change could be that one's, come late.
+`packet-lab trades <recording>` lists every trade as the meter reads it (and which
+collections fit which fees), and counts the status blocks.
 
 ### The Duty Mission board and the daily reset (confirmed 2026-12-19)
 
