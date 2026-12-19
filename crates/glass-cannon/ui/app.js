@@ -709,6 +709,10 @@ setInterval(() => {
 // they're `alert_lead_min` away, and another as they start. Each once per start.
 const ALERT_MS = 60_000;
 const alerted = new Set();
+// When the game last opened an invasion's entry (its time round), and how near a
+// schedule start is the same one.
+let invasionOpened = 0;
+const INVASION_NEAR_MS = 10 * 60_000;
 let fieldBosses = [];
 let bossesAt = 0;
 
@@ -730,13 +734,31 @@ async function checkAlerts() {
   for (const b of fieldBosses) {
     if (b.time_ms > now - 5000 && b.time_ms - now <= lead) soon.push({ id: `boss:${b.id}`, name: b.name || `Field boss ${b.id}`, start: b.time_ms });
   }
+  // The game opened an invasion's entry (settings → invasions from the game): which one,
+  // where that's known, and until when you can enter. Once a time round, whenever it's
+  // heard (a login in the middle of it too). First, so the schedule's start below knows.
+  for (const e of v.alerts.includes(INVASION_ID) ? v.world_events || [] : []) {
+    if (e.kind !== "invasion" || e.state !== 1 || e.to_ms <= now) continue;
+    const key = `${INVASION_ID}@game:${e.id}:${e.cycle_ms}`;
+    if (alerted.has(key)) continue;
+    alerted.add(key);
+    invasionOpened = e.cycle_ms;
+    notice(`🔔 ${invasionName(e)} · entry open until ${timeOfDay(e.to_ms)}`, ALERT_MS, "alert");
+    if (v.alert_sound) toHud({ type: "gc-timer-alert", starting: true });
+  }
   for (const x of soon) {
     if (!v.alerts.includes(x.id)) continue;
     const left = x.start - now;
     const key = `${x.id}@${x.start}/${left <= 0 ? "now" : "soon"}`;
     if (alerted.has(key) || left < -10_000) continue;
+    // The Dimensional Invasion's start, while the meter hears the game: the game's word
+    // says it (above), or nothing does. Not once the game has opened one near this time.
+    const invasion = x.id === INVASION_ID;
+    if (invasion && left <= 0 && (v.invasion_watch || Math.abs(x.start - invasionOpened) < INVASION_NEAR_MS)) continue;
     alerted.add(key);
-    if (left <= 0) notice(`🔔 ${x.name} is starting`, ALERT_MS, "alert");
+    // The schedule's word on an invasion is what's expected: the game doesn't say ahead.
+    if (left <= 0) notice(invasion ? `🔔 ${x.name} expected now (schedule)` : `🔔 ${x.name} is starting`, ALERT_MS, "alert");
+    else if (invasion) notice(`🔔 ${x.name} expected in ${Math.ceil(left / 60_000)} min (${timeOfDay(x.start)}, schedule)`, ALERT_MS, "alert");
     else notice(`🔔 ${x.name} in ${Math.ceil(left / 60_000)} min (${timeOfDay(x.start)})`, ALERT_MS, "alert");
     // And a chime (settings → alert sound): the HUD plays it.
     if (v.alert_sound) toHud({ type: "gc-timer-alert", starting: left <= 0 });
@@ -881,12 +903,7 @@ function drawBossBar(enc) {
     stagger.classList.toggle("broken", broken);
     stagger.title = `Stagger gauge: ${fmt(s.left)} / ${fmt(s.size)}`;
   }
-  const left = t && t.berserk_us ? t.berserk_us / 1000 - Date.now() : null;
-  const enrage = $("enrage");
-  enrage.hidden = left == null || left < -60_000 || left > 3_600_000;
-  enrage.textContent = left > 0 ? `enrage ${clock(left / 1000)}` : "enraged";
-  enrage.className = left != null && left < 30_000 ? "soon" : "";
-  enrage.title = "When the boss goes berserk";
+  drawEnrage($("enrage"), known ? enrageLine(known.enrage, known.time_to_kill_s) : null);
   // Your best against this boss: green while you're doing better.
   const b = enc.target_boss ? lastView.best : null;
   const best = $("best");

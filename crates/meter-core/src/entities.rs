@@ -107,6 +107,21 @@ const SUMMON_OWNER_ECHO: usize = 24;
 /// and the owner as a u32.
 const SUMMON_OWNER_TAG: [u8; 3] = [0x07, 0x02, 0x06];
 const SUMMON_OWNER_TAG_AT: usize = 14;
+/// The same tag with `01` for a last byte, in the same place and with the owner after it
+/// too: 30 summons in our recordings (Sorcerer Fire Walls and Cold Storms, a Cleric's),
+/// next to siblings of the same owner with `06`. What the last byte means is not known.
+/// 45 more have `07`, a length and the owner's name after it instead (see
+/// [`parse_summon_owner_name`]).
+const SUMMON_OWNER_TAG_OTHER: [u8; 3] = [0x07, 0x02, 0x01];
+/// After [`SUMMON_OWNER_TAG_OTHER`]: the owner comes by name (a length and the name).
+const SUMMON_OWNER_NAME: u8 = 0x07;
+/// After the owner's name in that form: 6 bytes (the class byte first) as after their name
+/// in their own spawn, then, when they're in a legion, its ID as a roster entry's
+/// (u32, `00 00`, u16 server) and its name.
+const SUMMON_OWNER_LEGION_AT: usize = 6;
+/// An owner read as a u32 is an entity ID, so its top byte is zero (entity IDs are varints
+/// of 3 bytes at most). A name read as one isn't: its second character is the top byte.
+const SUMMON_OWNER_MAX: u32 = 0x00ff_ffff;
 /// Skills a spirit only ever uses on its owner (each basic attack also lands on the owner
 /// as 16990002/3, for example), so a spirit summoned before the meter started still finds
 /// its owner. In our captures, every use by a spirit with a known owner hit that owner.
@@ -132,7 +147,8 @@ pub enum Change {
 pub struct Registry {
     self_id: Option<u64>,
     self_name: Option<String>,
-    /// Your character's server, as your own spawn says it.
+    /// Your character's server, as your own latest spawn says it (None when that spawn's
+    /// couldn't be read: never one an earlier spawn, maybe another character's, said).
     self_server: Option<u16>,
     players: HashMap<u64, String>,
     mobs: HashMap<u64, u32>,
@@ -140,6 +156,11 @@ pub struct Registry {
     owners: HashMap<u64, u64>,
     /// Your party or group, you included, in roster order. Empty when you're on your own.
     party: Vec<PartyMember>,
+    /// The names the last roster taken as yours listed for two characters (a group across
+    /// servers can have another of your name; `party` keeps the first): when yours is one,
+    /// neither is known to be you until the next roster (see [`Registry::your_entry`]),
+    /// though your name became known only after it.
+    named_twice: Vec<String>,
     /// Your Force's members (character ID -> name); empty when you're not in one.
     force: HashMap<u32, String>,
     /// Players the game sends party HP for (`0x921b`, your party members alone): who's in
@@ -154,11 +175,17 @@ pub struct Registry {
     combat_power: HashMap<u64, u32>,
     /// Other players' class and rank, as their spawns give them.
     spawn_info: HashMap<u64, SpawnInfo>,
+    /// What follows other players' names in their latest spawn: what a summon's spawn that
+    /// names its owner by name is matched against.
+    spawn_tails: HashMap<u64, SpawnTail>,
     /// In a dungeon (its state sent since the map last changed): a party-finder group's
     /// ready marks are over then.
     in_dungeon: bool,
     /// Your group is a Sanctuary's room (more than one party), as its last roster said.
     room: bool,
+    /// Mobs whose latest spawn's type couldn't be read (a summon's named layout): the type
+    /// kept for them is their ID's earlier life's.
+    untyped: HashSet<u64>,
 }
 
 /// What a player's spawn says of them, besides their name and combat power.
@@ -289,8 +316,21 @@ impl Registry {
         self.spawn_info.get(&id).copied().unwrap_or_default()
     }
 
+    /// What follows another player's name in their latest spawn (None: no spawn of theirs
+    /// seen, or one too short).
+    pub fn spawn_tail(&self, id: u64) -> Option<&SpawnTail> {
+        self.spawn_tails.get(&id)
+    }
+
     pub fn mob_type(&self, id: u64) -> Option<u32> {
         self.mobs.get(&id).copied()
+    }
+
+    /// The type `id`'s latest spawn gave it: None when that spawn's type couldn't be read,
+    /// though [`Registry::mob_type`] keeps its ID's earlier one (an Immortal Earth Spirit's
+    /// ID as a summon's, in `20261023-221120`).
+    pub fn spawn_type(&self, id: u64) -> Option<u32> {
+        self.mob_type(id).filter(|_| !self.untyped.contains(&id))
     }
 
     /// A boss we never saw spawn (so its type isn't known): a mob with a stagger gauge.
@@ -302,6 +342,63 @@ impl Registry {
     /// The player who summoned this creature, if it is one.
     pub fn owner_of(&self, id: u64) -> Option<u64> {
         self.owners.get(&id).copied()
+    }
+
+    /// `id` isn't the summon it was any more (it left view a while ago): until a spawn or an
+    /// echo says whose it is now, it has no owner.
+    pub fn forget_owner(&mut self, id: u64) {
+        self.owners.remove(&id);
+    }
+
+    /// Mob `id` is `owner`'s summon, as its spawn named them by name (the caller found
+    /// which player that is: see [`parse_summon_owner_name`]).
+    pub fn set_owner(&mut self, id: u64, owner: u64) -> Option<Change> {
+        if self.is_self(id) || self.players.contains_key(&id) || id == owner {
+            return None;
+        }
+        (self.owners.insert(id, owner) != Some(owner)).then_some(Change::SummonSeen { id, owner })
+    }
+
+    /// Every entity named `name`: the players, and you (once: a kill of yours named you as
+    /// a player before your entity was known).
+    pub fn players_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = u64> + 'a {
+        let me = self.self_id.filter(|_| self.self_name.as_deref() == Some(name));
+        self.players
+            .iter()
+            .filter(move |(id, n)| n.as_str() == name && !self.is_self(**id))
+            .map(|(id, _)| *id)
+            .chain(me)
+    }
+
+    /// Your own entry in the roster: the one entry of your name, on your server when your
+    /// spawn said it. Rosters carry names, not entity IDs, and the meter doesn't know your
+    /// character ID: when the roster lists two of your name (a group across servers),
+    /// neither is known to be yours.
+    pub fn your_entry(&self) -> Option<&PartyMember> {
+        let me = self.self_name.as_deref()?;
+        if self.named_twice.iter().any(|n| n == me) {
+            return None;
+        }
+        let mut yours = self.party.iter().filter(|m| m.name == me);
+        match (yours.next(), yours.next()) {
+            (Some(m), None) => Some(m).filter(|m| self.self_server.is_none_or(|s| s == m.server)),
+            _ => None,
+        }
+    }
+
+    /// A player's server, where it's known: yours (from your spawn, else your own entry in
+    /// the roster, see [`Registry::your_entry`]), a party member's (from the roster). Only
+    /// for a player the game sends party HP for: a stranger with a party member's name (or
+    /// yours) isn't them.
+    pub fn server_of(&self, id: u64) -> Option<u16> {
+        if self.is_self(id) {
+            return self.self_server.or_else(|| self.your_entry().map(|m| m.server));
+        }
+        if !self.party_ids.contains(&id) {
+            return None;
+        }
+        let name = self.players.get(&id)?;
+        self.party.iter().find(|m| &m.name == name).map(|m| m.server)
     }
 
     /// Who a hit by `id` counts for: the summoner for a summoned creature, else `id`.
@@ -414,10 +511,10 @@ impl Registry {
             OPCODE_SELF_SPAWN => {
                 let (id, name) = parse_named_spawn(payload)?;
                 let cp = parse_self_combat_power(payload);
-                if let Some(server) = parse_self_server(payload) {
-                    self.self_server = Some(server);
-                }
                 let change = self.set_self(id);
+                // Set after a relogin has started the registry over, so the new login's
+                // spawn says it at once.
+                self.self_server = parse_self_server(payload);
                 if let Some(cp) = cp {
                     self.combat_power.insert(id, cp);
                 }
@@ -439,6 +536,10 @@ impl Registry {
                     self.combat_power.insert(id, cp);
                 }
                 self.spawn_info.insert(id, SpawnInfo { class_code: parse_spawn_class(payload), rank: parse_spawn_rank(payload) });
+                match parse_spawn_tail(payload) {
+                    Some(t) => self.spawn_tails.insert(id, t),
+                    None => self.spawn_tails.remove(&id),
+                };
                 if self.is_self(id) || self.players.get(&id) == Some(&name) {
                     return None;
                 }
@@ -468,7 +569,14 @@ impl Registry {
             OPCODE_PARTY_ROSTER | OPCODE_GROUP_ROSTER => {
                 let group = opcode == OPCODE_GROUP_ROSTER;
                 let room = group && group_capacity(payload).is_some_and(|c| c > PARTY_SLOTS);
-                let mut members = parse_roster_in(payload, group, room);
+                let all = roster_entries(payload, group, room);
+                let twice: Vec<String> = all
+                    .iter()
+                    .enumerate()
+                    .filter(|(k, a)| all[..*k].iter().any(|b| b.name == a.name && (b.character, b.server) != (a.character, a.server)))
+                    .map(|(_, a)| a.name.clone())
+                    .collect();
+                let mut members = first_of_each_name(all);
                 if self.in_dungeon {
                     for m in &mut members {
                         m.ready = None;
@@ -482,6 +590,7 @@ impl Registry {
                 if !ours {
                     return None;
                 }
+                self.named_twice = twice;
                 self.room = room || members.iter().any(|m| m.slot.is_some_and(|s| s > PARTY_SLOTS));
                 // Keep what member updates told us that this roster doesn't say.
                 for m in &mut members {
@@ -623,6 +732,7 @@ impl Registry {
                 let (id, _, type_id) = parse_player_copy(payload)?;
                 self.owners.remove(&id);
                 self.players.remove(&id);
+                self.untyped.remove(&id);
                 (self.mobs.insert(id, type_id) != Some(type_id)).then_some(Change::MobSeen { id, type_id })
             }
             OPCODE_MOB_SPAWN => {
@@ -637,6 +747,11 @@ impl Registry {
                     None => self.owners.remove(&id).is_some(),
                 };
                 let type_changed = mob.is_some_and(|(_, t)| self.mobs.insert(id, t) != Some(t));
+                if mob.is_some() {
+                    self.untyped.remove(&id);
+                } else {
+                    self.untyped.insert(id);
+                }
                 match (summon, mob) {
                     (Some((id, owner)), _) if owner_changed => Some(Change::SummonSeen { id, owner }),
                     (_, Some((id, type_id))) if type_changed => Some(Change::MobSeen { id, type_id }),
@@ -654,9 +769,11 @@ impl Registry {
                 // Entity IDs are per login, so everything we knew is stale. The party
                 // isn't keyed by entity ID, so it carries over.
                 let party = std::mem::take(&mut self.party);
+                let named_twice = std::mem::take(&mut self.named_twice);
                 *self = Registry::default();
                 self.self_id = Some(id);
                 self.party = party;
+                self.named_twice = named_twice;
                 Some(Change::Relogin {
                     old_id: old,
                     new_id: id,
@@ -857,6 +974,22 @@ pub fn group_capacity(p: &[u8]) -> Option<u8> {
 /// party's slots taken looks like an expedition's group otherwise, and so does the one
 /// entry of a member joining or moved.
 pub fn parse_roster_in(p: &[u8], group: bool, room: bool) -> Vec<PartyMember> {
+    first_of_each_name(roster_entries(p, group, room))
+}
+
+/// A roster's members: the first entry of each name.
+fn first_of_each_name(all: Vec<PartyMember>) -> Vec<PartyMember> {
+    let mut members: Vec<PartyMember> = Vec::new();
+    for m in all {
+        if !members.iter().any(|o| o.name == m.name) {
+            members.push(m);
+        }
+    }
+    members
+}
+
+/// [`parse_roster_in`]'s entries, every one of a name that comes again included.
+fn roster_entries(p: &[u8], group: bool, room: bool) -> Vec<PartyMember> {
     // Where each entry starts and its name ends; an entry's other fields run to the next.
     let mut found: Vec<(usize, String, usize)> = Vec::new();
     let mut i = 0;
@@ -874,9 +1007,6 @@ pub fn parse_roster_in(p: &[u8], group: bool, room: bool) -> Vec<PartyMember> {
     let room = room || found.iter().any(|(start, _, _)| head_at(*start).is_some_and(|(_, slot)| slot > PARTY_SLOTS));
     let mut members: Vec<PartyMember> = Vec::new();
     for (k, (start, name, end)) in found.iter().enumerate() {
-        if members.iter().any(|m| &m.name == name) {
-            continue;
-        }
         let next = found.get(k + 1).map_or(p.len(), |f| f.0);
         let server = u16::from_le_bytes([p[start + 6], p[start + 7]]);
         let (level, gear_score, combat_power) = roster_stats(&p[*end..next], server);
@@ -1033,7 +1163,13 @@ pub fn parse_mob_spawn(p: &[u8]) -> Option<(u64, u32)> {
 ///   (other mobs have their own ID there), and the same ID comes again as a u32 a few
 ///   bytes later.
 /// - Other summons: their own ID after the mark, then u8, u8 `0x02`, 12 bytes,
-///   `07 02 06` and the owner as a u32.
+///   `07 02 06` (or `07 02 01`) and the owner as a u32.
+///
+/// Some spirit spawns carry a second, nested block before the owner comes again (Season 2,
+/// 6 spirits in our recordings): their echo is too far away, but it comes as the summon
+/// tail, `07 02 01` or `07 02 06` and the same u32. Only the spirit form looks for the tail
+/// anywhere: a mob's own ID can stand next to tag-like bytes, and a free search after it
+/// gave 479 mobs owners in our recordings.
 pub fn parse_summon_owner(p: &[u8]) -> Option<(u64, u64)> {
     let mut i = 0;
     let id = read_varint(p, &mut i)?;
@@ -1042,14 +1178,156 @@ pub fn parse_summon_owner(p: &[u8]) -> Option<(u64, u64)> {
     if who != id {
         let echo = u32::try_from(who).ok()?.to_le_bytes();
         let after = p.get(j..p.len().min(j + SUMMON_OWNER_ECHO))?;
-        return after.windows(4).any(|w| w == echo).then_some((id, who));
+        let near = after.windows(4).any(|w| w == echo);
+        let tail = || {
+            p.get(j..).is_some_and(|rest| {
+                rest.windows(7).any(|w| (w[..3] == SUMMON_OWNER_TAG || w[..3] == SUMMON_OWNER_TAG_OTHER) && w[3..] == echo)
+            })
+        };
+        return (near || tail()).then_some((id, who));
     }
     let tag = p.get(j + SUMMON_OWNER_TAG_AT..j + SUMMON_OWNER_TAG_AT + 7)?;
-    if *p.get(j + 1)? != 0x02 || tag[..3] != SUMMON_OWNER_TAG {
+    if *p.get(j + 1)? != 0x02 || (tag[..3] != SUMMON_OWNER_TAG && tag[..3] != SUMMON_OWNER_TAG_OTHER) {
         return None;
     }
-    let owner = u64::from(u32::from_le_bytes(tag[3..7].try_into().ok()?));
-    (owner != 0 && owner != id).then_some((id, owner))
+    let owner = u32::from_le_bytes(tag[3..7].try_into().ok()?);
+    (owner != 0 && owner <= SUMMON_OWNER_MAX && u64::from(owner) != id).then_some((id, u64::from(owner)))
+}
+
+/// A summon's owner as its spawn names them: by name, not by entity ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnerByName {
+    /// The summon.
+    pub id: u64,
+    /// The owner's character name.
+    pub name: String,
+    /// The owner's class, from the byte after their name (as in their own spawn).
+    pub class_code: Option<u32>,
+    /// The server of the owner's legion, when they're in one.
+    pub server: Option<u16>,
+    /// The 6 bytes after the name, as after the owner's name in their own spawn.
+    pub head: [u8; 6],
+    /// The owner's legion's block (ID, `00 00`, server, length, name), when they're in one:
+    /// in the owner's own spawn too.
+    pub legion: Option<Vec<u8>>,
+}
+
+/// What follows a player's name in their spawn (`0x3645`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpawnTail {
+    /// The 6 bytes after the name: their class byte, then `00 00 00`, u8, u8.
+    pub head: [u8; 6],
+    /// Every block that reads as a legion's (see [`legion_blocks`]) where their legion's
+    /// sits ([`SPAWN_LEGION_AT`]): their legion's, when they're in one.
+    pub legions: Vec<Vec<u8>>,
+}
+
+/// Where a player's legion's block starts in their spawn (`0x3645`), in bytes past the end
+/// of their name. Measured over every recording (2026-12-19): the 34 party members whose
+/// member updates named a legion (187 spawns) had its block 92 to 120 bytes on, once in
+/// each spawn; the 30 whose updates named none (158 spawns) had no block anywhere. Of 8,068
+/// other players' spawns, 4,161 had one 90 to 120 bytes on, none 121 to 154; 85 had bytes
+/// further on (155 to 1,388) that only read as one, 53 of them nothing else. Read from 80
+/// to 140 bytes on alone, a block further on makes nobody's spawn look like a legion's.
+const SPAWN_LEGION_AT: std::ops::RangeInclusive<usize> = 80..=140;
+
+/// What follows a player's name in their spawn (`0x3645`); None when it's too short.
+pub fn parse_spawn_tail(p: &[u8]) -> Option<SpawnTail> {
+    let end = spawn_name_end(p)?;
+    let head = p.get(end..end + 6)?.try_into().ok()?;
+    let at = end + SPAWN_LEGION_AT.start()..=end + SPAWN_LEGION_AT.end();
+    Some(SpawnTail { head, legions: legion_blocks(p, at).map(<[u8]>::to_vec).collect() })
+}
+
+/// How well a player's spawn fits a summon's spawn that names its owner by name (and has
+/// their name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameFit {
+    /// Not the owner: the 6 bytes after the name differ (the class byte among them), or the
+    /// summon's spawn has a legion their spawn doesn't.
+    No,
+    /// Can't tell: no spawn of theirs seen, or the summon's spawn has no legion while
+    /// theirs has bytes that read as one where a legion's block sits.
+    Maybe,
+    /// Everything the summon's spawn says of its owner is in their spawn: the 6 bytes, and
+    /// the legion (or none).
+    Yes,
+}
+
+/// How well `tail` (a player's spawn's, None when none was seen) fits the owner `named`
+/// names. Checked over our recordings (2026-12-19): the 6 bytes were the owner's in 42 of
+/// 42, the legion's block in their spawn in 19 of 19; in party members' spawns the legion
+/// their member updates named had its block where legions' sit in 187 of 187, and those
+/// whose updates named none had no block in 158 of 158 (see [`SPAWN_LEGION_AT`]).
+pub fn name_fit(named: &OwnerByName, tail: Option<&SpawnTail>) -> NameFit {
+    let Some(t) = tail else { return NameFit::Maybe };
+    if t.head != named.head {
+        return NameFit::No;
+    }
+    match &named.legion {
+        Some(l) if t.legions.contains(l) => NameFit::Yes,
+        Some(_) => NameFit::No,
+        None if t.legions.is_empty() => NameFit::Yes,
+        None => NameFit::Maybe,
+    }
+}
+
+/// `0x3641` of a summon that names its owner by name: its own ID after [`SUMMON_MARK`],
+/// u8, u8 `0x02`, 12 bytes, `07 02 01 07`, u8 length and the owner's name, then the 6 bytes
+/// that follow the owner's name in their own spawn (the first is their class byte, see
+/// [`class_of_byte`]) and, when the owner is in a legion, its ID (u32, `00 00`, u16 server)
+/// and name, as in their spawn too. Checked over every recording (45 spawns, 2026-12-19):
+/// in the 42 whose owner had been seen, exactly one player had the name, and those 6
+/// bytes (and the legion's ID and name, 19 times) were the same in that player's spawn.
+pub fn parse_summon_owner_name(p: &[u8]) -> Option<OwnerByName> {
+    let mut i = 0;
+    let id = read_varint(p, &mut i)?;
+    let mut j = p.windows(SUMMON_MARK.len()).position(|w| w == SUMMON_MARK)? + SUMMON_MARK.len();
+    if read_varint(p, &mut j)? != id || *p.get(j + 1)? != 0x02 {
+        return None;
+    }
+    let at = j + SUMMON_OWNER_TAG_AT;
+    if p.get(at..at + 3)? != SUMMON_OWNER_TAG_OTHER || *p.get(at + 3)? != SUMMON_OWNER_NAME {
+        return None;
+    }
+    let len = usize::from(*p.get(at + 4)?);
+    if len == 0 || len > MAX_NAME_BYTES {
+        return None;
+    }
+    let start = at + 5;
+    let name = std::str::from_utf8(p.get(start..start + len)?).ok()?;
+    if name.chars().any(char::is_control) {
+        return None;
+    }
+    let end = start + len;
+    let head: [u8; 6] = p.get(end..end + SUMMON_OWNER_LEGION_AT)?.try_into().ok()?;
+    let legion = end + SUMMON_OWNER_LEGION_AT;
+    let block = roster_entry(p, legion).map(|(_, e)| &p[legion..e]);
+    Some(OwnerByName {
+        id,
+        name: name.to_string(),
+        class_code: class_of_byte(head[0]),
+        server: block.map(|b| u16::from_le_bytes([b[6], b[7]])),
+        head,
+        legion: block.map(<[u8]>::to_vec),
+    })
+}
+
+/// Where a player's name ends in their spawn (`0x3633`, `0x3645`): their class byte (in
+/// `0x3645`) comes next.
+pub fn spawn_name_end(p: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    read_varint(p, &mut i)?;
+    i += SPAWN_NAME_SKIP;
+    let end = i + 1 + usize::from(*p.get(i)?);
+    (end <= p.len()).then_some(end)
+}
+
+/// Every place in `p` starting in `at` that reads as a legion's block, laid out as a roster
+/// entry (u32 ID, `00 00`, u16 server, u8 length, a name of letters and digits): the bytes
+/// of each.
+pub fn legion_blocks(p: &[u8], at: std::ops::RangeInclusive<usize>) -> impl Iterator<Item = &[u8]> + '_ {
+    at.filter_map(move |i| roster_entry(p, i).map(|(_, end)| &p[i..end]))
 }
 
 /// The members in a Force message: every place it reads as a roster entry (u32 character
@@ -1091,7 +1369,7 @@ pub(crate) mod tests {
     // Prefixes below are from our own captures.
 
     // From the Vakron Sky Island capture (2026-10-22): a party of five in an expedition.
-    const VAKRON_ROSTER: &str = "e6 76 04 00 06 38 30 6b 20 33 62 05 08 28 09 00 00 03 80 62 01 00 00 00 e5 05 ff 01 02 05 1e 01 80 62 01 00 00 00 e5 05 03 5a 65 64 09 00 00 00 2d 00 00 00 63 06 00 00 e5 05 9e 11 04 52 3e 01 00 00 00 00 00 00 ad 00 00 00 00 00 00 00 01 00 1e 02 a7 de 03 00 00 00 df 05 06 76 65 78 6f 30 37 1d 00 00 00 2d 00 00 00 10 07 00 00 df 05 9e 11 04 73 47 01 00 00 00 00 00 00 3b 00 00 00 00 00 00 00 01 00 1e 03 58 de 03 00 00 00 c7 09 0c 4e 65 6e 65 6e 65 54 6f 77 61 77 61 24 00 00 00 2d 00 00 00 e7 07 00 00 c7 09 9e 11 04 d2 58 01 00 00 00 00 00 00 8f 00 00 00 00 00 00 00 01 00 1e 04 0f 1a 04 00 00 00 e4 05 04 4d 49 52 4f 0e 00 00 00 2d 00 00 00 c3 05 00 00 07 e4 05 9e 11 04 f6 f9 00 00 00 00 00 00 00 59 00 00 00 00 00 00 00 01 00 1e 05 5b 3c 03 00 00 00 e1 05 07 53 61 6e 64 72 65 6c 22 00 00 00 2d 00 00 00 57 06 00 00 e1 05 9e 11 04 1a 39 01 00 00 00 00 00 00 6d 00 00 00 00 00 00 00 01 00 00 07";
+    const VAKRON_ROSTER: &str = "e6 76 04 00 06 38 30 6b 20 33 62 05 08 28 09 00 00 03 80 62 01 00 00 00 e5 05 ff 01 02 05 1e 01 80 62 01 00 00 00 e5 05 03 5a 65 64 09 00 00 00 2d 00 00 00 63 06 00 00 e5 05 9e 11 04 52 3e 01 00 00 00 00 00 00 ad 00 00 00 00 00 00 00 01 00 1e 02 a7 de 03 00 00 00 df 05 06 76 65 78 6f 30 37 1d 00 00 00 2d 00 00 00 10 07 00 00 df 05 9e 11 04 73 47 01 00 00 00 00 00 00 3b 00 00 00 00 00 00 00 01 00 1e 03 58 de 03 00 00 00 c7 09 0c 54 65 73 74 6d 61 69 6e 63 68 61 72 24 00 00 00 2d 00 00 00 e7 07 00 00 c7 09 9e 11 04 d2 58 01 00 00 00 00 00 00 8f 00 00 00 00 00 00 00 01 00 1e 04 0f 1a 04 00 00 00 e4 05 04 4d 49 52 4f 0e 00 00 00 2d 00 00 00 c3 05 00 00 07 e4 05 9e 11 04 f6 f9 00 00 00 00 00 00 00 59 00 00 00 00 00 00 00 01 00 1e 05 5b 3c 03 00 00 00 e1 05 07 53 61 6e 64 72 65 6c 22 00 00 00 2d 00 00 00 57 06 00 00 e1 05 9e 11 04 1a 39 01 00 00 00 00 00 00 6d 00 00 00 00 00 00 00 01 00 00 07";
     const VEXO_UPDATE: &str = "a7 de 03 00 00 00 df 05 1d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ac 4a 15 47 ba ee 62 47 00 68 21 47 2d 00 00 00 00 00 00 00 10 07 00 00 00 00 00 00 00 01 73 47 01 00 00 00 00 00 00";
     const SANDREL_UPDATE: &str = "5b 3c 03 00 00 00 e1 05 22 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ac 4a 15 47 ba ee 62 47 00 68 21 47 2d 00 00 00 00 00 00 00 57 06 00 00 0c 51 75 69 65 74 48 61 72 62 6f 75 72 01 00 00 00 01 1a 39 01 00 00 00 00 00 00";
     const ZED_COPY: &str = "b3 d1 05 1c 00 01 03 5a 65 64 ac 8f 2c 00 00 02 39 ba 80 46 f5 af 7f 46 00 52 1c 47";
@@ -1145,10 +1423,10 @@ pub(crate) mod tests {
     #[test]
     fn spawns_give_each_player_their_combat_power() {
         let mut r = Registry::default();
-        let mut p = with_name("fd 63 15 b0 a4 00 07", "Silke", "");
+        let mut p = with_name("fd 63 15 b0 a4 00 07", "Testz", "");
         p.extend(hex("00 0a 00 00 00 ab c6 02 00 00 00 00 00 00"));
         r.observe(OPCODE_PLAYER_SPAWN, &p);
-        assert_eq!(r.combat_power(r.entity_named("Silke").unwrap()), Some(181_931));
+        assert_eq!(r.combat_power(r.entity_named("Testz").unwrap()), Some(181_931));
     }
 
     #[test]
@@ -1161,7 +1439,7 @@ pub(crate) mod tests {
                 ("Zed", Some(45), Some(1635), Some(81_490)),
                 ("vexo07", Some(45), Some(1808), Some(83_827)),
                 // In game: gear score 2,023 and combat power 88.27K.
-                ("NeneneTowawa", Some(45), Some(2023), Some(88_274)),
+                ("Testmainchar", Some(45), Some(2023), Some(88_274)),
                 // The server comes a byte later in this entry.
                 ("MIRO", Some(45), Some(1475), Some(63_990)),
                 ("Sandrel", Some(45), Some(1623), Some(80_154)),
@@ -1304,7 +1582,7 @@ pub(crate) mod tests {
         assert_eq!((c.gear_score, c.combat_power, c.legion.as_deref()), (Some(1623), Some(80_154), Some("QuietHarbour")));
 
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         assert!(r.observe(OPCODE_GROUP_ROSTER, &hex(VAKRON_ROSTER)).is_some());
         assert_eq!(r.party().len(), 5);
         r.observe(OPCODE_PARTY_MEMBER, &hex(SANDREL_UPDATE));
@@ -1317,17 +1595,17 @@ pub(crate) mod tests {
 
     /// From the Vakron capture, in the party finder before the start: the group's roster
     /// (Zed leads; vexo07 and you not ready), MIRO joining, and the ready messages.
-    const ROOM_ROSTER: &str = "e6 76 04 00 06 38 30 6b 20 33 62 05 08 28 09 00 00 03 80 62 01 00 00 00 e5 05 0f 01 00 05 0c 01 80 62 01 00 00 00 e5 05 03 5a 65 64 09 00 00 00 2d 00 00 00 63 06 00 00 e5 05 e5 05 04 52 3e 01 00 00 00 00 00 00 01 01 0c 02 a7 de 03 00 00 00 df 05 06 76 65 78 6f 30 37 1d 00 00 00 2d 00 00 00 10 07 00 00 df 05 df 05 04 73 47 01 00 00 00 00 00 00 01 01 0c 03 58 de 03 00 00 00 c7 09 0c 4e 65 6e 65 6e 65 54 6f 77 61 77 61 24 00 00 00 2d 00 00 00 e7 07 00 00 c7 09 c7 09 04 d2 58 01 00 00 00 00 00 00 01 02 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 02";
+    const ROOM_ROSTER: &str = "e6 76 04 00 06 38 30 6b 20 33 62 05 08 28 09 00 00 03 80 62 01 00 00 00 e5 05 0f 01 00 05 0c 01 80 62 01 00 00 00 e5 05 03 5a 65 64 09 00 00 00 2d 00 00 00 63 06 00 00 e5 05 e5 05 04 52 3e 01 00 00 00 00 00 00 01 01 0c 02 a7 de 03 00 00 00 df 05 06 76 65 78 6f 30 37 1d 00 00 00 2d 00 00 00 10 07 00 00 df 05 df 05 04 73 47 01 00 00 00 00 00 00 01 01 0c 03 58 de 03 00 00 00 c7 09 0c 54 65 73 74 6d 61 69 6e 63 68 61 72 24 00 00 00 2d 00 00 00 e7 07 00 00 c7 09 c7 09 04 d2 58 01 00 00 00 00 00 00 01 02 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 02";
     const MIRO_JOINS: &str = "0c 04 0f 1a 04 00 00 00 e4 05 04 4d 49 52 4f 0e 00 00 00 2d 00 00 00 c3 05 00 00 01 e4 05 e4 05 04 f6 f9 00 00 00 00 00 00 00 01 01";
 
     #[test]
     fn group_members_ready_up() {
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         r.observe(OPCODE_GROUP_ROSTER, &hex(ROOM_ROSTER));
         let ready = |r: &Registry| r.party().iter().map(|m| (m.name.clone(), m.ready)).collect::<Vec<_>>();
         let s = |n: &str| n.to_string();
-        assert_eq!(ready(&r), [(s("Zed"), None), (s("vexo07"), Some(false)), (s("NeneneTowawa"), Some(false))]);
+        assert_eq!(ready(&r), [(s("Zed"), None), (s("vexo07"), Some(false)), (s("Testmainchar"), Some(false))]);
         r.observe(OPCODE_GROUP_READY, &hex("a7 de 03 00 00 00 df 05 01"));
         r.observe(OPCODE_GROUP_SELF_READY, &hex("00 00 01"));
         assert!(r.observe(OPCODE_GROUP_JOIN, &hex(MIRO_JOINS)).is_some());
@@ -1335,7 +1613,7 @@ pub(crate) mod tests {
         r.observe(OPCODE_GROUP_READY, &hex("0f 1a 04 00 00 00 e4 05 01"));
         assert_eq!(
             ready(&r),
-            [(s("Zed"), None), (s("vexo07"), Some(true)), (s("NeneneTowawa"), Some(true)), (s("MIRO"), Some(true))]
+            [(s("Zed"), None), (s("vexo07"), Some(true)), (s("Testmainchar"), Some(true)), (s("MIRO"), Some(true))]
         );
         // Inside the dungeon the group roster marks everyone as in: no ready marks.
         r.observe(OPCODE_GROUP_ROSTER, &hex(VAKRON_ROSTER));
@@ -1348,7 +1626,7 @@ pub(crate) mod tests {
     #[test]
     fn an_open_maps_own_state_isnt_a_dungeon() {
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         r.observe(crate::dungeon::OPCODE_MAP_ENTERED, &hex("85 03 00 00 00 01"));
         r.observe(crate::dungeon::OPCODE_DUNGEON_STEP, &hex("85 03 00 00 02 f9 38 84 12 a2 01 00 00 00 00 00 00 00 00 00 00"));
         r.observe(OPCODE_GROUP_ROSTER, &hex(ROOM_ROSTER));
@@ -1367,7 +1645,7 @@ pub(crate) mod tests {
     #[test]
     fn members_leaving_and_being_removed() {
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         r.observe(OPCODE_GROUP_ROSTER, &hex(VAKRON_ROSTER));
         // vexo07 leaves (from the end of the Vakron run).
         assert_eq!(
@@ -1387,13 +1665,13 @@ pub(crate) mod tests {
     #[test]
     fn leader_changes_and_the_party_ending() {
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         r.observe(OPCODE_GROUP_ROSTER, &hex(ROOM_ROSTER));
         let leader = |r: &Registry| r.party().iter().find(|m| m.leader).map(|m| m.name.clone());
         assert_eq!(leader(&r).as_deref(), Some("Zed"), "the group's first slot leads");
         // Vakron Sky Island, near the end: you became the leader, then the party broke up.
         r.observe(OPCODE_PARTY_LEADER, &hex("58 de 03 00 00 00 c7 09"));
-        assert_eq!(leader(&r).as_deref(), Some("NeneneTowawa"));
+        assert_eq!(leader(&r).as_deref(), Some("Testmainchar"));
         assert_eq!(r.observe(OPCODE_PARTY_DISBANDED, &hex("08")), Some(Change::PartyChanged { members: 0 }));
         // Removed from a party finder group (the expedition capture), or kicked from a party.
         for (opcode, payload) in [(OPCODE_GROUP_KICKED, "00"), (OPCODE_PARTY_KICKED, "00")] {
@@ -1415,15 +1693,15 @@ pub(crate) mod tests {
 
     #[test]
     fn self_spawn_names_us() {
-        let p = with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", "00 00 00 02");
-        assert_eq!(parse_named_spawn(&p), Some((3659, "NeneneTowawa".into())));
+        let p = with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", "00 00 00 02");
+        assert_eq!(parse_named_spawn(&p), Some((3659, "Testmainchar".into())));
 
         let mut r = Registry::default();
         assert_eq!(
             r.observe(OPCODE_SELF_SPAWN, &p),
             Some(Change::SelfIdentified { id: 3659, name: None })
         );
-        assert_eq!(r.label(3659), "NeneneTowawa");
+        assert_eq!(r.label(3659), "Testmainchar");
         assert!(r.is_self(3659));
     }
 
@@ -1431,18 +1709,25 @@ pub(crate) mod tests {
     fn self_spawn_says_our_server() {
         // The start of our own spawn in the 2026-10-24 session capture: the name, then
         // the server (2503).
-        let p = with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "c7 09 24 00 00 00 02 2d 00 00 00");
+        let p = with_name("d5 32 5f 91 e1 28 37", "Testmainchar", "c7 09 24 00 00 00 02 2d 00 00 00");
         assert_eq!(parse_self_server(&p), Some(2503));
         let mut r = Registry::default();
         assert_eq!(r.self_server(), None);
         r.observe(OPCODE_SELF_SPAWN, &p);
-        assert_eq!((r.self_name(), r.self_server()), (Some("NeneneTowawa"), Some(2503)));
+        assert_eq!((r.self_name(), r.self_server()), (Some("Testmainchar"), Some(2503)));
         // No server's number there, or the message ends at the name: not known, and
-        // what was known stays.
-        assert_eq!(parse_self_server(&with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "00 00 00 02")), None);
-        assert_eq!(parse_self_server(&with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "")), None);
-        r.observe(OPCODE_SELF_SPAWN, &with_name("d5 32 5f 91 e1 28 37", "NeneneTowawa", "00 00 00 02"));
-        assert_eq!(r.self_server(), Some(2503));
+        // what was known before doesn't carry over (it could be another character's).
+        assert_eq!(parse_self_server(&with_name("d5 32 5f 91 e1 28 37", "Testmainchar", "00 00 00 02")), None);
+        assert_eq!(parse_self_server(&with_name("d5 32 5f 91 e1 28 37", "Testmainchar", "")), None);
+        r.observe(OPCODE_SELF_SPAWN, &with_name("d5 32 5f 91 e1 28 37", "Testmainchar", "00 00 00 02"));
+        assert_eq!(r.self_server(), None);
+        // Another character (a relogin: another ID) whose spawn can't be read isn't paired
+        // with the server before; one whose can is, at its first spawn.
+        r.observe(OPCODE_SELF_SPAWN, &p);
+        r.observe(OPCODE_SELF_SPAWN, &with_name("d6 32 5f 91 e1 28 37", "Testgladiator", "00 00 00 02"));
+        assert_eq!((r.self_name(), r.self_server()), (Some("Testgladiator"), None));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("d7 32 5f 91 e1 28 37", "Testcleric", "b3 04 24 00 00 00 02 2d 00 00 00"));
+        assert_eq!((r.self_name(), r.self_server()), (Some("Testcleric"), Some(1203)));
     }
 
     #[test]
@@ -1488,17 +1773,17 @@ pub(crate) mod tests {
         // From the zone-change capture: we (3199) killed mob 19776 with 18010340.
         let mut p = hex("c0 9a 01 e4 d0 12 01 ff 18 c7 09");
         p.push(12);
-        p.extend_from_slice(b"NeneneTowawa");
+        p.extend_from_slice(b"Testmainchar");
         p.extend(hex("00 00"));
         let d = parse_death(&p).unwrap();
-        assert_eq!((d.entity, d.skill, d.killer, d.killer_name.as_deref()), (19_776, 18_010_340, Some(3199), Some("NeneneTowawa")));
+        assert_eq!((d.entity, d.skill, d.killer, d.killer_name.as_deref()), (19_776, 18_010_340, Some(3199), Some("Testmainchar")));
 
         let mut r = Registry::default();
         r.observe(OPCODE_SELF_STATS, &hex("ff 18 00"));
         assert_eq!(r.label(3199), "You (#3199)");
         r.observe(OPCODE_DEATH, &p);
-        assert_eq!(r.label(3199), "NeneneTowawa");
-        assert_eq!(r.self_name(), Some("NeneneTowawa"));
+        assert_eq!(r.label(3199), "Testmainchar");
+        assert_eq!(r.self_name(), Some("Testmainchar"));
     }
 
     #[test]
@@ -1515,13 +1800,13 @@ pub(crate) mod tests {
     fn relogin_clears_stale_ids() {
         let mut r = Registry::default();
         r.observe(OPCODE_SELF_STATS, &hex("ff 18 00"));
-        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Silke", ""));
-        assert_eq!(r.label(10210), "Silke");
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testz", ""));
+        assert_eq!(r.label(10210), "Testz");
 
-        let change = r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        let change = r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         assert_eq!(change, Some(Change::Relogin { old_id: 3199, new_id: 3659 }));
         assert_eq!(r.label(10210), "#10210");
-        assert_eq!(r.label(3659), "NeneneTowawa");
+        assert_eq!(r.label(3659), "Testmainchar");
     }
 
     #[test]
@@ -1554,25 +1839,25 @@ pub(crate) mod tests {
 
     #[test]
     fn parses_roster_names() {
-        let p = roster(&[(173846, 2503, "\u{7c92}\u{5bfb}\u{6b22}"), (182272, 2503, "Pingu"), (253528, 2503, "NeneneTowawa")]);
+        let p = roster(&[(173846, 2503, "\u{6d4b}\u{8bd5}\u{8005}"), (182272, 2503, "Testy"), (253528, 2503, "Testmainchar")]);
         let names: Vec<String> = parse_roster(&p, false).into_iter().map(|m| m.name).collect();
-        assert_eq!(names, ["\u{7c92}\u{5bfb}\u{6b22}", "Pingu", "NeneneTowawa"]);
+        assert_eq!(names, ["\u{6d4b}\u{8bd5}\u{8005}", "Testy", "Testmainchar"]);
         assert!(parse_roster(&hex("00 00 00 00 00 00 00 00 00 00"), false).is_empty());
     }
 
     #[test]
     fn tracks_party_membership() {
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
-        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Pingu", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testy", ""));
         r.observe(OPCODE_PLAYER_SPAWN, &with_name("e3 4f 01 20 a2 01 07", "Stranger", ""));
-        let p = roster(&[(182272, 2503, "Pingu"), (253528, 2503, "NeneneTowawa")]);
+        let p = roster(&[(182272, 2503, "Testy"), (253528, 2503, "Testmainchar")]);
         assert_eq!(r.observe(OPCODE_PARTY_ROSTER, &p), Some(Change::PartyChanged { members: 2 }));
         assert!(r.in_party(3659));
         assert!(r.in_party(10210));
         assert!(!r.in_party(10211));
         // Someone else's group (without us) is ignored.
-        let other = roster(&[(1, 2507, "Latifa"), (2, 2507, "Kyle")]);
+        let other = roster(&[(1, 2507, "Tester"), (2, 2507, "Test")]);
         assert_eq!(r.observe(OPCODE_GROUP_ROSTER, &other), None);
         // A member joins, then we leave.
         assert_eq!(
@@ -1601,13 +1886,13 @@ pub(crate) mod tests {
         // Eternal Ludra in the 2026-11-06 raid: up before the meter started, so no spawn,
         // but its stagger gauge comes (entity 36018).
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
         assert_eq!(r.label(36_018), "#36018");
         r.observe(crate::state::OPCODE_STAGGER, &hex("b2 99 02 03 01 94 11 00 00 8a 11 00 00 02"));
         assert!(r.unseen_boss(36_018));
         assert_eq!(r.label(36_018), "Boss");
         // A player's gauge (a boss's copy of one) or a mob whose spawn we saw isn't one.
-        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Pingu", ""));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testy", ""));
         r.observe(crate::state::OPCODE_STAGGER, &hex("e2 4f 03 01 94 11 00 00 8a 11 00 00 02"));
         assert!(!r.unseen_boss(10_210));
     }
@@ -1627,22 +1912,22 @@ pub(crate) mod tests {
         // As in the 2026-10-24 session started ten minutes in: the members' spawns came
         // before the meter, so their names aren't known; their party HP still comes.
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
-        r.observe(OPCODE_PARTY_ROSTER, &roster(&[(182272, 2503, "Pingu"), (253528, 2503, "NeneneTowawa")]));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
+        r.observe(OPCODE_PARTY_ROSTER, &roster(&[(182272, 2503, "Testy"), (253528, 2503, "Testmainchar")]));
         assert!(!r.in_party(8967));
         r.observe(OPCODE_PARTY_VITALS, &party_hp(8967));
         assert!(r.in_party(8967));
         assert!(!r.in_party(10601));
         // Once named, the roster says: a stranger who was sent party HP isn't kept.
-        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Pingu", ""));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testy", ""));
         r.observe(OPCODE_PLAYER_SPAWN, &with_name("e3 4f 01 20 a2 01 07", "Stranger", ""));
         r.observe(OPCODE_PARTY_VITALS, &party_hp(10211));
         assert!(r.in_party(10210));
         assert!(!r.in_party(10211));
         // Without a roster (none sent since the meter started), party HP alone counts.
         let mut r = Registry::default();
-        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "NeneneTowawa", ""));
-        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Pingu", ""));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", ""));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testy", ""));
         r.observe(OPCODE_PARTY_VITALS, &party_hp(10210));
         r.observe(OPCODE_PARTY_VITALS, &party_hp(3659));
         assert!(r.in_party(10210));
@@ -1661,8 +1946,8 @@ pub(crate) mod tests {
     /// Spirit 21466 spawning for player 1802 (`20261020-185747`, 32.3 s).
     pub(crate) const SPIRIT_SPAWN: &str = "da a7 01 1f 10 00 c7 8e 2c 00 40 02 80 c2 99 c7 40 08 05 c8 00 1f 0e 47         45 04 18 43 1a 6c 01 d0 6f d0 6f 6f 0c 00 00 6f 0c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 d4 3d 02 00         64 00 00 00 f0 49 02 00 01 00 00 00 00 00 00 00 a0 86 01 00 00 00 00 00 87 69 09 00 01 02 01 11 01 ac 31         9a 09 ff ff ff ff ff ff ff ff 80 75 d5 2a bb 03 00 00 8a 0e 0f 02 60 49 99 c7 43 f8 04 c8 00 e6 0d 47 07         02 06 0a 07 00 00 02 cd 00 fa 05 00 00 d0 00 73 01 00 00 2d 00 00 00 e5 1d 03 00 00";
 
-    /// Morzetic's (14637) Cleric servant 40634, named layout (`20261020-184817`, 0 s).
-    const SERVANT_SPAWN: &str = "ba bd 02 5f 00 01 08 4d 6f 72 7a 65 74 69 63 ca 90 2c 00 40 02 80 96 98 c7         40 3a 05 c8 00 e6 0d 47 66 8d 13 43 ed 68 01 9e 96 01 9e 96 01 8f 12 00 00 8f 12 00 00 00 00 00 00 00 00         00 00 00 00 00 00 d4 3d 02 00 64 00 00 00 f0 49 02 00 01 00 00 00 00 00 00 00 a0 86 01 00 00 00 00 00 a0         9b 0a 00 01 02 01 11 01 81 96 98 00 ff ff ff ff ff ff ff ff 80 75 d5 2a bb 03 00 00 ba bd 02 01 02 80 96         98 c7 40 3a 05 c8 00 e6 0d 47 07 02 06 2d 39 00 00 38 00 00 00 00 00 c7 09 09 42 4f 52 41 50 41 4e 44 41         02 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 cd 00 ff 07 00 00 d0 00 6d 01 00 00 2d 00 00 00         00";
+    /// Testheal's (14637) Cleric servant 40634, named layout (`20261020-184817`, 0 s).
+    const SERVANT_SPAWN: &str = "ba bd 02 5f 00 01 08 54 65 73 74 68 65 61 6c ca 90 2c 00 40 02 80 96 98 c7         40 3a 05 c8 00 e6 0d 47 66 8d 13 43 ed 68 01 9e 96 01 9e 96 01 8f 12 00 00 8f 12 00 00 00 00 00 00 00 00         00 00 00 00 00 00 d4 3d 02 00 64 00 00 00 f0 49 02 00 01 00 00 00 00 00 00 00 a0 86 01 00 00 00 00 00 a0         9b 0a 00 01 02 01 11 01 81 96 98 00 ff ff ff ff ff ff ff ff 80 75 d5 2a bb 03 00 00 ba bd 02 01 02 80 96         98 c7 40 3a 05 c8 00 e6 0d 47 07 02 06 2d 39 00 00 38 00 00 00 00 00 c7 09 09 54 45 53 54 41 4c 50 48 41         02 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 cd 00 ff 07 00 00 d0 00 6d 01 00 00 2d 00 00 00         00";
 
     /// An ordinary mob, 35692 of type 2340352 (`20261018-183523`): its own ID after the mark.
     const MOB_SPAWN: &str = "ec 96 02 04 20 00 00 b6 23 00 00 02 cb 18 d0 43 79 8d de c4 00 30 52 46 00 10         ef 42 00 55 01 af 24 af 24 64 00 00 00 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 64 00         00 00 64 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 06 01 11 01 81 96 98 00 ff         ff ff ff ff ff ff ff 80 75 d5 2a bb 03 00 00 ec 96 02 01 00 cb 18 d0 43 79 8d de c4 00 30 52 46 06 00 14         00 00 00 ab f2 e5 6b 00";
@@ -1735,6 +2020,342 @@ pub(crate) mod tests {
         let mut r = Registry::default();
         r.observe(OPCODE_FORCE_INFO, &p);
         assert_eq!(r.force_size(), 20);
+    }
+
+    /// A position (3 × f32), made up.
+    const POSITION: [u8; 12] = [0x00, 0x40, 0x1c, 0x46, 0x00, 0x80, 0x0b, 0xc6, 0x00, 0x00, 0x7a, 0x45];
+
+    /// A Season 2 mob spawn laid out as a summon's (`20261217-221754`): its ID, `1f`, a u32
+    /// (top bytes zero), its type, the rest made up to the mark, then `who` and `tail`.
+    pub(crate) fn summon_spawn(id: u64, type_id: u32, who: u64, tail: &[u8]) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.push(0x1f);
+        p.extend([0, 0, 0, 0]);
+        p.extend(type_id.to_le_bytes());
+        p.extend([0x64, 0, 0, 0, 0x64, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 0x11, 1]);
+        p.extend(SUMMON_MARK);
+        p.extend(encode_varint(who));
+        p.extend(tail);
+        p
+    }
+
+    /// What follows a summon's own ID after the mark: u8, flags `02`, the position, the
+    /// summon tag (`07 02 <last>`) and the owner, then the end of the spawn.
+    pub(crate) fn owner_tail(last: u8, owner: u32) -> Vec<u8> {
+        let mut t = vec![0x01, 0x02];
+        t.extend(POSITION);
+        t.extend([0x07, 0x02, last]);
+        t.extend(owner.to_le_bytes());
+        t.extend([0x02, 0xcd, 0x00, 0x59, 0x0c, 0x00, 0x00, 0x2d, 0x00, 0x00, 0x00, 0x00]);
+        t
+    }
+
+    /// The same for a mob: flags `01`, no tag.
+    pub(crate) fn mob_tail() -> Vec<u8> {
+        let mut t = vec![0x01, 0x00];
+        t.extend(POSITION);
+        t.extend([0x06, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00]);
+        t
+    }
+
+    #[test]
+    fn a_summon_tag_ending_in_01_names_the_owner_too() {
+        // A Cold Storm (type 2920737) of Sorcerer 9630 in `20261217-221754`, whose siblings
+        // have `07 02 06`: `… 07 02 01 9e 25 00 00` after the position.
+        let p = summon_spawn(36251, 2_920_737, 36251, &owner_tail(0x01, 9630));
+        assert_eq!(p[p.len() - 19..p.len() - 12], hex("07 02 01 9e 25 00 00"));
+        assert_eq!(parse_summon_owner(&p), Some((36251, 9630)));
+        assert_eq!(parse_mob_spawn(&p), Some((36251, 2_920_737)));
+        let mut r = Registry::default();
+        assert_eq!(r.observe(OPCODE_MOB_SPAWN, &p), Some(Change::SummonSeen { id: 36251, owner: 9630 }));
+        assert_eq!(r.mob_type(36251), Some(2_920_737));
+        // And `07 02 06`, as before.
+        assert_eq!(parse_summon_owner(&summon_spawn(36251, 2_920_737, 36251, &owner_tail(0x06, 9630))), Some((36251, 9630)));
+    }
+
+    #[test]
+    fn an_owner_given_by_name_is_no_owner_id() {
+        // 45 summons in our recordings have `07 02 01 07`, a length and the owner's name
+        // where the owner's ID would be. Its first four bytes aren't an entity ID.
+        let mut tail = owner_tail(0x01, 0);
+        tail.truncate(2 + 12 + 3);
+        tail.extend([0x07, 0x0b]);
+        tail.extend(b"Testcaster1");
+        tail.extend([0x1a, 0x00, 0x00, 0x00, 0x01, 0x02]);
+        let p = summon_spawn(41816, 2_920_655, 41816, &tail);
+        assert_eq!(parse_summon_owner(&p), None);
+        assert_eq!(parse_mob_spawn(&p), Some((41816, 2_920_655)));
+        // It names the owner by name instead: a Sorcerer (class byte 0x1a), no legion.
+        let named = OwnerByName {
+            id: 41816,
+            name: "Testcaster1".into(),
+            class_code: Some(15),
+            server: None,
+            head: [0x1a, 0x00, 0x00, 0x00, 0x01, 0x02],
+            legion: None,
+        };
+        assert_eq!(parse_summon_owner_name(&p), Some(named));
+        // Without the 6 bytes after the name it's no spawn of this form.
+        assert_eq!(parse_summon_owner_name(&p[..p.len() - 1]), None);
+    }
+
+    /// A summon's tail naming its owner by name (`07 02 01 07`): u8, flags `02`, the
+    /// position, the tag, the name, the 6 bytes after a name in a spawn (`class` first), and
+    /// a legion (ID, server, name) when given; then the end of the spawn, as in
+    /// `20261023-221120` (the names made up).
+    pub(crate) fn name_tail(name: &str, class: u8, legion: Option<(u32, u16, &str)>) -> Vec<u8> {
+        let mut t = vec![0x01, 0x02];
+        t.extend(POSITION);
+        t.extend([0x07, 0x02, 0x01, 0x07, name.len() as u8]);
+        t.extend(name.as_bytes());
+        t.extend([class, 0x00, 0x00, 0x00, 0x02, 0x02]);
+        if let Some((id, server, legion)) = legion {
+            t.extend(id.to_le_bytes());
+            t.extend([0, 0]);
+            t.extend(server.to_le_bytes());
+            t.push(legion.len() as u8);
+            t.extend(legion.as_bytes());
+            t.extend([0x02, 0x00, 0x02]);
+            t.extend([0; 16]);
+        }
+        t.extend(hex("02 cd 00 f6 04 00 00 d0 00 5b 01 00 00 2d 00 00 00 00"));
+        t
+    }
+
+    #[test]
+    fn a_summon_spawn_names_its_owner_by_name() {
+        // A Sorcerer's Fire Wall, and a Cleric's summon whose type can't be read (made up
+        // here as type 0), as the 45 spawns of this form in our recordings have them.
+        let p = summon_spawn(42276, 2_920_660, 42276, &name_tail("Testsorc", 0x1c, Some((0x220, 2503, "Testlegion"))));
+        let named = parse_summon_owner_name(&p).unwrap();
+        assert_eq!((named.id, named.name.as_str(), named.class_code, named.server), (42276, "Testsorc", Some(15), Some(2503)));
+        assert_eq!(parse_summon_owner(&p), None);
+        let p = summon_spawn(54470, 0, 54470, &name_tail("Testheal", 0x20, None));
+        let named = parse_summon_owner_name(&p).unwrap();
+        assert_eq!((named.id, named.name.as_str(), named.class_code, named.server), (54470, "Testheal", Some(17), None));
+        // A non-Latin name.
+        let p = summon_spawn(35720, 2_920_660, 35720, &name_tail("テスト", 0x1c, None));
+        assert_eq!(parse_summon_owner_name(&p).map(|n| n.name), Some("テスト".to_string()));
+        // The owner by ID (`07 02 01` or `07 02 06` and a u32) is no name, even when the ID's
+        // low byte is `07`; nor is a mob's tail, or a spirit's (another `who`).
+        for last in [0x01, 0x06] {
+            assert_eq!(parse_summon_owner_name(&summon_spawn(36251, 2_920_737, 36251, &owner_tail(last, 0x0b07))), None);
+        }
+        assert_eq!(parse_summon_owner_name(&summon_spawn(35692, 2_340_352, 35692, &mob_tail())), None);
+        assert_eq!(parse_summon_owner_name(&summon_spawn(37430, 2_920_115, 14188, &name_tail("Testsorc", 0x1c, None))), None);
+        // The registry gives it no owner, and forgets one an earlier spawn of its ID gave.
+        let mut r = Registry::default();
+        r.observe(OPCODE_MOB_SPAWN, &summon_spawn(42276, 2_920_660, 42276, &owner_tail(0x06, 9001)));
+        assert_eq!(r.owner_of(42276), Some(9001));
+        r.observe(OPCODE_MOB_SPAWN, &summon_spawn(42276, 2_920_660, 42276, &name_tail("Testsorc", 0x1c, None)));
+        assert_eq!(r.owner_of(42276), None);
+        assert_eq!(r.mob_type(42276), Some(2_920_660));
+    }
+
+    /// A legion's block as spawns carry it: ID, `00 00`, server, length, name (made up).
+    pub(crate) fn legion_block(server: u16) -> Vec<u8> {
+        let mut b = 0x220u32.to_le_bytes().to_vec();
+        b.extend([0, 0]);
+        b.extend(server.to_le_bytes());
+        b.push(10);
+        b.extend(b"Testlegion");
+        b
+    }
+
+    /// A player's spawn (`0x3645`): their name, the 6 bytes after it (`class` first), and
+    /// their legion's block 100 bytes on, when given.
+    pub(crate) fn player_spawn(id: u64, name: &str, class: u8, legion: Option<u16>) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.extend([0; SPAWN_NAME_SKIP]);
+        p.push(name.len() as u8);
+        p.extend(name.as_bytes());
+        p.extend([class, 0x00, 0x00, 0x00, 0x02, 0x02]);
+        p.extend([0x11; 94]);
+        if let Some(server) = legion {
+            p.extend(legion_block(server));
+        }
+        p.extend([0x11; 24]);
+        p
+    }
+
+    /// A player's spawn in no legion with bytes that read as a legion's block (on `server`)
+    /// `at` bytes past the end of their name.
+    pub(crate) fn spawn_with_block_at(id: u64, name: &str, class: u8, at: usize, server: u16) -> Vec<u8> {
+        let mut p = player_spawn(id, name, class, None);
+        let end = spawn_name_end(&p).unwrap();
+        p.resize(end + at, 0x11);
+        p.extend(legion_block(server));
+        p.extend([0x11; 24]);
+        p
+    }
+
+    #[test]
+    fn a_legions_block_is_read_only_where_it_sits() {
+        // A legion's block sits 92 to 120 bytes past the name in our recordings; bytes that
+        // read as one further on (155 bytes on and more, in 85 of 8,068 spawns) aren't one.
+        let legions = |at: usize| parse_spawn_tail(&spawn_with_block_at(6418, "Testsorc", 0x1c, at, 2503)).unwrap().legions;
+        for at in [80, 100, 120, 140] {
+            assert_eq!(legions(at), [legion_block(2503)], "{at}");
+        }
+        for at in [79, 141, 160, 300] {
+            assert!(legions(at).is_empty(), "{at}");
+        }
+        assert_eq!(parse_spawn_tail(&player_spawn(6418, "Testsorc", 0x1c, Some(2503))).unwrap().legions, [legion_block(2503)]);
+        // So a summon naming no legion fits a spawn with such bytes far on, and one naming
+        // that "legion" doesn't.
+        let summon = |legion: Option<u16>| {
+            parse_summon_owner_name(&summon_spawn(42276, 2_920_660, 42276, &name_tail("Testsorc", 0x1c, legion.map(|s| (0x220, s, "Testlegion")))))
+                .unwrap()
+        };
+        let far = parse_spawn_tail(&spawn_with_block_at(6418, "Testsorc", 0x1c, 200, 2503)).unwrap();
+        assert_eq!(name_fit(&summon(None), Some(&far)), NameFit::Yes);
+        assert_eq!(name_fit(&summon(Some(2503)), Some(&far)), NameFit::No);
+    }
+
+    #[test]
+    fn a_summon_named_by_name_fits_its_owners_spawn() {
+        // Its owner's spawn has the same 6 bytes after the name, and the legion its spawn
+        // names (or none).
+        let summon = |class: u8, legion: Option<u16>| {
+            parse_summon_owner_name(&summon_spawn(42276, 2_920_660, 42276, &name_tail("Testsorc", class, legion.map(|s| (0x220, s, "Testlegion")))))
+                .unwrap()
+        };
+        let tail = |class: u8, legion: Option<u16>| parse_spawn_tail(&player_spawn(6418, "Testsorc", class, legion)).unwrap();
+        assert_eq!(tail(0x1c, None).head, [0x1c, 0, 0, 0, 2, 2]);
+        assert_eq!(tail(0x1c, Some(2503)).legions, [legion_block(2503)]);
+        assert!(tail(0x1c, None).legions.is_empty());
+        assert_eq!(summon(0x1c, Some(2503)).legion, Some(legion_block(2503)));
+        assert_eq!(name_fit(&summon(0x1c, Some(2503)), Some(&tail(0x1c, Some(2503)))), NameFit::Yes);
+        assert_eq!(name_fit(&summon(0x1c, None), Some(&tail(0x1c, None))), NameFit::Yes);
+        // Another class byte, or a legion their spawn doesn't have: not theirs.
+        assert_eq!(name_fit(&summon(0x20, None), Some(&tail(0x1c, None))), NameFit::No);
+        assert_eq!(name_fit(&summon(0x1c, Some(2503)), Some(&tail(0x1c, None))), NameFit::No);
+        assert_eq!(name_fit(&summon(0x1c, Some(2505)), Some(&tail(0x1c, Some(2503)))), NameFit::No);
+        // No legion in the summon's while theirs has one, or no spawn of theirs: can't tell.
+        assert_eq!(name_fit(&summon(0x1c, None), Some(&tail(0x1c, Some(2503)))), NameFit::Maybe);
+        assert_eq!(name_fit(&summon(0x1c, None), None), NameFit::Maybe);
+        // The registry keeps each player's.
+        let mut r = Registry::default();
+        r.observe(OPCODE_PLAYER_SPAWN, &player_spawn(6418, "Testsorc", 0x1c, Some(2503)));
+        assert_eq!(r.spawn_tail(6418), Some(&tail(0x1c, Some(2503))));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testsorc", "1c 00"));
+        assert_eq!(r.spawn_tail(10210), None);
+    }
+
+    #[test]
+    fn you_are_named_once_though_a_kill_named_you_first() {
+        // A kill of yours (`0x8d04`) before your entity was known names you as a player;
+        // then your stats say that entity is you. You're one entity of that name, not two.
+        let mut r = Registry::default();
+        let mut kill = encode_varint(30001);
+        kill.extend(15_010_000u32.to_le_bytes());
+        kill.extend(encode_varint(5696));
+        kill.extend([0xc7, 0x09, 8]);
+        kill.extend(b"Testsorc");
+        kill.extend([0, 0, 0, 0]);
+        r.observe(OPCODE_DEATH, &kill);
+        assert_eq!(r.players_named("Testsorc").collect::<Vec<_>>(), [5696]);
+        r.observe(OPCODE_SELF_STATS, &encode_varint(5696));
+        r.observe(OPCODE_DEATH, &kill);
+        assert_eq!(r.self_name(), Some("Testsorc"));
+        assert_eq!(r.players_named("Testsorc").collect::<Vec<_>>(), [5696]);
+    }
+
+    #[test]
+    fn a_strangers_server_isnt_a_party_members_of_the_same_name() {
+        // Party member "Testy" (2503) and a stranger of that name, and another of yours: the
+        // roster's server is a player's only once the game sends them party HP.
+        let mut r = Registry::default();
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testmainchar", "c7 09"));
+        r.observe(OPCODE_PARTY_ROSTER, &roster(&[(182272, 2503, "Testy"), (253528, 2503, "Testmainchar")]));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e2 4f 01 20 a2 01 07", "Testy", ""));
+        r.observe(OPCODE_PLAYER_SPAWN, &with_name("e3 4f 01 20 a2 01 07", "Testmainchar", ""));
+        assert_eq!(r.self_server(), Some(2503));
+        assert_eq!(r.server_of(10210), None);
+        assert_eq!(r.server_of(10211), None);
+        r.observe(OPCODE_PARTY_VITALS, &party_hp(10210));
+        assert_eq!(r.server_of(10210), Some(2503));
+        assert_eq!(r.server_of(10211), None);
+    }
+
+    #[test]
+    fn your_server_from_the_roster_when_your_spawn_didnt_say() {
+        // Your entity from your stats, your name from a kill: no spawn of yours. The roster
+        // lists you with your server; your spawn's, once seen, wins.
+        let mut r = Registry::default();
+        r.observe(OPCODE_SELF_STATS, &encode_varint(5696));
+        let mut kill = encode_varint(30001);
+        kill.extend(15_010_000u32.to_le_bytes());
+        kill.extend(encode_varint(5696));
+        kill.extend([0xc7, 0x09, 8]);
+        kill.extend(b"Testsorc");
+        kill.extend([0, 0, 0, 0]);
+        r.observe(OPCODE_DEATH, &kill);
+        assert_eq!(r.server_of(5696), None);
+        r.observe(OPCODE_PARTY_ROSTER, &roster(&[(182272, 2503, "Testy"), (253528, 2505, "Testsorc")]));
+        assert_eq!((r.self_server(), r.server_of(5696)), (None, Some(2505)));
+        r.observe(OPCODE_SELF_SPAWN, &with_name("cb 1c 5f 81 c1 28 37", "Testsorc", "c7 09"));
+        assert_eq!(r.server_of(r.self_id().unwrap()), Some(2503));
+    }
+
+    #[test]
+    fn two_of_your_name_in_the_roster_leave_your_server_unknown() {
+        // Your entity from your stats, your name from a kill: no spawn of yours. A group
+        // across servers lists another of your name (2505) and you (2503): rosters carry
+        // names, not entity IDs, so neither entry is known to be yours, though your name
+        // became known only after the roster.
+        let mut r = Registry::default();
+        r.observe(OPCODE_SELF_STATS, &encode_varint(5696));
+        r.observe(OPCODE_PARTY_ROSTER, &roster(&[(182272, 2505, "Testsorc"), (182273, 2503, "Testy"), (253528, 2503, "Testsorc")]));
+        let mut kill = encode_varint(30001);
+        kill.extend(15_010_000u32.to_le_bytes());
+        kill.extend(encode_varint(5696));
+        kill.extend([0xc7, 0x09, 8]);
+        kill.extend(b"Testsorc");
+        kill.extend([0, 0, 0, 0]);
+        r.observe(OPCODE_DEATH, &kill);
+        assert_eq!(r.self_name(), Some("Testsorc"));
+        assert_eq!((r.party().len(), r.your_entry().is_none(), r.server_of(5696)), (2, true, None));
+        // A roster with you alone of that name: your entry.
+        r.observe(OPCODE_PARTY_ROSTER, &roster(&[(182273, 2503, "Testy"), (253528, 2503, "Testsorc")]));
+        assert_eq!(r.server_of(5696), Some(2503));
+        // Another of your name joins: two entries of it, neither known to be yours.
+        r.observe(OPCODE_PARTY_ADD_MEMBER, &member(182272, 2505, "Testsorc"));
+        assert_eq!((r.party().len(), r.server_of(5696)), (3, None));
+    }
+
+    #[test]
+    fn a_spirit_whose_owner_comes_again_far_on() {
+        // Spirits 19414 and 37430 of Elementalist 14188 (`ec 6e`) in `20261217-221754`: a
+        // nested block (made up here) before the owner comes again, well past 24 bytes, as
+        // the summon tail `07 02 01 6c 37 00 00`.
+        let mut tail = vec![0x14, 0x04];
+        tail.extend(POSITION);
+        tail.extend([0x11, 0x02, 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0, 0, 0, 0, 0, 0, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06]);
+        tail.extend(hex("07 02 01 6c 37 00 00 f0 02 00 00 00 00"));
+        let p = summon_spawn(37430, 2_920_115, 14188, &tail);
+        assert_eq!(p[p.len() - tail.len() - 2..p.len() - tail.len()], hex("ec 6e"));
+        assert_eq!(parse_summon_owner(&p), Some((37430, 14188)));
+        // Without the tail, nothing names it.
+        assert_eq!(parse_summon_owner(&p[..p.len() - 13]), None);
+        // Nor does a tail with another ID.
+        let other: Vec<u8> = p.iter().copied().take(p.len() - 13).chain(hex("07 02 01 6d 37 00 00")).collect();
+        assert_eq!(parse_summon_owner(&other), None);
+    }
+
+    #[test]
+    fn a_mobs_tag_like_bytes_elsewhere_name_no_owner() {
+        // A mob (its own ID after the mark, flags 01) with `07 02 06` and an ID further on.
+        let mut tail = mob_tail();
+        tail.extend([0x07, 0x02, 0x06, 0x0a, 0x07, 0x00, 0x00]);
+        let p = summon_spawn(35692, 2_340_352, 35692, &tail);
+        assert_eq!(parse_summon_owner(&p), None);
+        assert_eq!(parse_mob_spawn(&p), Some((35692, 2_340_352)));
+        // Flags 02 but the tag two bytes late: no owner either (only the spirit form looks
+        // for the tag anywhere).
+        let mut late = owner_tail(0x06, 1802);
+        late.splice(2..2, [0, 0]);
+        assert_eq!(parse_summon_owner(&summon_spawn(35692, 2_340_352, 35692, &late)), None);
     }
 
 }

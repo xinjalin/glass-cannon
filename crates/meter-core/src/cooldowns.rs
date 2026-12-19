@@ -89,9 +89,10 @@ pub struct Cooldowns {
 /// The skill a cooldown is kept under. A skill's variants (a chosen specialty changes the
 /// last digits) share one cooldown. A Brawler's skill and its Rampage form are one button
 /// in game and kept as one here too (see [`crate::classes::normal_form`]): whichever was
-/// cast last is what's cooling. (That the two share a cooldown is taken from the game
-/// showing one button: we have no Brawler's own recording yet, and others' casts on
-/// 2026-12-17 don't settle it.)
+/// cast last is what's cooling. A Brawler's own recording (2026-12-18) settles that the
+/// two share it: Ascending Blow pressed, its cooldown then reset by a change keyed by the
+/// Rampage family (1915), and pressed again 2 s later; replayed this way, none of 10
+/// fights had a press while its button was cooling, and kept apart, 5 of them did.
 pub fn base(skill: u32) -> u32 {
     let skill = crate::classes::normal_form(skill);
     skill - skill % 10_000

@@ -40,6 +40,19 @@ pub mod recorder;
 pub mod session;
 pub mod shields;
 pub mod skillgroups;
+pub mod uptime;
+pub mod intervals;
+pub mod rage;
+pub mod enrage;
+pub mod cleanse;
+pub mod deathfeed;
+pub mod repeats;
+pub mod summons;
+pub mod reflects;
+pub mod holdup;
+pub mod tickets;
+pub mod duty;
+pub mod worldevents;
 mod win;
 
 #[cfg(test)]

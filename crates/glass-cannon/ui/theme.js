@@ -43,7 +43,8 @@ let audio = null;
 let soundVolume = 1;
 // The chimes, a note after another: a boss warning's rising pair, the boss turning to
 // you's lower pair, a hidden cube's falling one and a world timer's three; and an action
-// bar's: a skill ready again, an effect coming on you, an effect ending.
+// bar's: a skill ready again, an effect coming on you, an effect ending; a Brawler's
+// Rage full (the vitals arcs); and a death (the death popup's), falling low.
 const CHIMES = {
   boss: [880, 1320],
   on_you: [587, 880],
@@ -52,6 +53,8 @@ const CHIMES = {
   ready: [988, 1319],
   gained: [659, 988],
   ended: [988, 659],
+  rage: [784, 1175],
+  death: [523, 392, 262],
 };
 function chime(notes = CHIMES.boss) {
   try {

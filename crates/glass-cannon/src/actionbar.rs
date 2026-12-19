@@ -10,7 +10,8 @@
 //! The skills to choose from are your class's own, as the skill details have them: Active
 //! and Stigma (a stigma you haven't equipped can be left off). Buffs are the named effects
 //! players (you included) have put on you; debuffs, those anything else has. An effect with
-//! no set length (an aura), or one of an hour or more, shows as its icon alone.
+//! no set length (an aura), or one of an hour or more, shows as its icon alone. One that
+//! stacks (an Assassin's Insignia) shows your stacks, out of the most there can be.
 //!
 //! Everything here comes from what the meter already reads: your casts and cooldown
 //! changes (`0x3802`, `0x3847`), your skill list (`0x5100`: your loadout's, its stigmas the
@@ -81,12 +82,17 @@ fn base(skill: u32) -> u32 {
 /// changes with your build, and another player's is theirs; a pick kept by its exact ID
 /// stopped matching the next session, and the same buff turned up as a new one to pick
 /// again. Two effects of one skill that differ further up stay apart (Recuperation's
-/// 181200101 and 181201901). Small IDs (Theostones, items) are as they are.
+/// 181200101 and 181201901). Small IDs (Theostones, items) are as they are, and so are
+/// effects that stack ([`meter_core::buffs::STACKING`]) and the others of their would-be
+/// family: an Assassin's Insignia (130000011), Bloodlust (130000021) and an endless
+/// unnamed effect (130000001) come from no one skill in forms, they are three effects.
+/// As one family, Insignia's slot counted the other two as stacks, and Bloodlust's took
+/// the endless one (put on you once and never taken off) as on for good.
+///
+/// The rule itself is the meter's (`meter_core::uptime::effect_family`), which the
+/// analysis's buff uptime goes by too.
 fn family(effect: u32) -> u32 {
-    if effect < 100_000_000 {
-        return effect;
-    }
-    effect - (effect / 10 % 100) * 10
+    meter_core::uptime::effect_family(effect)
 }
 
 /// Whether an effect from `from` is the buff casting `skill` gives you (for a bar that
@@ -419,6 +425,9 @@ pub struct Slot {
     pub buff: bool,
     /// An effect picked that isn't on you.
     pub missing: bool,
+    /// An effect that stacks (Insignia): the most stacks there can be. `stacks` is then
+    /// yours, from 0.
+    pub max_stacks: Option<u32>,
 }
 
 impl Slot {
@@ -436,6 +445,7 @@ impl Slot {
             running: false,
             buff: false,
             missing: false,
+            max_stacks: None,
         }
     }
 
@@ -516,11 +526,34 @@ fn left_of(s: &meter_core::buffs::EffectSpan, now: u64) -> (u32, u32) {
 
 /// An effect on you, as a slot: its longest-lasting instance, and how many there are.
 /// `remembered` is the skill it last came from, for its name and icon while it isn't on
-/// you (the game says the skill only with the effect).
-fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32, on: &[&meter_core::buffs::EffectSpan], now: u64, remembered: Option<u32>) -> Slot {
+/// you (the game says the skill only with the effect). An effect that stacks, counted for
+/// `you` (Some on a buffs or debuffs bar): your stacks of it, 0 to its most, and their
+/// time.
+fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32, on: &[&meter_core::buffs::EffectSpan], now: u64, remembered: Option<u32>, you: Option<u64>) -> Slot {
     let (name, icon_key) = data.effect_meta(effect);
     let longest = on.iter().max_by_key(|s| s.start_us + u64::from(s.duration_ms) * 1000);
     let skill = longest.and_then(|s| s.skill).or(remembered).map(|s| data.skill_meta(s));
+    if let (Some(max), Some(you)) = (meter_core::buffs::stacking_max(effect), you) {
+        let stacks = meter_core::buffs::stack_count(on, effect, you, now);
+        let ms = |us: u64| u32::try_from(us / 1000).unwrap_or(u32::MAX);
+        let (remaining_ms, duration_ms) = stacks.map_or((0, 0), |s| (ms(s.ends_us.saturating_sub(now)), ms(s.ends_us.saturating_sub(s.renewed_us))));
+        let count = stacks.map_or(0, |s| s.stacks);
+        return Slot {
+            kind,
+            id: effect,
+            name: name.or_else(|| skill.as_ref().and_then(|s| s.0.clone())),
+            icon_key: icon_key.or_else(|| skill.and_then(|s| s.1)),
+            remaining_ms,
+            duration_ms,
+            charges: None,
+            stacks: count,
+            endless: false,
+            running: count > 0,
+            buff: false,
+            missing: count == 0,
+            max_stacks: Some(max),
+        };
+    }
     let (remaining_ms, duration_ms) = longest.map_or((0, 0), |s| left_of(s, now));
     Slot {
         kind,
@@ -535,6 +568,7 @@ fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32
         running: !on.is_empty(),
         buff: false,
         missing: on.is_empty(),
+        max_stacks: None,
     }
 }
 
@@ -546,14 +580,14 @@ pub fn action_bar(app: State<'_, Arc<AppState>>, bar: u8) -> BarView {
         return BarView { bar, class, exists: false, tracks: TRACKS[0].into(), hide_idle: false, in_combat: false, style: BarStyle::default(), sounds: BarSounds::default(), all_effects: false, slots: Vec::new(), watch: Vec::new() };
     };
     let now = app.engine.now();
-    let (cooldowns, effects, from_player, in_combat, equipped) = {
+    let (cooldowns, effects, from_player, in_combat, equipped, you) = {
         let m = app.engine.meter();
         let effects = m.your_effects(now);
         let from_player: Vec<bool> = effects.iter().map(|s| m.is_known_player(s.source)).collect();
         // Your skill list is your loadout's (the game sends it again as you switch), its
         // equipped stigmas the only ones in it; until it comes, none is taken to be off.
         let equipped: Option<Vec<u32>> = (!m.your_skills().is_empty()).then(|| m.your_skills().iter().map(|id| base(*id)).collect());
-        (m.cooldowns(now), effects, from_player, m.in_combat_now(), equipped)
+        (m.cooldowns(now), effects, from_player, m.in_combat_now(), equipped, m.self_entity())
     };
     // The skills the picked effects came from, as last seen, and any learned just now.
     let effects_bar = matches!(setup.tracks.as_str(), "buffs" | "debuffs") && !setup.all_effects;
@@ -585,7 +619,7 @@ pub fn action_bar(app: State<'_, Arc<AppState>>, bar: u8) -> BarView {
             for id in ids {
                 // The pick in whatever form it's on you (see `family`).
                 let on: Vec<&meter_core::buffs::EffectSpan> = mine.iter().copied().filter(|s| family(s.effect) == family(id)).collect();
-                slots.push(effect_slot(&data, kind, id, &on, now, remembered.get(&family(id)).copied()));
+                slots.push(effect_slot(&data, kind, id, &on, now, remembered.get(&family(id)).copied(), you));
             }
             if setup.all_effects {
                 // The soonest out first; endless ones last.
@@ -618,12 +652,13 @@ pub fn action_bar(app: State<'_, Arc<AppState>>, bar: u8) -> BarView {
                     running: remaining_ms > 0,
                     buff: false,
                     missing: false,
+                    max_stacks: None,
                 };
                 // Both: the buff the skill gave you, while it runs.
                 if both {
                     let on: Vec<&meter_core::buffs::EffectSpan> = effects.iter().filter(|s| s.skill.is_some_and(|k| own_buff(k, skill))).collect();
                     if let Some(first) = on.first() {
-                        let e = effect_slot(&data, "skill", first.effect, &on, now, None);
+                        let e = effect_slot(&data, "skill", first.effect, &on, now, None, None);
                         slot.remaining_ms = e.remaining_ms;
                         slot.duration_ms = e.duration_ms;
                         slot.stacks = e.stacks;
@@ -743,8 +778,10 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
         if listed.contains(&family(s.effect)) {
             continue;
         }
-        listed.push(family(s.effect));
+        // (Only one that is listed: one of a family with no name, seen first, kept its
+        // named kin off the list.)
         if let Some(c) = effect_choice(s.effect, Some(s)) {
+            listed.push(family(s.effect));
             if s.from_player {
                 buffs.push(c);
             } else {
@@ -978,5 +1015,80 @@ mod tests {
     fn widgets_by_bar() {
         assert_eq!(widget_of(1), "action-bar");
         assert_eq!(widget_of(4), "action-bar-4");
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::*;
+    use meter_core::buffs::{EffectSpan, NO_END_MS};
+
+    const INSIGNIA: u32 = 130_000_011;
+    const BLOODLUST: u32 = 130_000_021;
+    const MARKER: u32 = 130_000_001;
+    /// A made-up Assassin.
+    const YOU: u64 = 9_001;
+
+    fn span(instance: u64, effect: u32, duration_ms: u32, start_us: u64, renewed_us: u64) -> EffectSpan {
+        EffectSpan { target: YOU, instance, effect, skill: Some(13_720_005), source: YOU, duration_ms, start_us, end_us: None, renewed_us }
+    }
+
+    #[test]
+    fn insignia_is_its_own_family() {
+        assert_ne!(family(INSIGNIA), family(BLOODLUST));
+        assert_ne!(family(INSIGNIA), family(MARKER));
+        assert_eq!(family(INSIGNIA), INSIGNIA);
+        // Nor are Bloodlust and the endless marker kin of each other.
+        assert_ne!(family(BLOODLUST), family(MARKER));
+        assert_eq!((family(BLOODLUST), family(MARKER)), (BLOODLUST, MARKER));
+        // Forms of one skill still are one family.
+        assert_eq!(family(184_200_101), family(184_200_201));
+        // A bar saved before (as v0.58.0 writes it) with Insignia and Bloodlust picked keeps
+        // both now; Bloodlust was dropped as Insignia's kin.
+        let saved: BarSetup = serde_json::from_str(r#"{ "tracks": "buffs", "effects": [130000011, 130000021] }"#).unwrap();
+        assert_eq!(saved.sanitized().effects, [INSIGNIA, BLOODLUST]);
+        // One with the marker picked too (in v0.58.0 the three were one family) loads, and
+        // keeps it as the effect of its own it is.
+        let saved: BarSetup = serde_json::from_str(r#"{ "tracks": "buffs", "effects": [130000011, 130000021, 130000001] }"#).unwrap();
+        assert_eq!(saved.sanitized().effects, [INSIGNIA, BLOODLUST, MARKER]);
+    }
+
+    #[test]
+    fn an_insignia_slot_counts_your_stacks_only() {
+        let data = crate::gamedata::GameData::load(Vec::new(), None);
+        // Three hits a second apart, each renewing the ones before to its end; Bloodlust
+        // twice and the endless marker with them.
+        let s = 1_000_000_000;
+        let spans = [
+            span(1, INSIGNIA, 17_000, s, s + 2_000_000),
+            span(2, INSIGNIA, 16_000, s + 1_000_000, s + 2_000_000),
+            span(3, INSIGNIA, 15_000, s + 2_000_000, s + 2_000_000),
+            span(4, BLOODLUST, 7_000, s + 2_000_000, s + 2_000_000),
+            span(5, BLOODLUST, 7_000, s + 2_000_000, s + 2_000_000),
+            span(6, MARKER, NO_END_MS, s, s),
+        ];
+        let now = s + 5_000_000;
+        let on: Vec<&EffectSpan> = spans.iter().filter(|x| family(x.effect) == family(INSIGNIA)).collect();
+        assert_eq!(on.len(), 3);
+        let slot = effect_slot(&data, "buff", INSIGNIA, &on, now, None, Some(YOU));
+        assert_eq!((slot.stacks, slot.max_stacks, slot.endless, slot.running, slot.missing), (3, Some(5), false, true, false));
+        // 12 s left of the 15 since the last hit.
+        assert_eq!((slot.remaining_ms, slot.duration_ms), (12_000, 15_000));
+        // Even handed them all (as a bar that groups by family did): still three.
+        let all: Vec<&EffectSpan> = spans.iter().collect();
+        assert_eq!(effect_slot(&data, "buff", INSIGNIA, &all, now, None, Some(YOU)).stacks, 3);
+        // None on you: missing, with its most still said.
+        let gone = effect_slot(&data, "buff", INSIGNIA, &[], now, None, Some(YOU));
+        assert_eq!((gone.stacks, gone.max_stacks, gone.running, gone.missing), (0, Some(5), false, true));
+        // Run out: missing too.
+        assert!(effect_slot(&data, "buff", INSIGNIA, &on, s + 17_000_000, None, Some(YOU)).missing);
+        // Bloodlust is a buff as any other: two on, 4 s left, not the endless marker's
+        // forever (picked as the bar picks it, by family).
+        let blood: Vec<&EffectSpan> = spans.iter().filter(|x| family(x.effect) == family(BLOODLUST)).collect();
+        let slot = effect_slot(&data, "buff", BLOODLUST, &blood, now, None, Some(YOU));
+        assert_eq!((slot.stacks, slot.max_stacks, slot.remaining_ms, slot.endless), (2, None, 4_000, false));
+        // And with none on, missing, the marker still on or not.
+        let none: Vec<&EffectSpan> = spans.iter().filter(|x| x.effect != BLOODLUST).filter(|x| family(x.effect) == family(BLOODLUST)).collect();
+        assert!(effect_slot(&data, "buff", BLOODLUST, &none, now, None, Some(YOU)).missing);
     }
 }

@@ -208,6 +208,9 @@ async function refresh() {
     setToggle("legion-lookups", state.legion_lookups);
     setToggle("battle-lookups", state.battle_lookups);
     setToggle("search-lookups", state.search_lookups);
+    setToggle("faction-artifacts", state.faction_artifacts);
+    setToggle("checklist-daily", state.checklist_daily);
+    setToggle("invasion-from-game", state.invasion_from_game);
     for (const b of document.querySelectorAll("[data-legion-members]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.legionMembers === state.legion_members));
@@ -990,6 +993,7 @@ function drawSounds() {
     $("sound-file").click();
   });
   $("sound-files").replaceChildren(...(chips.length ? chips : [el("span", "sep", "none yet")]), add);
+  drawRageSound();
 }
 async function refreshSounds() {
   try {
@@ -1052,6 +1056,15 @@ $("sound-file").addEventListener("change", async () => {
   refreshSounds();
 });
 tauri.event.listen("sounds-changed", () => refreshSounds());
+// A deleted sound file the Rage alert played is taken out of the vitals setup too.
+tauri.event.listen("sounds-changed", () =>
+  invoke("vitals_setup")
+    .then((v) => {
+      if (v) vitals = v;
+      drawRageSound();
+    })
+    .catch(() => {}),
+);
 refreshSounds();
 
 $("pet-souls").addEventListener("click", async () => {
@@ -1249,6 +1262,10 @@ function drawVitals() {
   setToggle("vt-hp-warn", v.hp_warn);
   setToggle("vt-cast", v.show_cast);
   setToggle("cb-vitals-cast", v.show_cast);
+  setToggle("vt-rage", v.rage_arc !== false);
+  setToggle("vt-rage-pulse", v.rage_pulse !== false);
+  setToggle("vt-rage-fight", v.rage_in_fight !== false);
+  drawRageSound();
   const hiddenArcs = new Set(v.hidden_arcs || []);
   for (const b of document.querySelectorAll("[data-vt-arc]")) {
     const on = !hiddenArcs.has(b.dataset.vtArc);
@@ -1272,6 +1289,7 @@ const ARC_COLOURS = [
   ["flight", "flight power", "#f2c84b"],
   ["cast", "cast", null],
   ["shield", "shield", "#ffffff"],
+  ["rage", "Rage", "#ff8c2e"],
 ];
 let arcSwatches = null;
 
@@ -1348,6 +1366,25 @@ $("vt-hide-full").addEventListener("click", () => vitals && setVitals({ hideFull
 $("vt-trail").addEventListener("click", () => vitals && setVitals({ trail: !vitals.trail }));
 $("vt-hp-warn").addEventListener("click", () => vitals && setVitals({ hpWarn: !vitals.hp_warn }));
 $("vt-cast").addEventListener("click", () => vitals && setVitals({ showCast: !vitals.show_cast }));
+$("vt-rage").addEventListener("click", () => vitals && setVitals({ rageArc: vitals.rage_arc === false }));
+$("vt-rage-pulse").addEventListener("click", () => vitals && setVitals({ ragePulse: vitals.rage_pulse === false }));
+$("vt-rage-fight").addEventListener("click", () => vitals && setVitals({ rageInFight: vitals.rage_in_fight === false }));
+// The Rage alert's sound: nothing (as at first), the chime or one of your sound files
+// (added in settings → alerts → sound).
+function drawRageSound() {
+  const sel = $("vt-rage-sound");
+  if (!vitals || document.activeElement === sel) return;
+  fillSounds(sel, vitals.rage_sound || "none", [["none", "none"], ["chime", "chime"]], soundsView ? soundsView.files.map((f) => f.name) : [], false);
+}
+$("vt-rage-sound").addEventListener("change", () => {
+  const sel = $("vt-rage-sound");
+  sel.blur();
+  if (vitals) setVitals({ rageSound: sel.value });
+});
+$("vt-rage-hear").addEventListener("click", async () => {
+  const choice = (vitals && vitals.rage_sound) || "none";
+  if (!(await hearChoice(choice, CHIMES.rage))) soundNote(`couldn't play ${choice}`);
+});
 for (const b of document.querySelectorAll("[data-vt-arc]")) {
   b.addEventListener("click", () => vitals && setVitals({ arc: b.dataset.vtArc, arcShown: b.getAttribute("aria-checked") !== "true" }));
 }
@@ -2154,3 +2191,73 @@ $("setup-file").addEventListener("change", async () => {
 });
 // A setup taken in (here or from the arrange menu): the page again, with it.
 tauri.event.listen("setup-imported", () => setTimeout(() => location.reload(), 300));
+
+// ---------------------------------------------------------------- death popup
+
+// The death popup's look (deathpopup.rs); the widget takes each change on its next poll.
+let deathLook = null;
+const DP_SECONDS = { min: 3, max: 30, step: 1 };
+const DP_HITS = { min: 3, max: 8, step: 1 };
+
+function drawDeathLook() {
+  const l = deathLook;
+  if (!l) return;
+  for (const b of document.querySelectorAll("[data-dp-who]")) {
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(b.dataset.dpWho === l.who));
+  }
+  $("dp-seconds-value").textContent = `${l.seconds} s`;
+  $("dp-seconds-down").disabled = l.seconds <= DP_SECONDS.min;
+  $("dp-seconds-up").disabled = l.seconds >= DP_SECONDS.max;
+  $("dp-hits-value").textContent = String(l.hits);
+  $("dp-hits-down").disabled = l.hits <= DP_HITS.min;
+  $("dp-hits-up").disabled = l.hits >= DP_HITS.max;
+  setToggle("dp-effects", l.effects);
+  setToggle("dp-sound", l.sound);
+}
+
+async function setDeathLook(change) {
+  if (!deathLook) return;
+  try {
+    deathLook = await invoke("set_death_popup_look", { look: { ...deathLook, ...change } });
+  } catch {
+    // Unchanged, then.
+  }
+  drawDeathLook();
+}
+
+for (const b of document.querySelectorAll("[data-dp-who]")) b.addEventListener("click", () => setDeathLook({ who: b.dataset.dpWho }));
+$("dp-seconds-down").addEventListener("click", () => deathLook && setDeathLook({ seconds: deathLook.seconds - DP_SECONDS.step }));
+$("dp-seconds-up").addEventListener("click", () => deathLook && setDeathLook({ seconds: deathLook.seconds + DP_SECONDS.step }));
+$("dp-hits-down").addEventListener("click", () => deathLook && setDeathLook({ hits: deathLook.hits - DP_HITS.step }));
+$("dp-hits-up").addEventListener("click", () => deathLook && setDeathLook({ hits: deathLook.hits + DP_HITS.step }));
+$("dp-effects").addEventListener("click", () => deathLook && setDeathLook({ effects: !deathLook.effects }));
+$("dp-sound").addEventListener("click", () => deathLook && setDeathLook({ sound: !deathLook.sound }));
+tauri.event.listen("death-popup-look", (e) => {
+  if (e.payload) deathLook = e.payload;
+  drawDeathLook();
+});
+invoke("death_popup_look")
+  .then((l) => {
+    deathLook = l;
+    drawDeathLook();
+  })
+  .catch(() => {});
+
+// The world timers' block of your faction's Abyss artifacts.
+$("faction-artifacts").addEventListener("click", async () => {
+  await invoke("set_faction_artifacts", { on: !(state && state.faction_artifacts) });
+  refresh();
+});
+
+// The checklist window's part for today (Duty Missions).
+$("checklist-daily").addEventListener("click", async () => {
+  await invoke("set_checklist_daily", { on: !(state && state.checklist_daily) });
+  refresh();
+});
+
+// The Dimensional Invasion confirmed by the game (alerts, timer pins, world timers).
+$("invasion-from-game").addEventListener("click", async () => {
+  await invoke("set_invasion_from_game", { on: !(state && state.invasion_from_game) });
+  refresh();
+});

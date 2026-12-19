@@ -47,6 +47,9 @@ mod skill_icons;
 mod theostones;
 mod shop_items;
 mod shop_icons;
+mod dups;
+mod holdup;
+mod summon_names;
 
 #[derive(Parser)]
 #[command(name = "packet-lab", version, about = "Capture and inspect a game's network traffic (no admin needed)")]
@@ -568,6 +571,86 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Count hits that repeat (the same bytes, or the same cast, hit and damage) and check a
+    /// session for two game connections at once. Counts only: the meter drops nothing
+    Dups {
+        /// A session folder (all its game connections) or a flow folder
+        path: PathBuf,
+    },
+    /// How each boss held up against each player in a recording's fights: parried hits from
+    /// the front or side, crits outside staggers, crowd control resisted (the [boss] tab)
+    Holdup {
+        /// A session folder or a flow folder
+        path: PathBuf,
+        /// Count every player fighting nearby, not just your targets
+        #[arg(long)]
+        everyone: bool,
+        /// Count only your party or group (targets any of you hit)
+        #[arg(long, conflicts_with = "everyone")]
+        party: bool,
+    },
+    /// Buff and debuff uptime of a fight saved by `meter --fights`: the party's buffs on
+    /// each player (players as P1, P2, ... in the meter's order) and the debuffs on the
+    /// main target
+    Uptime {
+        /// A fight's analysis (`<n>.json`)
+        fight: PathBuf,
+        /// Print it as JSON (what the analysis window receives)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Skill intervals of a fight saved by `meter --fights`: each player's presses per button
+    /// and the gaps between them, and yours with cooling, ready and idle time (players as P1,
+    /// P2, ... in the meter's order)
+    Intervals {
+        /// A fight's analysis (`<n>.json`)
+        fight: PathBuf,
+        /// Only from this many seconds after the first hit
+        #[arg(long, default_value_t = 0.0)]
+        from: f64,
+        /// Only up to this many seconds after the first hit (default: the fight's end)
+        #[arg(long)]
+        to: Option<f64>,
+    },
+    /// Follow each boss's enrage as the target frame would show it: the game's berserk
+    /// times on the PC's clock, the limit, hidden after a wipe, and its Frenzy
+    Enrage {
+        /// A session folder or a flow folder
+        path: PathBuf,
+    },
+    /// List the effects cleanses took off (as the party frames' cleanse marks learn them),
+    /// and count every removal by its reason and every skill removal by its skill family
+    Cleanses {
+        /// A session folder or a flow folder
+        path: PathBuf,
+    },
+    /// List each death of you or your party as the death popup is given it (polled every
+    /// 0.25 s): when, who (an entity number), by what, in a fight or not, the HP before,
+    /// the hits kept and the effects on them
+    Deaths {
+        /// A session folder or a flow folder
+        path: PathBuf,
+    },
+    /// List the summon spawns that name their owner by name (`07 02 01 07`): the names,
+    /// the fields between them, who has that name then (class, in view or not) and the
+    /// classes of the summon's hits. Prints players' names: keep the output out of the repo
+    SummonNames {
+        /// A session folder or a flow folder
+        path: PathBuf,
+    },
+    /// List the Duty Mission boards (0x8d1c) in recordings: whether each reads to its end,
+    /// when its offers were last drawn (always a 07:00 UTC reset so far), and whose it is
+    Duty {
+        /// Session folders (all their game connections) or flow folders
+        paths: Vec<PathBuf>,
+    },
+    /// List the world events the game announces (0x6000, 0x6001) in recordings: each
+    /// event's states and times, whether every message reads to its end, and the events
+    /// the meter holds after each
+    Events {
+        /// Session folders (all their game connections) or flow folders
+        paths: Vec<PathBuf>,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -714,7 +797,275 @@ fn run(cli: Cli) -> Result<()> {
         } => messages_cmd(&path, &opcode, side, limit),
         Cmd::Dump { flow, side, pos, len } => dump(&flow, side, pos, len),
         Cmd::Export { paths, out } => export(&paths, &out),
+        Cmd::Duty { paths } => duty_cmd(&paths),
+        Cmd::Events { paths } => events_cmd(&paths),
+        Cmd::Dups { path } => dups::run(&path),
+        Cmd::Holdup { path, everyone, party } => holdup::run(&path, scope(everyone, party)),
+        Cmd::Uptime { fight, json } => uptime_cmd(&fight, json),
+        Cmd::Intervals { fight, from, to } => intervals_cmd(&fight, from, to),
+        Cmd::Enrage { path } => enrage_cmd(&path),
+        Cmd::Cleanses { path } => cleanses_cmd(&path),
+        Cmd::Deaths { path } => deaths_cmd(&path),
+        Cmd::SummonNames { path } => summon_names::run(&path, &mut new_meter(15, Scope::Everyone)),
     }
+}
+
+/// Runs the meter over a recording and polls its death feed every 0.25 s, as the death
+/// popup does, printing each death as it's told: seconds from the first message, the
+/// entity (you or a number: no names), the skill and the killer's mob type, whether a
+/// fight was on, the HP before the killing blow, what it hit for in all and in how many
+/// hits (those that landed with the killing one), the last HP above 0, the hits kept,
+/// and each effect on them (id, from a mob, stacks, left and age in ms). Then the counts.
+fn deaths_cmd(path: &Path) -> Result<()> {
+    let (_, m) = load_messages(path, SideArg::In)?;
+    let Some(t0) = m.messages.first().map(|msg| msg.ts_us) else {
+        bail!("no messages in this session");
+    };
+    let secs = |us: u64| us as f64 / 1e6 - t0 as f64 / 1e6;
+    let mut meter = new_meter(15, Scope::Party);
+    let (mut seq, mut next_poll) = (0, t0);
+    let (mut told, mut fights, mut scripted, mut with_effects, mut mob_effects, mut late_ms) = (0, 0, 0, 0, 0, 0u64);
+    for msg in &m.messages {
+        meter.tick(msg.ts_us);
+        meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+        if msg.ts_us < next_poll {
+            continue;
+        }
+        next_poll = msg.ts_us + 250_000;
+        let (next, deaths) = meter.deaths_after(seq);
+        seq = next;
+        for f in deaths {
+            let d = &f.death;
+            let who = if meter.registry().is_self(d.entity) { "you".to_string() } else { d.entity.to_string() };
+            println!(
+                "{:9.3}  {who} died to {} (mob type {}){}; hp before {:?}, blow {:?} in {} hits, last hp {:?}, {} hits kept",
+                secs(f.at_us),
+                d.skill,
+                d.killer_type.map_or("-".into(), |t| t.to_string()),
+                if f.in_fight { " in a fight" } else { " with no fight on" },
+                d.hp_before,
+                d.blow,
+                d.blow_hits,
+                f.hp_last,
+                d.hits.len(),
+            );
+            for e in &d.effects {
+                println!("             on them: {} {}x{} left {:?} age {}", e.effect, if e.from_mob { "mob" } else { "player" }, e.stacks, e.left_ms, e.age_ms);
+            }
+            told += 1;
+            fights += usize::from(f.in_fight);
+            scripted += usize::from(d.skill == 0);
+            with_effects += usize::from(!d.effects.is_empty());
+            mob_effects += usize::from(d.effects.iter().any(|e| e.from_mob));
+            late_ms = late_ms.max(msg.ts_us.saturating_sub(f.at_us) / 1000);
+        }
+    }
+    println!("\n{told} deaths told ({fights} in a fight, {scripted} with no skill); {with_effects} with effects on them, {mob_effects} with a mob's; told at most {late_ms} ms after");
+    Ok(())
+}
+
+/// Runs the meter over a recording and prints each effect a cleanse took off as it comes
+/// (what the party frames would flash and learn from), then: the removals by reason byte,
+/// the skill removals by skill family, and the cleanses by effect. Removals by a cleanse
+/// skill that aren't taken for a cleanse are listed too, with why. Times are seconds from
+/// the recording's first message; everyone is an entity number. Last, the party frames as
+/// polled every 0.25 s with the cleanse mark on (by `gamedata/cleansable.json`, read from
+/// the current folder, alone: nothing learned): how often a member was marked, and the
+/// incoming damage they showed.
+fn cleanses_cmd(path: &Path) -> Result<()> {
+    use meter_core::buffs::{parse_removals, OPCODE_BUFF_REMOVE};
+    use meter_core::cleanse::{is_cleanse_skill, teaches};
+    use std::collections::{BTreeMap, BTreeSet};
+    let (_, m) = load_messages(path, SideArg::In)?;
+    let Some(t0) = m.messages.first().map(|msg| msg.ts_us) else {
+        bail!("no messages in this session");
+    };
+    let secs = |us: u64| us as f64 / 1e6 - t0 as f64 / 1e6;
+    let mut meter = new_meter(15, Scope::Everyone);
+    let mut seq = 0;
+    let mut reasons: BTreeMap<(u8, bool), usize> = BTreeMap::new();
+    let mut families: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut cleansed: BTreeMap<u32, (usize, BTreeSet<u32>)> = BTreeMap::new();
+    let mut casts: BTreeMap<u32, usize> = BTreeMap::new();
+    let known: BTreeSet<u32> = std::fs::read_to_string("gamedata/cleansable.json")
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v["effects"].as_object().map(|o| o.keys().filter_map(|k| k.parse().ok()).collect()))
+        .unwrap_or_default();
+    // The polls: how many there were with the party known, with a member marked, the
+    // most marked at once, a member's marked time before a cleanse took it off, and the
+    // incoming damage shown.
+    let (mut polls, mut marked_polls, mut most_marked, mut incoming_polls, mut most_incoming) = (0u64, 0u64, 0usize, 0u64, 0u64);
+    let mut marked_since: HashMap<u64, u64> = HashMap::new();
+    let mut waited: Vec<u64> = Vec::new();
+    let mut next_poll = t0;
+    for msg in &m.messages {
+        meter.tick(msg.ts_us);
+        meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+        if msg.ts_us >= next_poll {
+            next_poll = msg.ts_us + 250_000;
+            let members: Vec<u64> = meter.party_frames().iter().filter(|f| f.hp != Some(0)).filter_map(|f| f.entity).collect();
+            if !members.is_empty() {
+                polls += 1;
+                let marked: Vec<u64> = members.iter().copied().filter(|e| meter.effects_on(*e, msg.ts_us).iter().any(|s| known.contains(&s.effect))).collect();
+                marked_polls += u64::from(!marked.is_empty());
+                most_marked = most_marked.max(marked.len());
+                marked_since.retain(|e, _| marked.contains(e));
+                for e in &marked {
+                    marked_since.entry(*e).or_insert(msg.ts_us);
+                }
+                let incoming = members.iter().map(|e| meter.taken_recent(*e, msg.ts_us, 3_000_000)).max().unwrap_or(0);
+                incoming_polls += u64::from(incoming > 0);
+                most_incoming = most_incoming.max(incoming);
+            }
+        }
+        if msg.opcode != OPCODE_BUFF_REMOVE {
+            continue;
+        }
+        if let Some((_, rs)) = parse_removals(&msg.payload) {
+            for r in rs {
+                *reasons.entry((r.reason, r.by.is_some())).or_default() += 1;
+            }
+        }
+        let (next, removals) = meter.effects().skill_removals_since(seq);
+        seq = next;
+        for r in removals {
+            *families.entry(r.skill / 10_000).or_default() += 1;
+            if !is_cleanse_skill(r.skill) {
+                continue;
+            }
+            let reg = meter.registry();
+            let who = |e: u64| if reg.is_self(e) { "you" } else if reg.in_party(e) { "party" } else if meter.is_known_player(e) { "player" } else { "not a player" };
+            let ok = teaches(&r, |e| reg.in_party(e));
+            let why = if ok {
+                String::new()
+            } else if r.effect / 100_000 == r.skill / 10_000 {
+                "  (not taken: the cleanse's own effect)".into()
+            } else if r.effect_source == r.target || r.effect_source == r.by {
+                "  (not taken: put on by the one it came off or the caster)".into()
+            } else {
+                "  (not taken: put on by you or your party)".into()
+            };
+            println!(
+                "{:9.3}  {} off {} ({}), put on by {} ({}); by {} with {}{why}",
+                secs(r.ts_us),
+                r.effect,
+                r.target,
+                who(r.target),
+                r.effect_source,
+                who(r.effect_source),
+                r.by,
+                r.skill,
+            );
+            if known.contains(&r.effect) {
+                if let Some(since) = marked_since.get(&r.target) {
+                    waited.push(r.ts_us.saturating_sub(*since));
+                }
+            }
+            if ok {
+                let c = cleansed.entry(r.effect).or_default();
+                c.0 += 1;
+                c.1.insert(r.skill / 10_000);
+                *casts.entry(r.skill / 10_000).or_default() += 1;
+            }
+        }
+    }
+    println!("\nremovals by reason (reason, named a skill): {reasons:?}");
+    println!("skill removals by skill family: {families:?}");
+    println!("cleanses by skill family: {casts:?}");
+    println!("cleansed effects (effect: times, by families):");
+    for (effect, (n, by)) in &cleansed {
+        println!("  {effect}: {n}  {by:?}");
+    }
+    waited.sort_unstable();
+    println!(
+        "party frames, polled every 0.25 s with the party known: {polls} polls; a member marked in {marked_polls}, at most {most_marked} at once; \
+         {} cleanses of a marked member, marked for {} before (median); incoming damage shown in {incoming_polls}, at most {most_incoming}",
+        waited.len(),
+        waited.get(waited.len() / 2).map_or("-".into(), |us| format!("{:.2} s", *us as f64 / 1e6)),
+    );
+    Ok(())
+}
+
+/// Runs the meter over a recording as the app does and, for each boss the game gave a
+/// berserk time, prints what the target frame's enrage shows whenever that changes (the
+/// boss picked as the target, a second at a time, from 30 s before its pull is told so
+/// its first hits show too). Times are seconds from the recording's first message.
+fn enrage_cmd(path: &Path) -> Result<()> {
+    let (_, m) = load_messages(path, SideArg::In)?;
+    let Some(t0) = m.messages.first().map(|msg| msg.ts_us) else {
+        bail!("no messages in this session");
+    };
+    let secs = |us: u64| us as f64 / 1e6 - t0 as f64 / 1e6;
+    let mut meter = new_meter(15, Scope::Everyone);
+    // The pulls told with a berserk time, to follow each boss from a little before.
+    let pulls: Vec<(u64, u64)> = m
+        .messages
+        .iter()
+        .filter(|msg| msg.opcode == meter_core::state::OPCODE_COMBAT_STATE)
+        .filter_map(|msg| meter_core::state::parse_combat_state(&msg.payload).filter(|s| s.berserk_ms.is_some()).map(|s| (msg.ts_us, s.entity)))
+        .collect();
+    // The boss being followed: the next to be told its time within 30 s, else the last.
+    let mut boss: Option<u64> = None;
+    let mut shown = String::new();
+    let mut next_look = t0;
+    for msg in &m.messages {
+        meter.tick(msg.ts_us);
+        meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+        let mut look = msg.ts_us >= next_look;
+        if let Some(&(_, next)) = pulls.iter().find(|(at, _)| (msg.ts_us..=msg.ts_us + 30_000_000).contains(at)) {
+            look |= boss != Some(next);
+            boss = Some(next);
+        }
+        if msg.opcode == meter_core::state::OPCODE_COMBAT_STATE {
+            if let Some(s) = meter_core::state::parse_combat_state(&msg.payload) {
+                if s.berserk_ms.is_some() {
+                    boss = Some(s.entity);
+                    let offset = meter.enrage().offset_ms();
+                    println!(
+                        "{:9.3}  pull of {} with a berserk time: limit {} · server clock {} the PC's",
+                        secs(msg.ts_us),
+                        s.entity,
+                        meter.enrage().limit_ms(s.entity).map_or("not known (no ping yet)".into(), |ms| format!("{:.2} s", ms as f64 / 1e3)),
+                        offset.map_or("not known against".into(), |o| format!("{:+.2} s from", o as f64 / 1e3)),
+                    );
+                }
+                look |= Some(s.entity) == boss;
+            }
+        }
+        look |= matches!(msg.opcode, meter_core::buffs::OPCODE_BUFF_APPLY | meter_core::buffs::OPCODE_BUFF_REMOVE);
+        let Some(b) = boss else { continue };
+        if !look {
+            continue;
+        }
+        next_look = msg.ts_us + 1_000_000;
+        // Picked as your target, as a player watching it would have it.
+        let mut select = vec![0, 0, 0];
+        select.extend(encode_varint(b));
+        meter.feed(msg.ts_us, meter_core::state::OPCODE_YOUR_TARGET, &select);
+        let e = meter.target().filter(|t| t.entity == b).and_then(|t| t.enrage);
+        let now = match &e {
+            None => "hidden".to_string(),
+            Some(e) => format!(
+                "{}{}{}",
+                e.at_us.map_or_else(
+                    || format!("in a fight, no time yet ({})", if e.pull_seen { "pull seen: the catalog's limit shows" } else { "joined under way" }),
+                    |at| format!("enrage at {:.2}", secs(at))
+                ),
+                e.limit_s.map_or(String::new(), |l| format!(" (limit {l} s)")),
+                if e.enraged { " · ENRAGED (Frenzy on it)" } else { "" },
+            ),
+        };
+        if now != shown {
+            println!("{:9.3}  {b}: {now}", secs(msg.ts_us));
+            shown = now;
+        }
+    }
+    match meter.enrage().offset_ms() {
+        Some(o) => println!("server clock at the end: {:+.2} s from the PC's (the closest of the last pings)", o as f64 / 1e3),
+        None => println!("no ping came back: the server's clock isn't known"),
+    }
+    Ok(())
 }
 
 /// A session's game connections (flows that decode into game messages), or the one flow.
@@ -1183,6 +1534,9 @@ fn live_cmd(process: String, record: bool, out: PathBuf, idle: u64, scope: Scope
             LiveEvent::Status(s) if s.dropped > 0 => {
                 status = format!("capturing — {} packets dropped (numbers may be low)", s.dropped)
             }
+            LiveEvent::Status(s) if s.overlapping > 0 => {
+                status = format!("capturing — two game connections at once: {} messages (numbers may be high)", s.overlapping)
+            }
             LiveEvent::Status(_) => {}
             LiveEvent::Messages(msgs) => {
                 for m in &msgs {
@@ -1236,6 +1590,17 @@ fn meter_cmd(path: &Path, idle: u64, scope: Scope, json: bool, analysis: bool, f
             }
         }
         meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+        // The last fight corrected after it ended (a summon's owner came late), as the app
+        // replaces what it saved of it.
+        for f in meter.take_finished().into_iter().filter(|f| f.replaces.is_some()) {
+            let n = meter.encounters_completed();
+            if let (Some(dir), Some(a)) = (fights, &f.analysis) {
+                std::fs::write(dir.join(format!("{n}.json")), serde_json::to_string(a)?)?;
+            }
+            let mut snap = meter.snapshot();
+            snap.encounter = Some(f.view);
+            println!("── fight {n} corrected after it ended (a summon's owner came after) ──\n{}", render_meter(&snap));
+        }
         for i in meter.take_instances() {
             println!("{}", render_stay(&i));
         }
@@ -1269,6 +1634,11 @@ fn meter_cmd(path: &Path, idle: u64, scope: Scope, json: bool, analysis: bool, f
         println!("── fight {} (still going when the capture ended) ──", seen + 1);
     }
     println!("{}", render_meter(&snap));
+    // A reflect's tick with no hit is a form no recording has shown yet: not counted.
+    let alone = meter.reflect_ticks_alone();
+    if alone > 0 {
+        println!("⚠ {alone} reflect tick(s) had no reflected hit (not counted)");
+    }
     Ok(())
 }
 
@@ -1375,6 +1745,102 @@ fn buffs_cmd(path: &Path, on: Option<u64>) -> Result<()> {
             s.effect,
             s.source
         );
+    }
+    Ok(())
+}
+
+/// A saved fight's uptime as the analysis window shows it, players by number (no names).
+fn uptime_cmd(path: &Path, json: bool) -> Result<()> {
+    let a: meter_core::meter::Analysis = serde_json::from_slice(&std::fs::read(path)?)?;
+    // The game data's names for effects and skills, which tell buffs apart, found as the app
+    // finds them (a skill's form by its base), less the names you gave.
+    let read = |file: &str| -> serde_json::Value { std::fs::read(format!("gamedata/{file}")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
+    let (effects, skills) = (read("effects.json"), read("skills.json"));
+    let named = |v: &serde_json::Value| v.as_str().filter(|n| !n.trim().is_empty()).map(str::to_string);
+    let u = meter_core::uptime::uptime(&a, &[], |id| named(&effects["names"][id.to_string()]), |id| {
+        [id, id - id % 100, id - id % 10_000].iter().find_map(|k| named(&skills["skills"][k.to_string()]["name"]))
+    });
+    if json {
+        println!("{}", serde_json::to_string(&u)?);
+        return Ok(());
+    }
+    let pct = |ms: u32, of: u32| if of == 0 { "-".to_string() } else { format!("{:.1}%", f64::from(ms) * 100.0 / f64::from(of)) };
+    let who = |id: u64| match u.players.iter().position(|p| p.id == id) {
+        Some(i) => format!("P{}", i + 1),
+        None => "other".to_string(),
+    };
+    println!("{:.1} s, {} effects, {} deaths", f64::from(u.end_ms) / 1000.0, a.effects.len(), a.view.deaths.len());
+    for (i, p) in u.players.iter().enumerate() {
+        let class = a.view.players.iter().chain(&a.view.healing).find(|r| r.id == p.id).and_then(|r| r.class_name.clone()).unwrap_or_default();
+        let timed = if p.timed { "" } else { " (deaths not timed)" };
+        println!("P{} {class}: alive {:.1} s, {} deaths{timed}", i + 1, f64::from(p.alive_ms) / 1000.0, p.deaths);
+    }
+    println!("party buffs: % of alive time (% of the fight) per player");
+    for row in &u.party {
+        let cells: Vec<String> = u
+            .players
+            .iter()
+            .map(|p| match row.cells.iter().find(|c| c.player == p.id) {
+                Some(c) => format!("{} {} ({})", who(p.id), pct(c.alive_ms, p.alive_ms), pct(c.fight_ms, u.end_ms)),
+                None => format!("{} -", who(p.id)),
+            })
+            .collect();
+        println!("  {} {:?}  {}", row.group, row.effects, cells.join("  "));
+    }
+    if let Some(target) = a.view.target_id {
+        println!("debuffs on the main target: % of the fight, by caster");
+        for row in u.debuffs.iter().filter(|r| r.target == target) {
+            let by: Vec<String> = row.by.iter().map(|s| format!("{} {}", who(s.source), pct(s.ms, row.of_ms))).collect();
+            println!("  {} {:?} {}  {}", row.group, row.effects, pct(row.ms, row.of_ms), by.join(", "));
+        }
+    }
+    Ok(())
+}
+
+/// A saved fight's skill intervals as the analysis window shows them, players by number.
+fn intervals_cmd(path: &Path, from: f64, to: Option<f64>) -> Result<()> {
+    let a: meter_core::meter::Analysis = serde_json::from_slice(&std::fs::read(path)?)?;
+    if !a.presses.kept {
+        println!("no cast data (saved before presses were kept)");
+        return Ok(());
+    }
+    let skills: serde_json::Value = std::fs::read("gamedata/skills.json").ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let name = |id: u32| {
+        [id, id - id % 100, id - id % 10_000]
+            .iter()
+            .find_map(|k| skills["skills"][k.to_string()]["name"].as_str().filter(|n| !n.trim().is_empty()).map(str::to_string))
+            .unwrap_or_else(|| id.to_string())
+    };
+    let ms = |s: f64| (s * 1000.0).round().max(0.0) as u32;
+    let (from_ms, to_ms) = (ms(from), to.map_or_else(|| ms(a.view.duration_s), ms));
+    let s = |v: Option<u32>| v.map_or("-".to_string(), |v| format!("{:.1}", f64::from(v) / 1000.0));
+    println!("{:.1} s to {:.1} s; {} presses kept, {} cooling spans", f64::from(from_ms) / 1000.0, f64::from(to_ms) / 1000.0, a.presses.casts.len(), a.presses.cooling.len());
+    let mut seen = std::collections::HashSet::new();
+    for (i, p) in a.view.players.iter().chain(&a.view.healing).filter(|p| seen.insert(p.id)).enumerate() {
+        let r = meter_core::intervals::report(&a.presses, p.id, p.is_self, from_ms, to_ms);
+        if r.rows.iter().all(|row| row.casts == 0) {
+            continue;
+        }
+        let class = p.class_name.clone().unwrap_or_default();
+        println!("P{} {class}{}", i + 1, if p.is_self { " (you)" } else { "" });
+        for row in r.rows.iter().filter(|row| row.casts > 0 || row.pressed_before) {
+            let charges = row.charges.map_or(String::new(), |c| format!(" charges {c} (out {}x)", row.out_of_charges));
+            println!(
+                "  {:<28} {:>3} presses  gap avg {:>5} max {:>5}  cd {:>5}  cooling {:>5}  ready {:>5}{charges}",
+                name(row.skill).chars().take(28).collect::<String>(),
+                if row.pressed_before { "before".to_string() } else { row.casts.to_string() },
+                s(row.avg_gap_ms),
+                s(row.max_gap_ms),
+                s(row.cooldown_ms),
+                s(row.cooling_ms),
+                s(row.ready_ms)
+            );
+        }
+        if p.is_self {
+            let never: Vec<String> = r.rows.iter().filter(|row| row.unpressed).map(|row| name(row.button)).collect();
+            println!("  idle {} s in {} gaps of {:.1} s or more; longest gap {} s", s(r.idle_ms), r.idle_gaps.unwrap_or(0), f64::from(meter_core::intervals::IDLE_GAP_MS) / 1000.0, s(r.longest_gap_ms));
+            println!("  your skills never pressed (passives too): {}", never.join(", "));
+        }
     }
     Ok(())
 }
@@ -1907,4 +2373,129 @@ fn human(n: u64) -> String {
         1024..1_048_576 => format!("{:.1} KB", n as f64 / 1024.0),
         _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
     }
+}
+
+/// A time as `2026-12-11 07:00:00.000 UTC` (ms since 1970).
+fn utc(ms: u64) -> String {
+    // Days to a civil date (Howard Hinnant's days_from_civil, backwards).
+    let z = (ms / 86_400_000) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    let t = ms % 86_400_000;
+    format!("{year}-{month:02}-{day:02} {:02}:{:02}:{:02}.{:03} UTC", t / 3_600_000, t / 60_000 % 60, t / 1000 % 60, t % 1000)
+}
+
+fn duty_cmd(paths: &[PathBuf]) -> Result<()> {
+    use meter_core::duty::{parse_duty_board, DAILY_RESET_MS, DAY_MS, OPCODE_DUTY_BOARD};
+    let (mut boards, mut read, mut at_reset, mut owned) = (0, 0, 0, 0);
+    for path in paths {
+        for flow in game_flows(path)? {
+            let name = flow.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let m = session::read_messages(&flow, Side::In)?;
+            let start = m.messages.first().map_or(0, |x| x.ts_us);
+            let mut meter = Meter::default();
+            for msg in &m.messages {
+                meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+                let t = |us: u64| us.saturating_sub(start) as f64 / 1e6;
+                if msg.opcode == OPCODE_DUTY_BOARD {
+                    boards += 1;
+                    match parse_duty_board(&msg.payload) {
+                        Some(b) => {
+                            read += 1;
+                            at_reset += usize::from(b.refreshed_ms % DAY_MS == DAILY_RESET_MS);
+                            let state4 = b.missions.iter().filter(|x| x.state == 4).count();
+                            println!(
+                                "{name} {:9.3}  read  head {},{}  {} missions ({state4} in state 4)  refreshed {}",
+                                t(msg.ts_us),
+                                b.head.0,
+                                b.head.1,
+                                b.missions.len(),
+                                utc(b.refreshed_ms)
+                            );
+                        }
+                        None => println!("{name} {:9.3}  NOT READ ({} bytes)", t(msg.ts_us), msg.payload.len()),
+                    }
+                }
+                for o in meter.take_contents().duty {
+                    owned += usize::from(o.owner.is_some());
+                    println!(
+                        "{name} {:9.3}  the board of {:.3} goes to {}",
+                        t(msg.ts_us),
+                        t(o.at_us),
+                        o.owner.as_deref().unwrap_or("nobody known")
+                    );
+                }
+            }
+        }
+    }
+    println!("{boards} boards: {read} read to the end, {at_reset} refreshed at 07:00 UTC, {owned} given to a character");
+    Ok(())
+}
+
+fn events_cmd(paths: &[PathBuf]) -> Result<()> {
+    use meter_core::worldevents::{invasion_place, is_invasion, parse_event_state, parse_events_now, EventChange, OPCODE_EVENTS_NOW, OPCODE_EVENT_STATE};
+    let (mut lists, mut changes, mut unread, mut invasions) = (0, 0, 0, 0);
+    let show = |e: &meter_core::worldevents::WorldEvent| {
+        let what = if is_invasion(e.id) { invasion_place(e.id).unwrap_or("invasion, not named") } else { "" };
+        format!(
+            "{} state {} from {} for {} s (cycle {}) {what}",
+            e.id,
+            e.state,
+            utc(e.from_ms),
+            (e.to_ms - e.from_ms) / 1000,
+            utc(e.cycle_ms)
+        )
+    };
+    for path in paths {
+        for flow in game_flows(path)? {
+            let name = flow.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let m = session::read_messages(&flow, Side::In)?;
+            let mut meter = Meter::default();
+            for msg in &m.messages {
+                meter.feed(msg.ts_us, msg.opcode, &msg.payload);
+                let at = utc(msg.ts_us / 1000);
+                match msg.opcode {
+                    OPCODE_EVENTS_NOW => match parse_events_now(&msg.payload) {
+                        Some(list) => {
+                            lists += 1;
+                            println!("{name} {at}  on now: {}", list.len());
+                            for e in &list {
+                                println!("{name} {at}    {}", show(e));
+                            }
+                        }
+                        None => {
+                            unread += 1;
+                            println!("{name} {at}  on now: NOT READ ({} bytes)", msg.payload.len());
+                        }
+                    },
+                    OPCODE_EVENT_STATE => match parse_event_state(&msg.payload) {
+                        Some(EventChange::On(e)) => {
+                            changes += 1;
+                            invasions += usize::from(is_invasion(e.id) && e.state == 1);
+                            println!("{name} {at}  on: {}", show(&e));
+                        }
+                        Some(EventChange::Off(id)) => {
+                            changes += 1;
+                            println!("{name} {at}  over: {id}");
+                        }
+                        None => {
+                            unread += 1;
+                            println!("{name} {at}  change: NOT READ ({} bytes)", msg.payload.len());
+                        }
+                    },
+                    _ => continue,
+                }
+                let held: Vec<String> = meter.world_events().iter().map(|e| format!("{}/{}", e.id, e.state)).collect();
+                println!("{name} {at}  the meter holds [{}]", held.join(", "));
+            }
+        }
+    }
+    println!("{lists} lists of events on and {changes} changes read, {unread} not read; {invasions} invasion entries opened");
+    Ok(())
 }

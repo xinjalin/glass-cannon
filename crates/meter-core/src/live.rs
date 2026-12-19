@@ -56,6 +56,9 @@ pub struct LiveStatus {
     pub received: u64,
     pub dropped: u64,
     pub stats: PipelineStats,
+    /// Messages a game connection delivered while another was delivering too
+    /// ([`GameStreams::overlapping`]): counted, never dropped.
+    pub overlapping: u64,
 }
 
 pub enum LiveEvent {
@@ -278,6 +281,7 @@ pub fn run(opts: &LiveOptions, stop: &AtomicBool, mut on_event: impl FnMut(LiveE
                 received: counters.iter().map(|c| c.received.load(Ordering::Relaxed)).sum(),
                 dropped: counters.iter().map(|c| c.dropped.load(Ordering::Relaxed)).sum(),
                 stats: pipeline.stats(),
+                overlapping: game.overlapping(),
             }));
         }
     }

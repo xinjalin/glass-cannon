@@ -115,6 +115,19 @@ function drawList(s) {
       title: "The play button below starts and stops it",
     },
   ];
+  // Two game connections taking turns (two copies of the game, or a ping reducer passing
+  // it on twice): every hit on both counts. Said here, under the game, with the messages
+  // since the capture started, rather than over the game: nothing is dropped for it.
+  const twice = s.status.overlapping || 0;
+  if (twice > 0) {
+    rows.splice(2, 0, {
+      key: "game",
+      value: "two connections at once",
+      right: `${fmt(twice)} msgs`,
+      cls: "warn",
+      title: "Two connections of the game sent its messages at the same time: every hit on both counts, so fights then may read high",
+    });
+  }
   if (f) {
     const [end, endCls] = endText(f);
     // How it's going or how it ended (its name, time and the boss's HP are on the bar below,

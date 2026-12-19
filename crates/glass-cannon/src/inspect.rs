@@ -1212,16 +1212,19 @@ struct ServerRow {
     side: &'static str,
 }
 
+/// Your character's server as this login says it: your party's roster's, else your own
+/// latest spawn's; a real server's only. (The checklist's shared Duty count takes it from
+/// here too, with no fallback: it saves no server it isn't sure of.)
+pub(crate) fn your_server_now(registry: &meter_core::entities::Registry) -> Option<u16> {
+    let rostered = registry.self_name().and_then(|me| registry.party().iter().find(|m| m.name == me)).map(|m| m.server).filter(|s| region(*s).is_some());
+    rostered.or_else(|| registry.self_server().filter(|s| region(*s).is_some()))
+}
+
 /// Your character's server: as your party's roster says it now, else as your own spawn
 /// did (any login or load since the meter started), else as last known (kept in the
 /// settings, for when the meter starts after you're already in).
 pub(crate) fn your_server(app: &AppState) -> Option<u16> {
-    let now = {
-        let meter = app.engine.meter();
-        let registry = meter.registry();
-        let rostered = registry.self_name().and_then(|me| registry.party().iter().find(|m| m.name == me)).map(|m| m.server).filter(|s| region(*s).is_some());
-        rostered.or_else(|| registry.self_server().filter(|s| region(*s).is_some()))
-    };
+    let now = your_server_now(app.engine.meter().registry());
     let mut s = lock(&app.settings);
     match now {
         Some(server) => {

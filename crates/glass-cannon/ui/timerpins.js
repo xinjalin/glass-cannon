@@ -5,7 +5,9 @@
 // bell in the world timers). As a grid of icons or a slim row each, sorted by time or as
 // pinned. Field bosses come from the world map (open it in game to read them). With
 // "pins show within", a pin shows only while on or up, or starting within that long (while
-// arranging, dimmed until then).
+// arranging, dimmed until then). The Dimensional Invasion, once the game says one is on
+// (settings → invasions from the game), counts down its entry, then its end, by the game;
+// while the meter hears the game and it hasn't, the schedule's is only expected.
 
 // A field boss "up" as of a world map read longer ago than this may have been killed.
 const STALE_MS = 3 * 3_600_000;
@@ -64,19 +66,39 @@ function items(now) {
       }, stale ? null : up ? 0 : left);
       return;
     }
+    const g = id === INVASION_ID ? gameInvasion(view.world_events, now) : null;
+    if (g) {
+      const entry = g.state === 1;
+      push({
+        id,
+        name: invasionName(g),
+        short: TIMER_SHORT[id] || EVENTS[id] || id,
+        meta: entry ? `entry open until ${timeOfDay(g.to_ms)}` : "on now · entry closed",
+        at: now - 1,
+        state: "on",
+        time: pinTime(g.to_ms - now),
+        alert: false,
+        train: false,
+      }, 0);
+      return;
+    }
     const e = events[id];
     if (!e) return;
     const n = next(e, e.timeZone || r.timeZone, now);
     if (!n) return;
     const on = n.start <= now;
     const left = on ? n.start + n.minutes * 60_000 - now : n.start - now;
+    // The invasion's time by the schedule while the meter hears the game and the game
+    // hasn't opened one (above): expected, as the alerts word it, not on (and not "none":
+    // an hour the game says nothing about may still have one).
+    const expected = on && id === INVASION_ID && view.invasion_watch;
     push({
       id,
       name: EVENTS[id] || id,
       short: TIMER_SHORT[id] || EVENTS[id] || id,
-      meta: on ? "on now" : dayAndTime(n.start),
+      meta: expected ? "expected (schedule)" : on ? "on now" : dayAndTime(n.start),
       at: on ? now - 1 : n.start,
-      state: on ? "on" : left <= SOON_MS ? "soon" : "later",
+      state: expected ? "expected" : on ? "on" : left <= SOON_MS ? "soon" : "later",
       time: pinTime(left),
       alert: !on && settings.alerts.includes(id) && left <= lead,
       train: false,

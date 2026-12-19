@@ -4,7 +4,9 @@
 //! Ticket layouts follow Questlog's message list and read every byte of the lists in our
 //! captures (73 tickets each). Odyle energy is ticket [`ODYLE_ENERGY`]: its basic and
 //! charged energy, which fell by 80 each time a dungeon was completed (490 to 410, 355 to
-//! 275). The other tickets' contents aren't named in any data we have.
+//! 275). The game doesn't name the others: what each likely is, and why, is in
+//! `gamedata/tickets.json`; whose a list is, and where a ticket was spent, in
+//! [`crate::tickets`].
 //!
 //! Shop purchase counters (`0x568e`): u16 0, u8 n, then n × (u32 counter, u32 bought,
 //! u64 reset time in ms since 1970), the whole list after login and when a shop opens.
@@ -191,21 +193,57 @@ pub const ASMODIANS: u8 = 2;
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Ticket {
     pub id: u32,
-    /// Entries (or energy) left, and charged ones, when the game says.
+    /// Entries (or energy) left, and charged ones, when the game says. The game leaves a
+    /// field out when it is 0: Odyle energy's update after spending the last 80 basic
+    /// energy (2026-10-23) had only the charged count. Read them with [`Ticket::left`] and
+    /// [`Ticket::charged_left`].
     pub count: Option<u32>,
     pub charged: Option<u32>,
+    /// A time ticket's time left, and the extra time charged onto it (ms), when the game
+    /// says (flag 1 and flag 2). Older saves have neither.
+    #[serde(default)]
+    pub time_ms: Option<u64>,
+    #[serde(default)]
+    pub charged_time_ms: Option<u64>,
 }
 
-/// One ticket: u8 flags, u32 id, then by flag 1 an i64 time, 2 an i64 time, 4 a varint
-/// count, 8 a varint charged count.
+impl Ticket {
+    /// Entries (or basic energy) left: a missing count is 0.
+    pub fn left(&self) -> u32 {
+        self.count.unwrap_or(0)
+    }
+
+    /// Charged entries left: a missing count is 0.
+    pub fn charged_left(&self) -> u32 {
+        self.charged.unwrap_or(0)
+    }
+
+    /// A time ticket's time left and its extra time (ms): a missing field is 0.
+    pub fn time_left_ms(&self) -> u64 {
+        self.time_ms.unwrap_or(0)
+    }
+
+    pub fn charged_time_left_ms(&self) -> u64 {
+        self.charged_time_ms.unwrap_or(0)
+    }
+}
+
+/// One ticket: u8 flags, u32 id, then by flag 1 an i64 time left (ms), 2 an i64 extra time
+/// (ms), 4 a varint count, 8 a varint charged count.
 fn ticket(p: &[u8], i: &mut usize) -> Option<Ticket> {
     let flags = *p.get(*i)?;
     let id = u32::from_le_bytes(p.get(*i + 1..*i + 5)?.try_into().ok()?);
     *i += 5;
-    *i += 8 * usize::from(flags & 1 != 0) + 8 * usize::from(flags & 2 != 0);
-    if *i > p.len() {
-        return None;
-    }
+    let time = |bit: u8, i: &mut usize| -> Option<Option<u64>> {
+        if flags & bit == 0 {
+            return Some(None);
+        }
+        let ms = i64::from_le_bytes(p.get(*i..*i + 8)?.try_into().ok()?);
+        *i += 8;
+        Some(Some(ms.max(0) as u64))
+    };
+    let time_ms = time(1, i)?;
+    let charged_time_ms = time(2, i)?;
     let count = |bit: u8, i: &mut usize| -> Option<Option<u32>> {
         if flags & bit == 0 {
             return Some(None);
@@ -214,7 +252,7 @@ fn ticket(p: &[u8], i: &mut usize) -> Option<Ticket> {
     };
     let count_left = count(4, i)?;
     let charged = count(8, i)?;
-    Some(Ticket { id, count: count_left, charged })
+    Some(Ticket { id, count: count_left, charged, time_ms, charged_time_ms })
 }
 
 /// Every ticket, when the list reads exactly to its end.
@@ -228,11 +266,40 @@ pub fn parse_tickets(p: &[u8]) -> Option<Vec<Ticket>> {
     (i == p.len()).then_some(out)
 }
 
-pub fn parse_ticket_update(p: &[u8]) -> Option<Ticket> {
+/// Why a ticket changed (`0x610c`'s reason), as every update in our recordings had it: an
+/// item used on it (ticket 4 got a charged entry that way, the update carrying an amount of
+/// 1), a refill or a resync (Odyle energy's +15 every three hours, the catch-up at login,
+/// and tickets 10 and 12 sent again unchanged about every 10 minutes), and an entry spent
+/// (every fall, inside the content that used it).
+pub const REASON_ITEM: u8 = 1;
+pub const REASON_REFILL: u8 = 2;
+pub const REASON_SPENT: u8 = 3;
+
+/// One ticket's update: the ticket as it is now, why it changed, and (with the update's
+/// flag 1) an amount.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TicketChange {
+    pub ticket: Ticket,
+    pub reason: u8,
+    pub amount: Option<i32>,
+}
+
+/// u8 flags, the ticket, u8 reason, then with flag 1 an i32: when it reads exactly to its
+/// end (all 151 updates in our recordings do).
+pub fn parse_ticket_update(p: &[u8]) -> Option<TicketChange> {
+    let flags = *p.first()?;
     let mut i = 1;
-    let t = ticket(p, &mut i)?;
-    p.get(i)?; // the reason
-    Some(t)
+    let ticket = ticket(p, &mut i)?;
+    let reason = *p.get(i)?;
+    i += 1;
+    let amount = if flags & 1 != 0 {
+        let a = i32::from_le_bytes(p.get(i..i + 4)?.try_into().ok()?);
+        i += 4;
+        Some(a)
+    } else {
+        None
+    };
+    (i == p.len()).then_some(TicketChange { ticket, reason, amount })
 }
 
 /// One layer's Artifact Siege.
@@ -366,10 +433,41 @@ mod tests {
         assert_eq!(list.iter().find(|t| t.id == 10).unwrap().count, Some(14));
         // Completing it: 80 energy gone.
         let spent = parse_ticket_update(&hex("00 0c 01 87 93 03 93 02 c1 0a 03")).unwrap();
-        assert_eq!((spent.id, spent.count, spent.charged), (ODYLE_ENERGY, Some(275), Some(1345)));
-        assert_eq!(parse_ticket_update(&hex("00 04 0a 00 00 00 0e 02")).unwrap().count, Some(14));
+        assert_eq!((spent.ticket.id, spent.ticket.count, spent.ticket.charged), (ODYLE_ENERGY, Some(275), Some(1345)));
+        assert_eq!((spent.reason, spent.amount), (REASON_SPENT, None));
+        assert_eq!(parse_ticket_update(&hex("00 04 0a 00 00 00 0e 02")).unwrap().ticket.count, Some(14));
         // A list with a byte left over isn't one.
         assert!(parse_tickets(&hex("01 04 0a 00 00 00 0e 02")).is_none());
+    }
+
+    #[test]
+    fn time_tickets_and_missing_fields() {
+        // The same list's time tickets: ticket 3 had 6 h 32 m 15 s left, 201 its 7 h.
+        let list = parse_tickets(&hex(include_str!("../testdata/tickets.hex"))).unwrap();
+        let get = |id: u32| *list.iter().find(|t| t.id == id).unwrap();
+        assert_eq!(get(3).time_ms, Some(23_535_000));
+        assert_eq!(get(201).time_left_ms(), 25_200_000);
+        assert_eq!(get(ODYLE_ENERGY).time_ms, None);
+        // Spending the last 80 basic energy (2026-10-23): the update has only the charged
+        // count. A missing count is 0.
+        let c = parse_ticket_update(&hex("00 08 01 87 93 03 c1 0a 03")).unwrap();
+        assert_eq!((c.ticket.count, c.ticket.left(), c.ticket.charged_left()), (None, 0, 1345));
+        // An item used on ticket 4: a charged entry, with an amount of 1 after the reason.
+        let p = hex("01 08 04 00 00 00 01 01 01 00 00 00");
+        let c = parse_ticket_update(&p).unwrap();
+        assert_eq!((c.ticket.id, c.ticket.charged_left(), c.reason, c.amount), (4, 1, REASON_ITEM, Some(1)));
+        // A byte short, or one over: not read.
+        assert!(parse_ticket_update(&p[..p.len() - 1]).is_none());
+        let mut more = p.clone();
+        more.push(0);
+        assert!(parse_ticket_update(&more).is_none());
+    }
+
+    #[test]
+    fn tickets_saved_before_the_times_still_load() {
+        // contents.json as v0.58.0 wrote it.
+        let t: Ticket = serde_json::from_str(r#"{"id":3,"count":null,"charged":null}"#).unwrap();
+        assert_eq!((t.id, t.time_ms, t.charged_time_ms, t.left()), (3, None, None, 0));
     }
 
     #[test]

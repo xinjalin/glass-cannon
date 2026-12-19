@@ -229,6 +229,9 @@
               <button type="button" class="opt" data-widget="farm" data-keywords="farming farm rate abyss points kina kinah currency loot per hour gained items" aria-pressed="false" title="What you've gained since you last reset it, and at what rate: Abyss Points, Kina and any other item you pin">
                 <span class="key">farming</span><span class="state">[off]</span>
               </button>
+              <button type="button" class="opt" data-widget="death-popup" data-keywords="death popup died dead killed recap wipe what killed debuff" aria-pressed="false" title="A card when you or a party member dies: what killed them, their HP before the killing blow, the last hits they took and the effects on them (its settings beside it: arrange, then ⚙)">
+                <span class="key">death popup</span><span class="state">[off]</span>
+              </button>
             </div>
             <button id="arrange-overlay" data-keywords="move resize layout position edit" type="button" class="opt" title="Move and resize the overlay's widgets (the game must be in front)">
               <span class="key">arrange</span><span class="state">[ arrange ]</span>
@@ -283,6 +286,7 @@
             <button type="button" role="tab" data-subtab="vitals" aria-selected="false" tabindex="-1">[vitals arcs]</button>
             <button type="button" role="tab" data-subtab="cast-bar" aria-selected="false" tabindex="-1">[cast bar]</button>
             <button type="button" role="tab" data-subtab="target" aria-selected="false" tabindex="-1">[target frame]</button>
+            <button type="button" role="tab" data-subtab="death-popup" aria-selected="false" tabindex="-1">[death popup]</button>
           </div>
           <div id="subpanels" class="subpanels">
           <fieldset class="box subpanel" data-for="cooldowns" data-subtab="cooldowns" data-keywords="cooldowns timeline list">
@@ -345,6 +349,7 @@
               <button type="button" role="tab" data-vt-tab="numbers" title="The numbers by the arcs">[numbers]</button>
               <button type="button" role="tab" data-vt-tab="arcs" title="Which arcs show, and where">[arcs]</button>
               <button type="button" role="tab" data-vt-tab="cast" title="Your cast under your feet">[cast]</button>
+              <button type="button" role="tab" data-vt-tab="rage" title="A Brawler's Rage over your head, and its alert when full">[rage]</button>
             </div>
             <div class="vt-tab" role="tabpanel" data-vt-panel="look">
               <div class="line" data-keywords="look style thin segmented solid gradient framed glass ticks marks">
@@ -537,6 +542,23 @@
                   <button type="button" data-vt="cast" data-vt-value="bar" title="A thin straight bar under your feet: its name over it, the time left and the whole time at its ends">[bar]</button>
                 </span>
               </div>
+            </div>
+            <div class="vt-tab" role="tabpanel" data-vt-panel="rage">
+              <button id="vt-rage" type="button" class="opt" data-keywords="brawler rage arc rampage resource" aria-pressed="true" title="A Brawler's Rage on an arc over your head, once the game sends it (it sends Rage only as it changes); no other class has one">
+                <span class="key">rage arc</span><span class="state">[on]</span>
+              </button>
+              <button id="vt-rage-pulse" type="button" class="opt" data-keywords="brawler rage full pulse glow alert rampage" aria-pressed="true" title="The Rage arc pulses while your Rage is full and you're not in Rampage">
+                <span class="key">pulse when full</span><span class="state">[on]</span>
+              </button>
+              <button id="vt-rage-fight" type="button" class="opt" data-keywords="brawler rage full alert fight combat" aria-pressed="true" title="The pulse and the sound only in a fight: out of one, Rage fills up by itself">
+                <span class="key">only in a fight</span><span class="state">[on]</span>
+              </button>
+              <div class="line" data-keywords="brawler rage full sound chime custom file alert">
+                <span class="key" title="Played once as your Rage becomes full (again after it drops under 90% or a Rampage), and as a fight starts with it full when kept to fights">sound when full</span>
+                <span class="choice"><select id="vt-rage-sound" class="sound-select" aria-label="The sound when your Rage is full"></select><button id="vt-rage-hear" type="button" title="Hear it">[▶]</button></span>
+              </div>
+              <p class="hint warn" data-sound-master hidden>alert sound is off for everything (settings → alerts → sound): nothing sounds</p>
+              <p class="hint">The game hasn't been seen sending your max Rage: until it does, the highest Rage seen (1,250 at least) fills the arc. Only your Rage shows by it, never a max.</p>
             </div>
             <button id="vt-reset" type="button" class="opt" data-keywords="reset default" title="The vitals arcs as they were at first">
               <span class="key">reset</span><span class="state">[ reset ]</span>
@@ -746,6 +768,40 @@
               <span class="key">reset</span><span class="state">[ reset ]</span>
             </button>
           </fieldset>
+          <fieldset class="box subpanel" data-for="death-popup" data-subtab="death-popup" data-keywords="death popup died killed recap">
+            <legend>death popup</legend>
+            <div class="line" data-keywords="death popup whose party me mine force">
+              <span class="key">whose deaths</span>
+              <span class="choice" role="radiogroup" aria-label="Whose deaths the death popup tells">
+                <button type="button" data-dp-who="party" title="Yours and your party's (your Force's too)">[party]</button>
+                <button type="button" data-dp-who="me" title="Only yours">[me]</button>
+              </span>
+            </div>
+            <div class="line" data-keywords="death popup how long seconds stay time">
+              <span class="key">card stays</span>
+              <span class="stepper">
+                <button id="dp-seconds-down" type="button" title="Shorter">[−]</button>
+                <span id="dp-seconds-value" class="step-value"></span>
+                <button id="dp-seconds-up" type="button" title="Longer">[+]</button>
+              </span>
+            </div>
+            <div class="line" data-keywords="death popup hits recap last taken">
+              <span class="key">last hits</span>
+              <span class="stepper">
+                <button id="dp-hits-down" type="button" title="Fewer">[−]</button>
+                <span id="dp-hits-value" class="step-value"></span>
+                <button id="dp-hits-up" type="button" title="More">[+]</button>
+              </span>
+            </div>
+            <button id="dp-effects" type="button" class="opt" data-keywords="death popup effects buffs debuffs on them" aria-pressed="true" title="The effects that were on them as they died: a mob's first, named and edged red (held, slowed, burning…), then the buffs as icons">
+              <span class="key">effects on them</span><span class="state">[on]</span>
+            </button>
+            <button id="dp-sound" type="button" class="opt" data-keywords="death popup sound chime alert" aria-pressed="false" title="A low chime with each card (deaths together: one)">
+              <span class="key">sound</span><span class="state">[off]</span>
+            </button>
+            <p class="hint warn" data-sound-master hidden>alert sound is off for everything (settings → alerts → sound): nothing sounds</p>
+            <p class="hint">Hits are kept only while a fight is on: a death with none on (a mob you never hit back, a scripted kill) says so. A party member out of view may die with nothing told.</p>
+          </fieldset>
           </div>
         </section>
         <section class="tab-panel" id="tab-alerts" role="tabpanel" aria-labelledby="tab-button-alerts" data-tab="alerts">
@@ -865,6 +921,12 @@
                 <button type="button" data-lead-choice="15" title="15 minutes before">[15m]</button>
               </span>
             </div>
+            <button id="faction-artifacts" data-keywords="abyss artifacts faction corridor keys siege held hold elyos asmodians world timers" type="button" class="opt" aria-pressed="true" title="The world timers show how many of each layer's Abyss artifacts your faction (your server's) holds, and until when, as the game last said when you opened the Abyss map or entered the Abyss">
+              <span class="key">your faction's artifacts</span><span class="state">[on]</span>
+            </button>
+            <button id="invasion-from-game" data-keywords="dimensional invasion confirm game entry incursion spirits beritra accursed sword alert bell world timers pins" type="button" class="opt" aria-pressed="true" title="The Dimensional Invasion's alert (🔔) as it starts waits for the game to open its entry, and says which invasion (where that's known) and until when you can enter; the timer pins and world timers show its entry too. No word from the game, no alert: that doesn't mean there's no invasion. The alert before it is the schedule's, what's expected (the game says nothing ahead). Without the game (the meter not capturing), the schedule's alerts, as with this off">
+              <span class="key">invasions from the game</span><span class="state">[on]</span>
+            </button>
           </fieldset>
           <!-- The world timers' own sound: in its panel on the overlay. -->
           <fieldset class="box" data-for="timers timer-pins">
@@ -1073,6 +1135,9 @@
             </div>
             <button id="shortcut" data-keywords="desktop icon start menu" type="button" class="opt">
               <span class="key">desktop shortcut</span><span class="state">[ add ]</span>
+            </button>
+            <button id="checklist-daily" data-keywords="checklist daily today duty missions journal reset" type="button" class="opt" aria-pressed="true" title="The checklist window's part for today: the Duty Missions you've done (ticked by hand, cleared at the daily reset, 07:00 UTC) and when the game last drew each character's Duty board">
+              <span class="key">checklist: today's duty missions</span><span class="state">[on]</span>
             </button>
           </fieldset>
           <fieldset class="box">

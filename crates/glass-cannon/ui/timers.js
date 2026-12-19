@@ -1,7 +1,8 @@
 // World timers: the events' schedule (schedule.js) for your region, field bosses from the
 // world map, and which of them to be alerted about (the bell; the meter shows the alert).
 // The region and how long before an alert shows are chosen in the settings (alerts tab);
-// only [★ only] is here.
+// only [★ only] is here. The Dimensional Invasion, once the game says one is on (settings
+// → invasions from the game), shows which one where that's known and its entry's time.
 
 let region = "as";
 let alerts = new Set();
@@ -11,6 +12,10 @@ let favouritesOnly = false;
 const shown = (id) => !favouritesOnly || favourites.has(id);
 let lead = 5;
 let bosses = [];
+// The world events the game says are on (timer_pins), for the invasion's row, and whether
+// the meter hears the game (then the schedule's invasion is only expected until it says).
+let worldEvents = [];
+let invasionWatch = false;
 // A field boss "up" as of a world map read longer ago than this may have been killed.
 const STALE_MS = 3 * 3_600_000;
 
@@ -136,22 +141,49 @@ function draw() {
   list.replaceChildren();
   const events = upcoming(region, now, Infinity).filter((x) => shown(x.id));
   $("favourites-empty").hidden = !favouritesOnly || favourites.size > 0;
+  const invasion = gameInvasion(worldEvents, now);
   for (const { id, name, e, start, minutes, timeZone } of events) {
+    if (id === INVASION_ID && invasion) {
+      list.append(invasionRow(invasion, e, timeZone, now));
+      continue;
+    }
     const on = start <= now;
     const left = on ? start + minutes * 60_000 - now : start - now;
     const how = [every_text(e), lengthText(e)].filter(Boolean).join(" · ");
+    // The invasion by the schedule while the meter hears the game and the game hasn't
+    // opened one: expected, not on (nor "none": the game may just not have said).
+    const expected = on && id === INVASION_ID && invasionWatch;
     const li = row(
       name,
-      `${on ? "started" : dayAndTime(start)} · ${how}`,
-      on ? `on · ${clock(left / 1000)}` : clock(left / 1000),
-      on ? "on" : left <= SOON_MS ? "soon" : "",
+      `${expected ? "expected (schedule)" : on ? "started" : dayAndTime(start)} · ${how}`,
+      expected ? `expected · ${clock(left / 1000)}` : on ? `on · ${clock(left / 1000)}` : clock(left / 1000),
+      expected ? "" : on ? "on" : left <= SOON_MS ? "soon" : "",
       id,
-      on ? "Time left" : `Starts ${new Date(start).toLocaleString()}`,
+      expected ? "The schedule's time left: the game hasn't said one opened (it may still be on)" : on ? "Time left" : `Starts ${new Date(start).toLocaleString()}`,
     );
     li.querySelector(".timer-text").title = upcomingText(name, e, timeZone, now);
     list.append(li);
   }
   drawBosses(now);
+}
+
+// The invasion the game says is on: its entry's time left, then the fight's.
+function invasionRow(g, e, timeZone, now) {
+  const entry = g.state === 1;
+  const left = (g.to_ms - now) / 1000;
+  // Which invasion it is (where that's known) leads the line under the name, which wraps:
+  // as "Dimensional Invasion: <which>" in the name it was cut off at the widget's width.
+  const which = g.name ? `${g.name} · ` : "";
+  const li = row(
+    EVENTS[INVASION_ID],
+    which + (entry ? `entry open until ${timeOfDay(g.to_ms)} · as the game says` : "on · entry closed · as the game says"),
+    `${entry ? "entry" : "on"} · ${clock(left)}`,
+    "on",
+    INVASION_ID,
+    entry ? "Time left to enter, as the game says" : "Time left, as the game says",
+  );
+  li.querySelector(".timer-text").title = upcomingText(EVENTS[INVASION_ID], e, timeZone, now);
+  return li;
 }
 
 // Field bosses: from the world map (open it in game to read them). Up ones first, then by
@@ -186,9 +218,10 @@ function drawBosses(now) {
   }
 }
 
-// Odyle energy, the other content tickets (double-click one to name it: the game's data
-// doesn't), and who holds the Abyss artifacts, as the game last sent them. Only named
-// tickets show until you ask for all of them (to name some).
+// Odyle energy, the other content tickets (double-click one to name it: the game's messages
+// don't; a few are named by the game data, "likely" when not proven), and who holds the
+// Abyss artifacts, as the game last sent them. Only named tickets show until you ask for
+// all of them (to name some).
 let contents = null;
 let allTickets = false;
 
@@ -202,8 +235,65 @@ function plainRow(name, meta, when, cls, title) {
   return li;
 }
 
+// How many of each layer's Abyss artifacts your faction holds, and until when, as the game
+// last said (none when it's off in the settings). Only that: guides tie the Abyss
+// Corridor's keys to these, but no recording shows how, so nothing here says whether you
+// can go in. A layer counts as your faction's only if it was read on the server you're on
+// (each server's sieges are its own). Once a siege time has passed since it was read, or
+// it's a week old, who holds them isn't known until the game says again.
+function drawFaction() {
+  const f = contents && contents.faction;
+  $("faction-block").hidden = !f;
+  if (!f) return;
+  $("faction-name").textContent = f.faction ? `(${f.faction})` : "";
+  const box = $("faction");
+  box.replaceChildren();
+  const note = $("faction-empty");
+  const elsewhere = f.layers.some((l) => l.yours == null && !l.stale);
+  note.textContent = !f.layers.length
+    ? "Open the Abyss map in game, or enter the Abyss, to read who holds them."
+    : !f.faction
+      ? "Your server isn't known yet (it says your faction): log in with the meter open."
+      : elsewhere
+        ? "Not read on your server: open the Abyss map in game to read yours."
+        : "";
+  note.hidden = !note.textContent;
+  for (const l of f.layers) {
+    const asOf = `as of ${seenWhen(l.as_of_ms)}`;
+    let meta, held, title;
+    if (l.stale) {
+      const ended = l.until_ms && l.until_ms <= Date.now();
+      meta = `${ended ? `ended ${seenWhen(l.until_ms)}` : asOf} · open the Abyss map in game`;
+      held = "?";
+      title = ended
+        ? "The holding's time has passed: who holds them now isn't known until the game says again"
+        : "A siege time has passed since (or it's a week old): who holds them now isn't known until the game says again";
+    } else if (l.yours != null) {
+      meta = l.yours && l.until_ms ? `until ${dayAndTime(l.until_ms)} · ${asOf}` : asOf;
+      held = `${l.yours} of ${l.artifacts}`;
+      title = `How many of this layer's artifacts the ${f.faction} hold`;
+    } else {
+      const on = l.seen_on_name || (l.seen_on ? `server ${l.seen_on}` : "a server not known");
+      meta = `${asOf} · on ${on}`;
+      held = `Elyos ${l.elyos} · Asmodians ${l.asmodians}`;
+      title = f.faction
+        ? "Who holds this layer's artifacts on the server it was read on: not yours, so not counted as your faction's"
+        : "Who holds this layer's artifacts (your faction isn't known yet)";
+    }
+    box.append(plainRow(`layer ${l.layer}`, meta, held, l.yours && !l.stale ? "held" : "", title));
+  }
+}
+
+// A time the game sent: its weekday and time, with the date once it's six days old or more
+// (a weekday alone would read as this week's).
+function seenWhen(ms) {
+  if (Date.now() - ms < 6 * 86_400_000) return dayAndTime(ms);
+  return `${new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" })} ${timeOfDay(ms)}`;
+}
+
 function drawContents() {
   const c = contents;
+  drawFaction();
   const abyss = $("abyss");
   abyss.replaceChildren();
   $("abyss-empty").hidden = !!(c && c.abyss.length);
@@ -228,12 +318,14 @@ function drawContents() {
   more.hidden = unnamed === 0;
   more.textContent = allTickets ? "[hide unnamed tickets]" : `[show all ${c.tickets.length} tickets to name them]`;
   for (const t of c.tickets.filter((t) => allTickets || t.name)) {
-    const left = [t.count, t.charged].filter((v) => v != null).map(fmt).join(" + ");
-    const li = plainRow(t.name || `ticket #${t.id}`, t.name ? `#${t.id}` : "double-click to name it", left, "", "Entries left (+ charged)");
+    let left = fmt(t.count) + (t.charged ? ` + ${fmt(t.charged)}` : "");
+    if (t.time_ms != null) left = `${Math.floor(t.time_ms / 3600000)}h ${Math.floor((t.time_ms % 3600000) / 60000)}m`;
+    const meta = t.name ? `#${t.id}${t.known === "likely" ? " · likely" : ""}` : "double-click to name it";
+    const li = plainRow(t.name || `ticket #${t.id}`, meta, left, "", t.time_ms != null ? "Time left, as last sent" : "Entries left (+ charged)");
     const name = li.querySelector(".timer-name");
-    name.title = "Double-click to name it";
+    name.title = t.known === "likely" ? "Likely, not proven (the checklist says why) · double-click to name it" : "Double-click to name it";
     name.addEventListener("dblclick", () => {
-      const given = window.prompt(`Name for ticket #${t.id} (what it's for in game):`, t.name || "");
+      const given = window.prompt(`Name for ticket #${t.id} (what it's for in game):`, t.known === "yours" ? t.name : "");
       if (given == null) return;
       invoke("rename_ticket", { id: t.id, name: given }).then(loadContents).catch(() => {});
     });
@@ -286,6 +378,8 @@ loadSettings().then(() => {
 });
 // The region or alert time changed in the settings.
 tauri.event.listen("timer-settings", loadSettings);
+// Your faction's artifacts turned on or off in the settings.
+tauri.event.listen("timer-settings", loadContents);
 setInterval(() => {
   if (!document.hidden) draw();
 }, 1000);
@@ -296,17 +390,22 @@ setInterval(() => {
   }
 }, 15_000);
 
-// The pins, as the timer pins widget has them.
+// The pins, as the timer pins widget has them, and the world events the game says are on
+// (with them: the app tells both when they change).
 function loadPins() {
   invoke("timer_pins")
     .then((v) => {
       pins = new Set((v && v.pins) || []);
+      worldEvents = (v && v.world_events) || [];
+      invasionWatch = !!(v && v.invasion_watch);
       draw();
     })
     .catch(() => {});
 }
 tauri.event.listen("timer-pins", (e) => {
   pins = new Set((e.payload && e.payload.pins) || []);
+  worldEvents = (e.payload && e.payload.world_events) || [];
+  invasionWatch = !!(e.payload && e.payload.invasion_watch);
   draw();
 });
 loadPins();

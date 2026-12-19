@@ -93,6 +93,10 @@ const SETTINGS_KEYS: &[&str] = &[
     "farm_per",
     "farm_all",
     "farm_show",
+    "death_popup",
+    "faction_artifacts",
+    "checklist_daily",
+    "invasion_from_game",
 ];
 
 /// A shared setup, as the file has it: each part there or not.
@@ -250,11 +254,11 @@ mod tests {
         mine.widgets = vec!["meter".into(), "vitals".into()];
         mine.vitals.hp_warn = true;
         mine.hide_after_s = 30;
-        mine.tracked_pets.insert("NeneneTowawa".into(), vec![1002]);
+        mine.tracked_pets.insert("Testmainchar".into(), vec![1002]);
         let file = shared(&mine, serde_json::json!({ "meter": { "x": 0.5 } }), &PARTS.map(String::from), None);
         let text = serde_json::to_string(&file).unwrap();
         // Never the characters' pets.
-        assert!(!text.contains("NeneneTowawa"));
+        assert!(!text.contains("Testmainchar"));
         assert_eq!(file.layout.as_ref().unwrap()["hud"]["meter"]["x"], 0.5);
         // Taken in by someone else, the parts picked only.
         let back: SharedSetup = serde_json::from_str(&text).unwrap();

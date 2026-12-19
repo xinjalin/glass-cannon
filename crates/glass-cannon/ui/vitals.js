@@ -11,6 +11,13 @@
 // bar with its time at each end. Max HP is the game's; until it sends it, the highest HP
 // seen stands in. Stamina and flight power read full until the game sends them (it sends
 // them only as they change).
+//
+// A Brawler's Rage has an arc of its own over your head, as the cast has under your feet (no
+// side arc moves for it), shown only once the game has sent your Rage. Its max fills the
+// arc but is never shown as a number: the game's stat that should be it has never been
+// seen, and until it comes the max is an estimate (the highest seen, at least 1,250).
+// Full, and not in Rampage, the arc pulses and the sound chosen plays once (settings →
+// vitals arcs → rage).
 
 // (The effects, and the notches at a charge's levels, are in arcfx.js, loaded first.)
 // The shield has the effect too, in its own colour, along its stretch of the HP arc.
@@ -33,7 +40,7 @@ const HUNDREDTHS = 100;
 // ---------------------------------------------------------------- the look
 
 // As the settings have it (vitals.rs); these until they're read.
-let setup = { style: "solid", effect: "none", effect_strength: 100, effect_brightness: 100, effect_size: 100, effect_speed: 100, roundness: 50, text_size: 100, text_backing: "outline", text_at: "top", numbers: "value", cast: "arc", width: 100, always_show: false, show_cast: true, trail: false, hp_warn: false, hidden_arcs: [], arc_spots: {}, hide_full: false };
+let setup = { style: "solid", effect: "none", effect_strength: 100, effect_brightness: 100, effect_size: 100, effect_speed: 100, roundness: 50, text_size: 100, text_backing: "outline", text_at: "top", numbers: "value", cast: "arc", width: 100, always_show: false, show_cast: true, trail: false, hp_warn: false, hidden_arcs: [], arc_spots: {}, hide_full: false, rage_arc: true, rage_pulse: true, rage_in_fight: true, rage_sound: "none" };
 
 // The side arcs hidden for now because they're full (hide when full).
 const fullNow = new Set();
@@ -42,8 +49,8 @@ const fullNow = new Set();
 const SPOTS = { hp: "left-outer", stamina: "left-inner", mp: "right-outer", flight: "right-inner" };
 const spotOf = (k) => (setup.arc_spots || {})[k] || SPOTS[k];
 
-// A side arc turned off in the settings (only HP and stamina, say).
-const arcOff = (k) => (setup.hidden_arcs || []).includes(k);
+// A side arc turned off in the settings (only HP and stamina, say), or the Rage arc.
+const arcOff = (k) => (k === "rage" ? setup.rage_arc === false : (setup.hidden_arcs || []).includes(k));
 
 // At roundness 50 (as the arcs always were) each side arc bends this far either side of its
 // middle, and the cast's arc this far either side of straight down; at 100, twice as far;
@@ -62,7 +69,7 @@ const TICKS = [0.25, 0.5, 0.75];
 const TRAIL_HOLD_MS = 600;
 
 const SVG = "http://www.w3.org/2000/svg";
-const ARCS = ["hp", "stamina", "mp", "flight", "cast"];
+const ARCS = ["hp", "stamina", "mp", "flight", "cast", "rage"];
 
 function svgEl(tag, cls) {
   const e = document.createElementNS(SVG, tag);
@@ -125,6 +132,9 @@ function build() {
   for (const m of [parts.castMarks, parts.castMarksOn]) m.setAttribute("pathLength", "100");
   lines.insertBefore(parts.castMarks, parts.cast.fill);
   lines.append(parts.castMarksOn);
+  // Rage full: a glow under the Rage arc, fading in and out (panel.css).
+  parts.rageGlow = svgEl("path", "arc-rage-glow");
+  lines.insertBefore(parts.rageGlow, parts.rage.frame);
 }
 
 function applySetup() {
@@ -134,7 +144,7 @@ function applySetup() {
   svg.setAttribute("class", `arcs ${look} effect-${setup.effect || "none"}${FX[setup.effect] ? " fx" : ""} backing-${setup.text_backing}${svg.classList.contains("low") ? " low" : ""}`);
   svg.style.setProperty("--vt", String(setup.text_size / 100));
   // Colours of your own; the rest as built in (panel.css).
-  for (const k of ["hp", "stamina", "mp", "flight", "cast", "shield"]) {
+  for (const k of ["hp", "stamina", "mp", "flight", "cast", "shield", "rage"]) {
     const c = (setup.colours || {})[k];
     if (isHexColor(c)) svg.style.setProperty(`--arc-${k}`, c);
     else svg.style.removeProperty(`--arc-${k}`);
@@ -239,6 +249,21 @@ function castShape(g) {
   return { d: `M ${fix([left[0], top])} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 0 ${fix([right[0], top])}`, left: [left[0], top], right: [right[0], top], low, bar: false };
 }
 
+// The Rage arc: over your head, the cast's arc turned up (as round as it), from left to
+// right.
+function rageShape(g) {
+  const base = Math.min(g.w / 2 - g.pad0, g.len / (2 * Math.sin(rad(SIDE_BEND)))) * CAST_R;
+  const high = g.cy - base;
+  const half = base * Math.sin(rad(CAST_BEND));
+  const bend = Math.min(2 * CAST_BEND, (CAST_BEND * setup.roundness) / 50);
+  if (bend < 0.5) return { d: `M ${fix([g.cx - half, high])} L ${fix([g.cx + half, high])}`, left: [g.cx - half, high], right: [g.cx + half, high], high };
+  // A circle through both ends with its highest point at `high`.
+  const r = half / Math.sin(rad(bend));
+  const ends = high + r * (1 - Math.cos(rad(bend)));
+  const [left, right] = [[g.cx - half, ends], [g.cx + half, ends]];
+  return { d: `M ${fix(left)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${fix(right)}`, left, right, high };
+}
+
 function place(t, [x, y], anchor) {
   t.setAttribute("x", x.toFixed(1));
   t.setAttribute("y", y.toFixed(1));
@@ -271,6 +296,8 @@ function layoutArcs() {
   }
   const cast = castShape(g);
   arcs.cast = [cast, cast.bar ? Math.max(2, g.inner * 0.6) : g.inner];
+  const rage = rageShape(g);
+  arcs.rage = [rage, g.inner];
   const framed = setup.style === "framed";
   // Framed: the fill inset in its track, the frame just outside it.
   const fillWidth = (width) => (framed ? Math.max(1.5, width - Math.max(2, width * 0.3)) : width);
@@ -283,6 +310,8 @@ function layoutArcs() {
     p.frame.style.strokeWidth = `${width + 3}px`;
     p.track.style.strokeDasharray = setup.style === "segmented" && k !== "cast" ? `${CELL - CELL_GAP} ${CELL_GAP}` : "";
   }
+  parts.rageGlow.setAttribute("d", rage.d);
+  parts.rageGlow.style.strokeWidth = `${g.inner * 2.2}px`;
   parts.shield.setAttribute("d", arcs.hp[0].d);
   parts.shield.style.strokeWidth = `${fillWidth(arcs.hp[1])}px`;
   for (const m of [parts.castMarks, parts.castMarksOn]) {
@@ -345,6 +374,9 @@ function layoutArcs() {
   } else {
     place(parts.cast.value, [g.cx, cast.low + g.inner + ts], "middle");
   }
+  // Rage's over its arc; with both, its percent by the arc's right end.
+  place(parts.rage.value, [g.cx, rage.high - g.inner / 2 - ts * 0.45], "middle");
+  place(parts.rage.pct, [rage.right[0] + g.inner / 2 + ts * 0.25, rage.right[1] + ts * 0.3], "start");
   drawPlates();
 }
 
@@ -449,7 +481,7 @@ function cells(from, to) {
 function arc(k, share, value, percent, shielded = false) {
   const p = parts[k];
   // Hide when full: a side arc at the top (HP with no shield on it) goes until it drops.
-  const full = setup.hide_full && k !== "cast" && share != null && share >= 0.999 && !shielded;
+  const full = setup.hide_full && k !== "cast" && k !== "rage" && share != null && share >= 0.999 && !shielded;
   if (full) fullNow.add(k);
   else fullNow.delete(k);
   // Turned off, or full: none of it.
@@ -548,6 +580,51 @@ function drawArcs(b) {
   if (setup.show_cast === false) {
     for (const e of [parts.cast.frame, parts.cast.track, parts.cast.fill, parts.cast.value, parts.cast.pct, parts.castEnd]) e.style.display = "none";
   }
+  drawRage(b && b.rage);
+}
+
+// A Brawler's Rage, or none of its arc (any other class, and until the game sends it: the
+// arc's track doesn't show for everyone, even with tracks always shown). The max fills the
+// arc but isn't shown, the game's no more than the estimate (see the top): the value alone,
+// in place of a percent too.
+function drawRage(r) {
+  const p = parts.rage;
+  if (!r) {
+    for (const e of [p.frame, p.track, p.fill, p.value, p.pct]) e.style.display = "none";
+    fxShare.rage = null;
+  } else {
+    const share = r.max ? r.value / r.max : 0;
+    const value = Math.round(r.value).toLocaleString("en-US");
+    arc("rage", share, value, "");
+    if (setup.numbers === "percent" && p.value.style.display !== "none") p.value.textContent = value;
+  }
+  parts.rageGlow.classList.toggle("on", !!r && !arcOff("rage") && setup.rage_pulse !== false && rageAlerting(r));
+}
+
+// Rage full and nothing using it: not in Rampage (it drains Rage, which is full as it
+// starts), and in a fight if the alert is kept to fights.
+const rageAlerting = (r) => !!r && r.full && !r.rampage && (setup.rage_in_fight === false || r.in_combat);
+
+// The Rage alert's sound: once as Rage becomes full, played by the overlay (an action
+// bar's sounds go the same way). Again only once Rage has dropped under 90% of its max,
+// or a Rampage has started. Not on the first look, nor after a break (the overlay was
+// hidden): Rage already full then isn't news. Rage not known (a zone change) changes
+// nothing.
+const RAGE_REARM = 0.9;
+const RAGE_GAP_MS = 1500;
+let rageArmed = false;
+let rageLookAt = 0;
+function hearRage(r) {
+  const now = performance.now();
+  const follows = now - rageLookAt < RAGE_GAP_MS;
+  rageLookAt = now;
+  const alerting = rageAlerting(r);
+  if (!follows) rageArmed = !(r && r.full);
+  else if (rageArmed && alerting && setup.rage_sound && setup.rage_sound !== "none") {
+    window.parent.postMessage({ type: "gc-sound", choice: setup.rage_sound, chime: "rage" }, "*");
+  }
+  if (alerting) rageArmed = false;
+  else if (r && (r.rampage || r.value < r.max * RAGE_REARM)) rageArmed = true;
 }
 
 // A dark plate behind each number shown (backing "plate").
@@ -594,6 +671,8 @@ async function refresh() {
   } catch {
     return;
   }
+  // Each look, changed or not (a break between looks is the overlay hidden).
+  hearRage(b && b.rage);
   // Nothing new: the arcs stay as they are.
   if (unchanged("bars", b)) return;
   draw(b);

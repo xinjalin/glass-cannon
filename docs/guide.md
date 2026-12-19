@@ -143,6 +143,19 @@ finishes. The widgets:
   1-Star Officer, First- to Ninth-Class Soldier; unranked off their class's board) or its
   number (1 to 18); and which of its parts **show** (HP %, class, rank, CP, HP bar, HP,
   time to kill, cast, attacking, enrage, your best, stagger).
+  The **enrage** is the game's own: a dungeon's final boss is told when it goes berserk
+  as it's pulled (most get 5:00, Vakron [Hard] 4:00), and the frame counts that down,
+  matched to the game's clock (a PC's clock can be a minute or more off the server's).
+  It turns red in the last 30 s, and red whenever the boss would outlive it at the damage
+  it's taking now (its tooltip says by how much). **ENRAGED** shows while the boss's
+  Frenzy is on. The game says the time about 6.5 s into a pull; until then a boss whose
+  usual limit is known shows it dimmed, as **enrage ~5:00** (from our recordings, or a
+  guide's figure: the tooltip says which), but only when the meter saw the pull (the boss
+  at full health as the fight began): one you join under way shows nothing until the
+  game says. After a wipe or a reset it's gone until the next pull, and a boss with no
+  timed enrage (middle bosses, adds) shows none. The meter's target line shows the same.
+  In the analysis window a boss fight's DPS chart marks where the boss enraged (not in
+  fights saved by v0.58.0 and before, whose time was on the game's clock, not the PC's).
 - **stagger bar**: the boss's stagger gauge as a bar of its own, to put where you look in
   a fight, so you needn't watch the boss's bars to know whether to hold a skill for the
   stagger. It empties as the boss is hit and turns red in its last fifth. Broken, it
@@ -203,6 +216,19 @@ finishes. The widgets:
   them (an outline, a shadow, a dark plate or nothing); whether they go by the arcs' top
   or bottom ends; and the cast (on or off) as an arc or a thin straight bar with its time
   left and whole time at its ends.
+  A **Brawler** also gets their **Rage** on an arc of its own over their head, as the cast
+  is under their feet (no other arc moves for it, and no other class sees it). It shows
+  once the game sends your Rage, which it does only as Rage changes: just started, a full
+  bar shows nothing until you use some. The game hasn't been seen sending your max Rage,
+  so until it does the highest Rage seen (1,250 at least, kept over a new login of the
+  same character only) fills the arc; only your Rage shows by it, never a max. While your Rage is full and you're not in Rampage, the arc
+  pulses (Rampage drains it, so a full bar means it's ready); with a max of 1,275, Rage
+  between 1,250 and 1,274 reads as full until you've been at 1,275 once. Its settings are
+  the **rage** tab: the arc on or off, **pulse when full**, **only in a fight** (out of
+  one, Rage fills up by itself, so a fight starting with it full counts as it filling), and a
+  **sound when full**: none at first, or the chime or one of your sound files, played
+  once as Rage becomes full and again only after it drops under 90% or you use Rampage.
+  Its colour is with the other arcs' (look → colours).
 - **cast bar**: your cast on a bar of its own, with no box: the skill's icon beside it,
   its name and the time on it, the bar filling as a charged skill charges, a notch at each
   charge level, **max** at the top until you let go. It shows charged skills as you hold
@@ -228,7 +254,18 @@ finishes. The widgets:
   many to a row, their size, the HP as a percent, a value or nothing, names, which
   effects, **HP warning colours** (yellow from half, red from a fifth), a **damage trail**
   (HP lost stays a moment as a pale strip), and the order (the party's, the lowest HP
-  first, or by class).
+  first, or by class). For healers, all off to begin with: **mark who needs a cleanse**
+  (known) outlines in teal a member with a debuff a cleanse is known to take off, and
+  rings the debuff; known means seen: the debuffs a Cleric's or Chanter's cleanse took off
+  in our own recordings (Burn, Poison, Bleed, Stun, Slow, Knockdown, Flight Disabled and a
+  few more), and any the app sees a cleanse take off itself while the mark is on (kept in
+  `cleansable-learned.json` in the config folder; **forget** clears them). A debuff never
+  seen cleansed isn't marked, even if a cleanse might take it off; and a cleanse that
+  takes off 1 or 2 debuffs may take another one than the marked. **flash when cleansed**
+  flashes a tile teal as a cleanse (anyone's) takes something off them; **incoming
+  damage** shows in red what each took from mobs in the last 3 s, during a fight; and the
+  order **need** puts who needs a cleanse first, then the lowest HP. Whether a member is
+  in a cleanse's range can't be shown: the game never sends where you are.
 - **cooldowns**: your skills that aren't ready, with time left and charges: as a **list**,
   or as a **timeline** (settings → overlay → cooldowns), a bar from Ready to 100% with each
   skill's icon on it as far from Ready as the share of its cooldown left, sliding to Ready
@@ -263,6 +300,8 @@ finishes. The widgets:
   when **an effect ends** (one sound at a time, and none while the bar is hidden);
   **this bar's sounds** turns them off and on as chosen.
   **[+ add a bar]** adds one (shown at once); **[remove this bar]** takes one away.
+  An Assassin's **Insignia**, picked on a buffs bar, shows your stacks (1 to 5) and the
+  time they have left, all of them running out together; at 5 it gets a ring that pulses.
 - **party cooldowns**: your party's long cooldowns and party buffs, ready or time left
   (yours from the start, the others' once used). Settings' **party cooldowns by** lists
   them by player, or by class: each class's skills with who has them, ready first.
@@ -274,8 +313,30 @@ finishes. The widgets:
   (1 to 15 minutes) are in the settings' alerts tab (world timers); the widget's top line
   says which. Also who holds the
   Abyss artifacts (when you open the Abyss map or enter it; not tested in game yet), your
-  Odyle energy, and your content tickets: the game doesn't name them, so double-click one
-  to give it a name.
+  Odyle energy, and your content tickets: the game doesn't name them (a few are named by
+  the game data, "likely" when not proven), so double-click one to give it a name.
+  **Your faction's artifacts** (above the Abyss artifacts) says how many of each layer's
+  artifacts your faction holds (your server's faction: the meter reads your server when you
+  log in), and until when, as the game last said. Each server has its own sieges, so a
+  layer read on another server (an alt's) shows both factions' counts and that server, not
+  yours. Once a siege time has passed since a layer was read, or it's a week old, it shows
+  **?** until you open the Abyss map again. Guides tie the Abyss Corridor's keys to these
+  artifacts, but the meter can't see your keys, so it doesn't say whether you can go in.
+  Settings → alerts → world timers → **your faction's artifacts** turns it off.
+  The **Dimensional Invasion**'s 🔔 alert before it comes from the schedule, since the game
+  says nothing ahead: it reads **expected in 5 min (21:30, schedule)**. As it starts, the
+  meter waits for the game to open the invasion's entry and then says so, with which
+  invasion where that's known and until when you can enter (**Dimensional Invasion:
+  Incursion of the Spirits · entry open until 21:33**); the falling chime plays then. Only
+  Incursion of the Spirits is named: which of the other two the game means isn't known
+  yet, so they read **Dimensional Invasion**. If the game says nothing, no alert shows as
+  it starts. That doesn't mean there's no invasion: in some hours our recordings had no
+  word from the game, and whether one opened then isn't known. While the game says one is
+  on, its row here and its timer pin show the entry's time left, then the fight's; while
+  the meter hears the game and it hasn't said, they read **expected (schedule)**, not on.
+  Without the game (the meter not capturing), the alerts are the schedule's (**expected
+  now (schedule)**). Settings → alerts → world timers → **invasions from the game** turns
+  the game's part off: the schedule's alerts only.
 - **timer pins**: the events and field bosses you pin (📌 in the world timers, or in the
   pins' settings) as icons counting down, with no box: green while on or up, the accent
   when soon, pulsing when its 🔔 alert is due; the time under each, and its name. Or a slim
@@ -320,6 +381,23 @@ finishes. The widgets:
   most first. Right-click a tracked pet to stop tracking it; a tracked pet that reaches max
   level stops being tracked by itself. Which mobs give which souls is from Aion DPS Meter's data; a few mobs aren't
   in it.
+- **death popup** (off until you turn it on): a card when you or a party member dies (your
+  Force's too), saying what killed them: the skill and who or what used it; their HP
+  before the killing blow and what it hit for (with every hit that landed with it: a move's
+  hits often land at once) and how far over; the last hits they took (the killing blow's
+  in bold); and the effects that were on them as they died, a mob's
+  first, named and edged red (held, slowed, burning…), then the buffs as icons. Deaths
+  within 2 s of each other share a card ("3 died to …"): with more than two it's a line
+  each, without the hits, the first five written out. A death right after a revive is a
+  death of its own. A card slides in, stays, then fades. When the game names no skill for
+  a death, the card shows the hit that had just taken their last HP, if one did (a tick
+  over time); else it reads "no killing hit", with the last HP they had. Hits are kept only
+  while a fight is on, so a death with none on (a mob you never hit back) says "no skill
+  named" if the game named none, and "no fight on: no hits kept". A party member far out of view may die with nothing told. Names are the
+  game's. Set beside it while the overlay is arranged (**⚙**): **whose deaths** (party,
+  or only yours), how long a **card stays** (3 to 30 s, 8 at first), how many **last
+  hits** (3 to 8, 5 at first), the **effects on them**, and a **sound** with each card
+  (off at first; under alert sound's switch). While arranging, a made-up card shows.
 
 **Alt+E** hides the overlay's widgets from in game, and brings them back. That's for now
 only: the overlay stays on (and the next start shows them again), the launcher says
@@ -481,6 +559,8 @@ background, Windows lightly blurs the game behind each widget.
   time to kill, stagger and enrage under the fight's name (and its name, when it's one you
   picked), and what it's casting under that (settings → on the meter → target hp, stagger
   & more).
+  What still lands on a boss just after it resets (a tick, a hit on its way) is no new
+  try and joins no other fight, so it can't add a wipe; the boss's next pull counts again.
 - Over the meter, its buttons appear beside the two switches: back (from a saved fight),
   analysis, end the fight, arrange the overlay, history, and **≡** for the settings, in tabs: **appearance** (theme:
   *night*, the default, or rose, lavender, mint, sky, amber, mono, the palette themes
@@ -502,6 +582,26 @@ background, Windows lightly blurs the game behind each widget.
   setting ("alrt snd": alert sound), a slip is fine ("soudn"), and common words find
   theirs ("opacity": tint, "fps": update rate). **Enter** goes to the best match, **Esc**
   clears the search (opening that setting's tab), and **Ctrl+Tab** steps through the tabs.
+- **Summons** (an Elementalist's spirits, a Sorcerer's winds, storms and fire walls, a
+  Cleric's servants) count for the player who summoned them: their skills show in that
+  player's list. Who that is is decided as each hit lands, so a summon's ID used again later
+  by another player's summon doesn't move its damage. A summon whose owner shows only after
+  its first hits (its spawn comes late, or names no owner and its first echo does) waits till
+  then and is theirs from its first hit (if the fight just ended, its saved copy in the
+  history is corrected too); a spirit summoned before the meter started counts from its first echo on
+  its owner. Some summons' spawns name their owner by name only: one counts for the one
+  player of that name in view whose own spawn matches what the summon's says of them (their
+  class and legion), or for you once your class is known and is the one it says (and, when
+  it names a legion, your server is known and is the legion's), and waits while that player
+  isn't in view or not known yet, until it leaves view or you change maps. One that names no
+  legion waits 2 s first (its owner may come into view just after it), and gets no owner if
+  it leaves view before then. Two players with that name that nothing tells apart get none
+  of it. In *all*, a summon whose owner never shows has a row of its own.
+- **Reflected damage** (a mob's Damage Reflection bouncing your hits back at you, a
+  Gladiator's Wave Armor bouncing a mob's back at it) counts once, under what reflected it:
+  in *taken* as the mob's Damage Reflection, in a Gladiator's damage as Wave Armor (no cast).
+  The analysis marks it *reflected* in its skill lists and death recaps, and so does the
+  combat text. When the game doesn't say what reflected it, it reads *reflected damage*.
 
 ## Analysis
 
@@ -510,11 +610,53 @@ fight; right-click again to close it. Tabs:
 
 - **overview**: DPS, crits, positionals and DPS over time with the target's HP.
 - **skills**: every skill with the player's chosen specialties and accuracy (hits the
-  target evaded, resisted or was immune to are misses); hover for the tooltip. One row per
+  target evaded, resisted or was immune to are misses: a stun it resisted too, though the
+  hit with it landed; the [boss] tab counts those apart); hover for the tooltip. One row per
   skill: the extra hits a specialty triggers count in their skill's damage and hits, not
   as casts of their own.
-- **rotation**: the opener and a zoomable cast timeline that follows a live fight.
-- **buffs**: buff and debuff uptime with icons, and which buffs were up for each skill.
+- **crits**: how much crits did for each player, then each skill of the one picked: the
+  crit rate with the range it's likely in (wide on few hits; hits close together, such as
+  one cast's, tend to crit together, so the range counts them as fewer rolls and is wider
+  than a coin-toss range), the average plain hit and crit, the **multiplier** (a crit
+  against a plain hit of the same skill and hit count; it differs from player to player,
+  about ×1.3 to ×2.4; skills whose plain hits average under 200 damage, such as theostone
+  procs, get none, since a crit looks several times bigger on those), the share of the damage
+  done by crits, and the damage crits and double strikes added over plain hits. Damage
+  over time never crits, so only direct hits count here (reflected damage isn't a hit of
+  the player's and is left out too): a class with DoTs shows a higher crit rate on this tab
+  than on the others, which count every hit. Crit rate depends on the target, so pick one in the target row to compare like with like. A dash means too
+  few crits or plain hits to tell (5 of each in one skill and hit count for a player's
+  multiplier, 10 for a skill's).
+- **rotation**: the opener and a zoomable cast timeline that follows a live fight. On
+  yours, a faint band behind a skill's lane is the time it was cooling: a stretch with no
+  band is time it sat ready. Under it, **skill intervals**: each button the player
+  pressed, how many times, the average and longest gap between presses. For yours also
+  the cooldown the game gave it (which often differs from the skill's tooltip, and the
+  game shortens some as you fight, so it's the game's number that counts), the share of
+  the fight it was cooling, how long it **sat ready** (could have been pressed and wasn't),
+  and for skills with charges the most seen and how often you used them all (their
+  cooling is the time they had none left; they get no ready time). A skill you pressed
+  only before the fight, still cooling as it began (a buff before the pull), says
+  "before", with the cooldown the game gave that press. Your skills with a cooldown you
+  pressed neither in the fight nor just before it are listed too, greyed, as "never", with
+  the skill data's cooldown. The
+  footer is your **idle time**: every gap of 1.5 s or more with no press at all (basic
+  attacks and charging count as presses), and the longest gap. Buff skills, which hit
+  nothing, are here though they're not in the timeline above, and a summon counts as one
+  press however many times it hits. Other players get presses and gaps only: the game
+  sends no one else's cooldowns. Fights saved by v0.58 or earlier say "no cast data".
+- **buffs**: on top, **party buffs**: each buff players put on one another, a row per buff
+  and a column per player, with the share of that player's time alive it was on them (the
+  game takes most buffs off at death, so a player who lay dead isn't counted short). Hover
+  a cell for the share of the whole fight, each caster's part and how often it went on;
+  the last row is how long each was dead (until brought back, or back at the start on
+  their own), and a click on a name shows that player's buffs below. One buff from
+  casters of different builds (two Clerics' Light of Regeneration) is one row. Under it,
+  the **debuffs** on the target (pick another in the target row) with each one's share of
+  the fight (in a dungeon run, of the fights that target was in) and each caster's. Then
+  the buff and debuff timeline with icons (a buff's uptime there is of the time alive
+  too, when the player died), and which buffs were up for each skill. Fights saved before
+  v0.37 have no times for deaths: theirs are shares of the whole fight.
 - **healing** and **taken**: who healed whom (heals on allies, and HP a player's hits
   drain back, included) and what hit whom.
 - **deaths**: who died to what, the last hits with HP after each, the healing before, and
@@ -530,13 +672,31 @@ fight; right-click again to close it. Tabs:
     reached for nothing (so: avoidable or not);
   - where they **stood** from the boss (in front of it, beside or behind, when it had cast
     in the last 15 s: that's where its facing comes from), the boss's HP then, the
-    mechanic going on, who died with them, and how many healers were alive.
+    mechanic going on, who died with them, and how many healers were alive;
+  - what was **on them** as they died: the buffs and debuffs, a mob's marked (fights
+    saved before this have none).
 
   Under the list, **what killed**: deaths by move for this fight, and over the session's
   fights against the same boss (12 hours either side). A move the game doesn't name shows
   our label for it or for the cast it's part of, else its number. Fights saved before these
   were kept have the list and the hits, not the timeline.
 - **boss**: the boss's casts from its pull, with cast times and when their areas landed.
+  Under them, **how the boss held up against you**: for each player and boss, the share
+  of their hits from the front or side (outside its staggers) it parried, their crit rate
+  outside its staggers from behind and from the front or side, their crit rate while it
+  was staggered, and the stuns, knockdowns and other crowd control of theirs it resisted
+  (hover for which skills). Skills that crit on every hit (a specialty) are left out of
+  the crit rates, and named under the table: a skill counts as one once someone's first 30
+  hits of it on bosses since the app started all crit, and is left out for each player
+  whose hits of it all crit too. One that crit on every hit so far, but on too few to
+  tell, is left in and named as such. After each rate come the hits it rests on and
+  the range the rate likely lies in; it's greyed under 100 hits (parries) or 150 (crits).
+  These are counts between each player and the boss, not the boss's own stats: the meter
+  reads neither your Accuracy and Critical Hit nor its Block and Critical Hit Resist (no
+  message of the game's it has decoded carries them), and two players on one boss can be
+  far apart (one had a third of their hits parried where another had none). Fights saved
+  before this version say "not recorded". The skills tab has a **parried** column too: the
+  share of each skill's hits that were parried.
 
 **[copy text]** and **[copy image]** put a summary on the clipboard for Discord.
 
@@ -924,7 +1084,37 @@ the week starts again (Wednesday 07:00 UTC, 16:00 in Korea). The weekly Kina buy
 Energy at the trade guild (20 a week) comes from the game: log in, or open a shop, with
 the meter open. The two weekly conversions into Odyle Energy (16 and 4 a week) aren't in
 anything the game sends that we've found, so tick them with **[+]** and **[−]**. Each
-character keeps its own, and all of it starts again at the weekly reset.
+character keeps its own, and all of it starts again at the weekly reset. Characters are
+told apart by name alone (here and in their tickets), so two of yours with the same name on
+different servers would share one entry, which stays on the server it was first seen on.
+
+Under them, the character's **tickets** as the game last sent them (at login and at each
+zone change): entries left (+ charged), or a time ticket's time left (+ extra time; as
+sent, not counted down), the most ever seen (**max seen**: the game never says the
+maximum), and where one was last used. Odyle energy shows when its next +15 comes if it
+isn't full (every 3 hours from 07:00 UTC; the game doesn't say how much is full, and
+membership raises it). The game doesn't name its tickets: Odyle energy is certain, four
+more are named with a **likely** tag (hover it for why: Shugo Festival reward keys,
+Nightmare entries, Dimensional Invasion reward keys and Ascension Trial entries), and a
+**server** tag marks the ones likely shared by your characters on a server. The rest are
+**unknown**: **[show unnamed tickets]** lists them, and a double-click names one (your
+name wins over a likely one). A list sent while you switch characters goes to the
+character you switch to. A change the game sends before the meter is sure who you are
+(started after you logged in, until a zone change or a fight in which your class matches)
+is kept for no one: the next zone change sends the whole list again.
+
+Between the energy and the weekly sources, **today**: the **Duty Missions** done today
+(Journal > Duty, 5 a day), ticked by hand with **[+]** and **[−]**, which start again at
+the daily reset (07:00 UTC, 16:00 in Korea, by the game's clock once the meter has measured
+how far your PC's is off, else by your PC's; the line says how long until then). Guides say
+the 5 a day are for all your characters on a server together, so the count is the
+server's (the **server** tag): tick them on the one that did them, and every character on
+that server shows the same count, with **[+]** off once the 5 are done. A character the
+meter hasn't yet seen log in counts alone until it does. Under it, when the game last drew the character's Duty board (**refreshed today**, or
+the day it was last refreshed), as it said at login or the last zone change; a board keeps
+its offers, and their date, until the game draws new ones. Nothing the game sends has yet
+been shown to say how many missions you've done, so the meter doesn't count them. Turn the
+part off in the settings (general → **checklist: today's duty missions**).
 
 **World PvP**: while you fight players outside your party (as in the Abyss), a line under
 the target shows your kills and deaths and the damage dealt and taken; hover it for the
@@ -939,6 +1129,10 @@ so it compares fairly. The [dummy] tab lists your runs (double-click one to labe
 a gear set or a rotation; right-click to delete it), each label's average, and compares any
 two you click: the DPS difference, the difference at the same crit rate (what's left once
 crit luck is taken out), and each skill's damage. Give new runs a label with [label].
+Click one run for its **skill intervals** (as in the analysis window's rotation tab, over
+the run's time: presses, average gap, cooldown and time sat ready per button, and your
+idle time); two runs compared show them side by side, earlier → later. Runs saved by
+v0.58 or earlier say "no cast data".
 
 **Pet souls** (settings → pet souls): a kill that gives a pet's soul shows on the meter with
 how many it has toward the pet's next level (5 to summon it, then 25 and 75), e.g. "Red
@@ -963,6 +1157,14 @@ whether Npcap and the game data loaded.
 **Packets dropped**: the meter's bottom line says so when the capture missed packets (the
 PC was busy), with how many: the fight's numbers may be a little low. It goes a minute after
 the last drop.
+
+**Two game connections at once**: the launcher's list says so, under the game, when two
+connections of the game keep sending its messages at the same time, taking turns, with how
+many messages came that way since the capture started. Every hit on both counts, so fights
+then may read high. Two copies of the game running on one PC would do it, or a ping reducer
+that passes the game's connection on twice; the game itself keeps one connection at a time
+(a new one when it changes server, which doesn't count; it has never happened in our
+recordings). Nothing is left out to make up for it; with two games open, close one.
 
 **Ping reducers and VPNs** (ExitLag, GearUP, WTFast, NoPing…): these reroute the game's
 connection, often through a relay on your own PC, which passes it on in a tunnel of its

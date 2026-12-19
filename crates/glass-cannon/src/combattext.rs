@@ -347,6 +347,9 @@ fn lines(app: &AppState, area: Option<&str>, after: Option<u64>) -> Lines {
         .map(|(event, who)| {
             let (name, icon_key) = if event.fall {
                 (Some("Fall".to_string()), None)
+            } else if event.reflected {
+                // Named after what reflected it, with its picture when it has one.
+                (Some(data.reflect_name(event.skill)), (event.skill != 0).then(|| data.skill_meta(event.skill).1).flatten())
             } else if event.skill == 0 {
                 (None, None)
             } else {

@@ -79,6 +79,8 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   "  of scraped item database ($((Get-Content -Raw (Join-Path $data 'shop-items.json') | ConvertFrom-Json).source.scraped)); removed on request."
   '- places.json (Sealed Dungeon, Stronghold and Dimensional Invasion bosses), written by hand from'
   '  community guides (Legaeon, aion2data.com, ExpCarry) and matched by name to the bosses in npcs.json.'
+  '- tickets.json (which content ticket is which, and how sure), written by hand from our own'
+  '  recordings and the caps in public daily and weekly checklists.'
   "- items.json (names of materials, consumables and currencies), from the same kind of scraped"
   "  item database ($((Get-Content -Raw (Join-Path $data 'items.json') | ConvertFrom-Json).source.scraped)); removed on request."
   "- line-shares.json (which soul-binding lines Korea's ranked players carry, for the inspect"

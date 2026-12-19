@@ -124,11 +124,11 @@ fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
     }
 }
 
-/// Every sound choice in the settings that names a file: the alerts', the boss casts' and
-/// every class's action bars'.
+/// Every sound choice in the settings that names a file: the alerts', the boss casts',
+/// every class's action bars' and the vitals arcs' Rage alert's.
 fn file_choices(s: &Settings) -> impl Iterator<Item = &String> {
     let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ended]);
-    s.sounds.values().chain(s.boss_skill_sounds.values()).chain(bars).filter(|c| *c != NONE && *c != CHIME)
+    s.sounds.values().chain(s.boss_skill_sounds.values()).chain(bars).chain(std::iter::once(&s.vitals.rage_sound)).filter(|c| *c != NONE && *c != CHIME)
 }
 
 /// How many things play each sound file.
@@ -141,7 +141,8 @@ fn uses(s: &Settings) -> BTreeMap<String, u32> {
 }
 
 /// Takes a sound file out of every choice: an alert plays its chime again, a boss cast
-/// its warning's sound, and an action bar nothing. Whether anything used it.
+/// its warning's sound, and an action bar and the Rage alert nothing. Whether anything
+/// used it.
 fn forget(s: &mut Settings, name: &str) -> bool {
     let before = uses(s).get(name).copied().unwrap_or(0);
     s.sounds.retain(|_, c| c != name);
@@ -153,7 +154,19 @@ fn forget(s: &mut Settings, name: &str) -> bool {
             }
         }
     }
+    if s.vitals.rage_sound == name {
+        s.vitals.rage_sound = NONE.into();
+    }
     before > 0
+}
+
+/// Forgets a deleted sound file (see [`forget`]): whether anything used it, and the vitals
+/// arcs' setup when its Rage alert did. That widget reads its setup as it starts and when
+/// told, not on every poll as the action bars do theirs: untold, it would go on asking for
+/// the deleted file, and the chime would play in its place.
+fn forget_deleted(s: &mut Settings, name: &str) -> (bool, Option<crate::vitals::VitalsSetup>) {
+    let rage = s.vitals.rage_sound == name;
+    (forget(s, name), rage.then(|| s.vitals.clone()))
 }
 
 /// Takes out every choice of a sound file that isn't in the folder (a setup taken in from
@@ -250,11 +263,15 @@ pub fn delete_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Stri
     let path = sound_path(&app.config_dir, &name).ok_or("no such sound")?;
     std::fs::remove_file(&path).map_err(|e| format!("couldn't delete {}: {e}", path.display()))?;
     let mut s = lock(&app.settings);
-    if forget(&mut s, &name) {
+    let (used, vitals) = forget_deleted(&mut s, &name);
+    if used {
         s.save(&app.config_dir);
     }
     drop(s);
     let _ = handle.emit("sounds-changed", ());
+    if let Some(vitals) = vitals {
+        let _ = handle.emit("vitals-setup", &vitals);
+    }
     Ok(())
 }
 
@@ -408,6 +425,10 @@ mod tests {
         assert_eq!(s.boss_skill_sounds.keys().copied().collect::<Vec<_>>(), [1_803_250]);
         assert_eq!((s.bars["18"][&1].sounds.ready.as_str(), s.bars["18"][&1].sounds.gained.as_str()), (NONE, CHIME));
         assert!(!forget(&mut s, "horn.wav"));
+        // The Rage alert's sound: a file in use, and nothing once it's deleted.
+        s.vitals.rage_sound = "run.mp3".into();
+        assert_eq!(uses(&s)["run.mp3"], 2);
+        assert!(setup(&s).files.contains(&"run.mp3".to_string()));
         // A setup taken in: choices of files that aren't here go; the rest stay.
         let dir = std::env::temp_dir().join(format!("gc-sounds-missing-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -416,5 +437,14 @@ mod tests {
         assert_eq!(uses(&s).into_keys().collect::<Vec<_>>(), ["run.mp3"]);
         assert!(!drop_missing(&mut s, &dir));
         fs::remove_dir_all(dir).ok();
+        // Deleted, the vitals widget is sent its setup with the Rage alert's sound gone (it
+        // doesn't read it again by itself); a file it doesn't play sends nothing.
+        s.boss_skill_sounds.insert(1_803_010, "horn.wav".into());
+        assert_eq!(forget_deleted(&mut s, "horn.wav"), (true, None));
+        let (used, vitals) = forget_deleted(&mut s, "run.mp3");
+        assert!(used);
+        assert_eq!(vitals.map(|v| v.rage_sound), Some(NONE.to_string()));
+        assert_eq!(s.vitals.rage_sound, NONE);
+        assert_eq!(forget_deleted(&mut s, "run.mp3"), (false, None));
     }
 }

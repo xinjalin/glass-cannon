@@ -1,7 +1,8 @@
 // One action bar (barid.js says which): what it tracks as set up beside it on the overlay
 // (actionbar.rs). Skills with their cooldowns (a sweep over the icon and the time left, or
 // a timer bar), their charges, and a glow when ready again; buffs and debuffs with their
-// time left and stacks; an effect with no set length as its icon alone. In rows and with
+// time left and stacks (an effect that stacks, Insignia: yours from 1, ringed at its most);
+// an effect with no set length as its icon alone. In rows and with
 // gaps as laid out, at its icon size and spacing, in a row or a column, in its colours.
 // Hidden out of combat if set so, and with nothing set up for your class; while you
 // arrange the overlay it shows anyway, with a hint when empty. Names come from the game
@@ -74,10 +75,13 @@ function timeText(ms, tenths) {
 const urgency = (ms) => (ms <= 3000 ? " urgent" : ms <= 10_000 ? " soon" : "");
 
 const isEffect = (s) => s.kind === "buff" || s.kind === "debuff" || s.buff;
+// An effect that stacks (Insignia): its stacks are yours, counted from 1, out of its most.
+const stacking = (s) => isEffect(s) && s.max_stacks != null;
 
 function tip(s) {
   const label = s.name || `#${s.id}`;
   if (s.missing) return `${label}: not on you`;
+  if (stacking(s)) return `${label}: ${s.stacks} of ${s.max_stacks}, ${timeText(s.remaining_ms, false)} s left`;
   if (isEffect(s)) return label + (s.endless ? "" : `: ${timeText(s.remaining_ms, false)} s left`) + (s.stacks > 1 ? ` · ${s.stacks} on you` : "");
   return label + (s.remaining_ms > 0 ? `: ready in ${timeText(s.remaining_ms, false)} s` : ": ready") + (s.charges != null ? ` · ${s.charges} charge${s.charges === 1 ? "" : "s"}` : "");
 }
@@ -103,8 +107,9 @@ function iconSlot(s, st, glow) {
     slot.append(sweep);
   }
   if (timed && st.countdown) slot.append(el("span", "bar-time" + (st.colours ? urgency(s.remaining_ms) : ""), timeText(s.remaining_ms, st.tenths)));
-  const count = effect ? (s.stacks > 1 ? s.stacks : null) : s.charges;
+  const count = effect ? (s.stacks > (stacking(s) ? 0 : 1) ? s.stacks : null) : s.charges;
   if (count != null) slot.append(el("span", "bar-count", String(count)));
+  if (stacking(s) && s.stacks >= s.max_stacks) slot.classList.add("full");
   if (glow) slot.classList.add("glow");
   slot.title = tip(s);
   return slot;
@@ -126,7 +131,8 @@ function barSlot(s, st, glow) {
   fill.style.width = `${Math.round(Math.min(1, share) * 200) / 2}%`;
   slot.classList.add(effect ? (s.kind === "debuff" ? "debuffed" : "on") : s.running ? "cooling" : "ready");
   const time = s.missing ? "" : timed || (!effect && s.remaining_ms > 0) ? (st.countdown ? timeText(s.remaining_ms, st.tenths) : "") : effect ? "" : "ready";
-  const count = effect ? (s.stacks > 1 ? ` ×${s.stacks}` : "") : s.charges != null ? ` ×${s.charges}` : "";
+  const count = stacking(s) ? (s.stacks > 0 ? ` ${s.stacks}/${s.max_stacks}` : "") : effect ? (s.stacks > 1 ? ` ×${s.stacks}` : "") : s.charges != null ? ` ×${s.charges}` : "";
+  if (stacking(s) && s.stacks >= s.max_stacks) slot.classList.add("full");
   track.append(fill, el("span", "bar-name", label + count), el("span", "bar-left" + (st.colours && timed ? urgency(s.remaining_ms) : ""), time));
   slot.append(track);
   if (glow) slot.classList.add("glow");

@@ -5,7 +5,10 @@
 // overlay (widgets.rs → PartyLook): a grid or a list, how many to a row, their size; the
 // HP as a share, a value or nothing; names; the buffs you put on each and their debuffs;
 // HP warning colours and a damage trail; the one your target's attacking outlined; a dead
-// member greyed with a skull. In roster order, the lowest HP first, or by class.
+// member greyed with a skull; who has a debuff a cleanse is known to take off outlined (the
+// debuff ringed), a flash when a cleanse takes something off, and the damage each took
+// in the last 3 s. In roster order, the lowest HP first, by class, or who needs a cleanse
+// first.
 
 const POLL_MS = 250;
 // HP warning colours: yellow from half, red from a fifth.
@@ -15,8 +18,11 @@ const HP_WARN = [
 ];
 // The damage trail: HP lost stays this long before shrinking away.
 const TRAIL_HOLD_MS = 600;
+// A cleanse's flash on a tile (panel.css's fr-cleansed), and the cleanse mark's pulse.
+const FLASH_MS = 600;
+const PULSE_MS = 1800;
 
-let look = { layout: "grid", columns: 0, size: 100, hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: false, trail: false, target_mark: true };
+let look = { layout: "grid", columns: 0, size: 100, hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: false, trail: false, target_mark: true, cleanse_mark: "off", cleanse_flash: false, incoming: false };
 
 const pct = (v, max) => (v != null && max ? Math.max(0, Math.min(1, v / max)) : null);
 
@@ -37,13 +43,28 @@ function trailOf(name, hp) {
   return t.at;
 }
 
+// Each member's latest cleanse: when the app said it was (the same for as long as it's
+// told), and when this page first saw it. A tile is built again whenever anything on it
+// changes, so its flash goes on from where it was rather than starting over.
+const flashes = new Map();
+function flashAge(f) {
+  if (!f.cleansed) return null;
+  let seen = flashes.get(f.name);
+  if (!seen || seen.at !== f.cleansed) {
+    seen = { at: f.cleansed, from: performance.now() };
+    flashes.set(f.name, seen);
+  }
+  const age = performance.now() - seen.from;
+  return age < FLASH_MS ? age : null;
+}
+
 function effectIcon(x) {
   const label = x.name || `#${x.effect}`;
-  const box = el("span", `fr-effect${x.debuff ? " debuff" : ""}`);
+  const box = el("span", `fr-effect${x.debuff ? " debuff" : ""}${x.cleansable ? " cleansable" : ""}`);
   box.append(iconFor(x.icon_key, label, () => {}));
   if (x.remaining_ms != null && x.remaining_ms < 10_000) box.append(el("span", "fr-effect-time", String(Math.ceil(x.remaining_ms / 1000))));
   if (x.stacks > 1) box.append(el("span", "fr-effect-stacks", String(x.stacks)));
-  box.title = `${label}${x.debuff ? " (debuff)" : ""}${x.remaining_ms != null ? ` · ${Math.ceil(x.remaining_ms / 1000)} s left` : ""}`;
+  box.title = `${label}${x.cleansable ? " (a cleanse takes it off)" : x.debuff ? " (debuff)" : ""}${x.remaining_ms != null ? ` · ${Math.ceil(x.remaining_ms / 1000)} s left` : ""}`;
   return box;
 }
 
@@ -52,10 +73,13 @@ function tile(f) {
   const mp = pct(f.mp, f.mp_max);
   const dead = f.hp === 0;
   const unknown = f.hp == null;
+  const needs = look.cleanse_mark !== "off" && f.cleanse_need && !dead;
   const li = el(
     "li",
-    ["frame", f.class_code ? `c${f.class_code}` : "", f.is_self ? "self" : "", dead ? "dead" : "", unknown ? "unknown" : "", f.targeted && look.target_mark ? "targeted" : ""].filter(Boolean).join(" "),
+    ["frame", f.class_code ? `c${f.class_code}` : "", f.is_self ? "self" : "", dead ? "dead" : "", unknown ? "unknown" : "", f.targeted && look.target_mark ? "targeted" : "", needs ? "needs-cleanse" : ""].filter(Boolean).join(" "),
   );
+  // Every tile's pulse in step, whenever it was built.
+  if (needs) li.style.setProperty("--pulse-at", `${-(performance.now() % PULSE_MS)}ms`);
   // The trail under the fill: HP just lost, held a moment, then let go.
   if (look.trail && !dead && hp != null) {
     const trail = el("span", "fr-trail");
@@ -87,12 +111,25 @@ function tile(f) {
     li.append(row);
   }
   if (f.targeted && look.target_mark) li.append(el("span", "fr-target", "⚔"));
+  const incoming = look.incoming && f.incoming && !dead ? f.incoming : null;
+  if (incoming) {
+    li.classList.add("has-incoming");
+    li.append(el("span", "fr-incoming", `−${fmt(incoming)}`));
+  }
+  const flash = look.cleanse_flash ? flashAge(f) : null;
+  if (flash != null) {
+    const fl = el("span", "fr-cleansed");
+    fl.style.setProperty("--flash-at", `${-flash}ms`);
+    li.append(fl);
+  }
   li.title = [
     f.name + (f.is_self ? " (you)" : ""),
     f.hp != null ? `HP ${fmt(f.hp)} / ${fmt(f.hp_max || f.hp)}` : "HP not sent yet",
     f.shield ? `shield ${fmt(f.shield)}` : "",
     f.mp != null ? `MP ${fmt(f.mp)} / ${fmt(f.mp_max || f.mp)}` : "",
     f.targeted ? "your target is attacking them" : "",
+    needs ? "has a debuff a cleanse takes off" : "",
+    incoming ? `took ${fmt(incoming)} in the last 3 s` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -105,6 +142,12 @@ function sorted(frames) {
     return [...frames].sort((a, b) => share(a) - share(b));
   }
   if (look.sort === "class") return [...frames].sort((a, b) => (a.class_code || 99) - (b.class_code || 99));
+  if (look.sort === "need") {
+    // Who needs a cleanse first, then the lowest HP; the dead last.
+    const share = (f) => pct(f.hp, f.hp_max) ?? 3;
+    const rank = (f) => (f.hp === 0 ? 2 : look.cleanse_mark !== "off" && f.cleanse_need ? 0 : 1);
+    return [...frames].sort((a, b) => rank(a) - rank(b) || share(a) - share(b));
+  }
   return frames;
 }
 

@@ -159,6 +159,31 @@ fn u64_at(p: &[u8], i: usize) -> Option<u64> {
     Some(u64::from_le_bytes(p.get(i..i + 8)?.try_into().ok()?))
 }
 
+/// Leaving a map event: u32 event ID, and nothing more (every one in our recordings).
+pub const OPCODE_MAP_EVENT_LEAVE: u16 = 0x922f;
+
+/// The event ID and game name of a map event joined (`0x922e`): only the head is read, as
+/// the rest is the progress message's. The names are the game's own, such as
+/// `BossChallenge_MapEvent` or `Dungeon_Awaken_001_03_Sub_MapEvent`; one that isn't plain
+/// printable text isn't a name.
+pub fn parse_map_event_join(p: &[u8]) -> Option<(u32, String)> {
+    let id = u32_at(p, 0)?;
+    let len = usize::from(*p.get(4)?);
+    let name = p.get(5..5 + len)?;
+    if len == 0 || !name.iter().all(|b| b.is_ascii_graphic()) {
+        return None;
+    }
+    Some((id, String::from_utf8(name.to_vec()).ok()?))
+}
+
+/// The event ID of a map event left (`0x922f`).
+pub fn parse_map_event_leave(p: &[u8]) -> Option<u32> {
+    if p.len() != 4 {
+        return None;
+    }
+    u32_at(p, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,5 +251,16 @@ mod tests {
         m.feed(668, OPCODE_DUNGEON_STEP, &hex(&format!("{ft} 02")));
         let again = m.feed(700, OPCODE_DUNGEON_STEP, &hex(&format!("{ft} 01"))).unwrap();
         assert_eq!((again.entered_us, again.started_us), (700, None));
+    }
+
+    #[test]
+    fn joining_and_leaving_a_map_event() {
+        // As joining a boss challenge sent it (the head; the progress after it is made up).
+        let p = hex("80 7b 05 00 16 42 6f 73 73 43 68 61 6c 6c 65 6e 67 65 5f 4d 61 70 45 76 65 6e 74 02 01 01");
+        assert_eq!(parse_map_event_join(&p), Some((0x05_7b80, "BossChallenge_MapEvent".to_string())));
+        assert_eq!(parse_map_event_join(&p[..20]), None, "cut short");
+        assert_eq!(parse_map_event_join(&hex("80 7b 05 00 02 00 41")), None, "not a name");
+        assert_eq!(parse_map_event_leave(&hex("80 7b 05 00")), Some(0x05_7b80));
+        assert_eq!(parse_map_event_leave(&hex("80 7b 05 00 00")), None);
     }
 }

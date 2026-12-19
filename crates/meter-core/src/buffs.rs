@@ -17,7 +17,9 @@
 //! - `0x382a`: varint target, varint count (always 1 so far), entry.
 //! - `0x382b`: varint target, entry. Sent about once a second for long-running effects.
 //! - `0x382c`: varint target, varint count, then per effect either `00, varint instance,
-//!   u8` or `07, varint instance, u8, varint source, u32 skill, u32`.
+//!   u8 reason` or `07, varint instance, u8 reason, varint remover, u32 skill, u32`. The
+//!   reason says why it went (see [`REASON_BY_SKILL`]); a `07` entry is one taken off by
+//!   a skill, and names who cast it and which (see [`parse_removals`]).
 //!
 //! `instance` identifies one application of an effect on one target; the remove message
 //! and heal-over-time ticks (`0x3805`) refer to it. Cast again while it's still on, an
@@ -35,7 +37,7 @@
 //! from our live dummy tests: Recuperation's three 8 s applications each ended 8.1 s later
 //! with a remove for the same instance, and Earth's Promise's 5 s debuffs 5.0 s later.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use serde::Serialize;
 
@@ -51,6 +53,22 @@ const REMOVE_SHORT: u8 = 0x00;
 const REMOVE_LONG: u8 = 0x07;
 /// Closed spans older than this (relative to the newest) are dropped.
 const KEEP_CLOSED_US: u64 = 30 * 60 * 1_000_000;
+
+/// Why an effect was removed (`0x382c`'s reason byte), as far as our recordings tell, by
+/// when each went against its end. It ran out: all 3,452 with a set end in the Season 2
+/// party recording went within 0.4 s of it.
+pub const REASON_EXPIRED: u8 = 1;
+/// Taken off by a skill: always a `07` entry, with who cast it and which (1,158 of 1,158 in
+/// that recording, and every one in the other 50 game flows). A cleanse is one of these,
+/// as are a Chanter's stacks used up and a Defiance breaking its caster's own stun.
+pub const REASON_BY_SKILL: u8 = 11;
+/// Replaced by a new application of the same effect (1,209 of 1,238 and 1,787 of 1,806
+/// were applied again to the same target within 150 ms, in two October recordings).
+/// Reasons 5, 7, 15 and 19 are seen too; what they mean isn't known.
+pub const REASON_REAPPLIED: u8 = 16;
+/// The skill removals kept (see [`EffectTracker::skill_removals_since`]): enough for the
+/// few seconds between two polls, even with a Chanter's stacks used up in between.
+const KEEP_SKILL_REMOVALS: usize = 256;
 
 /// One effect, as the apply and still-active messages describe it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,34 +133,52 @@ pub fn parse_active(p: &[u8]) -> Option<(u64, Effect)> {
     Some((target, entry(p, &mut i)?))
 }
 
-/// `0x382c`: the target and the instances removed from it. Stops at an entry kind it
-/// doesn't know, keeping the ones before it.
-pub fn parse_remove(p: &[u8]) -> Option<(u64, Vec<u64>)> {
+/// One effect taken off, as `0x382c` tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Removal {
+    pub instance: u64,
+    /// Why (see [`REASON_BY_SKILL`] and its neighbours).
+    pub reason: u8,
+    /// Taken off by a skill: who cast it, and the skill (as cast, specialties and all).
+    pub by: Option<(u64, u32)>,
+}
+
+/// `0x382c`: the target and the effects removed from it. Stops at an entry kind it
+/// doesn't know, keeping the ones before it. A `07` entry's last u32 isn't read: it looks
+/// like the remover's own effect (Radiant Recovery's 1712001012), and nothing needs it.
+pub fn parse_removals(p: &[u8]) -> Option<(u64, Vec<Removal>)> {
     let mut i = 0;
     let target = read_varint(p, &mut i)?;
     let count = read_varint(p, &mut i)?;
-    let mut instances = Vec::new();
+    let mut out = Vec::new();
     for _ in 0..count {
         let Some(&kind) = p.get(i) else { break };
         i += 1;
         let Some(instance) = read_varint(p, &mut i) else { break };
-        match kind {
-            REMOVE_SHORT => i += 1,
+        let Some(&reason) = p.get(i) else { break };
+        i += 1;
+        let by = match kind {
+            REMOVE_SHORT => None,
             REMOVE_LONG => {
-                i += 1;
-                if read_varint(p, &mut i).is_none() {
+                let Some(remover) = read_varint(p, &mut i) else { break };
+                let Some(skill) = u32_at(p, &mut i) else { break };
+                i += 4;
+                if i > p.len() {
                     break;
                 }
-                i += 8; // skill, and a u32 we don't use
+                Some((remover, skill))
             }
             _ => break,
-        }
-        if i > p.len() {
-            break;
-        }
-        instances.push(instance);
+        };
+        out.push(Removal { instance, reason, by });
     }
-    Some((target, instances))
+    Some((target, out))
+}
+
+/// `0x382c`: the target and the instances removed from it (see [`parse_removals`]).
+pub fn parse_remove(p: &[u8]) -> Option<(u64, Vec<u64>)> {
+    let (target, removals) = parse_removals(p)?;
+    Some((target, removals.into_iter().map(|r| r.instance).collect()))
 }
 
 /// An effect with no end: its time left reads as all ones (in an apply as in a spawn's list).
@@ -222,6 +258,25 @@ pub struct EffectSpan {
     pub renewed_us: u64,
 }
 
+/// An effect a skill took off someone (a `07` removal, see [`REASON_BY_SKILL`]): a cleanse,
+/// stacks used up, a Defiance. Only those whose effect the tracker had on: what it was
+/// isn't told otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkillRemoval {
+    /// Counts up from 1 with each one kept (see [`EffectTracker::skill_removals_since`]).
+    pub seq: u64,
+    pub ts_us: u64,
+    /// Who it came off.
+    pub target: u64,
+    pub instance: u64,
+    pub effect: u32,
+    /// Who had put it on.
+    pub effect_source: u64,
+    /// Who cast the skill that took it off, and the skill.
+    pub by: u64,
+    pub skill: u32,
+}
+
 /// Builds effect spans from the apply / still-active / remove messages.
 #[derive(Debug, Default, Clone)]
 pub struct EffectTracker {
@@ -229,6 +284,10 @@ pub struct EffectTracker {
     /// When each open effect ends by the server's clock, as its last message said (ms).
     ends: HashMap<(u64, u64), u64>,
     closed: Vec<EffectSpan>,
+    /// The latest effects taken off by a skill, oldest first.
+    skill_removals: VecDeque<SkillRemoval>,
+    /// The last [`SkillRemoval::seq`] given (kept through [`EffectTracker::clear`]).
+    removal_seq: u64,
 }
 
 /// A duration that is a length of time (not none, and not "no end").
@@ -252,10 +311,27 @@ impl EffectTracker {
                 }
             }
             OPCODE_BUFF_REMOVE => {
-                if let Some((target, instances)) = parse_remove(payload) {
-                    for instance in instances {
+                if let Some((target, removals)) = parse_removals(payload) {
+                    for r in removals {
+                        let instance = r.instance;
                         self.ends.remove(&(target, instance));
                         if let Some(mut span) = self.open.remove(&(target, instance)) {
+                            if let (Some((by, skill)), REASON_BY_SKILL) = (r.by, r.reason) {
+                                self.removal_seq += 1;
+                                if self.skill_removals.len() == KEEP_SKILL_REMOVALS {
+                                    self.skill_removals.pop_front();
+                                }
+                                self.skill_removals.push_back(SkillRemoval {
+                                    seq: self.removal_seq,
+                                    ts_us,
+                                    target,
+                                    instance,
+                                    effect: span.effect,
+                                    effect_source: span.source,
+                                    by,
+                                    skill,
+                                });
+                            }
                             span.end_us = Some(ts_us);
                             self.closed.push(span);
                         }
@@ -369,11 +445,71 @@ impl EffectTracker {
         out
     }
 
+    /// The effects taken off by a skill after the one numbered `seq` (0: all still kept, the
+    /// last [`KEEP_SKILL_REMOVALS`]), oldest first, and the number to ask from next time.
+    pub fn skill_removals_since(&self, seq: u64) -> (u64, Vec<SkillRemoval>) {
+        (self.removal_seq, self.skill_removals.iter().filter(|r| r.seq > seq).copied().collect())
+    }
+
     pub fn clear(&mut self) {
         self.open.clear();
         self.ends.clear();
         self.closed.clear();
+        self.skill_removals.clear();
     }
+}
+
+/// Effects whose stacks are instances of their own, with the most there can be: an
+/// Assassin's Insignia (130000011), up to 5. Each hit that engraves one applies a new
+/// instance and tells every other one still on (`0x382b`) with the same new end, so they
+/// all run out together; at 5 a hit only renews them. Insignia Explosion takes all five
+/// off, or three with the specialty that keeps two. The `u8` after the source is not a
+/// count: it is 1 on every Insignia. Since Season 2 (December's recordings) the stacks
+/// are on the Assassin, from the Assassin, for 15 s; in October's they were on the target
+/// for 10 s.
+pub const STACKING: [(u32, u32); 1] = [(130_000_011, 5)];
+
+/// The most stacks of `effect` there can be, if it's one that stacks (see [`STACKING`]).
+pub fn stacking_max(effect: u32) -> Option<u32> {
+    STACKING.iter().find(|(e, _)| *e == effect).map(|(_, max)| *max)
+}
+
+/// Stacks of one effect from one source, as they stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stacks {
+    pub stacks: u32,
+    pub max: u32,
+    /// When they run out (capture time, µs).
+    pub ends_us: u64,
+    /// When they were last added to or renewed: what's left is out of the time from here.
+    pub renewed_us: u64,
+}
+
+/// Stacks that are on together were renewed together: each hit tells every instance
+/// still on again, in the same instant, with the same new end. One last renewed further
+/// back than this before the newest is left from before, its remove missed.
+const STACKS_RENEWED_US: u64 = 500_000;
+
+/// How many stacks of `effect` from `source` there are among `spans` (the effects on
+/// one target) at `now_us`: its instances still on and not run out that were renewed
+/// with the newest, at most its [`stacking_max`] (more is a moment's overlap: a hit
+/// applied in the same instant as the explosion's remove, before it). They end with the
+/// first of them to end: all end together by the server's clock, but one first seen
+/// still active (on before the meter started) can be told with its length from when it
+/// was first applied, and would run 9 s past the rest. `None` when the effect doesn't
+/// stack or none of it is on.
+pub fn stack_count(spans: &[&EffectSpan], effect: u32, source: u64, now_us: u64) -> Option<Stacks> {
+    let max = stacking_max(effect)?;
+    let on: Vec<(u64, u64)> = spans
+        .iter()
+        .filter(|s| s.effect == effect && s.source == source && s.end_us.is_none() && timed(s.duration_ms))
+        .map(|s| (s.start_us + u64::from(s.duration_ms) * 1000, s.renewed_us))
+        .filter(|(ends, _)| *ends > now_us)
+        .collect();
+    let renewed_us = on.iter().map(|(_, renewed)| *renewed).max()?;
+    let together: Vec<&(u64, u64)> = on.iter().filter(|(_, renewed)| renewed_us - renewed <= STACKS_RENEWED_US).collect();
+    let ends_us = together.iter().map(|(ends, _)| *ends).min().unwrap_or(now_us);
+    Some(Stacks { stacks: u32::try_from(together.len()).unwrap_or(u32::MAX).min(max), max, ends_us, renewed_us })
 }
 
 #[cfg(test)]
@@ -598,6 +734,53 @@ mod tests {
         assert_eq!(parse_remove(&long), Some((1802, vec![339, 335, 327, 331])));
     }
 
+    /// A made-up cleanse: a Burn (instance 300) taken off 11792 by a Radiant Recovery with
+    /// specialties 1 and 3 (17120130) that 1802 cast, then a Recuperation's own heal over
+    /// time (2093) running out, in one message.
+    const CLEANSE_REMOVE: &str = "90 5c 02 07 ac 02 0b 8a 0e 82 3b 05 01 f4 dd 0c 66 00 ad 10 01";
+
+    #[test]
+    fn a_removal_says_why_and_who_by() {
+        let (target, r) = parse_removals(&hex(CLEANSE_REMOVE)).unwrap();
+        assert_eq!(target, 11792);
+        assert_eq!(r, [
+            Removal { instance: 300, reason: REASON_BY_SKILL, by: Some((1802, 17_120_130)) },
+            Removal { instance: 2093, reason: REASON_EXPIRED, by: None },
+        ]);
+        assert_eq!(parse_removals(&hex(RECUPERATION_REMOVE)).unwrap().1, [Removal { instance: 2093, reason: REASON_EXPIRED, by: None }]);
+        // Cut short in a 07 entry's skill: the entries before it are kept.
+        let cut = hex("90 5c 02 00 ad 10 01 07 ac 02 0b 8a 0e 82 3b");
+        assert_eq!(parse_removals(&cut).unwrap().1.len(), 1);
+        assert_eq!(parse_remove(&hex(CLEANSE_REMOVE)), Some((11792, vec![300, 2093])));
+    }
+
+    #[test]
+    fn the_tracker_keeps_what_skills_took_off() {
+        let mut t = EffectTracker::default();
+        assert_eq!(t.skill_removals_since(0), (0, vec![]));
+        // A mob's (77001) Burn on 11792, and the Recuperation on them.
+        let mut burn = hex(RECUPERATION_APPLY);
+        burn.splice(4..6, [0xac, 0x02]);
+        burn.splice(6..10, 12_000_161u32.to_le_bytes());
+        burn.splice(26..28, [0xc9, 0xd9, 0x04]);
+        t.feed(1_000_000, OPCODE_BUFF_APPLY, &burn);
+        t.feed(1_000_000, OPCODE_BUFF_APPLY, &hex(RECUPERATION_APPLY));
+        assert_eq!(t.active_on(11792).count(), 2);
+        t.feed(2_000_000, OPCODE_BUFF_REMOVE, &hex(CLEANSE_REMOVE));
+        assert_eq!(t.active_on(11792).count(), 0);
+        let (seq, log) = t.skill_removals_since(0);
+        // Only the Burn: the heal over time ran out.
+        assert_eq!((seq, log.len()), (1, 1));
+        let r = log[0];
+        assert_eq!((r.seq, r.ts_us, r.target, r.instance, r.effect, r.effect_source, r.by, r.skill), (1, 2_000_000, 11792, 300, 12_000_161, 77001, 1802, 17_120_130));
+        assert_eq!(t.skill_removals_since(seq), (1, vec![]));
+        // Its number goes on counting after a clear, so a reader isn't sent back.
+        t.clear();
+        t.feed(3_000_000, OPCODE_BUFF_APPLY, &burn);
+        t.feed(4_000_000, OPCODE_BUFF_REMOVE, &hex(CLEANSE_REMOVE));
+        assert_eq!(t.skill_removals_since(seq).1.iter().map(|r| r.seq).collect::<Vec<_>>(), [2]);
+    }
+
     #[test]
     fn tracker_makes_spans() {
         let mut t = EffectTracker::default();
@@ -614,5 +797,200 @@ mod tests {
         // Outside the window: nothing.
         assert!(t.spans(10_000_000, 20_000_000).is_empty());
         assert!(!t.feed(0, 0x3804, &[]));
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::*;
+
+    const INSIGNIA: u32 = 130_000_011;
+    const BLOODLUST: u32 = 130_000_021;
+    /// An endless effect without a skill that comes with Insignia (what it is isn't known).
+    const MARKER: u32 = 130_000_001;
+    /// A made-up Assassin, and another.
+    const YOU: u64 = 9_001;
+    const OTHER: u64 = 9_002;
+    /// The server's clock at the first hit (ms) and the capture's (µs).
+    const SERVER_MS: u64 = 1_800_000_000_000;
+    const T0: u64 = 50_000_000;
+
+    fn varint(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(b);
+                return;
+            }
+            out.push(b | 0x80);
+        }
+    }
+
+    /// An effect message as the game lays it out: target, (an apply's count,) the entry
+    /// with level 1 and a skill, then the tail (a byte, where it was applied).
+    fn message(apply: bool, target: u64, instance: u64, effect: u32, duration_ms: u64, ends_ms: u64, source: u64) -> Vec<u8> {
+        let mut m = Vec::new();
+        varint(target, &mut m);
+        if apply {
+            m.push(1);
+        }
+        m.push(KIND_WITH_SKILL);
+        varint(instance, &mut m);
+        m.extend(effect.to_le_bytes());
+        m.extend(duration_ms.to_le_bytes());
+        m.extend(ends_ms.to_le_bytes());
+        varint(source, &mut m);
+        m.push(1);
+        m.extend(13_720_005u32.to_le_bytes());
+        m.extend([0; 13]);
+        m
+    }
+
+    fn remove(target: u64, instances: &[u64]) -> Vec<u8> {
+        let mut m = Vec::new();
+        varint(target, &mut m);
+        varint(instances.len() as u64, &mut m);
+        for i in instances {
+            m.push(REMOVE_SHORT);
+            varint(*i, &mut m);
+            m.push(0);
+        }
+        m
+    }
+
+    /// A hit engraving Insignia `at_s` seconds in: a new instance, and every one before it
+    /// told again with the new end (as the game does).
+    fn hit(t: &mut EffectTracker, at_s: u64, instance: u64, before: &[u64]) {
+        let ts = T0 + at_s * 1_000_000;
+        let ends = SERVER_MS + at_s * 1000 + 15_000;
+        t.feed(ts, OPCODE_BUFF_APPLY, &message(true, YOU, instance, INSIGNIA, 15_000, ends, YOU));
+        for i in before {
+            t.feed(ts, OPCODE_BUFF_ACTIVE, &message(false, YOU, *i, INSIGNIA, 15_000, ends, YOU));
+        }
+    }
+
+    fn count(t: &EffectTracker, now_us: u64) -> Option<Stacks> {
+        let on: Vec<&EffectSpan> = t.active_on(YOU).collect();
+        stack_count(&on, INSIGNIA, YOU, now_us)
+    }
+
+    fn five(t: &mut EffectTracker) {
+        for n in 0..5u64 {
+            hit(t, n, 100 + n, &(100..100 + n).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn insignia_stacks_to_five_and_runs_out_together() {
+        assert_eq!((stacking_max(INSIGNIA), stacking_max(BLOODLUST), stacking_max(MARKER)), (Some(5), None, None));
+        let mut t = EffectTracker::default();
+        assert_eq!(count(&t, T0), None);
+        hit(&mut t, 0, 100, &[]);
+        assert_eq!(count(&t, T0 + 500_000), Some(Stacks { stacks: 1, max: 5, ends_us: T0 + 15_000_000, renewed_us: T0 }));
+        five(&mut t);
+        // Five on, all ending 15 s after the last hit, renewed by it.
+        assert_eq!(count(&t, T0 + 4_500_000), Some(Stacks { stacks: 5, max: 5, ends_us: T0 + 19_000_000, renewed_us: T0 + 4_000_000 }));
+        // A hit at five only renews them: all five told again, no new instance.
+        let ends = SERVER_MS + 6_000 + 15_000;
+        for i in 100..105 {
+            t.feed(T0 + 6_000_000, OPCODE_BUFF_ACTIVE, &message(false, YOU, i, INSIGNIA, 15_000, ends, YOU));
+        }
+        assert_eq!(count(&t, T0 + 6_500_000), Some(Stacks { stacks: 5, max: 5, ends_us: T0 + 21_000_000, renewed_us: T0 + 6_000_000 }));
+        // Run out (the game's remove comes a little after): none.
+        assert_eq!(count(&t, T0 + 21_000_000), None);
+        assert_eq!(count(&t, T0 + 20_999_000).map(|s| s.stacks), Some(5));
+    }
+
+    #[test]
+    fn an_explosion_takes_five_or_three() {
+        let mut t = EffectTracker::default();
+        five(&mut t);
+        // With the specialty that keeps two: three removed.
+        t.feed(T0 + 4_200_000, OPCODE_BUFF_REMOVE, &remove(YOU, &[100, 101, 102]));
+        let left = count(&t, T0 + 4_300_000).unwrap();
+        assert_eq!((left.stacks, left.ends_us), (2, T0 + 19_000_000));
+        // Without it: all of them.
+        let mut t = EffectTracker::default();
+        five(&mut t);
+        t.feed(T0 + 4_200_000, OPCODE_BUFF_REMOVE, &remove(YOU, &[100, 101, 102, 103, 104]));
+        assert_eq!(count(&t, T0 + 4_300_000), None);
+    }
+
+    #[test]
+    fn a_hit_before_the_explosions_remove_is_a_moments_sixth() {
+        let mut t = EffectTracker::default();
+        five(&mut t);
+        // In the same instant: a sixth instance applied, then the explosion's remove.
+        hit(&mut t, 5, 105, &[100, 101, 102, 103, 104]);
+        assert_eq!(t.active_on(YOU).count(), 6);
+        assert_eq!(count(&t, T0 + 5_000_000).map(|s| s.stacks), Some(5));
+        t.feed(T0 + 5_000_000, OPCODE_BUFF_REMOVE, &remove(YOU, &[100, 101, 102, 103, 104]));
+        assert_eq!(count(&t, T0 + 5_000_000).map(|s| s.stacks), Some(1));
+    }
+
+    #[test]
+    fn one_left_from_before_doesnt_count() {
+        let mut t = EffectTracker::default();
+        // An instance whose remove was missed: the hits after it don't tell it again.
+        hit(&mut t, 0, 90, &[]);
+        for (n, i) in [200u64, 201, 202].into_iter().enumerate() {
+            let n = n as u64;
+            let at = T0 + 8_000_000 + n * 100_000;
+            let ends = SERVER_MS + 8_000 + n * 100 + 15_000;
+            t.feed(at, OPCODE_BUFF_APPLY, &message(true, YOU, i, INSIGNIA, 15_000, ends, YOU));
+            for before in 200..i {
+                t.feed(at, OPCODE_BUFF_ACTIVE, &message(false, YOU, before, INSIGNIA, 15_000, ends, YOU));
+            }
+        }
+        // 9 s in, the old one still has 6 s, the three 14.2 s: three stacks.
+        let now = T0 + 9_000_000;
+        assert_eq!(t.active_on(YOU).count(), 4);
+        let s = count(&t, now).unwrap();
+        assert_eq!((s.stacks, s.ends_us, s.renewed_us), (3, T0 + 23_200_000, T0 + 8_200_000));
+    }
+
+    #[test]
+    fn stacks_on_before_the_meter_started() {
+        // First seen still active, all with the same end, one told with its length from
+        // when it was first applied (9.3 s before): they are three stacks, ending when the
+        // other two say.
+        let mut t = EffectTracker::default();
+        let ends = SERVER_MS + 15_000;
+        for (i, said) in [(100u64, 24_300u64), (101, 15_000), (102, 15_000)] {
+            t.feed(T0, OPCODE_BUFF_ACTIVE, &message(false, YOU, i, INSIGNIA, said, ends, YOU));
+        }
+        let s = count(&t, T0 + 1_000_000).unwrap();
+        assert_eq!((s.stacks, s.ends_us, s.renewed_us), (3, T0 + 15_000_000, T0));
+        // The next hit tells them all again: still together, ending 15 s from it.
+        let ends = SERVER_MS + 2_000 + 15_000;
+        t.feed(T0 + 2_000_000, OPCODE_BUFF_APPLY, &message(true, YOU, 103, INSIGNIA, 15_000, ends, YOU));
+        for i in 100..103 {
+            t.feed(T0 + 2_000_000, OPCODE_BUFF_ACTIVE, &message(false, YOU, i, INSIGNIA, 15_000, ends, YOU));
+        }
+        let s = count(&t, T0 + 3_000_000).unwrap();
+        assert_eq!((s.stacks, s.ends_us, s.renewed_us), (4, T0 + 17_000_000, T0 + 2_000_000));
+    }
+
+    #[test]
+    fn bloodlust_the_marker_and_others_insignia_dont_count() {
+        let mut t = EffectTracker::default();
+        hit(&mut t, 0, 100, &[]);
+        hit(&mut t, 1, 101, &[100]);
+        hit(&mut t, 2, 102, &[100, 101]);
+        let ts = T0 + 2_000_000;
+        // Bloodlust twice (7 s), the endless marker, and another Assassin's Insignia.
+        t.feed(ts, OPCODE_BUFF_APPLY, &message(true, YOU, 300, BLOODLUST, 7_000, SERVER_MS + 9_000, YOU));
+        t.feed(ts, OPCODE_BUFF_APPLY, &message(true, YOU, 301, BLOODLUST, 7_000, SERVER_MS + 9_000, YOU));
+        t.feed(ts, OPCODE_BUFF_APPLY, &message(true, YOU, 302, MARKER, u64::MAX, u64::MAX, YOU));
+        t.feed(ts, OPCODE_BUFF_APPLY, &message(true, YOU, 303, INSIGNIA, 15_000, SERVER_MS + 17_000, OTHER));
+        assert_eq!(t.active_on(YOU).count(), 7);
+        let s = count(&t, ts).unwrap();
+        assert_eq!((s.stacks, s.ends_us), (3, T0 + 17_000_000));
+        // Only effects that stack are counted.
+        let on: Vec<&EffectSpan> = t.active_on(YOU).collect();
+        assert_eq!(stack_count(&on, BLOODLUST, YOU, ts), None);
+        assert_eq!(stack_count(&on, MARKER, YOU, ts), None);
+        assert_eq!(stack_count(&on, INSIGNIA, OTHER, ts).map(|s| s.stacks), Some(1));
     }
 }

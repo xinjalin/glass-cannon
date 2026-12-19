@@ -76,6 +76,9 @@ pub struct TextEvent {
     /// Who else: the one hit or healed for [`Kind::Dealt`] and [`Kind::Heal`], the one who
     /// hit or healed you for the others.
     pub other: u64,
+    /// Damage reflected back on whoever landed the hit: yours on you ([`Kind::Taken`]), or
+    /// another's reflected by you ([`Kind::Dealt`]). `skill` is what reflected it.
+    pub reflected: bool,
 }
 
 /// An event before it has its number.
@@ -93,12 +96,13 @@ pub struct Event {
     pub miss: Option<Miss>,
     pub fall: bool,
     pub other: u64,
+    pub reflected: bool,
 }
 
 impl Event {
     /// A plain one: an amount from a skill, nothing else said of it.
     pub fn plain(kind: Kind, amount: u64, skill: u32, other: u64) -> Self {
-        Event { kind, amount, skill, crit: false, back: false, perfect: false, double: false, tick: false, hits: 1, miss: None, fall: false, other }
+        Event { kind, amount, skill, crit: false, back: false, perfect: false, double: false, tick: false, hits: 1, miss: None, fall: false, other, reflected: false }
     }
 }
 
@@ -127,6 +131,7 @@ impl Feed {
             miss: e.miss,
             fall: e.fall,
             other: e.other,
+            reflected: e.reflected,
         });
         while self.events.len() > KEPT {
             self.events.pop_front();

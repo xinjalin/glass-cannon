@@ -27,6 +27,18 @@ cargo build --release
 CI lints, tests and builds every push; pushing a `vX.Y.Z` tag (after bumping
 `Cargo.toml` and writing `docs/releases/vX.Y.Z.md`) publishes a release.
 
+Some of the pages' JavaScript has tests of its own in `crates/glass-cannon/ui-tests`: the
+analysis window's crit maths (`ui/crits.js`), its killing blow and its tab keys
+(`ui/analysis.js`), the checklist's Odyle refill note (`ui/checklist.js`), and the death
+popup's cards: one death, deaths within 2 s on one card, a wipe counted (`ui/deathpopup.js`).
+They run with Node (no packages, no test runner; each exits non-zero on a failure), from
+any folder.
+`cargo test` and CI don't run them, so run them after changing those pages:
+
+```bash
+for t in crates/glass-cannon/ui-tests/*.test.mjs; do node "$t" || break; done
+```
+
 ## packet-lab
 
 The command-line tool behind the meter: it captures and inspects the game's traffic. Run
@@ -50,6 +62,28 @@ target/release/packet-lab find-text captures/<session> "Shugo Festival"
 # (session, flow, time, opcode, payload in hex) for analysis in other tools
 target/release/packet-lab opcodes captures/<session>
 target/release/packet-lab export captures/<session> captures/<other> --out all.jsonl
+
+# Hits that repeat (counts only: the meter drops none), and two game connections at once
+target/release/packet-lab dups captures/<session>
+
+# How each boss held up against each player (the [boss] tab: parries, crits outside
+# staggers, crowd control resisted), with the staggers' lengths
+target/release/packet-lab holdup --everyone captures/<session>
+
+# Each finished fight's analysis saved as the app saves it, then a fight's buff uptime
+# (players by number, no names; --json for what the analysis window gets)
+target/release/packet-lab meter captures/<session> --party --fights fights
+target/release/packet-lab uptime fights/3.json
+# A fight's skill intervals: presses and gaps per button, and yours with cooling, ready and
+# idle time (--from and --to, in seconds from the first hit, for part of it)
+target/release/packet-lab intervals fights/3.json --to 60
+
+# The Duty Mission boards: whether each reads to its end, when it was drawn, whose it is
+target/release/packet-lab duty captures/<session> captures/<other>
+
+# The world events (the Dimensional Invasion…): each one's states and times, whether every
+# message reads to its end, and what the meter holds after each
+target/release/packet-lab events captures/<session> captures/<other>
 ```
 
 ### Packet Lab (GUI)

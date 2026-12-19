@@ -20,7 +20,7 @@ use tauri::State;
 use crate::AppState;
 
 /// The commands a batch can carry: the ones the overlay's widgets poll.
-pub const BATCHED: [&str; 14] = [
+pub const BATCHED: [&str; 15] = [
     "snapshot",
     "self_bars",
     "action_bar",
@@ -35,6 +35,7 @@ pub const BATCHED: [&str; 14] = [
     "timer_pins",
     "field_bosses",
     "contents",
+    "death_popup",
 ];
 /// More questions than a full overlay asks at once, with room to spare.
 const MOST: usize = 64;
@@ -81,13 +82,14 @@ fn answer(app: &State<'_, Arc<AppState>>, call: &Call) -> Result<Value, String> 
         "timer_pins" => value(crate::widgets::timer_pins(app())),
         "field_bosses" => value(crate::widgets::field_bosses(app())),
         "contents" => value(crate::widgets::contents(app())),
+        "death_popup" => value(crate::deathpopup::death_popup(app(), arg(&call.args, "after")?)),
         other => Err(format!("{other} can't be asked in a batch")),
     }
 }
 
 /// Which commands a batch can carry.
 #[tauri::command]
-pub fn hud_batchable() -> [&'static str; 14] {
+pub fn hud_batchable() -> [&'static str; 15] {
     BATCHED
 }
 

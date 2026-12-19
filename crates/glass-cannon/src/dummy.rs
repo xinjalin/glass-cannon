@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use meter_core::intervals::{IntervalReport, SkillInterval};
 use meter_core::meter::{Analysis, EncounterView, TimelineHit};
 
 /// Run lengths offered in the settings (seconds), and the default.
@@ -60,6 +61,10 @@ pub struct DummyRun {
     /// Your damage by the end of each second.
     pub curve: Vec<u64>,
     pub skills: Vec<RunSkill>,
+    /// Your buttons over the run: presses, gaps, cooling and ready time, idle time. None
+    /// for runs saved before these were kept ("no cast data").
+    #[serde(default)]
+    pub intervals: Option<IntervalReport>,
 }
 
 impl DummyRun {
@@ -126,6 +131,7 @@ impl DummyRun {
         skills.sort_by(|a, b| b.damage.cmp(&a.damage));
         skills.truncate(SKILLS_KEPT);
         let avg = |d: u64, n: u32| if n == 0 { 0.0 } else { d as f64 / f64::from(n) };
+        let intervals = analysis.presses.kept.then(|| meter_core::intervals::report(&analysis.presses, me, true, t0, t0 + len_ms));
         Some(Self {
             ended_ms,
             character,
@@ -143,6 +149,7 @@ impl DummyRun {
             helpers,
             curve,
             skills,
+            intervals,
         })
     }
 }
@@ -276,6 +283,42 @@ pub struct Comparison {
     pub verdict: &'static str,
     /// Per skill: (skill, damage in a, damage in b).
     pub skills: Vec<(u32, u64, u64)>,
+    /// Per button, when both runs have their presses: its row in a and in b (none where it
+    /// isn't in that run), most presses first.
+    pub buttons: Vec<ButtonPair>,
+    /// Both runs' idle time (ms), when both have their presses.
+    pub idle_ms: Option<(u32, u32)>,
+}
+
+/// One button in two runs.
+#[derive(Debug, Clone, Serialize)]
+pub struct ButtonPair {
+    pub button: u32,
+    /// For its name.
+    pub skill: u32,
+    pub a: Option<SkillInterval>,
+    pub b: Option<SkillInterval>,
+}
+
+/// Both runs' buttons side by side, or none when either has no presses kept.
+fn button_pairs(a: &DummyRun, b: &DummyRun) -> (Vec<ButtonPair>, Option<(u32, u32)>) {
+    let (Some(x), Some(y)) = (&a.intervals, &b.intervals) else { return (Vec::new(), None) };
+    let mut pairs: BTreeMap<u32, ButtonPair> = BTreeMap::new();
+    for (row, second) in x.rows.iter().map(|r| (r, false)).chain(y.rows.iter().map(|r| (r, true))) {
+        let p = pairs.entry(row.button).or_insert(ButtonPair { button: row.button, skill: row.skill, a: None, b: None });
+        if row.casts > 0 {
+            p.skill = row.skill;
+        }
+        if second {
+            p.b = Some(row.clone());
+        } else {
+            p.a = Some(row.clone());
+        }
+    }
+    let casts = |r: &Option<SkillInterval>| r.as_ref().map_or(0, |r| r.casts);
+    let mut pairs: Vec<ButtonPair> = pairs.into_values().collect();
+    pairs.sort_by_key(|p| (std::cmp::Reverse(casts(&p.a).max(casts(&p.b))), p.button));
+    (pairs, x.idle_ms.zip(y.idle_ms))
 }
 
 /// A difference under this (after taking crit luck out) is called noise.
@@ -306,7 +349,8 @@ pub fn compare(a: &DummyRun, b: &DummyRun) -> Comparison {
     }
     let mut skills: Vec<(u32, u64, u64)> = skills.into_iter().map(|(k, (x, y))| (k, x, y)).collect();
     skills.sort_by_key(|(_, x, y)| std::cmp::Reverse(x.max(y).to_owned()));
-    Comparison { dps_pct, luck_free_pct, crit_rate_a: ra, crit_rate_b: rb, verdict, skills }
+    let (buttons, idle_ms) = button_pairs(a, b);
+    Comparison { dps_pct, luck_free_pct, crit_rate_a: ra, crit_rate_b: rb, verdict, skills, buttons, idle_ms }
 }
 
 #[cfg(test)]
@@ -315,7 +359,7 @@ mod tests {
     use meter_core::meter::{PlayerRow, TimelineEffect};
 
     fn hit(t: u32, player: u64, damage: u64, flags: u8) -> TimelineHit {
-        TimelineHit { t, player, target: 9, skill: 11_000_000, cast: 0, damage, flags: flags | TimelineHit::FIRST, n: 1 }
+        TimelineHit { t, player, target: 9, skill: 11_000_000, cast: 0, damage, flags: flags | TimelineHit::FIRST, n: 1, parried: false }
     }
 
     fn analysis(hits: Vec<TimelineHit>, effects: Vec<TimelineEffect>) -> Analysis {
@@ -329,7 +373,7 @@ mod tests {
         .unwrap();
         me.is_self = true;
         view.players.push(me);
-        Analysis { view, hits, effects, names: BTreeMap::from([(5, "Helper".to_string())]), mob_types: BTreeMap::new(), target_hp: vec![], heals: vec![], taken: vec![] }
+        Analysis { view, hits, effects, names: BTreeMap::from([(5, "Helper".to_string())]), mob_types: BTreeMap::new(), target_hp: vec![], heals: vec![], taken: vec![], hold: None, presses: Default::default() }
     }
 
     #[test]
@@ -375,10 +419,52 @@ mod tests {
             helpers: vec![],
             curve: vec![],
             skills: vec![],
+            intervals: None,
         };
         let c = compare(&run(2), &run(4));
         assert!(c.dps_pct > 15.0);
         assert!(c.luck_free_pct.abs() < 0.01);
         assert_eq!(c.verdict, "crit luck");
+    }
+
+    #[test]
+    fn a_run_saved_before_presses_were_kept_still_loads() {
+        // As v0.58.0 wrote dummy-runs.json: no "intervals".
+        let json = r#"[{"ended_ms":5,"character":"Testchanter","label":"set A","run_s":10,"damage":1500,"dps":150.0,"hits":10,"crits":5,"back":0,"casts":10,
+            "crit_avg":200.0,"normal_avg":100.0,"clean":true,"helpers":[],"curve":[200,1500],"skills":[{"skill":11000000,"damage":1500,"hits":10,"crits":5}]}]"#;
+        let runs: Vec<DummyRun> = serde_json::from_str(json).unwrap();
+        assert_eq!((runs[0].dps, runs[0].intervals.is_none()), (150.0, true));
+        // Compared with a newer run: no buttons side by side, rather than made-up ones.
+        let mut newer = runs[0].clone();
+        newer.intervals = Some(meter_core::intervals::report(&Default::default(), 1, true, 0, 10_000));
+        let c = compare(&runs[0], &newer);
+        assert!(c.buttons.is_empty() && c.idle_ms.is_none());
+    }
+
+    #[test]
+    fn a_runs_buttons_are_timed_over_the_run() {
+        use meter_core::intervals::{CastKind, CastMark, Presses};
+        let press = |t: i32, skill: u32| CastMark { t, player: 1, skill, cooldown_ms: 0, charges: None, kind: CastKind::Button };
+        // Hits from 1 s for 10 s; a filler pressed every 2 s from just before the first hit,
+        // and once more after the run's 10 s.
+        let hits: Vec<TimelineHit> = (0..12).map(|s| hit(1000 + s * 1000, 1, 100, 0)).collect();
+        let mut a = analysis(hits, vec![]);
+        a.presses = Presses { kept: true, casts: (0..6).map(|i| press(950 + i * 2000, 18_010_340)).chain([press(11_500, 18_010_340)]).collect(), cooling: vec![], known: vec![] };
+        let run = DummyRun::from_fight(&a, 10, 5, None, "").unwrap();
+        let r = run.intervals.as_ref().unwrap();
+        assert_eq!(r.window_ms, 10_000);
+        assert_eq!((r.rows[0].casts, r.rows[0].avg_gap_ms, r.idle_ms, r.idle_gaps), (6, Some(2_000), Some(10_000), Some(5)));
+        // Two runs side by side, button by button.
+        let mut b = a.clone();
+        b.presses.casts.retain(|c| c.t < 5_000);
+        let other = DummyRun::from_fight(&b, 10, 6, None, "").unwrap();
+        let c = compare(&run, &other);
+        assert_eq!(c.buttons.len(), 1);
+        assert_eq!((c.buttons[0].a.as_ref().unwrap().casts, c.buttons[0].b.as_ref().unwrap().casts), (6, 3));
+        assert_eq!(c.idle_ms, Some((10_000, 4_000)));
+        // A fight saved before presses were kept: a run with no cast data.
+        let mut old = a;
+        old.presses = Presses::default();
+        assert!(DummyRun::from_fight(&old, 10, 5, None, "").unwrap().intervals.is_none());
     }
 }
