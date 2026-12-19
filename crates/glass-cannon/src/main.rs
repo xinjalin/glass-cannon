@@ -30,11 +30,13 @@ use meter_core::meter::{EncounterView, Meter, Scope, Snapshot, TargetView, DEFAU
 use meter_core::recorder::Side;
 use meter_core::session;
 
+mod a2tracker;
 mod actionbar;
 mod analysis;
 mod batch;
 mod attempts;
 mod blackmarket;
+mod market;
 mod bosscasts;
 mod collection;
 mod checklist;
@@ -92,6 +94,7 @@ const BOSS_CASTS: &str = "bosscasts";
 const INSPECT: &str = "inspect";
 const LEGIONS: &str = "legions";
 const BATTLES: &str = "battles";
+const MARKET: &str = "market";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -272,6 +275,11 @@ pub struct AppState {
     dummy_active: AtomicBool,
     /// Each character's content tickets (the checklist window).
     tickets: Mutex<tickets::TicketBook>,
+    market_placed: AtomicBool,
+    /// Your trades at the trade broker, per character (the market window).
+    trades: Mutex<market::TradeLog>,
+    /// A2-Tracker's prices, as read (the market window).
+    a2tracker: a2tracker::Reader,
     /// The world events the timer pins were last told of, and whether the meter heard the game.
     invasions_told: Mutex<(Vec<invasions::WorldEventView>, bool)>,
 }
@@ -474,7 +482,7 @@ fn boss_casts_to_show(
 fn pump(app: &AppState) {
     let now = app.engine.now();
     let auto_scope = !lock(&app.settings).manual_scope;
-    let (finished, known, entered, pvp, field_bosses, contents) = {
+    let (finished, known, entered, pvp, field_bosses, contents, trades) = {
         let mut meter = app.engine.meter();
         meter.tick(now);
         let known = remember_players(app, &mut meter);
@@ -501,8 +509,11 @@ fn pump(app: &AppState) {
         if !gained.is_empty() {
             lock(&app.farm).add(hotkeys::now_ms(), &gained);
         }
-        (meter.take_finished(), known, meter.take_instances(), meter.take_pvp(), meter.take_field_bosses(), contents)
+        // Your trades at the broker: kept (and written) once the meter's lock is let go.
+        let trades = meter.take_trades();
+        (meter.take_finished(), known, meter.take_instances(), meter.take_pvp(), meter.take_field_bosses(), contents, trades)
     };
+    market::take(app, trades);
     lock(&app.field_bosses).update(field_bosses);
     checklist::take(app, &contents);
     tickets::take(app, &contents);
@@ -606,6 +617,9 @@ pub fn flush(app: &AppState) {
     let now = app.engine.now();
     app.engine.meter().end_fight(now);
     pump(app);
+    // Trades still waiting for their bag change: kept as they are.
+    let trades = app.engine.meter().flush_trades();
+    market::take(app, trades);
 }
 
 /// The current meter with names filled in. Skill lists come only for the players in
@@ -1259,8 +1273,14 @@ fn main() {
         dummy_tracker: Mutex::new(dummy::DummyTracker::default()),
         dummy_active: AtomicBool::new(false),
         tickets: Mutex::new(tickets::TicketBook::load(&config_dir_for_pvp)),
+        market_placed: AtomicBool::new(false),
+        trades: Mutex::new(market::TradeLog::load(&config_dir_for_pvp)),
+        a2tracker: a2tracker::Reader::new(&config_dir_for_pvp),
         invasions_told: Mutex::new((Vec::new(), false)),
     });
+    // A2-Tracker's prices on or off as saved, before any window can ask.
+    let prices_on = lock(&state.settings).market_prices;
+    state.a2tracker.set_enabled(prices_on);
 
     tauri::Builder::default()
         .manage(Arc::clone(&state))
@@ -1418,6 +1438,19 @@ fn main() {
             ranks::open_aion2index,
             ranks::set_search_lookups,
             ranks::open_aion2index_servers,
+            market::open_market,
+            market::market_setup,
+            market::market_search,
+            market::market_icon,
+            market::set_market_source,
+            market::open_market_link,
+            market::market_trades,
+            market::clear_market_trades,
+            a2tracker::market_prices,
+            a2tracker::market_item_prices,
+            a2tracker::market_item_history,
+            a2tracker::set_market_prices,
+            a2tracker::set_market_world,
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,
@@ -1552,7 +1585,7 @@ fn restyle_windows(handle: &AppHandle, appearance: &Appearance) {
 /// Restyles every window but `skip` (its page still gets the new appearance).
 fn restyle_windows_but(handle: &AppHandle, appearance: &Appearance, skip: Option<&str>) {
     // The launcher keeps its own look (styled once, at start).
-    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS, BATTLES] {
+    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS, BATTLES, MARKET] {
         if Some(label) == skip {
             continue;
         }

@@ -208,6 +208,7 @@ async function refresh() {
     setToggle("legion-lookups", state.legion_lookups);
     setToggle("battle-lookups", state.battle_lookups);
     setToggle("search-lookups", state.search_lookups);
+    setToggle("market-prices", state.market_prices);
     setToggle("faction-artifacts", state.faction_artifacts);
     setToggle("checklist-daily", state.checklist_daily);
     setToggle("invasion-from-game", state.invasion_from_game);
@@ -727,6 +728,11 @@ for (const b of document.querySelectorAll("[data-legion-members]")) {
 
 $("search-lookups").addEventListener("click", async () => {
   await invoke("set_search_lookups", { on: !(state && state.search_lookups) });
+  refresh();
+});
+
+$("market-prices").addEventListener("click", async () => {
+  await invoke("set_market_prices", { on: !(state && state.market_prices) });
   refresh();
 });
 

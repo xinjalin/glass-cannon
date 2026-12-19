@@ -1,7 +1,7 @@
 //! Inspecting a character: their gear, stats, titles, Daevanion, Arcana, skills, pet and
 //! wings, as the official Aion 2 character index (aion2.plaync.com) shows them to anyone.
 //!
-//! This is one of the three parts of the app that go online (legions.rs and ranks.rs are the others), and only when you ask: a lookup (the
+//! This is one of the parts of the app that go online (legions.rs, battles.rs, ranks.rs and a2tracker.rs are the others), and only when you ask: a lookup (the
 //! eye on a party row, or a search in the inspect window) asks the index about that one
 //! character. A lookup can start a moment ahead of its click, as the pointer rests on
 //! the eye or presses it (`inspect_look_ahead`; its own switch in the settings).

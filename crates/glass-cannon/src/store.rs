@@ -218,7 +218,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub black_market_auto: bool,
     /// Characters can be looked up in the official character index (the inspect window,
-    /// the eye on the party view's rows): one of the two things the app goes online for, and
+    /// the eye on the party view's rows): one of the five things the app goes online for, and
     /// only when asked. Off, it asks nothing.
     #[serde(default = "default_true")]
     pub inspect_lookups: bool,
@@ -257,6 +257,20 @@ pub struct Settings {
     /// page; the one to begin with) or "kisk" (its census). See `legions::SOURCES`.
     #[serde(default = "default_legion_members")]
     pub legion_members: String,
+    /// The site the market window opens items and the market on, in your browser: one of
+    /// `ui/marketdata.js`'s (see `market::sites`). Opening a page is your browser's doing; of
+    /// these sites the app itself asks only A2-Tracker, for its prices, with their own
+    /// switch (`market_prices`, `a2tracker`).
+    #[serde(default = "default_market_source")]
+    pub market_source: String,
+    /// The market window shows A2-Tracker's prices (see `a2tracker`): one more thing the app
+    /// goes online for, and only when you search, page, sort, filter or open an item there.
+    /// Off, it asks nothing.
+    #[serde(default = "default_true")]
+    pub market_prices: bool,
+    /// The world the market window's prices are for (a server ID); none: your own.
+    #[serde(default)]
+    pub market_world: Option<u16>,
     /// Your character's server, as a party roster or your own spawn last said it (the
     /// legions window opens on it, and the inspect window's search starts there).
     #[serde(default)]
@@ -478,6 +492,9 @@ fn default_inspect_grading() -> String {
 }
 fn default_legion_members() -> String {
     crate::legions::SOURCE_FIRST.into()
+}
+fn default_market_source() -> String {
+    crate::market::source_first()
 }
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()
@@ -928,6 +945,12 @@ impl Settings {
         }
         if !crate::legions::SOURCES.contains(&s.legion_members.as_str()) {
             s.legion_members = default_legion_members();
+        }
+        if !crate::market::is_source(&s.market_source) {
+            s.market_source = default_market_source();
+        }
+        if s.market_world.is_some_and(|w| !crate::a2tracker::is_world(w)) {
+            s.market_world = None;
         }
         if !HISTORY_KEEPS.contains(&s.history_keep) {
             s.history_keep = default_history_keep();

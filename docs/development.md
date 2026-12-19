@@ -30,7 +30,14 @@ CI lints, tests and builds every push; pushing a `vX.Y.Z` tag (after bumping
 Some of the pages' JavaScript has tests of its own in `crates/glass-cannon/ui-tests`: the
 analysis window's crit maths (`ui/crits.js`), its killing blow and its tab keys
 (`ui/analysis.js`), the checklist's Odyle refill note (`ui/checklist.js`), and the death
-popup's cards: one death, deaths within 2 s on one card, a wipe counted (`ui/deathpopup.js`).
+popup's cards: one death, deaths within 2 s on one card, a wipe counted (`ui/deathpopup.js`),
+and the market window's links, server-to-region rule and trade sums, and how it shows
+A2-Tracker's prices: figures, ages, the stale mark, A2-Tracker's page addresses, the
+history chart's scales and runs (`ui/marketdata.js`, in `market.test.mjs`); and the market
+window's page itself with prices on (`ui/market.js`, in `marketpage.test.mjs`, on
+`market.html`'s elements and a made-up app): nothing asked of A2-Tracker at load, hidden
+or after the window closed, a busy history asked once more and once only, the list shown
+and its controls one view, and the base window with prices off.
 They run with Node (no packages, no test runner; each exits non-zero on a failure), from
 any folder.
 `cargo test` and CI don't run them, so run them after changing those pages:
@@ -84,6 +91,10 @@ target/release/packet-lab duty captures/<session> captures/<other>
 # The world events (the Dimensional Invasion…): each one's states and times, whether every
 # message reads to its end, and what the meter holds after each
 target/release/packet-lab events captures/<session> captures/<other>
+
+# Your own trades at the broker: listings with their fee, sales, Kina collected, purchases
+# with their price (item names, no players'; --json for what the app gets)
+target/release/packet-lab trades captures/<session>
 ```
 
 ### Packet Lab (GUI)
@@ -125,3 +136,8 @@ What's known about the protocol is in [docs/protocol.md](protocol.md). Captures 
 - Some game data is scraped without a licence and will be removed on request (see
   [gamedata/README.md](../gamedata/README.md)).
 - The game's terms may forbid third-party meters. Use at your own risk.
+- A2-Tracker's prices are read under its written licence to Glass Cannon (see
+  [THIRD_PARTY.md](../THIRD_PARTY.md)), within the limits in `a2tracker.rs`: one request
+  at a time, answers kept 5 minutes, its waits and refusals honoured, only on something
+  the player did in the market window. Tests use made-up answers in its shapes, never its
+  data; and a fork isn't covered by the licence.

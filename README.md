@@ -4,12 +4,14 @@ A DPS meter and overlay for **Aion 2** on Windows.
 
 Glass Cannon reads the game's network traffic passively through [Npcap](https://npcap.com).
 It never reads or writes the game's memory and needs no admin rights. It goes online for
-four things only, and only when you ask: looking a character up in the official character
+five things only, and only when you ask: looking a character up in the official character
 index (**Inspect**), listing a server's legions from kisk.app's census (**Legions**),
-reading a siege or another big fight from kisk.app's battle reports (**Battles**), and
+reading a siege or another big fight from kisk.app's battle reports (**Battles**),
 listing a server's characters by combat power from aion2index.com's rankings (Inspect's
-**[find]**). Settings can turn each off. (A character is looked up as your pointer rests
-on their eye, a moment ahead of the click; that has a switch of its own.)
+**[find]**), and showing a world's market prices from A2-Tracker's public data
+(**Market**). Settings can turn each off. (A character is looked up as your pointer rests
+on their eye, a moment ahead of the click; that has a switch of its own.) The market
+window's links open market sites in your own browser, when you click one.
 
 ![The overlay in a boss fight: world timers, the target frame, the cast bar charging Hellfire in thin holy light, two action bars (buffs, and cooldowns with a gap), party cooldowns, the meter, party frames with their buffs and debuffs, and timer pins](docs/screenshots/overlay.png)
 
@@ -41,6 +43,15 @@ on their eye, a moment ahead of the click; that has a switch of its own.)
   pets you're working on.
 - **Black market**: what the Black Cloud Merchant offers each character this hour, with the
   pets, skins and wings you don't have yet marked, and Theostones' effects.
+- **Market**: [A2-Tracker](https://a2-tracker.com)'s prices for your world or one you
+  pick (its public view, 5 minutes behind: the lowest asks, not sales), searched, sorted,
+  filtered and paged as on its site, current asks or the whole catalogue; an item's ask
+  on every world and its price history over a day, a week or a month, charted. Any item
+  opens on a market site of your choice (A2-Tracker, aion2.exchange, QuestLog, DaevaOS,
+  aion2.market) in your browser, or its ID is copied. And **my trades**: your own
+  listings and their fees, sales, the Kina you collected and what you bought and paid,
+  per character, as the game sent them, with totals and per-item sums. (Other players'
+  prices never reach the meter: the prices shown are A2-Tracker's.)
 - **Collection**: every skin, outfit, wing and Pantheon decoration (artworks, statues,
   colossi), which your characters have and which they're missing, slot by slot.
 - **Legions**: a server's legions and who's in each, from
@@ -154,7 +165,21 @@ Both hotkeys can be changed in the settings. The full guide is in
   turned off. While you're at the Black Cloud Merchant, the same corner and a band at the
   top left (where the Shop's signs are) tell when you've left it, for the black market
   window to go (settings → general turns that off).
-- **Storage**: settings, history and attempts stay on your PC, in
+- **Market prices**: with them on (settings → general → **market prices (online,
+  A2-Tracker)**), the market window asks A2-Tracker's public data for a page of its list,
+  an item's asks on every world or an item's history, only when you search, turn a page,
+  sort, filter, pick a world or open an item there: never at start or with the window
+  hidden, and on a timer only once: a busy price history is asked once more about 45 s
+  later, while that item is still open and the window up. It asks one thing at a time
+  under the app's own name, serves an answer from memory for 5 minutes (and keeps it up to
+  30, to show, marked as old, when A2-Tracker can't be asked), and sends nothing of yours
+  but the world asked about. When A2-Tracker asks it to wait (or refuses), it waits that
+  long, across a restart too. Nothing of A2-Tracker's is saved or shared. Off, nothing is
+  asked of A2-Tracker.
+- **Links**: the market window opens a market site's page in your own browser only when
+  you click one of its buttons. An address is made from an item's ID and English name and
+  a server's number, never your character's name.
+- **Storage**: settings, history, attempts and your trade log stay on your PC, in
   `%APPDATA%\io.github.xinjalin.glass-cannon`. Nothing is uploaded.
 
 ## Building
