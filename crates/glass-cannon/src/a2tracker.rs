@@ -3740,7 +3740,7 @@ mod tests {
     fn the_board_and_the_drops_keep_the_readers_rules() {
         let dir = scratch("board");
         let fake = Arc::new(Fake::default());
-        let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(dir.join(HOLD_FILE)));
+        let mut r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(dir.join(HOLD_FILE)));
         // The window hidden when its turn comes: nothing asked.
         assert_eq!(r.board(1301, &|| false).unwrap_err().kind, "hidden");
         assert_eq!(r.drops(None, &|| false).unwrap_err().kind, "hidden");
@@ -3770,7 +3770,9 @@ mod tests {
         assert_eq!(r.drops(Some(1302), &yes).unwrap_err().kind, "wait");
         assert_eq!(r.board(2503, &yes).unwrap_err().kind, "wait");
         assert_eq!(fake.calls(), calls);
-        lock(&r.inner).kept.values_mut().for_each(|k| k.at -= FRESH);
+        // (No answer counts as fresh from here on. An answer's time can't be moved back
+        // instead: on a PC just started there is no earlier time to move it to.)
+        r.limits.fresh = Duration::ZERO;
         assert_eq!(r.board(1301, &yes).unwrap().meta.warning.map(|w| w.kind), Some("wait"));
         assert_eq!(fake.calls(), calls);
         // Off: nothing asked, and what was read forgotten.
