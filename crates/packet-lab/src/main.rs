@@ -47,6 +47,7 @@ mod skill_icons;
 mod theostones;
 mod shop_items;
 mod shop_icons;
+mod market_icons;
 mod dups;
 mod holdup;
 mod summon_names;
@@ -467,6 +468,32 @@ enum Cmd {
         #[arg(long, default_value = "gamedata")]
         dir: PathBuf,
     },
+    /// Give each material, consumable and currency in gamedata/items.json its icon name from
+    /// a scraped item database, and put the icons into gamedata as <icon>.png at 48 px (the
+    /// market window's), shrunk from folders of icons already downloaded from NCSOFT's asset
+    /// server, else downloaded from it one at a time (icons already there are kept). Run it
+    /// after item-names, gear-icons, shop-icons, pet-icons, effects, item-icons and
+    /// skill-icons: an icon one of the last three lists is theirs, at their size, and only
+    /// reused here. Only a 404 (or 410) means an icon is missing; any other answer stops the
+    /// run, leaving items.json as it was
+    MarketIcons {
+        /// The scrape's items: a JSON object by item ID, each with its icon file name
+        items: PathBuf,
+        #[arg(long, default_value = "gamedata/items.json")]
+        list: PathBuf,
+        #[arg(long, default_value = "gamedata")]
+        dir: PathBuf,
+        /// A folder of full-size icons already downloaded from NCSOFT's asset server, as
+        /// <icon>.png (may be given more than once; the first that has an icon wins)
+        #[arg(long)]
+        from: Vec<PathBuf>,
+        /// When the icons were fetched from the asset server (recorded in items.json)
+        #[arg(long)]
+        fetched: String,
+        /// Download nothing: icons that aren't in the folders given are left out
+        #[arg(long)]
+        offline: bool,
+    },
     /// Download the official skill icons from NCSOFT's asset server into gamedata at 96 px,
     /// by the icon names in a scrape of aion2.app's skill database, and write
     /// gamedata/skill-icons.json (which skill uses which; the app prefers them to the icons
@@ -769,6 +796,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::PetIcons { pets, dir } => pet_icons::run(&pets, &dir),
         Cmd::ShopIcons { items, dir } => shop_icons::run(&items, &dir),
         Cmd::GearIcons { items, gear, dir } => gear::icons(&items, &gear, &dir),
+        Cmd::MarketIcons { items, list, dir, from, fetched, offline } => market_icons::run(&items, &list, &dir, &from, &fetched, offline),
         Cmd::Gear { items, out, scraped } => gear::run(&items, &out, &scraped),
         Cmd::Wings { wings, out, scraped } => wings::run(&wings, &out, &scraped),
         Cmd::Pantheon { pantheon, out, commit } => pantheon::run(&pantheon, &out, &commit),

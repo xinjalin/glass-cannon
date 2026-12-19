@@ -270,11 +270,14 @@ mod tests {
         mine.market_source = "aion2.market".into();
         mine.market_prices = false;
         mine.market_world = Some(2503);
+        mine.market_favourites = vec![610511014];
         let file = shared(&mine, serde_json::json!({ "meter": { "x": 0.5 } }), &PARTS.map(String::from), None);
         let text = serde_json::to_string(&file).unwrap();
-        // Never the characters' pets, nor the world your prices are for.
+        // Never the characters' pets, nor the world your prices are for, nor the items you
+        // starred in the market window.
         assert!(!text.contains("Testmainchar"));
         assert!(!text.contains("market_world"));
+        assert!(!text.contains("market_favourites") && !text.contains("610511014"));
         assert_eq!(file.layout.as_ref().unwrap()["hud"]["meter"]["x"], 0.5);
         // Taken in by someone else, the parts picked only.
         let back: SharedSetup = serde_json::from_str(&text).unwrap();
@@ -293,6 +296,18 @@ mod tests {
         assert_eq!(s.market_source, "aion2.market");
         assert!(!s.market_prices);
         assert_eq!(s.market_world, None);
+        // Whoever takes a setup in keeps the items they starred: theirs stay, none come
+        // with it (not even from a file someone has put them into by hand).
+        let mut starred = Settings::default();
+        starred.market_favourites = vec![100000001, 100000002];
+        let (s, _, _) = merged(&starred, &back, &["settings".into()], None).unwrap();
+        assert_eq!(s.market_favourites, [100000001, 100000002]);
+        let mut forged: SharedSetup = serde_json::from_str(&text).unwrap();
+        forged.settings.as_mut().unwrap().insert("market_favourites".into(), serde_json::json!([610511014]));
+        let (s, _, _) = merged(&starred, &forged, &["settings".into()], None).unwrap();
+        assert_eq!(s.market_favourites, [100000001, 100000002]);
+        let (s, _, _) = merged(&theirs, &forged, &["settings".into()], None).unwrap();
+        assert!(s.market_favourites.is_empty());
         // A file without what's picked.
         let only_theme = SharedSetup { theme: back.theme, ..SharedSetup::default() };
         assert!(merged(&theirs, &only_theme, &["layout".into()], None).is_err());

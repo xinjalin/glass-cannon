@@ -412,8 +412,8 @@ game gets it as well: Alt shows its cursor.
 **Close with the game** (settings → general) closes Glass Cannon a few seconds after the game
 closes. **Reset settings & keybinds** (settings → general, click twice) puts every setting,
 keybind and the appearance back to the defaults; the pets you track, starred, alerted and
-pinned events, each class's action bars, boss skills you marked, the overlay's layout and the
-history stay.
+pinned events, the items starred in the market window, each class's action bars, boss skills
+you marked, the overlay's layout and the history stay.
 
 **Hide for game menus** (settings, on by default): the overlay steps aside while a
 full-screen game menu is open, the world map among them. Menus send the server nothing, the game keeps its keys from
@@ -578,7 +578,8 @@ background, Windows lightly blurs the game behind each widget.
   class than the one it was exported on, your bars take its bars' look (size, spacing,
   countdown, hiding out of combat, what each tracks) with your own skills. What's yours
   alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label,
-  and what's kept by character (tickets, the checklist, your trades at the broker).
+  the market window's world and its starred items, and what's kept by character (tickets,
+  the checklist, your trades at the broker).
   The search over the tabs (**Ctrl+F** or **/**) is forgiving: letters in order find a
   setting ("alrt snd": alert sound), a slip is fine ("soudn"), and common words find
   theirs ("opacity": tint, "fps": update rate). **Enter** goes to the best match, **Esc**
@@ -802,8 +803,15 @@ Glass Cannon; and it opens the market sites in your own browser.
   **price history** over **[1 day]**, **[7 days]** or **[30 days]** (the lowest, highest,
   first and last ask of the time, and a chart: each hour's average lowest ask as a line,
   the hour's lowest to highest as a band behind it, or, where A2-Tracker has no hourly
-  rows, the asks it saw as steps; a gap where no ask was seen; point at it, or focus it
-  and use the arrow keys, to read an hour; in your local time), and its ask **on every
+  rows, the asks it saw as steps; where they come too thick to draw one by one, their
+  lowest to highest as a band and their average as the line; a gap where no ask was seen;
+  point at it, or focus it and use the arrow keys, to read an hour or an ask under it, and
+  the period's row it is, if any, is marked; the **mouse wheel** over it zooms in and out
+  about the pointer (**+** and **-**, with it focused, about the point read), a **drag**
+  moves a zoomed chart along, and a **double-click**, **0** or **[reset]** shows the whole
+  time again; zooming asks nothing; a scroll of the window that carries on over the chart
+  goes on scrolling, and so does the wheel past the widest or the narrowest view (15
+  minutes); in your local time), and its ask **on every
   world** (world, region, side, ask, listings, when seen; click a head to sort; your
   world and the one shown are marked, and the line says where the world shown stands).
   **[← list]** or **Esc** goes back to the list as it was, without asking again; **Esc**
@@ -817,12 +825,14 @@ Glass Cannon; and it opens the market sites in your own browser.
   What's asked, and when: a page of the list when you search, turn a page, sort, filter,
   pick a world or switch current asks and the whole catalogue; an item's asks on every
   world when you open it, then its history (one after the other); a history when you pick
-  its days. Nothing when the window opens or while it's hidden (an ask still waiting its
+  its days; your favourites' list when you open **[favourites]** (below). Nothing when a
+  star is clicked, when the window opens or while it's hidden (an ask still waiting its
   turn when the window is closed is dropped), nothing on a timer but one more try at a
   busy price history (below), and nothing is fetched ahead. Glass Cannon asks one thing at
   a time, keeps each answer for 5
   minutes (the same view comes from memory, and says how old it is; **↻** asks again
-  after that), and sends nothing of yours but the world asked about. What it says when
+  after that), and sends nothing of yours but the world asked about (and, for your
+  favourites, their item IDs). What it says when
   there's no answer: **asking A2-Tracker…**; nothing found (with a way to the whole
   catalogue or to clear the filters); **A2-Tracker asked us to wait N s** (nothing is
   asked of it till then, however long that is; **↻** comes back once it's over); a busy
@@ -852,6 +862,31 @@ Glass Cannon; and it opens the market sites in your own browser.
   aion2.market covers Europe only. An address is made from the item's ID, its English
   name (for DaevaOS) and your server's number: never your character's name. Nothing is
   asked of A2-Tracker.
+- **[favourites]**: the items you starred. Every item has a star (**☆**) at the start of
+  its row, and at the right of its heading in its own view: click it (or **Space** on it) to keep the
+  item here (**★**), again to let it go. Up to 100 are kept, in the settings, on this PC
+  only (their IDs, nothing else; not in a shared setup); with 100, a star says there's no
+  room till you take one off. Starring asks nothing of anyone. **2** goes to the tab.
+
+  With prices on, the tab is A2-Tracker's asks for all your favourites on the world shown,
+  in one list (the world picker, the column heads to sort, the pages and **↻** work as in
+  [market]; there's no search or filter). An item with no ask now still shows, as **no
+  data**, and one A2-Tracker doesn't list on that world shows by the app's own name for
+  it, as **not in A2-Tracker's list** (on a list of more than one page, those are counted
+  on the line above it: prices off shows them all). It's asked for when you open the tab
+  (and when you sort, turn a page, pick a world or **↻** there; the window opened on the
+  tab, **[show their prices]** asks): not when the window opens, not while it's hidden,
+  and not again if the list shown is for the same favourites and under 5 minutes old. A
+  star taken off here takes its row away at once, asking nothing (nor when the tab is
+  opened again, on a list of one page); one added in [market] shows here the next time
+  the tab is opened. Click a row to open the item, as in [market]; **[←
+  favourites]** or **Esc** comes back. **[A2-Tracker ↗]** opens A2-Tracker's own list
+  (its site has no page for your favourites alone). With no favourites yet, it says how
+  to add one.
+
+  With prices off, it's your favourites as the app's own item data has them (the newest
+  first; one the app doesn't know reads **item** and its ID), each with its site link and
+  **[copy ID]**, and nothing is asked of A2-Tracker.
 - **[my trades]**: your own trades at the broker, as the game sent them to the meter
   while it was open, per character, the newest first: what you **listed** (and the fee it
   cost), which of your listings **sold** (and, when its listing was seen, when it was
@@ -884,7 +919,7 @@ Glass Cannon; and it opens the market sites in your own browser.
   (asks once more) forgets the shown character's trades.
 
   A market site is opened only when you click one of its buttons, in your browser; with
-  prices off, this window asks no site for anything. **1** and **2** pick its tabs, **/**
+  prices off, this window asks no site for anything. **1**, **2** and **3** pick its tabs, **/**
   goes to the search, and **Esc** closes it (from an item, it goes back to the list
   first).
 

@@ -3,8 +3,9 @@
 //! A2-Tracker gave Glass Cannon (see THIRD_PARTY.md).
 //!
 //! This is one more thing the app goes online for, and only when you do something in the
-//! market window's [market] tab with prices on: a search, a page, a sort or a filter, a
-//! world, "current asks" or "whole catalogue", an item opened. Nothing is asked when its page
+//! market window's [market] or [favourites] tab with prices on: a search, a page, a sort or a
+//! filter, a world, "current asks" or "whole catalogue", an item opened, the favourites shown
+//! (one list for them all, by ID: [`favourite_ids`]). Nothing is asked when its page
 //! loads, while the window is hidden, or on a timer, and nothing is fetched ahead. Turned off
 //! (settings → general), nothing is asked of A2-Tracker at all and what was read is
 //! forgotten. Nothing of it is written to disk or goes in a shared setup.
@@ -22,6 +23,12 @@
 //!   [`REFUSED_FOR`], keeping its ref to show; both are kept across a restart ([`HOLD_FILE`]);
 //!   a busy history (503 `history_busy`) holds that address for [`BUSY_HOLD`]. The reader
 //!   never asks again by itself;
+//! - a connection is kept between requests only while it's in use: A2-Tracker closes one
+//!   that has been quiet a while, and a request made on a closed one fails at once without
+//!   being sent, so one quiet for [`QUIET_MOST`] isn't used again and the next request
+//!   opens its own. A request that fails is not made again here (the HTTP library may
+//!   itself send a GET once more when a connection it had just used is reset under it;
+//!   keeping only a connection in use makes that rare);
 //! - an ask waiting its turn is dropped, unasked, if the market window was hidden meanwhile.
 //!
 //! While asking can't be done (held, refused, busy, unreachable), an answer read before (at
@@ -71,6 +78,10 @@ const QUEUE_MOST: usize = 3;
 const PARKED_MOST: usize = 8;
 /// The longest an ask waits for its turn.
 const TURN_MOST: Duration = Duration::from_secs(40);
+/// A connection not used for this long isn't used again: A2-Tracker closes a quiet one
+/// after a while (two minutes or so), and a request made on a closed one fails at once,
+/// without being sent.
+const QUIET_MOST: Duration = Duration::from_secs(20);
 /// The longest answer read (a month's history is a few hundred kilobytes).
 const ANSWER_LIMIT: u64 = 4 << 20;
 /// A 429's wait when it has no Retry-After.
@@ -105,6 +116,8 @@ pub const SORTS: [&str; 8] = ["name", "price", "listings", "observed", "grade", 
 pub const DIRS: [&str; 2] = ["asc", "desc"];
 /// Only the items with a current ask, or the whole catalogue.
 pub const PRICED: [&str; 2] = ["current", "all"];
+/// Items one list asks for by ID at most (its `ids`, as A2-Tracker takes them).
+pub const IDS_MOST: usize = 100;
 /// Text from an answer is never longer than this; a facet's value never longer than
 /// [`FACET_MOST`], nor a list of them longer than [`FACETS_MOST`].
 const TEXT_MOST: usize = 120;
@@ -680,6 +693,11 @@ pub struct ListAsk {
     pub tier: Option<String>,
     pub minlevel: Option<i64>,
     pub maxlevel: Option<i64>,
+    /// Your favourites (the [favourites] tab): the items starred, whatever their ask, by the
+    /// IDs the app keeps (the page sends none); a search, filters and "current asks" don't
+    /// apply.
+    #[serde(default)]
+    pub favourites: bool,
 }
 
 /// The list as it's asked of A2-Tracker: every value checked.
@@ -696,13 +714,31 @@ pub struct Asked {
     pub tier: Option<String>,
     pub minlevel: Option<u32>,
     pub maxlevel: Option<u32>,
+    /// The favourites' list: `ids` asked for (and none of the rest narrows it).
+    pub favourites: bool,
+    /// The items asked for by ID: in order, each once, at most [`IDS_MOST`] (none: any).
+    #[serde(skip)]
+    pub ids: Vec<u32>,
 }
 
 impl Asked {
     /// The list's first page as it opens.
     fn first(world: u16) -> Self {
-        Self { world, page: 1, sort: SORTS[0], dir: DIRS[0], priced: PRICED[0], q: None, grade: None, category: None, tier: None, minlevel: None, maxlevel: None }
+        Self { world, page: 1, sort: SORTS[0], dir: DIRS[0], priced: PRICED[0], q: None, grade: None, category: None, tier: None, minlevel: None, maxlevel: None, favourites: false, ids: Vec::new() }
     }
+}
+
+/// The favourites as a list asks for them: in order of ID, each once (so the same ones
+/// always make the same address, and the same kept answer), at most [`IDS_MOST`].
+pub fn favourite_ids(kept: &[u32]) -> Vec<u32> {
+    let mut seen = HashSet::new();
+    let mut ids: Vec<u32> = kept.iter().copied().filter(|i| *i > 0 && seen.insert(*i)).take(IDS_MOST).collect();
+    ids.sort_unstable();
+    ids
+}
+
+fn no_favourites() -> PriceError {
+    PriceError::new("no_favourites", "no favourites yet: star an item to keep it here")
 }
 
 fn one_of(said: Option<&str>, set: &[&'static str], what: &str) -> Result<&'static str, PriceError> {
@@ -743,12 +779,30 @@ fn query(said: Option<&str>) -> Option<String> {
     (!q.is_empty()).then(|| q.to_string())
 }
 
-fn asked_from(world: u16, ask: &ListAsk, facets: Option<&Facets>) -> Result<Asked, PriceError> {
+/// The list's ask checked. `favourites`: the items starred, as the settings keep them (used
+/// only for the favourites' list, which asks for them by ID, whatever their ask, and for
+/// nothing else: with none, nothing is asked).
+fn asked_from(world: u16, ask: &ListAsk, facets: Option<&Facets>, favourites: &[u32]) -> Result<Asked, PriceError> {
     let page = match ask.page {
         None => 1,
         Some(p) if (1..=PAGE_MOST).contains(&p) => p as u32,
         Some(_) => return Err(invalid("that isn't a page of the list")),
     };
+    if ask.favourites {
+        let ids = favourite_ids(favourites);
+        if ids.is_empty() {
+            return Err(no_favourites());
+        }
+        return Ok(Asked {
+            page,
+            sort: one_of(ask.sort.as_deref(), &SORTS, "an order")?,
+            dir: one_of(ask.dir.as_deref(), &DIRS, "a direction")?,
+            priced: PRICED[1],
+            favourites: true,
+            ids,
+            ..Asked::first(world)
+        });
+    }
     let (minlevel, maxlevel) = (level(ask.minlevel)?, level(ask.maxlevel)?);
     if let (Some(lo), Some(hi)) = (minlevel, maxlevel) {
         if lo > hi {
@@ -767,6 +821,8 @@ fn asked_from(world: u16, ask: &ListAsk, facets: Option<&Facets>) -> Result<Aske
         tier: filter(ask.tier.as_deref(), facets.map(|f| f.tiers.as_slice()), "a tier")?,
         minlevel,
         maxlevel,
+        favourites: false,
+        ids: Vec::new(),
     })
 }
 
@@ -795,6 +851,10 @@ fn list_url(a: &Asked) -> String {
             let _ = write!(url, "&{key}={v}");
         }
     }
+    // Items by ID: a comma list (digits and commas only, nothing to encode).
+    for (n, id) in a.ids.iter().take(IDS_MOST).enumerate() {
+        let _ = write!(url, "{}{id}", if n == 0 { "&ids=" } else { "," });
+    }
     url
 }
 
@@ -806,9 +866,12 @@ fn history_url(item: u32, world: u16, days: u32) -> String {
     format!("{ORIGIN}/api.history.ashx?item={item}&server={world}&days={days}")
 }
 
-/// A2-Tracker's own page for the same list (its address takes no search text).
+/// A2-Tracker's own page for the same list (its address takes no search text). For the
+/// favourites (its address takes no IDs either): its whole catalogue's first page, in the
+/// same order.
 fn list_link(a: &Asked) -> String {
-    format!("{ORIGIN}/database?page={}&limit={PER_PAGE}&locale=en-US&sort={}&dir={}&priced={}", a.page, a.sort, a.dir, a.priced)
+    let page = if a.favourites { 1 } else { a.page };
+    format!("{ORIGIN}/database?page={page}&limit={PER_PAGE}&locale=en-US&sort={}&dir={}&priced={}", a.sort, a.dir, a.priced)
 }
 
 /// An item's page on A2-Tracker.
@@ -835,26 +898,57 @@ pub trait Transport: Send + Sync {
 
 /// The network: A2-Tracker only, over HTTPS, under [`USER_AGENT`], no redirects followed.
 struct Web {
+    line: Mutex<Line>,
+}
+
+/// The connection kept between requests, and when a request on it last ended well.
+struct Line {
     agent: ureq::Agent,
+    used: Option<Instant>,
+}
+
+/// Whether the kept connection has been quiet too long to use again ([`QUIET_MOST`]).
+fn quiet_too_long(used: Option<Instant>, now: Instant) -> bool {
+    used.is_some_and(|at| now.saturating_duration_since(at) >= QUIET_MOST)
 }
 
 impl Web {
     fn new() -> Self {
-        let agent = ureq::AgentBuilder::new()
+        Self { line: Mutex::new(Line { agent: Self::agent(), used: None }) }
+    }
+
+    /// A connection of its own: nothing kept from one before.
+    fn agent() -> ureq::Agent {
+        ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(6))
             .timeout(Duration::from_secs(15))
             .user_agent(USER_AGENT)
             .https_only(true)
             .redirects(0)
-            .build();
-        Self { agent }
+            .build()
+    }
+
+    /// The connection for a request made at `now`: the kept one, or a new one in its place
+    /// when that has been quiet too long.
+    fn line(&self, now: Instant) -> ureq::Agent {
+        let mut line = lock(&self.line);
+        if quiet_too_long(line.used, now) {
+            *line = Line { agent: Self::agent(), used: None };
+        }
+        line.agent.clone()
+    }
+
+    /// A request on the kept connection ended well at `at`.
+    fn used(&self, at: Instant) {
+        lock(&self.line).used = Some(at);
     }
 }
 
 impl Transport for Web {
     fn get(&self, url: &str) -> Result<Reply, PriceError> {
         // Uncompressed, as the app's other reads (pages.rs).
-        let answer = match self.agent.get(url).set("Accept-Encoding", "identity").call() {
+        let agent = self.line(Instant::now());
+        let answer = match agent.get(url).set("Accept-Encoding", "identity").call() {
             Ok(a) | Err(ureq::Error::Status(_, a)) => a,
             Err(ureq::Error::Transport(_)) => return Err(PriceError::new("unreachable", "couldn't reach A2-Tracker")),
         };
@@ -866,6 +960,7 @@ impl Transport for Web {
         if body.len() as u64 > ANSWER_LIMIT {
             return Err(failed("A2-Tracker's answer was too long"));
         }
+        self.used(Instant::now());
         Ok(Reply { status, retry_after, data_source, body })
     }
 }
@@ -1333,10 +1428,11 @@ impl Reader {
         answer
     }
 
-    /// The list's ask checked: filters against what this world's last list offered.
-    pub fn asked(&self, world: u16, ask: &ListAsk) -> Result<Asked, PriceError> {
+    /// The list's ask checked: filters against what this world's last list offered; the
+    /// favourites' list for `favourites` (the settings' IDs).
+    pub fn asked(&self, world: u16, ask: &ListAsk, favourites: &[u32]) -> Result<Asked, PriceError> {
         let facets = lock(&self.inner).facets.get(&world).cloned();
-        asked_from(world, ask, facets.as_ref())
+        asked_from(world, ask, facets.as_ref(), favourites)
     }
 
     /// A page of the list. `wanted`: as [`Reader::fetch`] has it.
@@ -1347,9 +1443,10 @@ impl Reader {
         let Parsed::List(body) = &*served.answer else { return Err(unexpected().with_link(&link)) };
         {
             // Its filter values, only from an answer still kept (not one that landed after
-            // prices went off, and what was read was forgotten).
+            // prices went off, and what was read was forgotten), and not the favourites'
+            // (what they offer is no measure of the whole list's).
             let mut inner = lock(&self.inner);
-            if inner.kept.get(&url).is_some_and(|k| Arc::ptr_eq(&k.answer, &served.answer)) {
+            if !asked.favourites && inner.kept.get(&url).is_some_and(|k| Arc::ptr_eq(&k.answer, &served.answer)) {
                 inner.facets.insert(asked.world, body.facets.clone());
             }
         }
@@ -1661,7 +1758,9 @@ pub async fn market_prices(handle: AppHandle, app: State<'_, Arc<AppState>>, ask
     let app = Arc::clone(&app);
     let first = list_link(&Asked::first(0));
     let (world, _) = ready(&handle, &app, ask.world).map_err(|e| e.with_link(&first))?;
-    let asked = app.a2tracker.asked(world, &ask).map_err(|e| e.with_link(&first))?;
+    // The favourites' list asks for the items the settings keep (never IDs from the page).
+    let favourites = if ask.favourites { lock(&app.settings).market_favourites.clone() } else { Vec::new() };
+    let asked = app.a2tracker.asked(world, &ask, &favourites).map_err(|e| e.with_link(&first))?;
     let reader = Arc::clone(&app);
     let h = handle.clone();
     let mut list = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.list(&asked, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&first))??;
@@ -1855,6 +1954,42 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_connection_is_not_used_again() {
+        let now = Instant::now();
+        // Never used: there's nothing to have been closed.
+        assert!(!quiet_too_long(None, now));
+        assert!(!quiet_too_long(Some(now), now));
+        assert!(!quiet_too_long(Some(now), now + QUIET_MOST - Duration::from_millis(1)));
+        assert!(quiet_too_long(Some(now), now + QUIET_MOST));
+        assert!(quiet_too_long(Some(now), now + Duration::from_secs(150)));
+        // A clock read before the last use is no quiet time at all.
+        assert!(!quiet_too_long(Some(now + Duration::from_secs(60)), now));
+        // Well under the two minutes or so A2-Tracker keeps a quiet connection, and over
+        // the gap between an item's two requests, which share one connection.
+        assert!(QUIET_MOST < Duration::from_secs(60) && QUIET_MOST > GAP * 5);
+    }
+
+    #[test]
+    fn the_kept_connection_is_renewed_after_a_quiet_time() {
+        // No request is made here: this is only which connection one would be made on.
+        let web = Web::new();
+        let t0 = Instant::now();
+        let _ = web.line(t0);
+        assert!(lock(&web.line).used.is_none(), "nothing was asked on it yet");
+        web.used(t0);
+        // An item's second request, and a page turned soon after, share it.
+        let _ = web.line(t0 + Duration::from_secs(7));
+        assert_eq!(lock(&web.line).used, Some(t0));
+        // Quiet too long: a new one in its place, which nothing was asked on.
+        let _ = web.line(t0 + QUIET_MOST);
+        assert!(lock(&web.line).used.is_none());
+        // And that one is kept in its turn while it's in use.
+        web.used(t0 + QUIET_MOST);
+        let _ = web.line(t0 + QUIET_MOST + Duration::from_secs(1));
+        assert_eq!(lock(&web.line).used, Some(t0 + QUIET_MOST));
+    }
+
+    #[test]
     fn who_asks_is_the_app_by_its_own_name() {
         assert_eq!(USER_AGENT, format!("Mozilla/5.0 (compatible; glass-cannon/{})", env!("CARGO_PKG_VERSION")));
         assert!(!USER_AGENT.contains("Chrome") && !USER_AGENT.contains("Firefox") && !USER_AGENT.contains("Edg"));
@@ -2021,7 +2156,7 @@ mod tests {
 
     #[test]
     fn addresses_are_built_and_odd_asks_refused() {
-        let first = asked_from(1301, &ListAsk::default(), None).unwrap();
+        let first = asked_from(1301, &ListAsk::default(), None, &[]).unwrap();
         assert_eq!(first, Asked::first(1301));
         assert_eq!(list_url(&first), "https://a2-tracker.com/api.database.ashx?server=1301&page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current");
         assert_eq!(list_link(&first), "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current");
@@ -2038,7 +2173,7 @@ mod tests {
             maxlevel: Some(45),
             ..ListAsk::default()
         };
-        let a = asked_from(2503, &ask, None).unwrap();
+        let a = asked_from(2503, &ask, None, &[]).unwrap();
         assert_eq!(a.q.as_deref(), Some("Tom & Co/ä"));
         assert_eq!(
             list_url(&a),
@@ -2052,11 +2187,11 @@ mod tests {
             assert!(crate::market::site_page(&link), "{link}");
         }
         // A long search is cut; an empty one isn't sent.
-        let long = asked_from(1301, &ListAsk { q: Some("x".repeat(500)), ..ListAsk::default() }, None).unwrap();
+        let long = asked_from(1301, &ListAsk { q: Some("x".repeat(500)), ..ListAsk::default() }, None, &[]).unwrap();
         assert_eq!(long.q.map(|q| q.len()), Some(QUERY_MOST));
-        assert_eq!(asked_from(1301, &ListAsk { q: Some(" \n ".into()), ..ListAsk::default() }, None).unwrap().q, None);
+        assert_eq!(asked_from(1301, &ListAsk { q: Some(" \n ".into()), ..ListAsk::default() }, None, &[]).unwrap().q, None);
         // Refused before anything is asked.
-        let bad = |ask: ListAsk| asked_from(1301, &ask, None).unwrap_err().kind;
+        let bad = |ask: ListAsk| asked_from(1301, &ask, None, &[]).unwrap_err().kind;
         for ask in [
             ListAsk { sort: Some("price; drop".into()), ..ListAsk::default() },
             ListAsk { sort: Some("PRICE".into()), ..ListAsk::default() },
@@ -2074,9 +2209,9 @@ mod tests {
         }
         // Once a world's list offered its filters, only those.
         let facets = Facets { grades: vec!["Rare".into()], categories: vec!["Misc".into()], tiers: vec!["t1".into()] };
-        assert!(asked_from(1301, &ListAsk { grade: Some("Rare".into()), ..ListAsk::default() }, Some(&facets)).is_ok());
-        assert_eq!(asked_from(1301, &ListAsk { grade: Some("Legend".into()), ..ListAsk::default() }, Some(&facets)).unwrap_err().kind, "invalid");
-        assert_eq!(asked_from(1301, &ListAsk { category: Some("Equip".into()), ..ListAsk::default() }, Some(&facets)).unwrap_err().kind, "invalid");
+        assert!(asked_from(1301, &ListAsk { grade: Some("Rare".into()), ..ListAsk::default() }, Some(&facets), &[]).is_ok());
+        assert_eq!(asked_from(1301, &ListAsk { grade: Some("Legend".into()), ..ListAsk::default() }, Some(&facets), &[]).unwrap_err().kind, "invalid");
+        assert_eq!(asked_from(1301, &ListAsk { category: Some("Equip".into()), ..ListAsk::default() }, Some(&facets), &[]).unwrap_err().kind, "invalid");
         // Items, days and worlds.
         assert_eq!(item_id(100000001), Ok(100000001));
         for i in [0, -1, 4_294_967_296] {
@@ -2447,9 +2582,9 @@ mod tests {
         // Seen long ago: stale; no price: not.
         assert!(list.items[0].stale && !list.items[1].stale);
         // Its facets now check that world's filters.
-        assert_eq!(r.asked(1301, &ListAsk { tier: Some("t2".into()), ..ListAsk::default() }).unwrap_err().kind, "invalid");
-        assert!(r.asked(1301, &ListAsk { tier: Some("t3".into()), ..ListAsk::default() }).is_ok());
-        assert!(r.asked(2503, &ListAsk { tier: Some("t2".into()), ..ListAsk::default() }).is_ok(), "another world: the plain rule");
+        assert_eq!(r.asked(1301, &ListAsk { tier: Some("t2".into()), ..ListAsk::default() }, &[]).unwrap_err().kind, "invalid");
+        assert!(r.asked(1301, &ListAsk { tier: Some("t3".into()), ..ListAsk::default() }, &[]).is_ok());
+        assert!(r.asked(2503, &ListAsk { tier: Some("t2".into()), ..ListAsk::default() }, &[]).is_ok(), "another world: the plain rule");
         // The app's own data.
         annotate_rows(&mut list.items, |i| match i {
             100000001 => Some(("Own Blade".into(), Some("Unique".into()))),
@@ -2490,6 +2625,79 @@ mod tests {
         let triniel = s.worlds.iter().find(|w| w.id == 2503).unwrap();
         assert_eq!((triniel.name.as_str(), triniel.region, triniel.side), ("Triniel", "Asia", "Asmodian"));
         assert_eq!(s.link, "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current");
+    }
+
+    #[test]
+    fn the_favourites_are_one_list_asked_for_by_id() {
+        // As the settings keep them (in the order added): asked in order of ID, each once.
+        let kept = [610511014, 100000002, 100000001, 100000002];
+        assert_eq!(favourite_ids(&kept), [100000001, 100000002, 610511014]);
+        // Its order and page as asked; everything else that narrows a list doesn't apply, and
+        // every item shows, with an ask or not.
+        let ask = ListAsk {
+            favourites: true,
+            page: Some(2),
+            sort: Some("price".into()),
+            dir: Some("desc".into()),
+            priced: Some("current".into()),
+            q: Some("blade".into()),
+            grade: Some("Rare".into()),
+            minlevel: Some(10),
+            ..ListAsk::default()
+        };
+        let a = asked_from(1301, &ask, None, &kept).unwrap();
+        assert!(a.favourites && a.q.is_none() && a.grade.is_none() && a.minlevel.is_none());
+        assert_eq!(list_url(&a), "https://a2-tracker.com/api.database.ashx?server=1301&page=2&limit=50&locale=en-US&sort=price&dir=desc&priced=all&ids=100000001,100000002,610511014");
+        // The same ones in another order: the same address (and so the same kept answer).
+        assert_eq!(list_url(&asked_from(1301, &ask, None, &[100000001, 610511014, 100000002]).unwrap()), list_url(&a));
+        // Its page on A2-Tracker (whose address takes no IDs): the whole catalogue, in that order.
+        assert_eq!(list_link(&a), "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=price&dir=desc&priced=all");
+        assert!(crate::market::site_page(&list_link(&a)));
+        // An odd order or page is still refused, before anything is asked.
+        assert_eq!(asked_from(1301, &ListAsk { favourites: true, sort: Some("x".into()), ..ListAsk::default() }, None, &kept).unwrap_err().kind, "invalid");
+        assert_eq!(asked_from(1301, &ListAsk { favourites: true, page: Some(0), ..ListAsk::default() }, None, &kept).unwrap_err().kind, "invalid");
+        // None starred: nothing to ask for.
+        assert_eq!(asked_from(1301, &ListAsk { favourites: true, ..ListAsk::default() }, None, &[]).unwrap_err().kind, "no_favourites");
+        assert_eq!(asked_from(1301, &ListAsk { favourites: true, ..ListAsk::default() }, None, &[0]).unwrap_err().kind, "no_favourites");
+        // No more than A2-Tracker takes in one list: the first kept.
+        let many: Vec<u32> = (1..=150).rev().collect();
+        let ids = asked_from(1301, &ListAsk { favourites: true, ..ListAsk::default() }, None, &many).unwrap().ids;
+        assert_eq!(ids, (51..=150).collect::<Vec<u32>>());
+        assert_eq!(list_url(&Asked { ids: (1..=150).collect(), ..Asked::first(1301) }).matches(',').count(), IDS_MOST - 1);
+        // The plain list never asks by ID, whatever is starred.
+        assert!(!list_url(&asked_from(1301, &ListAsk::default(), None, &kept).unwrap()).contains("ids="));
+    }
+
+    #[test]
+    fn the_favourites_ask_nothing_with_none_with_prices_off_or_the_window_hidden() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        let favs = ListAsk { favourites: true, ..ListAsk::default() };
+        // None starred: refused, nothing asked.
+        assert_eq!(r.asked(1301, &favs, &[]).unwrap_err().kind, "no_favourites");
+        // The window hidden when its turn comes: not asked.
+        let asked = r.asked(1301, &favs, &[100000002, 100000001]).unwrap();
+        assert_eq!(r.list(&asked, &|| false).unwrap_err().kind, "hidden");
+        assert_eq!(fake.calls(), 0);
+        // Asked: one request, for every ID, over the whole catalogue (one with no ask is "no
+        // data", not left out).
+        let list = r.list(&asked, &yes).unwrap();
+        assert_eq!(fake.urls(), ["https://a2-tracker.com/api.database.ashx?server=1301&page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=all&ids=100000001,100000002"]);
+        assert!(list.asked.favourites && list.asked.priced == "all");
+        assert_eq!(list.items.iter().find(|x| x.item == 100000002).map(|x| x.price), Some(None));
+        // The same again: from memory.
+        assert!(r.list(&asked, &yes).unwrap().meta.cached);
+        assert_eq!(fake.calls(), 1);
+        // What its answer offers to filter by isn't kept to check the whole list's filters.
+        assert!(!lock(&r.inner).facets.contains_key(&1301));
+        // Prices off: nothing asked, whatever is starred.
+        r.set_enabled(false);
+        let other = r.asked(1301, &favs, &[100000003]).unwrap();
+        assert_eq!(r.list(&other, &yes).unwrap_err().kind, "off");
+        assert_eq!(fake.calls(), 1);
+        // And the command's own gate comes first: off, then hidden.
+        assert_eq!(gate(false, || panic!("not asked when off")).unwrap_err().kind, "off");
+        assert_eq!(gate(true, || false).unwrap_err().kind, "hidden");
     }
 
     #[test]

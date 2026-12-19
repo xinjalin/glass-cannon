@@ -294,7 +294,8 @@ pub fn reset_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>) -> App
 
 /// Every setting and keybind back to its default, the appearance too. Kept: what you've
 /// picked rather than set (the pets each character tracks, starred, alerted and pinned
-/// events, each class's action bars, boss skills you marked, the dummy label), and whether
+/// events, the market's starred items, each class's action bars, boss skills you marked,
+/// the dummy label), and whether
 /// the overlay and the launcher's keep-on-top are on. The overlay's layout and the history
 /// aren't settings. The overlay and the settings start again with what's left.
 #[tauri::command]
@@ -303,6 +304,7 @@ pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
     let old = std::mem::take(&mut *s);
     s.tracked_pets = old.tracked_pets;
     s.timer_favourites = old.timer_favourites;
+    s.market_favourites = old.market_favourites;
     s.alerts = old.alerts;
     s.timer_pins = old.timer_pins;
     s.bars = old.bars;

@@ -95,6 +95,10 @@ target/release/packet-lab events captures/<session> captures/<other>
 # Your own trades at the broker: listings with their fee, sales, Kina collected, purchases
 # with their price (item names, no players'; --json for what the app gets)
 target/release/packet-lab trades captures/<session>
+# Give gamedata/items.json each item's icon name and put its icon into gamedata (48 px),
+# from icons already downloaded at full size, else NCSOFT's asset server one at a time
+# (see gamedata/README.md for this and the other game data commands)
+target/release/packet-lab market-icons <items.json> --from <icons folder> --fetched <date>
 ```
 
 ### Packet Lab (GUI)

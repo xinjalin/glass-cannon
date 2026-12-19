@@ -132,7 +132,7 @@ console.log("ok market links, regions, trade sums and totals");
 // ---------------------------------------------------------------- A2-Tracker's prices
 
 const p = new Function(
-  `${src}\nreturn { A2T_ORIGIN, A2T_SORTS, a2tListLink, a2tItemLink, priceQuery, kinaText, countText, shortKina, agoText, spanText, isStale, priceListKey, levelRange, pageMoves, gradeOrder, tierOrder, sortWorlds, ordinalText, historyRetryS, niceTicks, scaleLinear, timeTicks, hourRuns, stepRuns, listingsIn, nearestAt };`,
+  `${src}\nreturn { A2T_ORIGIN, A2T_SORTS, a2tListLink, a2tItemLink, priceQuery, kinaText, countText, shortKina, agoText, spanText, isStale, priceListKey, levelRange, pageMoves, gradeOrder, tierOrder, sortWorlds, ordinalText, historyRetryS, niceTicks, scaleLinear, timeTicks, hourRuns, stepRuns, listingsIn, nearestAt, ZOOM_LEAST_MS, zoomClamp, zoomedIn, zoomAt, panBy, wheelZoom, zoomSpanText, marksIn, priceSpan, markAt, tooThick, foldRun, runNear };`,
 )();
 
 // Its pages: the list as the app links it (a2tracker.rs list_link), and an item's.
@@ -199,6 +199,12 @@ assert.equal(p.isStale(1000, NOW - 10 * MIN, NOW, 300), true, "the answer's own 
 assert.equal(p.priceListKey({ world: 1301, page: 1, sort: "name", q: "" }), p.priceListKey({ q: null, sort: "name", page: 1, world: 1301 }));
 assert.notEqual(p.priceListKey({ world: 1301, page: 1 }), p.priceListKey({ world: 1301, page: 2 }));
 assert.notEqual(p.priceListKey({ world: 1301 }), p.priceListKey({ world: 2301 }));
+// The favourites' list: the items starred make the view (in any order), the plain list's not.
+const favKey = (ids) => p.priceListKey({ world: 1301, page: 1, favourites: true }, ids);
+assert.equal(favKey([3, 1, 2]), favKey([1, 2, 3, 2]));
+assert.notEqual(favKey([1, 2]), favKey([1, 2, 3]));
+assert.notEqual(favKey([1]), p.priceListKey({ world: 1301, page: 1 }, [1]));
+assert.equal(p.priceListKey({ world: 1301 }, [1]), p.priceListKey({ world: 1301 }, [2]));
 
 // A level range as typed.
 assert.deepEqual(p.levelRange("", ""), { ok: true, min: null, max: null });
@@ -298,4 +304,152 @@ assert.equal(p.listingsIn([pt(0, 10, null)], start, start + H), null);
 assert.equal(p.nearestAt([{ at: 0 }, { at: 10 }, { at: 30 }], 18).at, 10);
 assert.equal(p.nearestAt([], 5), null);
 
+// Zoomed in, the time axis goes down to minutes: on 5, 10, 15 or 30 minute marks.
+const hours2 = p.timeTicks(start + 7 * MIN, start + 2 * H + 7 * MIN, 5);
+assert.ok(hours2.length >= 3 && hours2.length <= 6, String(hours2.length));
+for (const m of hours2) {
+  assert.ok(m.at >= start + 7 * MIN && m.at <= start + 2 * H + 7 * MIN);
+  assert.equal(new Date(m.at).getMinutes() % 30, 0);
+}
+const minutes = p.timeTicks(start + 3 * MIN, start + 23 * MIN, 4);
+assert.deepEqual(minutes.map((m) => (m.at - start) / MIN), [5, 10, 15, 20]);
+
 console.log("ok market prices: links, figures, ages, stale, pages, sorts, the chart's scales and runs");
+
+// ---------------------------------------------------------------- the chart's zoom
+
+const whole = { from: start, to: start + 7 * 24 * H };
+const width = (v) => v.to - v.from;
+// The limits: none is the whole; never narrower than 15 minutes, never wider than the whole;
+// moved back inside the period, never stretched.
+assert.deepEqual(p.zoomClamp(null, whole), whole);
+assert.deepEqual(p.zoomClamp({ from: 5, to: 5 }, whole), whole);
+assert.equal(width(p.zoomClamp({ from: start + H, to: start + H + MIN }, whole)), p.ZOOM_LEAST_MS);
+assert.equal(p.ZOOM_LEAST_MS, 15 * MIN);
+assert.deepEqual(p.zoomClamp({ from: start - 10 * H, to: start + 30 * 24 * H }, whole), whole);
+assert.deepEqual(p.zoomClamp({ from: start - 2 * H, to: start + 2 * H }, whole), { from: start, to: start + 4 * H });
+assert.deepEqual(p.zoomClamp({ from: whole.to - H, to: whole.to + H }, whole), { from: whole.to - 2 * H, to: whole.to });
+const short = { from: start, to: start + 10 * MIN };
+assert.deepEqual(p.zoomClamp({ from: start, to: start + MIN }, short), short, "a period shorter than 15 minutes: shown whole");
+assert.equal(p.zoomedIn(whole, whole), false);
+assert.equal(p.zoomedIn({ from: start + H, to: whole.to }, whole), true);
+assert.equal(p.zoomedIn(null, whole), false);
+
+// About the pointer: the time under it stays where it was.
+const at = start + 2 * 24 * H;
+const frac = (v, t) => (t - v.from) / width(v);
+const zin = p.zoomAt(whole, whole, 0.5, at);
+assert.equal(width(zin), width(whole) / 2);
+assert.ok(Math.abs(frac(zin, at) - frac(whole, at)) < 1e-9, "the time under the pointer stays put");
+const zin2 = p.zoomAt(zin, whole, 0.5, at);
+assert.ok(Math.abs(frac(zin2, at) - frac(zin, at)) < 1e-9);
+const out = p.zoomAt(zin2, whole, 2, at);
+assert.ok(Math.abs(out.from - zin.from) < 1 && Math.abs(out.to - zin.to) < 1, "in and out again: back where it was");
+// At the limits: so far in, no further; out past the whole, the whole; out near an end, kept inside.
+let deep = whole;
+for (let i = 0; i < 60; i++) deep = p.zoomAt(deep, whole, 0.5, at);
+assert.equal(width(deep), p.ZOOM_LEAST_MS);
+assert.ok(deep.from <= at && deep.to >= at);
+assert.deepEqual(p.zoomAt(zin, whole, 8, at), whole);
+const nearEnd = p.zoomAt({ from: whole.to - 2 * H, to: whole.to }, whole, 3, whole.to - MIN);
+assert.equal(nearEnd.to, whole.to);
+assert.equal(width(nearEnd), 6 * H);
+// A pointer outside the view (the axis's labels) zooms about the view's edge; none, its middle.
+assert.equal(p.zoomAt(zin, whole, 0.5, whole.from - H).from, zin.from);
+const mid = p.zoomAt(zin, whole, 0.5, undefined);
+assert.equal((mid.from + mid.to) / 2, (zin.from + zin.to) / 2);
+
+// A drag along: the same width, clamped to the period at either end.
+const v4 = { from: start + 24 * H, to: start + 28 * H };
+assert.deepEqual(p.panBy(v4, whole, 2 * H), { from: start + 26 * H, to: start + 30 * H });
+assert.deepEqual(p.panBy(v4, whole, -100 * H), { from: start, to: start + 4 * H });
+assert.deepEqual(p.panBy(v4, whole, 1000 * H), { from: whole.to - 4 * H, to: whole.to });
+assert.deepEqual(p.panBy(v4, whole, NaN), v4);
+
+// The wheel: away from you zooms in, towards you out; a notch about a fifth; one in and one
+// out cancel; a line's or a page's turn counted as pixels; a fling held to a most.
+assert.ok(p.wheelZoom(-100, 0) < 1 && p.wheelZoom(-100, 0) > 0.75);
+assert.ok(p.wheelZoom(100, 0) > 1 && p.wheelZoom(100, 0) < 1.3);
+assert.ok(Math.abs(p.wheelZoom(100, 0) * p.wheelZoom(-100, 0) - 1) < 1e-12);
+assert.equal(p.wheelZoom(3, 1), p.wheelZoom(99, 0));
+assert.equal(p.wheelZoom(5000, 0), p.wheelZoom(300, 0));
+assert.equal(p.wheelZoom(NaN, 0), 1);
+assert.deepEqual([40 * MIN, 12 * H, 90 * MIN, 5.5 * H, 60 * H, 7 * 24 * H].map(p.zoomSpanText), ["40 min", "12 h", "1.5 h", "5.5 h", "2.5 days", "7 days"]);
+
+// What's in a view that has gaps: hours (by their hour) and asks (seen till the next look),
+// any part in it; the price range of those only; none in a view wholly in a gap.
+const hr = (i, lowest, highest) => ({ hour: true, at: start + i * H + H / 2, start: start + i * H, end: start + (i + 1) * H, lowest, highest, average: (lowest + highest) / 2 });
+const ask = (m, price, until) => ({ at: start + m * MIN, until: start + (until ?? m) * MIN, price });
+const marks = [hr(0, 100, 120), hr(1, 90, 110), hr(5, 300, 320), ask(400, 50, 430), ask(430, 70, 431), ask(500, 60)];
+const pick = (from, to) => p.marksIn(marks, from, to).map((m) => marks.indexOf(m));
+assert.deepEqual(pick(start + 30 * MIN, start + 90 * MIN), [0, 1]);
+assert.deepEqual(pick(start + 2 * H + 1, start + 5 * H - 1), [], "wholly in the gap");
+assert.equal(p.priceSpan(p.marksIn(marks, start + 2 * H + 1, start + 5 * H - 1)), null);
+assert.deepEqual(p.priceSpan(p.marksIn(marks, start + 30 * MIN, start + 90 * MIN)), { lo: 90, hi: 120 });
+assert.deepEqual(pick(start + 420 * MIN, start + 425 * MIN), [3], "an ask held into the view is in it");
+assert.deepEqual(p.priceSpan(p.marksIn(marks, start + 420 * MIN, start + 600 * MIN)), { lo: 50, hi: 70 });
+assert.deepEqual(pick(start + 499 * MIN, start + 501 * MIN), [5], "the latest ask, held no time");
+// The one at a time: the one covering it, else the nearest within the slack, else none (a gap).
+assert.equal(p.markAt(marks, start + 70 * MIN, 0), 1);
+assert.equal(p.markAt(marks, start + 415 * MIN, 0), 3);
+assert.equal(p.markAt(marks, start + 3 * H, MIN), -1);
+assert.equal(p.markAt(marks, start + 2 * H + MIN / 2, MIN), 1, "just past an hour's end, within the slack");
+assert.equal(p.markAt(marks, start + 502 * MIN, 5 * MIN), 5);
+assert.equal(p.markAt([], start, H), -1);
+
+// Too thick to draw one by one: closer than the least pixels apart on average.
+const dense = Array.from({ length: 100 }, (_, i) => ask(i, 10 + (i % 2) * 5, i + 1));
+assert.equal(p.tooThick(dense, start, start + 100 * MIN, 200, 3), true);
+assert.equal(p.tooThick(dense, start, start + 100 * MIN, 400, 3), false);
+assert.equal(p.tooThick(dense, start, start + 10 * MIN, 200, 3), false, "zoomed in: each drawn");
+// Folded: each slice's lowest and highest, and the prices' average over the time each held.
+const fold = p.foldRun(dense, start, start + 100 * MIN, 10);
+assert.equal(fold.length, 1);
+assert.equal(fold[0].length, 10);
+assert.deepEqual([fold[0][0].lowest, fold[0][0].highest, fold[0][0].average], [10, 15, 12.5]);
+assert.equal(fold[0][0].at, start + 5 * MIN);
+const held = p.foldRun([ask(0, 10, 9), ask(9, 20, 10)], start, start + 10 * MIN, 1);
+assert.equal(held[0][0].average, 11, "held 9 minutes at 10, 1 at 20");
+// A gap stays a gap: the slices it covers are left out, and the fold is two runs.
+const gappy = [...dense.slice(0, 30), ...dense.slice(70)];
+gappy[29] = ask(29, 10, 29);
+assert.deepEqual(p.foldRun(gappy, start, start + 100 * MIN, 10).map((r) => r.length), [3, 3]);
+// Hours fold the same way; a view's edge cuts an hour (only its part in the view counts).
+const hfold = p.foldRun([hr(0, 100, 120), hr(1, 90, 110)], start + 30 * MIN, start + 90 * MIN, 2);
+assert.deepEqual(hfold[0].map((s) => [s.lowest, s.highest, s.average]), [[100, 120, 110], [90, 110, 100]]);
+assert.deepEqual(p.foldRun(dense, start, start, 10), []);
+// Drawn: the marks in view and one either side (cut by the chart at its edges).
+assert.deepEqual(p.runNear(dense, start + 50 * MIN + 1, start + 52 * MIN).map((m) => (m.at - start) / MIN), [49, 50, 51, 52, 53]);
+assert.deepEqual(p.runNear(dense, start + 200 * MIN, start + 300 * MIN), []);
+assert.deepEqual(p.runNear(dense, start - 10 * MIN, start + MIN / 2).map((m) => (m.at - start) / MIN), [0, 1]);
+
+console.log("ok market chart zoom: limits, about the pointer, pans, the wheel, what's in a view, folding");
+
+// The chart's read-out (ui/market.css): an hour on a 12-hour clock ("Mon, 14 Dec 10:30 pm–11:30 pm",
+// about 13.5em) was cut short in the 560 and 420 windows. Measured headless in en-AU, en-US and
+// en-GB from 410 to 760 wide: four places in a row only from 42em, "when" given the most room;
+// under 29em "when" has a row of its own; each layout's least height fits its tallest reading,
+// so nothing under the chart moves when the pointer starts or stops reading.
+{
+  const css = readFileSync(new URL("../ui/market.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const rule = (sel, within) => {
+    const at = within.search(new RegExp(`(^|\\n)\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`));
+    assert.ok(at >= 0, `${sel}: its rule`);
+    return within.slice(at, within.indexOf("}", at) + 1);
+  };
+  const query = (q) => {
+    const at = css.indexOf(`@container (${q}) {`);
+    assert.ok(at >= 0, `@container (${q})`);
+    return css.slice(at, css.indexOf("\n}", at) + 2);
+  };
+  const em = (text, prop) => Number((text.match(new RegExp(`${prop}: ([0-9.]+)em`)) || [])[1]);
+  assert.equal(em(rule(".mk-read", css), "min-height"), 5.3, "two by two: fits a reading (73.3 px at 14 px), not only the hints");
+  const four = query("min-width: 42em");
+  assert.match(rule(".mk-read", four), /grid-template-columns: minmax\(0, 1\.9fr\) minmax\(0, 1fr\) minmax\(0, 1\.6fr\) minmax\(0, 0\.7fr\)/);
+  assert.equal(em(rule(".mk-read", four), "min-height"), 2.6);
+  assert.ok(!css.includes("@container (min-width: 34em)"), "no four in a row at 34em: an hour's 'when' was cut there");
+  const narrow = query("max-width: 29em");
+  assert.match(rule(".r-when", narrow), /grid-column: 1 \/ -1/);
+  assert.equal(em(rule(".mk-read", narrow), "min-height"), 8);
+}
+console.log("ok market chart read-out: room for an hour on a 12-hour clock, a steady height");

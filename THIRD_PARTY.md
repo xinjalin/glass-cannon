@@ -40,8 +40,9 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   accessories: name, grade and item level, for the gear players wear in the party view's
   tooltips). Only those fields are kept; same terms.
 - The same bundle's items, **no licence**: `items.json` (2,368 materials, consumables and
-  currencies: name, and grade when it isn't Common, for the farming widget). Only those
-  fields are kept; same terms.
+  currencies: name, and grade when it isn't Common, for the farming widget; and the
+  icon's name of 1,934 of them, for the market window). Only those fields are kept;
+  same terms.
 - The same bundle's pets and NPCs, **no licence**: `pets.json` (208 pets' names and genus,
   for the pet soul ticker) and `npc-names.json` (3,719 NPCs' names, for the quest givers,
   merchants and the like that the mob lists don't name). Only names are kept; same terms.
@@ -83,7 +84,11 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   56 consumable icons (`Icon_Item_Usable_*.png`, scrolls, potions and food, 64 px) for
   their buffs; 208 pet portraits (`pet_<id>.png`, 64 px) for the pet tracker; and the icons
   of the gear, skins, wings, Theostones and Pantheon decorations (`Icon_*.png`,
-  `icon_AD_*.png`, 48 px) for the black market, your collection and the gear players wear.
+  `icon_AD_*.png`, 48 px) for the black market, your collection and the gear players wear;
+  and the icons of the materials, consumables and currencies `items.json` names for the
+  market window: 480 more files (`Icon_*.png` and others, 48 px, fetched 2026-11-19), and,
+  reused as they are, some of the pet portraits and consumable and buff icons above (64 and
+  96 px).
   NCSOFT's artwork, like the rest of the game data; removed on request.
 - [aion2data.com](https://aion2data.com/dungeons/guides)'s dungeon guides (game version
   2026.11.11, read from the game's client), **no licence**: the enrage limit of one of
@@ -185,7 +190,8 @@ these conditions, which the app keeps:
 - its rate and technical limits are respected. As agreed with A2-Tracker: one request at
   a time across the three endpoints, only when the player does something in the window (a
   search, a page, a sort, a filter, a world, current asks or the whole catalogue, an item
-  opened, a history's days), never when the window opens or while it's hidden, nothing on
+  opened, a history's days, their favourites shown: one list for all of them, by their
+  item IDs, at most 100), never when the window opens or while it's hidden, nothing on
   a timer but one more try at a busy history (30 to 60 s later, while it's still open and
   the window up), and nothing fetched ahead; each answer is served from memory for 5
   minutes (and kept up to 30 minutes to show, marked as old, when A2-Tracker can't be
@@ -201,7 +207,8 @@ not sales, and 5 minutes behind.
 
 The app identifies itself on every request as
 `Mozilla/5.0 (compatible; glass-cannon/<version>)`, with no cookies, Referer or Origin,
-and sends nothing of the player's but the world and item asked about. The items' icons
+and sends nothing of the player's but the world and items asked about. The favourites
+are kept by the app as item IDs only (none of A2-Tracker's names or prices). The items' icons
 are the app's own, never A2-Tracker's. Prices can be turned off in the settings
 (general → market prices), and then nothing is asked of A2-Tracker at all.
 

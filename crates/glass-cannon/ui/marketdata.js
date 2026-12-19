@@ -298,11 +298,15 @@ function isStale(price, observedMs, now, afterS) {
   return now - observedMs > (isAmount(afterS) ? afterS : 900) * 1000;
 }
 
-// A list ask as a key: two asks for the same view give the same key.
-function priceListKey(a) {
+// A list ask as a key: two asks for the same view give the same key. The favourites' list is
+// for the items starred (`ids`, in any order: the app asks for them in order of ID), so
+// another star makes another view.
+function priceListKey(a, ids) {
   const x = a || {};
   const v = (k) => (x[k] === undefined || x[k] === "" ? null : x[k]);
-  return JSON.stringify(["world", "page", "sort", "dir", "priced", "q", "grade", "category", "tier", "minlevel", "maxlevel"].map(v));
+  const key = ["world", "page", "sort", "dir", "priced", "q", "grade", "category", "tier", "minlevel", "maxlevel"].map(v);
+  if (x.favourites) key.push("favourites", [...new Set(ids || [])].sort((p, q) => p - q));
+  return JSON.stringify(key);
 }
 
 // A level range from what's typed: { ok, min, max } (null: not given), or { ok: false, why }.
@@ -399,15 +403,26 @@ function scaleLinear(d0, d1, r0, r1) {
 }
 
 // The time axis's marks between `from` and `to` (local time): every 3 or 6 hours for a day,
-// a day for a week, a few days for a month. [{ at, label }], at most about `most`.
+// a day for a week, a few days for a month; zoomed in, down to every 5 minutes. [{ at,
+// label }], at most about `most`.
 function timeTicks(from, to, most) {
   if (!(to > from)) return [];
   const H = 3_600_000;
   const span = to - from;
   const fit = Math.max(2, most || 6);
-  let stepH = [1, 2, 3, 6, 12, 24, 48, 72, 120, 168].find((h) => span / (h * H) <= fit) || 168;
   const ticks = [];
   const d = new Date(from);
+  const stepM = [5, 10, 15, 30].find((m) => span / (m * 60_000) <= fit);
+  if (stepM) {
+    d.setSeconds(0, 0);
+    d.setMinutes(Math.ceil(d.getMinutes() / stepM) * stepM);
+    if (d.getTime() < from) d.setMinutes(d.getMinutes() + stepM);
+    for (; d.getTime() <= to && ticks.length < 60; d.setMinutes(d.getMinutes() + stepM)) {
+      ticks.push({ at: d.getTime(), label: d.getHours() === 0 && d.getMinutes() === 0 ? d.toLocaleDateString([], { weekday: "short", day: "numeric" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) });
+    }
+    return ticks;
+  }
+  let stepH = [1, 2, 3, 6, 12, 24, 48, 72, 120, 168].find((h) => span / (h * H) <= fit) || 168;
   if (stepH < 24) {
     d.setMinutes(0, 0, 0);
     while (d.getTime() < from || d.getHours() % stepH) d.setHours(d.getHours() + 1);
@@ -488,4 +503,159 @@ function nearestAt(marks, t) {
   let best = null;
   for (const m of marks || []) if (!best || Math.abs(m.at - t) < Math.abs(best.at - t)) best = m;
   return best;
+}
+
+// ---------------------------------------------------------------- the chart's zoom
+
+// What the chart shows is a view, { from, to }, of the whole period it was given (`whole`,
+// the same shape). Zooming only draws again what the page already has: it never asks
+// anyone anything. The narrowest view is 15 minutes (or the whole, when that's shorter).
+const ZOOM_LEAST_MS = 15 * 60_000;
+
+// A view kept to the whole period: no narrower than the least, no wider than the whole,
+// moved (never stretched) back inside it. None, or one that makes no sense, is the whole.
+function zoomClamp(view, whole) {
+  const all = whole.to - whole.from;
+  if (!view || !Number.isFinite(view.from) || !Number.isFinite(view.to) || !(view.to > view.from)) return { from: whole.from, to: whole.to };
+  const w = Math.min(all, Math.max(Math.min(ZOOM_LEAST_MS, all), view.to - view.from));
+  const from = Math.min(whole.to - w, Math.max(whole.from, view.from));
+  return { from, to: from + w };
+}
+
+// Whether a view shows less than the whole period (to the millisecond, give or take one).
+const zoomedIn = (view, whole) => !!view && (view.from > whole.from + 1 || view.to < whole.to - 1);
+
+// Zoomed by `factor` (below 1 in, above 1 out) about the time `at`, which stays where it
+// was on the chart unless the view meets an end of the period.
+function zoomAt(view, whole, factor, at) {
+  const v = zoomClamp(view, whole);
+  const all = whole.to - whole.from;
+  const span = v.to - v.from;
+  const w = Math.min(all, Math.max(Math.min(ZOOM_LEAST_MS, all), span * (factor > 0 ? factor : 1)));
+  const t = Math.min(v.to, Math.max(v.from, Number.isFinite(at) ? at : (v.from + v.to) / 2));
+  const from = t - ((t - v.from) / span) * w;
+  return zoomClamp({ from, to: from + w }, whole);
+}
+
+// Moved along by `ms` (dragged), kept inside the period at the same width.
+function panBy(view, whole, ms) {
+  const v = zoomClamp(view, whole);
+  const d = Number.isFinite(ms) ? ms : 0;
+  return zoomClamp({ from: v.from + d, to: v.to + d }, whole);
+}
+
+// How much a turn of the wheel zooms: about a fifth for a mouse's notch (100 px), a
+// touchpad's small steps a little each; in for a turn away from you, out towards you.
+function wheelZoom(deltaY, deltaMode) {
+  const px = (Number.isFinite(deltaY) ? deltaY : 0) * (deltaMode === 1 ? 33 : deltaMode === 2 ? 400 : 1);
+  return Math.exp(Math.max(-300, Math.min(300, px)) * 0.002);
+}
+
+// A view's length: "40 min", "12 h", "2.5 days".
+function zoomSpanText(ms) {
+  const m = Math.round(ms / 60_000);
+  if (m < 90) return `${m} min`;
+  const h = ms / 3_600_000;
+  if (h < 48) return `${Number(h.toFixed(h < 10 ? 1 : 0))} h`;
+  return `${Number((h / 24).toFixed(1))} days`;
+}
+
+// The time a mark covers (an hour of the chart: its hour; an ask: from when it was seen
+// until A2-Tracker next looked).
+const markStart = (m) => (m.hour ? m.start : m.at);
+const markEnd = (m) => (m.hour ? m.end : Math.max(m.until, m.at));
+
+// The marks any part of which is in [from, to].
+function marksIn(marks, from, to) {
+  return (marks || []).filter((m) => markEnd(m) >= from && markStart(m) <= to);
+}
+
+// The lowest and highest price of `marks` (an hour's band, an ask): { lo, hi }; null for
+// none (a view wholly in a gap).
+function priceSpan(marks) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const m of marks || []) {
+    lo = Math.min(lo, m.hour ? m.lowest : m.price);
+    hi = Math.max(hi, m.hour ? m.highest : m.price);
+  }
+  return lo <= hi ? { lo, hi } : null;
+}
+
+// Of `marks` (in time order), the index of the one at the time `t`: the one that covers it,
+// else the nearest within `slackMs`; -1 in a gap.
+function markAt(marks, t, slackMs) {
+  let best = -1;
+  let far = Infinity;
+  (marks || []).forEach((m, i) => {
+    const d = t < markStart(m) ? markStart(m) - t : t > markEnd(m) ? t - markEnd(m) : 0;
+    if (d < far || (d === far && d === 0 && Math.abs(m.at - t) < Math.abs(marks[best].at - t))) {
+      best = i;
+      far = d;
+    }
+  });
+  return far <= (slackMs || 0) ? best : -1;
+}
+
+// Whether a run's marks in view come closer together than `leastPx` on average, with the
+// view drawn `plotPx` wide: then they're folded (foldRun) rather than drawn one by one.
+function tooThick(run, from, to, plotPx, leastPx) {
+  const shown = marksIn(run, from, to);
+  if (shown.length < 3 || !(to > from)) return false;
+  const a = Math.max(from, markStart(shown[0]));
+  const b = Math.min(to, markEnd(shown[shown.length - 1]));
+  return ((b - a) / (to - from)) * plotPx < shown.length * leastPx;
+}
+
+// A run of marks (hours, or asks) too thick to draw one by one, folded into `n` equal slices
+// of [from, to]: each slice any of them covers, with their lowest and highest price, and the
+// average of their prices over the time each held in it, drawn at the slice's middle. A
+// slice none covers ends a run, so a gap stays a gap. [[{ at, start, end, lowest, highest,
+// average }]].
+function foldRun(run, from, to, n) {
+  const out = [];
+  if (!(to > from) || !(n >= 1)) return out;
+  const count = Math.floor(n);
+  const w = (to - from) / count;
+  const slices = new Array(count).fill(null);
+  for (const m of run || []) {
+    const s = markStart(m);
+    const e = markEnd(m);
+    if (e < from || s > to) continue;
+    const lo = m.hour ? m.lowest : m.price;
+    const hi = m.hour ? m.highest : m.price;
+    const mean = m.hour ? m.average : m.price;
+    const i0 = Math.max(0, Math.min(count - 1, Math.floor((s - from) / w)));
+    const i1 = Math.max(i0, Math.min(count - 1, Math.ceil((e - from) / w) - 1));
+    for (let i = i0; i <= i1; i++) {
+      const a = from + i * w;
+      const held = Math.max(1, Math.min(e, a + w) - Math.max(s, a));
+      const sl = slices[i] || (slices[i] = { at: a + w / 2, start: a, end: a + w, lowest: lo, highest: hi, sum: 0, time: 0 });
+      sl.lowest = Math.min(sl.lowest, lo);
+      sl.highest = Math.max(sl.highest, hi);
+      sl.sum += mean * held;
+      sl.time += held;
+    }
+  }
+  let now = null;
+  for (const sl of slices) {
+    if (!sl) {
+      now = null;
+      continue;
+    }
+    if (!now) out.push((now = []));
+    now.push({ at: sl.at, start: sl.start, end: sl.end, lowest: sl.lowest, highest: sl.highest, average: sl.sum / sl.time });
+  }
+  return out;
+}
+
+// Of a run (in time order), the marks in [from, to] and one either side, so a line drawn
+// through them runs on past the view's edges (where the chart cuts it).
+function runNear(run, from, to) {
+  const i0 = run.findIndex((m) => markEnd(m) >= from);
+  if (i0 < 0) return [];
+  let i1 = i0;
+  while (i1 + 1 < run.length && markStart(run[i1 + 1]) <= to) i1++;
+  if (markStart(run[i0]) > to) return [];
+  return run.slice(Math.max(0, i0 - 1), Math.min(run.length, i1 + 2));
 }

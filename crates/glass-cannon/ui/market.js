@@ -2,8 +2,11 @@
 // searched, sorted, filtered, 50 a page; an item's ask on every world and its history), else
 // items from the app's own item data (materials, gear, the shop's), found by name or ID; each
 // opened on the market site picked here, or its ID copied; the site's market for your
-// server. [my trades]: your own trades at the trade broker, as the game sent them to the
-// meter (market.rs), per character, the newest first, with sums for the time shown.
+// server. [favourites]: the items you starred (☆ by an item, kept in the settings by ID): with
+// prices on, A2-Tracker's list of them all (one ask, by their IDs, when you open the tab, page,
+// sort, pick a world or ↻), else the app's own data for them. [my trades]: your own trades at
+// the trade broker, as the game sent them to the meter (market.rs), per character, the newest
+// first, with sums for the time shown.
 //
 // The sites, their addresses, the region rule and the prices' figures are marketdata.js's.
 // Every site address is made from an item's ID and English name and a server's number,
@@ -14,7 +17,8 @@
 // minutes) only when you do something here with prices on: a search (Enter, [search], or a
 // pause in typing), a page, a sort, a filter, a world, current asks or the whole catalogue,
 // an item opened (its every-world asks, then its history, one after the other), a history's
-// days. Nothing when the page loads, while the window is hidden, or on a timer, but for one
+// days, [favourites] opened. A star asks nothing (taking one off in [favourites] takes its
+// row away from what's shown), nor does zooming the history's chart. Nothing when the page loads, while the window is hidden, or on a timer, but for one
 // thing: a busy history is asked once more after 30 to 60 s, while it's still open and the
 // window up. Going back from an item shows the list as it was, unasked.
 //
@@ -22,7 +26,9 @@
 // never innerHTML.
 
 let setup = null;
-let tab = stored("market-tab") === "trades" ? "trades" : "market";
+const TABS = ["market", "favourites", "trades"];
+let tab = TABS.includes(stored("market-tab")) ? stored("market-tab") : "market";
+const favs = () => tab === "favourites";
 let found = [];
 let foundFor = "";
 // The search in flight: a later one makes an earlier one's answer stale.
@@ -74,8 +80,8 @@ function when(ms) {
 
 // ---------------------------------------------------------------- icons
 
-// Each item's icon, asked of the app once (gear's and the shop's; most materials have
-// none): its first letter until it comes, or when there's none.
+// Each item's icon, asked of the app once (gear's, the shop's, else a material's; a few
+// newer items have none): its first letter until it comes, or when there's none.
 const iconUrls = new Map();
 function itemIcon(item, name, grade) {
   if (item != null && !iconUrls.has(item)) {
@@ -112,6 +118,87 @@ const nameEl = (className, item, name, grade) => {
   n.title = name || (item != null ? "Not in the app's item data" : "The game's message didn't say which item (a bought piece of gear's or timed item's details hide it)");
   return n;
 };
+
+// ---------------------------------------------------------------- favourites
+
+// The items starred, as the app keeps them (by ID, in the order added): a star asks nothing
+// of anyone; [favourites] asks A2-Tracker for them when it's opened (or paged, sorted, ↻).
+const favourites = () => (setup && Array.isArray(setup.favourites) ? setup.favourites : []);
+const favouritesMost = () => (setup && setup.favourites_most) || 100;
+const isFavourite = (item) => favourites().includes(item);
+
+// The star by an item: filled for a favourite; a click keeps it or lets it go.
+function star(item, name) {
+  const on = isFavourite(item);
+  const what = name || `item ${item}`;
+  const full = !on && favourites().length >= favouritesMost();
+  const b = button("mk-star" + (on ? " on" : ""), on ? "★" : "☆", on ? `${what} is a favourite · click to take it off` : full ? `Your favourites are full (${favouritesMost()}, the most kept): take one off to keep ${what}` : `Keep ${what} in [favourites]`, () => setFavourite(item, !on));
+  b.setAttribute("aria-pressed", String(on));
+  b.setAttribute("aria-label", `favourite: ${what}`);
+  b.dataset.star = String(item);
+  b.dataset.name = what;
+  b.dataset.focus = `star:${item}`;
+  return b;
+}
+
+async function setFavourite(item, on) {
+  let list;
+  try {
+    list = await invoke("set_market_favourite", { item, on });
+  } catch (e) {
+    say(String(e));
+    return;
+  }
+  favouritesChanged(list);
+}
+
+// The favourites as the app has them now (a star here, or the event): every star follows; one
+// taken off leaves [favourites]'s rows at once, nothing asked. One added shows there when its
+// list is next asked for (the tab opened, ↻, a page, an order, a world).
+function favouritesChanged(list) {
+  if (!setup || !Array.isArray(list)) return;
+  const gone = favourites().filter((i) => !list.includes(i));
+  // The rows [favourites] shows, in their order, before the change: a star with the focus
+  // that goes with its row hands it to the next row's.
+  const rowsShown = () => {
+    if (!pricesOn()) return favouriteFinds().map((f) => f.item);
+    const L = (favouriteList() || {}).list;
+    return L ? [...L.items.map((r) => r.item), ...unlistedFavourites(L)] : [];
+  };
+  const before = favs() ? rowsShown() : [];
+  const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.star ? Number(document.activeElement.dataset.star) : null;
+  const shown = favouriteList();
+  // The favourites' list as asked for these favourites (not another world's, nor one asked
+  // before a star was added).
+  const current = !!shown && !!shown.list && shown.listKey === priceListKey(listAsk(shown.ask), favourites());
+  setup.favourites = list;
+  if (gone.length) {
+    if (shown && shown.list) {
+      const L = shown.list;
+      const n = L.items.length;
+      L.items = L.items.filter((r) => !gone.includes(r.item));
+      if (L.total != null) L.total = Math.max(0, L.total - (n - L.items.length));
+      if (Array.isArray(L.ids)) L.ids = L.ids.filter((i) => !gone.includes(i));
+      // On one page, what's left is what asking again would bring: still the list for
+      // these favourites (picking the tab again asks nothing).
+      if (current && Array.isArray(L.ids) && wholeFor(L, L.ids)) shown.listKey = priceListKey(listAsk(shown.ask), list);
+    }
+    if (favFinds) favFinds = favFinds.filter((f) => !gone.includes(f.item));
+  }
+  for (const b of document.querySelectorAll("[data-star]")) {
+    const again = star(Number(b.dataset.star), b.dataset.name);
+    const had = document.activeElement === b;
+    b.replaceWith(again);
+    if (had) again.focus({ preventScroll: true });
+  }
+  if (!favs()) return;
+  drawMarket();
+  if (focused == null || !gone.includes(focused) || P.view !== "list") return;
+  const left = before.filter((i) => !gone.includes(i));
+  const at = Math.min(before.indexOf(focused), left.length - 1);
+  const to = at >= 0 ? document.querySelector(`[data-star="${left[at]}"]`) : null;
+  (to || $("fav-tab")).focus({ preventScroll: true });
+}
 
 // ---------------------------------------------------------------- opening a page
 
@@ -207,7 +294,7 @@ function drawOpen() {
 
 function resultRow(f) {
   const li = el("li", "mk-result");
-  li.append(itemIcon(f.item, f.name, f.grade));
+  li.append(star(f.item, f.name), itemIcon(f.item, f.name, f.grade));
   const what = el("div", "mk-what");
   what.append(nameEl("mk-name", f.item, f.name, f.grade));
   // What it is, cut short when the window is narrow; its ID (what tells same-named items
@@ -245,22 +332,74 @@ function drawResults() {
   $("found").textContent = found.length ? plural(found.length, "item") : "";
 }
 
-// The [market] tab: the sites, then the prices (on) or the app's own items (off).
+// [favourites] with prices off: each favourite as the app's own item data has it (asked of
+// the app, which asks no one), the newest first; one it doesn't have reads "item <id>".
+let favFinds = null;
+let favFindsFor = null;
+const favouriteFinds = () => {
+  const known = new Map((favFinds || []).map((f) => [f.item, f]));
+  return [...favourites()].reverse().map((item) => known.get(item) || { item, name: null, grade: null, kind: null, level: null, slot: null });
+};
+const NO_FAVOURITES = "no favourites yet: click ☆ by an item (a row in [market], or an item's own page) to keep it here · with prices on, their asks come in one list from A2-Tracker when you open this tab";
+async function loadFavouriteFinds() {
+  const key = favourites().join(",");
+  if (!up || favFindsFor === key) return;
+  favFindsFor = key;
+  const answer = await invoke("market_favourite_items").catch(() => null);
+  if (!Array.isArray(answer)) {
+    favFindsFor = null;
+    return;
+  }
+  favFinds = answer;
+  if (favs() && !pricesOn()) drawFavouriteFinds();
+  // (With prices on: the names of the favourites A2-Tracker doesn't list.)
+  else if (favs() && P.view === "list") drawPrices();
+}
+function drawFavouriteFinds() {
+  // Nothing drawn (so no icon asked for) before the window is first up.
+  const ready = !!favFinds || up;
+  const rows = ready ? favouriteFinds() : [];
+  keepFocus(() => $("results").replaceChildren(...rows.map(resultRow)));
+  $("results-empty").textContent = rows.length || favourites().length ? "" : NO_FAVOURITES;
+  $("results-empty").hidden = !$("results-empty").textContent;
+}
+
+// [favourites]: how many there are, and when there's no room for more.
+function drawFavouriteNote() {
+  const n = favourites().length;
+  const most = favouritesMost();
+  const note = $("fav-note");
+  note.textContent = !favs() || !n ? "" : n >= most ? `${whole(n)} favourites, the most kept: take one off (★) to star another` : pricesOn() ? "" : `${plural(n, "favourite")} · from the app's own item data (prices are off) · the newest first`;
+  note.classList.toggle("full", n >= most);
+  note.hidden = !note.textContent;
+}
+
+// The [market] and [favourites] tabs: the sites, then the prices (on) or the app's own items
+// (off): found by a search in [market], the ones starred in [favourites].
 function drawMarket() {
   drawSites();
   drawOpen();
   const on = pricesOn();
+  const fav = favs();
   $("market-tab").classList.toggle("prices", on);
+  $("market-tab").classList.toggle("favs", fav);
   $("market-tab").classList.toggle("item-view", on && P.view === "item" && !!P.item);
   for (const id of ["p-world", "go", "priced", "filters-open", "p-credit"]) $(id).hidden = !on;
-  $("filters").hidden = !on || !filtersOpen;
+  $("tools").hidden = fav;
+  $("filters").hidden = !on || !filtersOpen || fav;
   $("results-box").hidden = on;
   $("found").hidden = on;
   $("prices-off").hidden = on || !setup || !setup.prices;
   $("search").placeholder = on ? "item name, or ID and Enter ( / )" : "item name or ID ( / )";
   $("search").setAttribute("aria-label", on ? "Search A2-Tracker's prices by an item's name, or open an item by its ID" : "Find an item by name or ID");
+  drawFavouriteNote();
   if (on) drawPrices();
-  else {
+  else if (fav) {
+    $("p-list").hidden = true;
+    $("p-item").hidden = true;
+    drawFavouriteFinds();
+    loadFavouriteFinds();
+  } else {
     $("p-list").hidden = true;
     $("p-item").hidden = true;
     drawResults();
@@ -353,8 +492,44 @@ const P = {
   days: DAYS.includes(Number(stored("market-days"))) ? Number(stored("market-days")) : 7,
   worldSort: { key: "price", dir: "asc" },
   listScroll: 0,
+  // Something the player asked of this list while it was put aside (see LIST_PARTS).
+  picked: false,
 };
 let filtersOpen = stored("market-filters") === "1";
+
+// [market] and [favourites] show their lists in the same parts (the price list, an item, the
+// world, the credit): P holds the list of the tab shown, and the other's waits here, as it
+// was, till its tab is back. An answer still coming for the one put aside isn't shown (the
+// app keeps it 5 minutes: asked again, it's there at once).
+// `picked`: the player asked for something in a list while it was put aside (a pick that
+// settled after its tab was left, or an ask still under way when it was): asked for when
+// its tab is back, and nothing else is (a world that changed on its own, yours learned, isn't:
+// ↻ asks for it).
+const LIST_PARTS = ["ask", "list", "listKey", "error", "levelWhy", "listScroll", "picked"];
+let listMode = "market";
+const lists = { market: null, favourites: null };
+const favouritesAsk = () => ({
+  page: 1,
+  sort: SORT_SAID[stored("market-fav-sort")] ? stored("market-fav-sort") : "name",
+  dir: stored("market-fav-dir") === "desc" ? "desc" : "asc",
+  favourites: true,
+});
+function useList(mode) {
+  if (mode === listMode) return;
+  if (P.view === "item") showList();
+  if (P.asking) P.picked = true;
+  P.seq++;
+  P.asking = null;
+  const aside = {};
+  for (const k of LIST_PARTS) aside[k] = P[k];
+  const back = lists[mode] || { ask: favouritesAsk(), list: null, listKey: null, error: null, levelWhy: null, listScroll: 0, picked: false };
+  for (const k of LIST_PARTS) P[k] = back[k];
+  lists[listMode] = aside;
+  lists[mode] = null;
+  listMode = mode;
+}
+// The favourites' list, shown or put aside.
+const favouriteList = () => (listMode === "favourites" ? P : lists.favourites);
 
 // A command's refusal as the app sends it ({ kind, message, … }), or Tauri's own (a plain
 // string), with when it came (to tell how long a wait has left).
@@ -477,12 +652,23 @@ function drawWorld() {
 // on the way isn't asked for.
 const SETTLE_MS = 500;
 let settleTimer = null;
+// `fn` is given the list the pick was made in ([market] or [favourites]).
 function settle(fn) {
   clearTimeout(settleTimer);
+  const mode = listMode;
   settleTimer = setTimeout(() => {
     settleTimer = null;
-    fn();
+    fn(mode);
   }, SETTLE_MS);
+}
+// A pick that settled: asked for in the list it was made in; that list put aside meanwhile
+// (its tab left), it's asked for when its tab is back, not before.
+function askPicked(mode, changes) {
+  if (mode === listMode) return askList(changes || {});
+  const aside = lists[mode];
+  if (!aside) return;
+  Object.assign(aside.ask, changes || {});
+  aside.picked = true;
 }
 
 $("world").addEventListener("change", () => {
@@ -492,7 +678,7 @@ $("world").addEventListener("change", () => {
   setup.prices.world = world;
   setup.prices.shown = world != null ? world : worldOf(server()) ? server() : null;
   drawWorld();
-  settle(async () => {
+  settle(async (mode) => {
     let saved;
     try {
       saved = await invoke("set_market_world", { world });
@@ -503,7 +689,11 @@ $("world").addEventListener("change", () => {
     }
     setup.prices.world = saved;
     setup.prices.shown = saved != null ? saved : worldOf(server()) ? server() : null;
-    worldChanged();
+    // Picked in the list shown: it's asked for. Its tab left meanwhile: the tab now shown
+    // was asked for as it opened; the one the world was picked in is, when it's back.
+    if (mode === listMode) return worldChanged();
+    drawWorld();
+    askPicked(mode, { page: 1 });
   });
 });
 
@@ -517,12 +707,41 @@ function worldChanged() {
 
 // ---- the list
 
-// The ask as sent: what's set, and the world shown.
-function listAsk() {
+// The ask as sent: what's set (in the list shown, or `ask`: one put aside), and the world
+// shown.
+function listAsk(ask) {
   const a = { world: shownWorld() };
-  for (const [k, v] of Object.entries(P.ask)) if (v != null && v !== "") a[k] = v;
+  for (const [k, v] of Object.entries(ask || P.ask)) if (v != null && v !== "") a[k] = v;
   return a;
 }
+
+// A favourites' answer as the favourites are now (the app read them when it was asked): a
+// star taken off while it was coming takes its row away, and it keeps which were asked for
+// (`ids`: those A2-Tracker doesn't list have no row of its, see unlistedFavourites).
+function keptOnly(answer, asked) {
+  if (!answer || !Array.isArray(answer.items)) return answer;
+  const now = favourites();
+  const n = answer.items.length;
+  answer.items = answer.items.filter((r) => now.includes(r.item));
+  if (answer.total != null) answer.total = Math.max(0, answer.total - (n - answer.items.length));
+  answer.ids = asked.filter((i) => now.includes(i));
+  return answer;
+}
+
+// The favourites' list as it would come if asked now: on one page, with no favourite added
+// since, what's left of it once stars are taken off is just that (so its key follows the
+// favourites, and picking the tab again asks nothing).
+const wholeFor = (L, asked) => !!L && (L.pages || 1) <= 1 && favourites().every((i) => asked.includes(i));
+
+// [favourites] with prices on: the favourites A2-Tracker's answer leaves out (it doesn't list
+// them on this world), when the answer is whole (one page): each still has its row, to open
+// or take its star off. (On more pages, which they are can't be told: they're counted.)
+function unlistedFavourites(L) {
+  if (!L || !L.asked || !L.asked.favourites || !Array.isArray(L.ids) || (L.pages || 1) > 1) return [];
+  const listed = new Set(L.items.map((r) => r.item));
+  return L.ids.filter((i) => isFavourite(i) && !listed.has(i));
+}
+const unlistedCount = (L) => (L && Array.isArray(L.ids) ? Math.max(0, L.ids.filter(isFavourite).length - (L.total == null ? L.items.length : L.total)) : 0);
 
 // Asks for the list with `changes` (a search, a page, an order, a filter, a world, current
 // or all); `again`: the same view asked again (↻: the app answers from what it kept for 5
@@ -532,7 +751,7 @@ function askList(changes, again) {
   if (!pricesOn()) return drawMarket();
   if (P.view !== "list") showList();
   const a = listAsk();
-  const key = priceListKey(a);
+  const key = priceListKey(a, favourites());
   // An ask under way for another view than this one: its answer is no longer wanted (the
   // list shown and the controls stay one view).
   const drop = () => {
@@ -541,7 +760,8 @@ function askList(changes, again) {
       P.asking = null;
     }
   };
-  if (a.world == null || !canAsk()) {
+  // (No favourites: nothing to ask for.)
+  if (a.world == null || !canAsk() || (a.favourites && !favourites().length)) {
     drop();
     return drawPrices();
   }
@@ -551,13 +771,15 @@ function askList(changes, again) {
   }
   const mine = ++P.seq;
   P.asking = key;
+  // (The favourites as the app reads them for this ask.)
+  const ids = a.favourites ? [...favourites()] : null;
   drawPrices();
   invoke("market_prices", { ask: a }).then(
     (answer) => {
       if (mine !== P.seq) return;
       P.asking = null;
-      P.list = landed(answer);
-      P.listKey = key;
+      P.list = landed(ids ? keptOnly(answer, ids) : answer);
+      P.listKey = ids && wholeFor(P.list, ids) ? priceListKey(a, favourites()) : key;
       P.error = null;
       if (P.view === "list") $("p-box").scrollTop = 0;
       drawPrices();
@@ -626,10 +848,16 @@ function drawColumns() {
 }
 function sortBy(key) {
   const dir = P.ask.sort === key ? (P.ask.dir === "asc" ? "desc" : "asc") : SORT_FIRST[key] || "asc";
-  store("market-sort", key);
-  store("market-dir", dir);
+  // Each tab's list keeps its own order.
+  store(P.ask.favourites ? "market-fav-sort" : "market-sort", key);
+  store(P.ask.favourites ? "market-fav-dir" : "market-dir", dir);
   askList({ sort: key, dir, page: 1 });
 }
+
+// A favourite A2-Tracker's answer leaves out, as a row of the list (`f`: the app's own item
+// data for it, or only its ID): no figures, said so.
+const UNLISTED = "not in A2-Tracker's list";
+const unlistedRow = (f) => ({ item: f.item, name: f.name || null, app_name: f.name || null, grade: f.grade || null, grade_class: f.grade || null, category: f.kind || null, level: f.level != null ? f.level : null, price: null, listings: null, status: null, observed_ms: null, link: a2tItemLink(f.item), known: !!f.name, unlisted: true });
 
 // A row of the list: the item (its icon, name in its grade's colour, ask, listings, when
 // seen, grade, level), a button that opens it here; then its site link and its ID to copy.
@@ -637,12 +865,14 @@ function sortBy(key) {
 function priceRow(r, now, after, world) {
   const li = el("li", "mk-prow");
   const name = r.name || r.app_name || `item ${r.item}`;
+  li.append(star(r.item, name));
   const main = el("button", "mk-prow-main");
   main.type = "button";
   main.dataset.focus = `row:${r.item}`;
   const stale = isStale(r.price, r.observed_ms, now, after);
   const seen = agoText(r.observed_ms, now, true);
   const awaiting = r.status === "awaiting_prices";
+  if (r.unlisted) li.classList.add("unlisted");
   main.append(itemIcon(r.item, name, r.grade_class));
   const cell = el("span", "c-name");
   cell.append(nameEl("mk-name", r.item, name, r.grade_class));
@@ -651,7 +881,7 @@ function priceRow(r, now, after, world) {
   if (r.price != null) bits.push(r.listings == null ? "listings: no data" : plural(r.listings, "listing"));
   if (seen) bits.push(`seen ${seen}${stale ? " · stale" : ""}`);
   else if (stale) bits.push("stale: not known when seen");
-  cell.append(el("span", "note mk-psub" + (stale ? " stale" : ""), bits.join(" · ") || (awaiting ? "not priced yet" : "no ask seen")));
+  cell.append(el("span", "note mk-psub" + (stale ? " stale" : ""), bits.join(" · ") || (r.unlisted ? UNLISTED : awaiting ? "not priced yet" : "no ask seen")));
   main.append(cell);
   main.append(el("span", "c-ask" + (r.price == null ? " none" : ""), r.price == null ? "no data" : kinaText(r.price)));
   main.append(el("span", "c-count" + (r.listings == null ? " none" : ""), r.listings == null ? "–" : countText(r.listings)));
@@ -664,7 +894,7 @@ function priceRow(r, now, after, world) {
   main.title = [
     `${name}${r.app_name && r.app_name !== name ? ` (in the app: ${r.app_name})` : ""} · ID ${r.item}`,
     what,
-    r.price == null ? (awaiting ? "no data: A2-Tracker hasn't priced it yet" : "no data: no ask seen") : `lowest ask ${kinaText(r.price)} Kina · ${r.listings == null ? "listings: no data" : plural(r.listings, "listing")}`,
+    r.price == null ? (r.unlisted ? `no data: ${UNLISTED} (it may not know it, or not on this world)` : awaiting ? "no data: A2-Tracker hasn't priced it yet" : "no data: no ask seen") : `lowest ask ${kinaText(r.price)} Kina · ${r.listings == null ? "listings: no data" : plural(r.listings, "listing")}`,
     r.observed_ms ? `seen ${new Date(r.observed_ms).toLocaleString()}${stale ? " · stale: seen over 15 minutes ago" : ""}` : r.price != null ? "stale: not known when it was seen" : "",
     r.market_kind === "kina-chests" ? "a Kina chest: a market of its own" : "",
     "click to see it on every world, and its history",
@@ -697,7 +927,13 @@ function itemActs(item, name, short) {
 // What the list holds, as a line: its world, how many, when it was read.
 function listSaid(L, now) {
   const a = L.asked || {};
-  const what = L.total == null ? `${plural(L.items.length, "item")} on this page` : `${plural(L.total, "item")} ${a.priced === "all" ? "in the catalogue" : "with a current ask"}`;
+  const listed = L.total == null ? L.items.length : L.total;
+  const unlisted = a.favourites ? unlistedCount(L) : 0;
+  const what = a.favourites
+    ? plural(listed + unlisted, "favourite") + (unlisted ? ` (${whole(unlisted)} not in A2-Tracker's list${(L.pages || 1) > 1 ? ": prices off shows them all" : ""})` : "")
+    : L.total == null
+      ? `${plural(L.items.length, "item")} on this page`
+      : `${plural(L.total, "item")} ${a.priced === "all" ? "in the catalogue" : "with a current ask"}`;
   const narrowed = [a.q ? `“${a.q}”` : null, a.grade, a.category, a.tier, a.minlevel != null || a.maxlevel != null ? `Lv ${a.minlevel != null ? a.minlevel : 0}–${a.maxlevel != null ? a.maxlevel : 200}` : null].filter(Boolean);
   const age = agoText(L.fetched_ms, now);
   return [L.world_name || `world ${L.world}`, what + (narrowed.length ? ` · ${narrowed.join(" · ")}` : ""), `read ${age}${L.cached ? " (kept from before)" : ""}`].join(" · ");
@@ -711,9 +947,10 @@ function drawPriceList() {
   $("p-list").classList.toggle("asking", asking);
   // The line over the list.
   // ↻: once there's a list or a refusal, and not before a wait or a refusal is over.
-  const again = world != null && (!!L || !!P.error) && (!P.error || holdOver(P.error));
+  const none = !!P.ask.favourites && !favourites().length;
+  const again = world != null && (!!L || !!P.error) && (!P.error || holdOver(P.error)) && !none;
   let said = "";
-  if (world == null) said = "";
+  if (world == null || none) said = "";
   else if (L) said = (asking ? "asking A2-Tracker… · " : "") + listSaid(L, now) + (L.world !== world ? ` · another world than the one picked${again ? ": ↻ asks for it" : ""}` : "");
   else if (asking) said = "asking A2-Tracker…";
   $("p-status").textContent = said;
@@ -731,23 +968,39 @@ function drawPriceList() {
     warn.hidden = false;
   }
   drawColumns();
-  $("p-cols").parentElement.hidden = !L || !L.items.length;
-  // The rows.
-  keepFocus(() => $("p-rows").replaceChildren(...(L ? L.items.map((r) => priceRow(r, now, L.stale_after_s, L.world)) : [])));
+  // The rows: A2-Tracker's, then (in [favourites]) the favourites it doesn't list, by the
+  // app's own item data (asked of the app, which asks no one).
+  const unlisted = unlistedFavourites(L);
+  if (unlisted.length) loadFavouriteFinds();
+  const known = new Map((favFinds || []).map((f) => [f.item, f]));
+  const rows = L ? [...L.items.map((r) => priceRow(r, now, L.stale_after_s, L.world)), ...unlisted.map((i) => priceRow(unlistedRow(known.get(i) || { item: i }), now, L.stale_after_s, L.world))] : [];
+  $("p-cols").parentElement.hidden = !rows.length;
+  keepFocus(() => $("p-rows").replaceChildren(...rows));
   // Nothing to show: say why, with what can be done.
   const empty = $("p-empty");
   const moves = [];
+  const fav = !!P.ask.favourites;
+  const wName = (worldOf(world) || {}).name || "this world";
   if (world == null) empty.replaceChildren(el("div", "", "pick a world above to see its prices: they're a world's own, and the meter hasn't seen yours yet (it learns it the first time it sees you in game)"));
-  else if (P.error && !L) {
+  else if (fav && !favourites().length) {
+    empty.replaceChildren(el("div", "", NO_FAVOURITES));
+    moves.push(button("mk-link", "[go to market]", "Find an item to star (1)", () => showTab("market")));
+  } else if (P.error && !L) {
     const words = el("div", "mk-warn bad");
     refusalLine(words, P.error);
     empty.replaceChildren(words);
     if (canRetry(P.error)) moves.push(button("mk-link", "[try again]", "Ask A2-Tracker again", () => askList({}, true)));
   } else if (!L && asking) empty.replaceChildren(el("div", "", "asking A2-Tracker…"));
-  else if (!L) {
-    empty.replaceChildren(el("div", "", `A2-Tracker's prices for ${(worldOf(world) || {}).name || "this world"}: type an item's name and press Enter, or see every item with an ask, 50 a page · nothing is asked until you do`));
+  else if (!L && fav) {
+    empty.replaceChildren(el("div", "", `A2-Tracker's prices for your ${plural(favourites().length, "favourite")} on ${wName}, in one list · nothing is asked until you do`));
+    moves.push(button("mk-link", "[show their prices]", "Ask A2-Tracker for your favourites' asks on this world", () => askList({}, true)));
+  } else if (!L) {
+    empty.replaceChildren(el("div", "", `A2-Tracker's prices for ${wName}: type an item's name and press Enter, or see every item with an ask, 50 a page · nothing is asked until you do`));
     moves.push(button("mk-link", "[show the current asks]", "Ask A2-Tracker for the first page of its list", () => askList({ page: 1 }, true)));
-  } else if (L && !L.items.length) {
+  } else if (L && !rows.length && fav) {
+    empty.replaceChildren(el("div", "", L.page > 1 ? "none of your favourites on this page" : "none of your favourites are left in this list: ↻ asks for them again"));
+    if (L.page > 1) moves.push(button("mk-link", "[the first page]", "Your favourites' first page", () => askList({ page: 1 })));
+  } else if (L && !rows.length) {
     const a = L.asked || {};
     const filtered = a.grade || a.category || a.tier || a.minlevel != null || a.maxlevel != null;
     empty.replaceChildren(el("div", "", `nothing ${a.q ? `matching “${a.q}” ` : ""}${filtered ? "with these filters " : ""}${a.priced === "all" ? "in A2-Tracker's catalogue" : "with a current ask"} on ${L.world_name || "this world"}`));
@@ -758,7 +1011,7 @@ function drawPriceList() {
   empty.hidden = !empty.childNodes.length;
   // The pages.
   const m = L ? pageMoves(L.page, L.pages) : null;
-  $("p-pages").hidden = !L || !L.items.length;
+  $("p-pages").hidden = !rows.length;
   if (m) {
     const go = (id, page, what) => {
       $(id).disabled = page == null;
@@ -801,7 +1054,7 @@ function drawFilters() {
   const n = [P.ask.grade, P.ask.category, P.ask.tier, P.ask.minlevel, P.ask.maxlevel].filter((v) => v != null && v !== "").length;
   $("filters-open").textContent = n ? `[filters · ${n}]` : "[filters]";
   $("filters-open").setAttribute("aria-expanded", String(filtersOpen));
-  $("filters").hidden = !filtersOpen;
+  $("filters").hidden = !filtersOpen || favs();
   $("f-clear").disabled = !n;
   for (const b of document.querySelectorAll("#priced [data-priced]")) b.setAttribute("aria-selected", String(b.dataset.priced === P.ask.priced));
 }
@@ -809,7 +1062,7 @@ function drawFilters() {
 for (const id of ["f-grade", "f-category", "f-tier"]) {
   $(id).addEventListener("change", () => {
     Object.assign(P.ask, { [$(id).dataset.filter]: $(id).value || null, page: 1 });
-    settle(() => askList({}));
+    settle((mode) => askPicked(mode));
   });
 }
 function levelsChanged() {
@@ -832,7 +1085,7 @@ $("f-sort").addEventListener("change", () => {
   store("market-sort", key);
   store("market-dir", SORT_FIRST[key] || "asc");
   Object.assign(P.ask, { sort: key, dir: SORT_FIRST[key] || "asc", page: 1 });
-  settle(() => askList({}));
+  settle((mode) => askPicked(mode));
 });
 $("f-dir").addEventListener("click", () => {
   const dir = P.ask.dir === "asc" ? "desc" : "asc";
@@ -884,6 +1137,7 @@ function backToList() {
   $("p-box").scrollTop = P.listScroll;
   const row = item != null ? document.querySelector(`[data-focus="row:${item}"]`) : null;
   if (row) row.focus({ preventScroll: true });
+  else if (favs()) $("fav-tab").focus();
   else $("search").focus();
   if (P.list && shownWorld() != null && P.list.world !== shownWorld()) askList({ page: 1 });
 }
@@ -989,7 +1243,7 @@ function drawItemHead(it) {
   what.append(nameEl("mk-name", it.item, name, grade));
   const sub = [`ID ${it.item}`, r.category, r.sub_category, r.tier, r.level != null ? `Lv ${r.level}` : null, r.grade].filter(Boolean).join(" · ");
   what.append(el("span", "note mk-sub", sub));
-  $("i-head").replaceChildren(itemIcon(it.item, name, grade), what);
+  $("i-head").replaceChildren(itemIcon(it.item, name, grade), what, star(it.item, name));
   return name;
 }
 
@@ -1168,7 +1422,7 @@ function drawHistory() {
 }
 
 // The period's lowest, highest, first and last ask, with when and how many were listed: the
-// figures don't hang on the chart.
+// figures don't hang on the chart (a row is marked while the chart reads its ask).
 const dayAndClock = (ms) => `${new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" })} ${timeOfDay(ms)}`;
 function drawPeriod(h) {
   $("i-period").replaceChildren(
@@ -1182,6 +1436,8 @@ function drawPeriod(h) {
         return tr;
       }
       tr.append(el("td", "p-ask", kinaText(a.price)), el("td", "note p-when", a.at_ms != null ? dayAndClock(a.at_ms) : "–"), el("td", "note p-count", a.listings != null ? `${countText(a.listings)} listed` : "–"));
+      // Marked when the chart reads it (or its hour).
+      if (a.at_ms != null) tr.dataset.at = String(a.at_ms);
       if (a.at_ms != null) tr.title = `${dateAndTime(a.at_ms)}${a.listings != null ? ` · ${plural(a.listings, "listing")}` : ""}`;
       return tr;
     }),
@@ -1191,9 +1447,19 @@ function drawPeriod(h) {
 // The chart: one y axis of Kina, time along the bottom in local time. A2-Tracker sends the
 // older part of a history as hourly rows and its latest asks one by one (its hours stop
 // where those begin), so both are drawn: each hour's average lowest ask as a line, its
-// lowest to highest as a band behind; the asks in no hour's row as steps. A gap (no ask)
-// stays a gap. Drawn once per answer (and again if the window's width changes), nothing
-// moving; what's under the pointer (or picked with the arrow keys) is read out under it.
+// lowest to highest as a band behind; the asks in no hour's row as steps (each ask held as
+// a level, the jumps between them faint). Where hours or asks come too thick to draw one by
+// one (closer than 3 px), they're folded: each few pixels' lowest to highest as the band,
+// their average as the line. A gap (no ask) stays a gap. What's under the pointer (or picked
+// with the arrow keys) is marked on the chart and read out under it.
+//
+// Zoom: the wheel zooms the time axis about the pointer (+ and - about what's read), a drag
+// moves a zoomed chart along, a double click (or 0, or [reset]) shows the whole period
+// again. It only draws again what the page has, at most once a frame while the wheel or a
+// drag moves, and nothing between; it never asks A2-Tracker anything. A new item, number of
+// days or world starts from the whole period. Fully zoomed out, a turn of the wheel
+// outwards scrolls the page as it did (fully zoomed in, inwards does too), and so does a
+// scroll of the page that carries on over the chart.
 const SVG = "http://www.w3.org/2000/svg";
 function svg(tag, cls, attrs) {
   const e = document.createElementNS(SVG, tag);
@@ -1202,121 +1468,394 @@ function svg(tag, cls, attrs) {
   return e;
 }
 const round = (n) => Math.round(n * 10) / 10;
+const CH_H = 150;
+const CH_PAD = { l: 44, r: 10, t: 8, b: 20 };
+// Marks closer together than this (px) are folded.
+const FOLD_PX = 3;
 let chartWidth = 0;
+// The chart shown: its marks, the whole period and the view of it, what's being read.
+let C = null;
+// When the wheel last scrolled the page (not over the chart): a turn over the chart less
+// than this after it goes on scrolling the page (the chart came under the pointer as the
+// page moved), and so does each turn after it till the wheel is still this long.
+const WHEEL_STILL_MS = 400;
+let pageWheelAt = 0;
+document.addEventListener(
+  "wheel",
+  (e) => {
+    if (!(e.target && e.target.closest && e.target.closest("#i-chart"))) pageWheelAt = Date.now();
+  },
+  { passive: true },
+);
 
 function drawChart(h) {
   const box = $("i-chart");
   const W = Math.max(220, Math.floor(box.clientWidth || 320));
   chartWidth = W;
-  const H = 150;
-  const pad = { l: 44, r: 10, t: 8, b: 20 };
+  // The same history drawn again at the same width (the window focused or shown again, the
+  // worlds' answer, a star): the chart stays as it is, with its zoom, a drag under way, the
+  // keys' focus and what's read (the period's rows, drawn anew, are marked again).
+  if (C && C.h === h && C.W === W && C.chart.parentElement === box) return markPeriod(C);
   const HOUR = 3_600_000;
-  const runs = hourRuns(h.hours);
+  const runs = hourRuns(h.hours).map((run) => run.map((m) => ({ ...m, hour: true, listings: listingsIn(h.points, m.start, m.end) })));
   const hourly = runs.flat();
   const rolled = new Set(hourly.map((m) => m.start));
   const steps = stepRuns((h.points || []).filter((p) => p && typeof p.at_ms === "number" && !rolled.has(Math.floor(p.at_ms / HOUR) * HOUR)));
-  const marks = [...hourly.map((m) => ({ ...m, hour: true, listings: listingsIn(h.points, m.start, m.end) })), ...steps.flat()].sort((a, b) => a.at - b.at);
+  const marks = [...hourly, ...steps.flat()].sort((a, b) => a.at - b.at);
   if (!marks.length) {
+    if (C && C.frame) cancelAnimationFrame(C.frame);
+    C = null;
     box.replaceChildren(el("p", "note", h.available === false ? `no history for this item on this world${h.availability ? ` (${h.availability})` : ""}` : "no asks seen in this time"));
-    $("i-read").textContent = "";
+    $("i-read").replaceChildren();
+    $("i-zoom").hidden = true;
     $("i-chart-note").textContent = "";
     return;
   }
-  const lows = marks.map((m) => (m.hour ? m.lowest : m.price));
-  const highs = marks.map((m) => (m.hour ? m.highest : m.price));
-  const yAxis = niceTicks(Math.min(...lows), Math.max(...highs), 4);
-  const first = Math.min(...marks.map((m) => (m.hour ? m.start : m.at)));
-  const last = Math.max(...marks.map((m) => (m.hour ? m.end : Math.max(m.until, m.at))));
-  const what = hourly.length ? (steps.length ? "an hour or an ask" : "an hour") : "an ask";
+  const first = Math.min(...marks.map(markStart));
+  const last = Math.max(...marks.map(markEnd));
   const from = Math.min(h.since_ms != null ? h.since_ms : first, first);
-  const to = Math.max(h.until_ms != null ? h.until_ms : last, last, from + 3_600_000);
-  const x = scaleLinear(from, to, pad.l, W - pad.r);
-  const y = scaleLinear(yAxis.min, yAxis.max, H - pad.b, pad.t);
-  const chart = svg("svg", "", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", tabindex: 0, "aria-label": `${hourly.length ? (steps.length ? "Hourly, then seen," : "Hourly") : "Seen"} lowest asks from ${dateAndTime(from)} to ${dateAndTime(to)}: point at it, or use the arrow keys, to read it` });
-  // The grid and its labels.
-  for (const v of yAxis.ticks) {
-    chart.append(svg("line", "ch-grid", { x1: pad.l, x2: W - pad.r, y1: round(y(v)), y2: round(y(v)) }));
-    const t = svg("text", "ch-label", { x: pad.l - 5, y: round(y(v)) + 3.5, "text-anchor": "end" });
-    t.textContent = shortKina(v);
-    chart.append(t);
-  }
-  const ticks = timeTicks(from, to, Math.max(2, Math.floor((W - pad.l - pad.r) / 70)));
-  for (const tk of ticks) {
-    chart.append(svg("line", "ch-grid", { x1: round(x(tk.at)), x2: round(x(tk.at)), y1: pad.t, y2: H - pad.b }));
-    const t = svg("text", "ch-label", { x: round(x(tk.at)), y: H - 6, "text-anchor": "middle" });
-    t.textContent = tk.label;
-    chart.append(t);
-  }
-  // The series: the hours, then the asks seen one by one.
-  for (const run of runs) {
-    if (run.length === 1) {
-      const m = run[0];
-      chart.append(svg("rect", "ch-band", { x: round(x(m.start)), y: round(y(m.highest)), width: Math.max(1, round(x(m.end) - x(m.start))), height: Math.max(1, round(y(m.lowest) - y(m.highest))) }));
-      chart.append(svg("line", "ch-line", { x1: round(x(m.start)), x2: round(x(m.end)), y1: round(y(m.average)), y2: round(y(m.average)) }));
-      continue;
-    }
-    const top = run.map((m) => `${round(x(m.at))},${round(y(m.highest))}`);
-    const bottom = run.map((m) => `${round(x(m.at))},${round(y(m.lowest))}`).reverse();
-    chart.append(svg("path", "ch-band", { d: `M${top.join("L")}L${bottom.join("L")}Z` }));
-    chart.append(svg("path", "ch-line", { d: `M${run.map((m) => `${round(x(m.at))},${round(y(m.average))}`).join("L")}` }));
-  }
-  for (const run of steps) {
-    let d = "";
-    run.forEach((m, i) => {
-      d += `${i ? "V" : "M" + round(x(m.at)) + ","}${round(y(m.price))}H${round(x(Math.max(m.until, m.at)))}`;
-    });
-    chart.append(svg("path", "ch-line", { d }));
-    // An ask with no sighting after it (the latest, or one alone) is a dot, not lost as a step of no width.
-    const end = run[run.length - 1];
-    if (end.until === end.at) chart.append(svg("circle", "ch-dot", { cx: round(x(end.at)), cy: round(y(end.price)), r: 2.5 }));
-  }
-  // What's under the pointer: a rule and a mark, and its figures read out below.
-  const rule = svg("line", "ch-rule", { y1: pad.t, y2: H - pad.b, visibility: "hidden" });
+  const to = Math.max(h.until_ms != null ? h.until_ms : last, last, from + HOUR);
+  const whole = { from, to };
+  // The same item, days and world drawn again (a new width, a redraw): its zoom kept.
+  const key = `${h.item}|${h.days}|${h.world}`;
+  const view = C && C.key === key ? zoomClamp(C.view, whole) : { ...whole };
+  if (C && C.frame) cancelAnimationFrame(C.frame);
+  const chart = svg("svg", "", { viewBox: `0 0 ${W} ${CH_H}`, width: W, height: CH_H, role: "img", tabindex: 0 });
+  const clip = svg("clipPath", "", { id: "ch-clip" });
+  clip.append(svg("rect", "", { x: CH_PAD.l, y: 0, width: W - CH_PAD.l - CH_PAD.r, height: CH_H - CH_PAD.b + 1 }));
+  const defs = svg("defs", "");
+  defs.append(clip);
+  const layer = svg("g", "");
+  // What's under the pointer: a rule and a mark (and its figures read out below).
+  const rule = svg("line", "ch-rule", { y1: CH_PAD.t, y2: CH_H - CH_PAD.b, visibility: "hidden" });
   const dot = svg("circle", "ch-mark", { r: 4, visibility: "hidden" });
-  const hit = svg("rect", "ch-hit", { x: pad.l, y: 0, width: W - pad.l - pad.r, height: H });
-  chart.append(rule, dot, hit);
-  let at = -1;
-  const read = (i) => {
-    at = Math.max(0, Math.min(marks.length - 1, i));
-    const m = marks[at];
-    const v = m.hour ? m.average : m.price;
-    for (const [k, val] of [["x1", round(x(m.at))], ["x2", round(x(m.at))]]) rule.setAttribute(k, val);
-    dot.setAttribute("cx", round(x(m.at)));
-    dot.setAttribute("cy", round(y(v)));
-    rule.setAttribute("visibility", "visible");
-    dot.setAttribute("visibility", "visible");
-    $("i-read").textContent = m.hour
-      ? `${dateAndTime(m.start)}–${timeOfDay(m.end)} · lowest ${kinaText(m.lowest)} · highest ${kinaText(m.highest)} · average ${kinaText(m.average)} · ${m.listings == null ? "listings: no data" : plural(m.listings, "listing")}`
-      : `${dateAndTime(m.at)} · ask ${kinaText(m.price)} · ${m.listings == null ? "listings: no data" : plural(m.listings, "listing")}`;
-  };
-  const leave = () => {
-    rule.setAttribute("visibility", "hidden");
-    dot.setAttribute("visibility", "hidden");
-    $("i-read").textContent = `point at the chart (or focus it and use ← →) to read ${what}`;
-  };
-  hit.addEventListener("pointermove", (e) => {
-    const r = chart.getBoundingClientRect();
-    const t = from + ((e.clientX - r.left) * (W / r.width) - pad.l) / (W - pad.l - pad.r) * (to - from);
-    const m = nearestAt(marks, t);
-    if (m) read(marks.indexOf(m));
-  });
-  hit.addEventListener("pointerleave", leave);
-  chart.addEventListener("blur", leave);
-  chart.addEventListener("focus", () => read(at < 0 ? marks.length - 1 : at));
-  chart.addEventListener("keydown", (e) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1, Home: -marks.length, End: marks.length }[e.key];
-    if (step == null) return;
-    e.preventDefault();
-    read((at < 0 ? marks.length - 1 : at) + step);
-  });
+  const hit = svg("rect", "ch-hit", { x: CH_PAD.l, y: 0, width: W - CH_PAD.l - CH_PAD.r, height: CH_H });
+  chart.append(defs, layer, rule, dot, hit);
+  const what = hourly.length ? (steps.length ? "an hour or an ask" : "an hour") : "an ask";
+  const kinds = hourly.length ? (steps.length ? "Hourly, then seen," : "Hourly") : "Seen";
+  C = { key, h, W, runs, steps, marks, whole, view, chart, layer, rule, dot, at: -1, readT: null, gapAt: null, frame: 0, drag: null, what, kinds, folded: false };
+  wireChart(C);
   box.replaceChildren(chart);
-  leave();
+  paintChart(C);
+  leaveChart(C);
+}
+
+// The grid, the axes and the series for the view, drawn again whole (the read mark moved).
+function paintChart(c) {
+  const { W, view: v } = c;
+  const plotW = W - CH_PAD.l - CH_PAD.r;
+  const shown = marksIn(c.marks, v.from, v.to);
+  const span = priceSpan(shown) || priceSpan(c.marks);
+  const yAxis = niceTicks(span.lo, span.hi, 4);
+  const x = scaleLinear(v.from, v.to, CH_PAD.l, W - CH_PAD.r);
+  const y = scaleLinear(yAxis.min, yAxis.max, CH_H - CH_PAD.b, CH_PAD.t);
+  c.x = x;
+  c.y = y;
+  const parts = [];
+  for (const val of yAxis.ticks) {
+    parts.push(svg("line", "ch-grid", { x1: CH_PAD.l, x2: W - CH_PAD.r, y1: round(y(val)), y2: round(y(val)) }));
+    const t = svg("text", "ch-label", { x: CH_PAD.l - 5, y: round(y(val)) + 3.5, "text-anchor": "end" });
+    t.textContent = shortKina(val);
+    parts.push(t);
+  }
+  for (const tk of timeTicks(v.from, v.to, Math.max(2, Math.floor(plotW / 70)))) {
+    parts.push(svg("line", "ch-grid", { x1: round(x(tk.at)), x2: round(x(tk.at)), y1: CH_PAD.t, y2: CH_H - CH_PAD.b }));
+    const t = svg("text", "ch-label", { x: round(x(tk.at)), y: CH_H - 6, "text-anchor": "middle" });
+    t.textContent = tk.label;
+    parts.push(t);
+  }
+  // The series, cut at the axes: the hours, then the asks seen one by one.
+  const series = svg("g", "", { "clip-path": "url(#ch-clip)" });
+  let folded = false;
+  for (const run of [...c.runs, ...c.steps]) {
+    const near = runNear(run, v.from, v.to);
+    if (!near.length) continue;
+    if (tooThick(run, v.from, v.to, plotW, FOLD_PX)) {
+      folded = true;
+      for (const f of foldRun(run, v.from, v.to, Math.ceil(plotW / FOLD_PX))) drawBand(series, f, x, y);
+    } else if (near[0].hour) drawBand(series, near, x, y);
+    else drawSteps(series, near, x, y, near[near.length - 1] === run[run.length - 1]);
+  }
+  c.folded = folded;
+  c.layer.replaceChildren(...parts, series);
+  const zoomed = zoomedIn(v, c.whole);
+  c.chart.classList.toggle("zoomed", zoomed);
+  c.chart.setAttribute("aria-label", `${c.kinds} lowest asks from ${dateAndTime(v.from)} to ${dateAndTime(v.to)}${zoomed ? ` (zoomed in: ${zoomSpanText(v.to - v.from)} of ${zoomSpanText(c.whole.to - c.whole.from)})` : ""}: point at it, or use the arrow keys, to read it; + and - zoom, 0 shows it all`);
+  placeMark(c);
+  drawZoomLine(c);
+}
+
+// Hours (or folded slices): the line through their averages, their band behind it.
+function drawBand(g, run, x, y) {
+  if (run.length === 1) {
+    const m = run[0];
+    g.append(
+      svg("rect", "ch-band", { x: round(x(m.start)), y: round(y(m.highest)), width: Math.max(1, round(x(m.end) - x(m.start))), height: Math.max(1, round(y(m.lowest) - y(m.highest))) }),
+      svg("line", "ch-line", { x1: round(x(m.start)), x2: round(x(m.end)), y1: round(y(m.average)), y2: round(y(m.average)) }),
+    );
+    return;
+  }
+  const top = run.map((m) => `${round(x(m.at))},${round(y(m.highest))}`);
+  const bottom = run.map((m) => `${round(x(m.at))},${round(y(m.lowest))}`).reverse();
+  g.append(svg("path", "ch-band", { d: `M${top.join("L")}L${bottom.join("L")}Z` }), svg("path", "ch-line", { d: `M${run.map((m) => `${round(x(m.at))},${round(y(m.average))}`).join("L")}` }));
+}
+
+// Asks: each held as a level till A2-Tracker next looked, the jumps between them faint.
+// An ask with no sighting after it (the latest, or one alone) is a dot, not lost as a step of
+// no width.
+function drawSteps(g, run, x, y, withEnd) {
+  let levels = "";
+  let jumps = "";
+  run.forEach((m, i) => {
+    const x1 = round(x(Math.max(m.until, m.at)));
+    const at = round(y(m.price));
+    levels += `M${round(x(m.at))},${at}H${x1}`;
+    if (run[i + 1]) jumps += `M${x1},${at}V${round(y(run[i + 1].price))}`;
+  });
+  if (jumps) g.append(svg("path", "ch-jump", { d: jumps }));
+  g.append(svg("path", "ch-line", { d: levels }));
+  const end = run[run.length - 1];
+  if (withEnd && end.until === end.at) g.append(svg("circle", "ch-dot", { cx: round(x(end.at)), cy: round(y(end.price)), r: 2.5 }));
+}
+
+// The pointer, the wheel, a drag, a double click and the keys.
+function wireChart(c) {
+  const chart = c.chart;
+  const plotW = c.W - CH_PAD.l - CH_PAD.r;
+  // From the pointer's x on the page: the time under it, and how many ms a pixel is.
+  const scale = () => {
+    const r = chart.getBoundingClientRect();
+    return { left: r.left, k: c.W / (r.width || c.W) };
+  };
+  const timeAt = (clientX) => {
+    const s = scale();
+    return c.view.from + (((clientX - s.left) * s.k - CH_PAD.l) / plotW) * (c.view.to - c.view.from);
+  };
+  const msPerPx = () => ((c.view.to - c.view.from) / plotW) * scale().k;
+  chart.addEventListener("pointermove", (e) => {
+    if (c.drag) {
+      c.view = panBy(c.drag.view, c.whole, -(e.clientX - c.drag.x) * c.drag.ms);
+      return repaint(c);
+    }
+    const t = Math.min(c.view.to, Math.max(c.view.from, timeAt(e.clientX)));
+    const i = markAt(c.marks, t, 2 * msPerPx());
+    if (i >= 0) readMark(c, i, t);
+    else readGap(c, t);
+  });
+  chart.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !zoomedIn(c.view, c.whole)) return;
+    c.drag = { x: e.clientX, view: c.view, ms: msPerPx() };
+    chart.classList.add("dragging");
+    if (chart.setPointerCapture && e.pointerId != null) chart.setPointerCapture(e.pointerId);
+  });
+  const drop = () => {
+    c.drag = null;
+    chart.classList.remove("dragging");
+  };
+  chart.addEventListener("pointerup", drop);
+  chart.addEventListener("pointercancel", drop);
+  chart.addEventListener("pointerleave", () => {
+    if (!c.drag) leaveChart(c);
+  });
+  chart.addEventListener(
+    "wheel",
+    (e) => {
+      const zoomed = zoomedIn(c.view, c.whole);
+      if (e.ctrlKey) return;
+      // A scroll of the page that carries on as the chart comes under the pointer scrolls
+      // on: the chart takes the wheel once it has been still a moment.
+      const now = Date.now();
+      if (now - pageWheelAt < WHEEL_STILL_MS) {
+        pageWheelAt = now;
+        return;
+      }
+      // Sideways (or Shift and the wheel): along a zoomed chart.
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+        if (!zoomed) return;
+        e.preventDefault();
+        const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        c.view = panBy(c.view, c.whole, d * (e.deltaMode === 1 ? 33 : 1) * msPerPx());
+        return repaint(c);
+      }
+      // Outwards with the whole period shown, or inwards with the narrowest: the page
+      // scrolls, as it did.
+      if (!(e.deltaY < 0) && !zoomed) return;
+      if (e.deltaY < 0 && c.view.to - c.view.from < Math.min(ZOOM_LEAST_MS, c.whole.to - c.whole.from) + 1) return;
+      e.preventDefault();
+      c.view = zoomAt(c.view, c.whole, wheelZoom(e.deltaY, e.deltaMode), timeAt(e.clientX));
+      repaint(c);
+    },
+    { passive: false },
+  );
+  chart.addEventListener("dblclick", (e) => {
+    e.preventDefault();
+    resetZoom(c);
+  });
+  chart.addEventListener("blur", () => leaveChart(c));
+  chart.addEventListener("focus", () => {
+    if (c.at >= 0) return readMark(c, c.at);
+    const shown = c.marks.map((m, i) => (markEnd(m) >= c.view.from && markStart(m) <= c.view.to ? i : -1)).filter((i) => i >= 0);
+    readMark(c, shown.length ? shown[shown.length - 1] : c.marks.length - 1);
+  });
+  chart.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const step = { ArrowLeft: -1, ArrowRight: 1, Home: -c.marks.length, End: c.marks.length }[e.key];
+    if (step != null) {
+      e.preventDefault();
+      readMark(c, (c.at < 0 ? c.marks.length - 1 : c.at) + step);
+      // Read outside the view: the view moves to it.
+      const m = c.marks[c.at];
+      if (m.at < c.view.from || m.at > c.view.to) {
+        const half = (c.view.to - c.view.from) / 2;
+        c.view = zoomClamp({ from: m.at - half, to: m.at + half }, c.whole);
+        repaint(c);
+      }
+      return;
+    }
+    const factor = { "+": 0.5, "=": 0.5, "-": 2, _: 2 }[e.key];
+    if (factor) {
+      e.preventDefault();
+      const at = c.at >= 0 ? c.marks[c.at].at : c.gapAt != null ? c.gapAt : (c.view.from + c.view.to) / 2;
+      c.view = zoomAt(c.view, c.whole, factor, at);
+      return repaint(c);
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      resetZoom(c);
+    }
+  });
+}
+
+// Drawn again at the next frame, once however many wheel turns or drag moves came first.
+function repaint(c) {
+  if (c.frame) return;
+  c.frame = requestAnimationFrame(() => {
+    c.frame = 0;
+    if (C === c) paintChart(c);
+  });
+}
+
+function resetZoom(c) {
+  if (!zoomedIn(c.view, c.whole)) return;
+  c.view = { ...c.whole };
+  repaint(c);
+}
+
+// `t`: the pointer's time (the mark and rule follow it along what's read); none: the keys'.
+function readMark(c, i, t) {
+  c.at = Math.max(0, Math.min(c.marks.length - 1, i));
+  c.readT = t != null ? t : null;
+  c.gapAt = null;
+  placeMark(c);
+  const m = c.marks[c.at];
+  const listings = ["listings", m.listings == null ? "no data" : countText(m.listings)];
+  if (m.hour) readOut([["hour", `${dateAndTime(m.start)}–${timeOfDay(m.end)}`], ["average ask", kinaText(m.average)], ["lowest – highest", `${kinaText(m.lowest)} – ${kinaText(m.highest)}`], listings]);
+  else readOut([["ask seen", dateAndTime(m.at)], ["lowest ask", kinaText(m.price)], ["held until", m.until > m.at ? (sameDay(m.at, m.until) ? timeOfDay(m.until) : dateAndTime(m.until)) : "its latest"], listings]);
+  markPeriod(c);
+}
+
+// The period's lowest, highest, first or last ask, marked where it's the one read (or in
+// the hour read).
+function markPeriod(c) {
+  const m = c.at >= 0 ? c.marks[c.at] : null;
+  for (const tr of $("i-period").children) {
+    const at = Number(tr.dataset.at);
+    tr.classList.toggle("on", !!m && Number.isFinite(at) && tr.dataset.at !== "" && (m.hour ? at >= m.start && at < m.end : at === m.at));
+  }
+}
+
+// A time with no ask: when, and the gap it's in.
+function readGap(c, t) {
+  c.at = -1;
+  c.gapAt = t;
+  placeMark(c);
+  let before = null;
+  let after = null;
+  for (const m of c.marks) {
+    if (markEnd(m) <= t && (!before || markEnd(m) > markEnd(before))) before = m;
+    if (markStart(m) >= t && (!after || markStart(m) < markStart(after))) after = m;
+  }
+  const edge = (ms) => (sameDay(ms, t) ? timeOfDay(ms) : dateAndTime(ms));
+  readOut([["time", dateAndTime(t)], ["lowest ask", null], ["no ask seen", `${before ? edge(markEnd(before)) : "the start"} – ${after ? edge(markStart(after)) : "now"}`], ["listings", null]]);
+  for (const tr of $("i-period").children) tr.classList.remove("on");
+}
+
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+
+// The read-out: four places, each a label and its figure, in the same place whatever is read.
+function readOut(slots) {
+  $("i-read").replaceChildren(
+    ...slots.map(([label, value], i) => {
+      const s = el("span", `r-slot r-${["when", "price", "range", "count"][i]}`);
+      const dim = value == null || value === "no data";
+      s.append(el("span", "r-label", label), el("span", dim ? "r-value none" : "r-value", value == null ? "none" : value));
+      return s;
+    }),
+  );
+}
+
+// Nothing read: how to read it, and (the hint line) how to zoom and show it all again.
+function leaveChart(c) {
+  c.at = -1;
+  c.gapAt = null;
+  placeMark(c);
+  $("i-read").replaceChildren(el("span", "r-hint", `point at the chart (or focus it and use ← →) to read ${c.what}`), el("span", "r-hint", "wheel or + − to zoom, drag to move along, double-click or 0 for it all"));
+  for (const tr of $("i-period").children) tr.classList.remove("on");
+}
+
+// The rule and the mark where what's read is: under the pointer, along the hour or held ask
+// it reads; read with the keys, at its own time; either kept to the part of it in view
+// (hidden only when none of it is).
+function placeMark(c) {
+  const m = c.at >= 0 ? c.marks[c.at] : null;
+  let t = c.gapAt;
+  if (m) {
+    const lo = Math.max(markStart(m), c.view.from);
+    const hi = Math.min(markEnd(m), c.view.to);
+    const want = c.readT != null ? c.readT : m.at;
+    t = lo <= hi ? Math.min(hi, Math.max(lo, want)) : null;
+  }
+  const shown = t != null && t >= c.view.from && t <= c.view.to;
+  const px = shown ? round(c.x(t)) : 0;
+  c.rule.setAttribute("x1", px);
+  c.rule.setAttribute("x2", px);
+  c.rule.setAttribute("class", m ? "ch-rule" : "ch-rule gap");
+  c.rule.setAttribute("visibility", shown ? "visible" : "hidden");
+  if (m && shown) {
+    c.dot.setAttribute("cx", px);
+    c.dot.setAttribute("cy", round(c.y(m.hour ? hourLineAt(c, m, t) : m.price)));
+  }
+  c.dot.setAttribute("visibility", m && shown ? "visible" : "hidden");
+}
+
+// Where an hour's line is at `t`: through each hour's average at its middle, straight
+// between the hours of a run (as drawn); an hour alone is level.
+function hourLineAt(c, m, t) {
+  const run = c.runs.find((r) => r.includes(m));
+  const i = run ? run.indexOf(m) : -1;
+  const o = i < 0 ? null : t < m.at ? run[i - 1] : t > m.at ? run[i + 1] : null;
+  if (!o || c.folded) return m.average;
+  return m.average + ((o.average - m.average) * (t - m.at)) / (o.at - m.at);
+}
+
+// Under the read-out, zoomed in: what span is shown, and [reset]. Then what's drawn.
+function drawZoomLine(c) {
+  const v = c.view;
+  const zoomed = zoomedIn(v, c.whole);
+  $("i-zoom").hidden = !zoomed;
+  $("i-zoom-said").textContent = zoomed ? `showing ${dateAndTime(v.from)} – ${sameDay(v.from, v.to) ? timeOfDay(v.to) : dateAndTime(v.to)}: ${zoomSpanText(v.to - v.from)} of ${zoomSpanText(c.whole.to - c.whole.from)}` : "";
+  const h = c.h;
   const kind = h.market_kind === "kina-chests" ? " · Kina chests: a market of their own" : "";
   const notes = [];
-  if (hourly.length) notes.push("the line: each hour's average lowest ask; the band: the hour's lowest to highest");
-  if (steps.length) notes.push(hourly.length ? "the steps: its latest asks, as A2-Tracker saw each, held until it next looked" : "each step: the lowest ask as A2-Tracker saw it, held until it next looked");
+  if (c.runs.length) notes.push("the line: each hour's average lowest ask; the band: the hour's lowest to highest");
+  if (c.steps.length) notes.push(c.runs.length ? "the steps: its latest asks, as A2-Tracker saw each, held until it next looked" : "each step: the lowest ask as A2-Tracker saw it, held until it next looked");
+  if (c.folded) notes.push("where too thick to draw one by one: their lowest to highest as a band, their average as the line (zoom in to see each)");
   $("i-chart-note").textContent = `${notes.join("; ")}; a gap: no ask seen then · in your local time${kind}`;
 }
+
+$("i-zoom-reset").addEventListener("click", () => {
+  if (C) resetZoom(C);
+});
 
 // The chart is drawn again only when the window's width changes it (not on every frame).
 let chartTimer = null;
@@ -1337,10 +1876,11 @@ function drawCredit() {
   const elsewhere = s.id !== MARKET_SITES[0].id ? ` · items open on ${s.name}; the prices are A2-Tracker's` : "";
   $("credit-said").textContent = `prices: A2-Tracker's public view · lowest asks, not sales · ${Math.round(delay / 60)} min behind${elsewhere}`;
   const item = P.view === "item" && P.item ? P.item.item : null;
-  const url = item != null ? a2tItemLink(item) : P.list && !P.asking && P.list.link ? P.list.link : a2tListLink(P.ask);
+  // The favourites' page there: its whole catalogue (A2-Tracker's address takes no IDs).
+  const url = item != null ? a2tItemLink(item) : P.list && !P.asking && P.list.link ? P.list.link : a2tListLink(P.ask.favourites ? { ...P.ask, page: 1, priced: "all" } : P.ask);
   const b = $("credit-link");
   b.textContent = item != null ? "[this item on A2-Tracker ↗]" : "[A2-Tracker ↗]";
-  b.title = `Opens ${url} in your browser: A2-Tracker's own page for what's shown`;
+  b.title = item == null && P.ask.favourites ? `Opens ${url} in your browser: A2-Tracker's own list (its page can't be opened on your favourites alone)` : `Opens ${url} in your browser: A2-Tracker's own page for what's shown`;
   b.onclick = () => openLink({ url, host: "a2-tracker.com" });
 }
 
@@ -1352,6 +1892,8 @@ function drawPrices() {
   $("market-tab").classList.toggle("item-view", !!item);
   $("p-list").hidden = item;
   $("p-item").hidden = !item;
+  $("i-back").textContent = favs() ? "[← favourites]" : "[← list]";
+  $("i-back").title = favs() ? "Back to your favourites (Esc)" : "Back to the list (Esc)";
   if (item) drawItem();
   else drawPriceList();
   drawCredit();
@@ -1559,19 +2101,41 @@ for (const b of document.querySelectorAll("#span [data-span]")) {
 function drawTab() {
   drawWhere();
   for (const b of document.querySelectorAll("#tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
-  $("market-tab").hidden = tab !== "market";
+  // [market] and [favourites] share one section (each with its own list).
+  $("market-tab").hidden = tab === "trades";
   $("trades-tab").hidden = tab !== "trades";
+  $("fav-tab").title = pricesOn()
+    ? "The items you starred: A2-Tracker's asks for them all on the world shown, asked when you open this (2)"
+    : "The items you starred, from the app's own item data (2)";
   if (tab === "trades") {
     drawTrades();
     loadTrades();
   } else drawMarket();
 }
+// A tab picked by the player. [favourites] then asks for its list (the one thing that asks
+// when a tab is picked): if it hasn't one for these favourites and this world, or the one it
+// has was read over 5 minutes ago (the app's kept answer is used till then). [market] asks
+// only for what the player asked of it while it was put aside (`picked`: a pick that
+// settled after the tab was left, or an ask still under way when it was); a world that
+// changed on its own meanwhile (yours learned) isn't asked for: ↻ does.
 function showTab(t) {
   disarmClear();
   if (pricesOn()) clearTimeout(searchTimer);
   tab = t;
   store("market-tab", t);
+  if (t !== "trades") useList(t);
   drawTab();
+  if (t === "trades" || !pricesOn() || P.view !== "list" || !canAsk()) return;
+  const picked = P.picked;
+  P.picked = false;
+  if (t === "market") {
+    if (picked) askList({});
+    return;
+  }
+  if (!favourites().length) return;
+  const key = priceListKey(listAsk(), favourites());
+  const old = picked || !P.list || key !== P.listKey || !!P.error || Date.now() - (P.list.fetched_ms || 0) > 300_000;
+  if (old && P.asking !== key) askList({}, true);
 }
 for (const b of document.querySelectorAll("#tabs [data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
@@ -1579,7 +2143,7 @@ for (const b of document.querySelectorAll("#tabs [data-tab]")) b.addEventListene
 window.addEventListener(
   "keydown",
   (e) => {
-    if (e.key !== "Escape" || tab !== "market" || !pricesOn() || P.view !== "item") return;
+    if (e.key !== "Escape" || tab === "trades" || !pricesOn() || P.view !== "item") return;
     e.preventDefault();
     e.stopPropagation();
     backToList();
@@ -1587,7 +2151,7 @@ window.addEventListener(
   true,
 );
 
-// 1 and 2 pick the tabs, / finds an item (Ctrl+F too); Esc closes (panel.js).
+// 1, 2 and 3 pick the tabs, / finds an item (Ctrl+F too); Esc closes (panel.js).
 document.addEventListener("keydown", (e) => {
   const typing = e.target && e.target.closest && e.target.closest("input, textarea, select");
   if ((e.key === "f" && e.ctrlKey && !e.altKey) || (e.key === "/" && !typing)) {
@@ -1600,7 +2164,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (typing || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === "1") showTab("market");
-  else if (e.key === "2") showTab("trades");
+  else if (e.key === "2") showTab("favourites");
+  else if (e.key === "3") showTab("trades");
 });
 
 // Only what the app has: the settings and your server (no site is asked anything). The
@@ -1615,7 +2180,7 @@ async function load() {
   drawTab();
 }
 
-// Prices turned off: what was read goes (the app forgets it too).
+// Prices turned off: what was read goes (the app forgets it too), the list put aside's too.
 function forgetPrices() {
   clearTimeout(searchTimer);
   clearTimeout(settleTimer);
@@ -1624,13 +2189,17 @@ function forgetPrices() {
   P.listKey = null;
   P.asking = null;
   P.error = null;
+  P.picked = false;
   P.seq++;
+  for (const aside of Object.values(lists)) if (aside) Object.assign(aside, { list: null, listKey: null, error: null, picked: false });
 }
 
 tauri.event.listen("market-shown", () => {
   load();
   if (tab === "market") $("search").focus();
 });
+// A star taken off or put on (here, or by another window): nothing is asked.
+tauri.event.listen("market-favourites", (e) => favouritesChanged(e.payload));
 tauri.event.listen("market-source", (e) => {
   if (!setup || setup.source === e.payload) return;
   setup.source = e.payload;
@@ -1652,4 +2221,6 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("focus", () => load());
 setInterval(loadTrades, POLL_MS);
 
+// Opened last on [favourites]: its list in place (nothing asked till the player does).
+if (tab === "favourites") useList("favourites");
 load();

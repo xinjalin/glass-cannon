@@ -48,7 +48,9 @@ window's links open market sites in your own browser, when you click one.
   filtered and paged as on its site, current asks or the whole catalogue; an item's ask
   on every world and its price history over a day, a week or a month, charted. Any item
   opens on a market site of your choice (A2-Tracker, aion2.exchange, QuestLog, DaevaOS,
-  aion2.market) in your browser, or its ID is copied. And **my trades**: your own
+  aion2.market) in your browser, or its ID is copied. Star an item (☆) to keep it in
+  **favourites**: its own tab, with all their asks on one list (up to 100 items, kept on
+  your PC). And **my trades**: your own
   listings and their fees, sales, the Kina you collected and what you bought and paid,
   per character, as the game sent them, with totals and per-item sums. (Other players'
   prices never reach the meter: the prices shown are A2-Tracker's.)
@@ -168,14 +170,16 @@ Both hotkeys can be changed in the settings. The full guide is in
 - **Market prices**: with them on (settings → general → **market prices (online,
   A2-Tracker)**), the market window asks A2-Tracker's public data for a page of its list,
   an item's asks on every world or an item's history, only when you search, turn a page,
-  sort, filter, pick a world or open an item there: never at start or with the window
+  sort, filter, pick a world, open an item or open your favourites there (one list for
+  them all; starring an item asks nothing): never at start or with the window
   hidden, and on a timer only once: a busy price history is asked once more about 45 s
   later, while that item is still open and the window up. It asks one thing at a time
   under the app's own name, serves an answer from memory for 5 minutes (and keeps it up to
   30, to show, marked as old, when A2-Tracker can't be asked), and sends nothing of yours
-  but the world asked about. When A2-Tracker asks it to wait (or refuses), it waits that
-  long, across a restart too. Nothing of A2-Tracker's is saved or shared. Off, nothing is
-  asked of A2-Tracker.
+  but the world asked about (and, for your favourites, their item IDs). When A2-Tracker
+  asks it to wait (or refuses), it waits that long, across a restart too. Nothing of
+  A2-Tracker's is saved or shared (your favourites are kept as item IDs only). Off,
+  nothing is asked of A2-Tracker.
 - **Links**: the market window opens a market site's page in your own browser only when
   you click one of its buttons. An address is made from an item's ID and English name and
   a server's number, never your character's name.

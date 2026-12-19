@@ -7,7 +7,9 @@
 // window is shown hidden, or after it was closed (whatever is clicked or typed); only a
 // player's action asks; a busy history is asked once more, once; the list shown and its
 // controls stay one view; an item's ask is never another world's figure; with prices off
-// the tab is the app's own item search.
+// the tab is the app's own item search. Favourites: a star asks nothing; [favourites] asks once,
+// for them all (the page names none: the app takes them from the settings); a star taken off
+// there takes its row away, asking nothing; with prices off, the app's own data, nothing asked.
 
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -242,6 +244,8 @@ function setupAnswer(o) {
     your_server: 1301,
     server_name: "Testworld",
     source: "a2-tracker",
+    favourites: [...(o.favourites || [])],
+    favourites_most: 100,
     prices: { enabled: o.prices, world: o.world ?? null, shown: o.shown === undefined ? 1301 : o.shown, worlds: WORLDS, per_page: 50, delay_s: 300, stale_after_s: 900, sorts: ["name", "price", "listings", "observed", "grade", "level", "rarity", "type"], dirs: ["asc", "desc"], priced: ["current", "all"], days: [1, 7, 30], link: "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current" },
   };
 }
@@ -253,7 +257,7 @@ function row(item, price, more) {
 }
 
 function listAnswer(ask, items) {
-  const asked = { world: ask.world, page: ask.page || 1, sort: ask.sort || "name", dir: ask.dir || "asc", priced: ask.priced || "current", q: ask.q || null, grade: ask.grade || null, category: ask.category || null, tier: ask.tier || null, minlevel: ask.minlevel ?? null, maxlevel: ask.maxlevel ?? null };
+  const asked = { world: ask.world, page: ask.page || 1, sort: ask.sort || "name", dir: ask.dir || "asc", priced: ask.favourites ? "all" : ask.priced || "current", favourites: !!ask.favourites, q: ask.q || null, grade: ask.grade || null, category: ask.category || null, tier: ask.tier || null, minlevel: ask.minlevel ?? null, maxlevel: ask.maxlevel ?? null };
   const rows = items || [row(100000001, 1200), row(100000002, 800)];
   return { ...meta(ask.world, "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current"), asked, total: rows.length, page: asked.page, pages: 3, per_page: 50, items: rows, facets: { grades: ["Common", "Rare"], categories: ["Equip"], tiers: ["t1"] }, market_available: true };
 }
@@ -290,6 +294,7 @@ async function page(o = {}) {
   const timers = new Map();
   const listeners = {};
   const calls = [];
+  const frames = { asked: 0 };
   const state = { setup: setupAnswer(opts) };
   const respond = (cmd, args) => {
     const mine = opts.respond ? opts.respond(cmd, args, state) : undefined;
@@ -307,11 +312,21 @@ async function page(o = {}) {
         return args.world;
       case "market_search":
         return [];
+      case "set_market_favourite": {
+        const list = state.setup.favourites.filter((i) => i !== args.item);
+        if (args.on) {
+          if (state.setup.favourites.length >= 100 && !state.setup.favourites.includes(args.item)) return { __refuse: "that's 100 favourites, the most kept: take one off first" };
+          state.setup.favourites = state.setup.favourites.includes(args.item) ? state.setup.favourites : [...state.setup.favourites, args.item];
+        } else state.setup.favourites = list;
+        return [...state.setup.favourites];
+      }
+      case "market_favourite_items":
+        return state.setup.favourites.map((item) => (item === 100000001 ? { item, name: "Testblade", grade: "Rare", kind: "gear", level: 20, slot: null } : { item, name: null, grade: null, kind: null, level: null, slot: null }));
       default:
         return null;
     }
   };
-  const store = new Map();
+  const store = new Map(Object.entries(opts.stored || {}));
   const ctx = vm.createContext({
     console,
     Date,
@@ -346,6 +361,14 @@ async function page(o = {}) {
       return id;
     },
     clearTimeout: (id) => timers.delete(id),
+    // A frame: 16 ms on the made-up clock; each one asked for is counted.
+    requestAnimationFrame: (fn) => {
+      frames.asked++;
+      const id = nextTimer++;
+      timers.set(id, { at: clock + 16, fn });
+      return id;
+    },
+    cancelAnimationFrame: (id) => timers.delete(id),
     setInterval: () => 0,
     tauri: { event: { listen: (name, fn) => ((listeners[name] = listeners[name] || []).push(fn), Promise.resolve(() => {})) } },
     invoke: (cmd, args) => {
@@ -374,6 +397,7 @@ async function page(o = {}) {
   const p = {
     ctx,
     calls,
+    frames,
     state,
     $: doc.getElementById,
     run: (code) => vm.runInContext(code, ctx),
@@ -421,6 +445,10 @@ async function page(o = {}) {
       return b;
     },
     rows: () => doc.getElementById("p-rows").children,
+    // A row's button that opens its item (after the row's star).
+    main: (i) => doc.getElementById("p-rows").children[i].children.find((n) => n.className.split(" ").includes("mk-prow-main")),
+    // An item's star, wherever it is (a row's, the item's head).
+    star: (item, rootId) => doc.getElementById(rootId).all().find((n) => n.dataset.star === String(item)),
   };
   await flush();
   return p;
@@ -475,7 +503,7 @@ await check("Shown: still nothing until the player asks; then one list.", async 
   await p.click(p.$("pg-next"));
   await p.type("leaf");
   await p.tick(2000);
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   assert.equal(p.priceCalls().length, n, "nothing after the window was closed");
 });
 
@@ -521,7 +549,7 @@ await check("A pause in typing asks for the search; an item opened before it doe
   const p = await page();
   await p.click(p.button("p-empty", "[show the current asks]"));
   await p.type("a");
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   assert.equal(p.run("P.view"), "item");
   const n = p.calls.filter((c) => c.cmd === "market_prices").length;
   await p.tick(1000);
@@ -602,7 +630,7 @@ await check("an item's ask is never another world's figure", async () => {
   world.fire("change");
   await p.tick(600);
   assert.equal(p.run("P.list.world"), 1301);
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   const ask = p.$("i-ask").textContent;
   assert.ok(ask.includes("lowest ask on Otherworld"), ask);
   assert.ok(!ask.includes("1,200"), `not Testworld's ask: ${ask}`);
@@ -624,7 +652,7 @@ await check("A price with no time it was seen: stale, said so without a time.", 
   const p = await page({ respond: (cmd, args) => (cmd === "market_prices" ? listAnswer(args.ask, [row(100000001, 1200, { observed_ms: null })]) : cmd === "market_item_prices" ? { __refuse: refusal("unreachable") } : undefined) });
   await p.click(p.button("p-empty", "[show the current asks]"));
   assert.ok(p.rows()[0].textContent.includes("stale"));
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   const ask = p.$("i-ask").textContent;
   assert.ok(ask.includes("1,200") && ask.includes("not known when it was seen") && !ask.includes("seen over"), ask);
 });
@@ -640,7 +668,7 @@ await check("A history in hours, then its latest asks one by one (as A2-Tracker 
   for (let t = start + 120 * H + 60_000; t < NOW - H; t += 2 * H) points.push({ at_ms: t, price: 3000, listings: 4 });
   const p = await page({ respond: (cmd, args) => (cmd === "market_item_history" ? { ...historyAnswer(args.item, args.world, args.days), points, hours, since_ms: start, until_ms: NOW } : undefined) });
   await p.click(p.button("p-empty", "[show the current asks]"));
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   const chart = p.$("i-chart").children[0];
   assert.equal(chart.localName, "svg");
   const of = (cls) => chart.all().filter((n) => n.className === cls);
@@ -649,15 +677,126 @@ await check("A history in hours, then its latest asks one by one (as A2-Tracker 
   assert.ok(chart.getAttribute("aria-label").startsWith("Hourly, then seen,"), chart.getAttribute("aria-label"));
   assert.ok(of("ch-label").some((n) => n.textContent === "3,000"), "the asks' height is on the axis");
   chart.fire("focus");
-  assert.ok(p.$("i-read").textContent.includes("ask 3,000"), p.$("i-read").textContent);
+  assert.ok(p.$("i-read").textContent.includes("lowest ask3,000"), p.$("i-read").textContent);
   assert.ok(p.$("i-chart-note").textContent.includes("the steps"), p.$("i-chart-note").textContent);
+});
+
+await check("The chart zooms and moves (the wheel, + and -, a drag; back by a double click, 0 or [reset]), asking nothing, drawn at most once a frame.", async () => {
+  // Five days of hours, then two of asks jumping between 2,900 and 3,800 every 10 minutes,
+  // with a 3-hour gap in them.
+  const H = 3_600_000;
+  const start = Math.floor((NOW - 7 * 24 * H) / H) * H;
+  const hours = [];
+  for (let t = start; t < start + 120 * H; t += H) hours.push({ start_ms: t, lowest: 900, highest: 1100, average: 1000, samples: 60 });
+  const points = [];
+  const gapFrom = start + 140 * H;
+  for (let t = start + 120 * H + 60_000; t < NOW - H; t += 10 * 60_000) {
+    if (t >= gapFrom && t < gapFrom + 3 * H) {
+      if (points[points.length - 1].price != null) points.push({ at_ms: t, price: null, listings: null });
+      continue;
+    }
+    points.push({ at_ms: t, price: points.length % 2 ? 3800 : 2900, listings: 4 });
+  }
+  const lowest = points.filter((x) => x.price === 2900)[5];
+  const history = (args) => ({ ...historyAnswer(args.item, args.world, args.days), points, hours, since_ms: start, until_ms: NOW, lowest, highest: points.find((x) => x.price === 3800), first: points[0], last: points[points.length - 1] });
+  const p = await page({ respond: (cmd, args) => (cmd === "market_item_history" ? history(args) : undefined) });
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  await p.click(p.main(0));
+  await p.tick(20);
+  const asked = p.priceCalls().length;
+  const chart = p.$("i-chart").children[0];
+  const view = () => p.run("({ ...C.view })");
+  const whole = p.run("({ ...C.whole })");
+  const width = (v) => v.to - v.from;
+  const W = 320;
+  const plot = W - 44 - 10;
+  const xOf = (t) => 44 + ((t - view().from) / width(view())) * plot;
+  const wheel = (deltaY, clientX, more) => chart.fire("wheel", { deltaY, deltaX: 0, deltaMode: 0, clientX, prevented: false, preventDefault() { this.prevented = true; }, ...more });
+  const labels = (y) => chart.all().filter((n) => n.className === "ch-label" && (y ? n.getAttribute("text-anchor") === "end" : true)).map((n) => n.textContent);
+  // The whole period: a turn outwards isn't the chart's, so the page scrolls; nothing drawn.
+  assert.equal(p.$("i-zoom").hidden, true);
+  assert.ok(p.$("i-read").textContent.includes("double-click or 0"), "the hint line says how to zoom and go back");
+  assert.equal(wheel(100, 150).prevented, false);
+  assert.equal(p.frames.asked, 0);
+  // In, about the pointer: three turns, one frame drawn; the time under the pointer stays.
+  const t0 = view().from + ((150 - 44) / plot) * width(whole);
+  for (let i = 0; i < 3; i++) assert.equal(wheel(-100, 150).prevented, true);
+  assert.equal(p.frames.asked, 1, "drawn once for the three turns");
+  await p.tick(20);
+  assert.ok(width(view()) < width(whole) * 0.6, String(width(view()) / width(whole)));
+  assert.ok(Math.abs(xOf(t0) - 150) < 0.01, "the time under the pointer stays under it");
+  assert.equal(p.$("i-zoom").hidden, false);
+  assert.ok(/showing .* of 7 days/.test(p.$("i-zoom").textContent), p.$("i-zoom").textContent);
+  // Fully in over the hours: the price axis fits them alone (the asks' 2,900 and 3,800 out of view).
+  for (let i = 0; i < 12; i++) wheel(-100, 60);
+  await p.tick(20);
+  assert.ok(labels(true).every((s) => Number(s.replace(/,/g, "")) < 2000), labels(true).join(" "));
+  assert.ok(labels(false).some((s) => /\d\d:\d\d/.test(s)), "the time axis's labels follow");
+  // A drag moves it along: to the right is earlier; kept inside the period.
+  const before = view();
+  chart.fire("pointerdown", { button: 0, clientX: 200, pointerId: 1 });
+  chart.fire("pointermove", { clientX: 260, pointerId: 1 });
+  chart.fire("pointermove", { clientX: 300, pointerId: 1 });
+  chart.fire("pointerup", { clientX: 300, pointerId: 1 });
+  await p.tick(20);
+  assert.ok(view().from < before.from && Math.abs(width(view()) - width(before)) < 1, "moved earlier, the same width");
+  chart.fire("pointerdown", { button: 0, clientX: 100, pointerId: 1 });
+  chart.fire("pointermove", { clientX: 100 + 100_000, pointerId: 1 });
+  chart.fire("pointerup", { pointerId: 1 });
+  await p.tick(20);
+  assert.equal(view().from, whole.from, "no further than the period's start");
+  // A double click: the whole period; a turn outwards then scrolls the page again.
+  chart.fire("dblclick", {});
+  await p.tick(20);
+  assert.deepEqual(view(), whole);
+  assert.equal(wheel(100, 150).prevented, false);
+  // The keys: + and - about what's read, 0 back; the arrows still read; [reset] too.
+  chart.fire("focus");
+  chart.fire("keydown", { key: "+" });
+  await p.tick(20);
+  assert.equal(width(view()), width(whole) / 2);
+  chart.fire("keydown", { key: "+" });
+  chart.fire("keydown", { key: "-" });
+  await p.tick(20);
+  assert.equal(width(view()), width(whole) / 2);
+  chart.fire("keydown", { key: "ArrowLeft" });
+  assert.ok(p.$("i-read").textContent.includes("lowest ask"), p.$("i-read").textContent);
+  chart.fire("keydown", { key: "0" });
+  await p.tick(20);
+  assert.deepEqual(view(), whole);
+  chart.fire("keydown", { key: "+" });
+  await p.tick(20);
+  await p.click(p.$("i-zoom-reset"));
+  await p.tick(20);
+  assert.deepEqual(view(), whole);
+  // Pointing: an ask (its row in the period's four marked when it's one), and a gap.
+  chart.fire("pointermove", { clientX: xOf(lowest.at_ms + 60_000) });
+  assert.ok(p.$("i-read").textContent.includes("lowest ask2,900"), p.$("i-read").textContent);
+  assert.deepEqual(p.$("i-period").children.filter((r) => r.classList.contains("on")).map((r) => r.children[0].textContent), ["lowest ask"]);
+  for (let i = 0; i < 10; i++) wheel(-100, xOf(gapFrom + 1.5 * H));
+  await p.tick(20);
+  chart.fire("pointermove", { clientX: xOf(gapFrom + 1.5 * H) });
+  assert.ok(p.$("i-read").textContent.includes("no ask seen"), p.$("i-read").textContent);
+  assert.equal(p.$("i-period").children.filter((r) => r.classList.contains("on")).length, 0);
+  // Never asked anything; nothing waiting to be drawn.
+  assert.equal(p.priceCalls().length, asked, "zooming asks A2-Tracker nothing");
+  const drawn = p.frames.asked;
+  await p.tick(1000);
+  assert.equal(p.frames.asked, drawn, "nothing drawn while nothing moves");
+  // Another number of days: the whole period again.
+  for (let i = 0; i < 4; i++) wheel(-100, 150);
+  await p.tick(20);
+  assert.ok(width(view()) < width(whole));
+  await p.click(p.$("i-days").children.find((b) => b.dataset.days === "1"));
+  await p.tick(20);
+  assert.equal(p.run("zoomedIn(C.view, C.whole)"), false);
 });
 
 await check("A busy history is asked once more (30 to 60 s on), once; then it says so.", async () => {
   // A busy history is asked once more (30 to 60 s on), once; then it says so.
   const p = await page({ respond: (cmd) => (cmd === "market_item_history" ? { __refuse: refusal("history_busy", { wait_s: 45, code: "history_busy" }) } : undefined) });
   await p.click(p.button("p-empty", "[show the current asks]"));
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   const histories = () => p.calls.filter((c) => c.cmd === "market_item_history").length;
   // The every-world asks first, then the history: one after the other.
   const order = p.calls.filter((c) => PRICE_COMMANDS.includes(c.cmd)).map((c) => c.cmd);
@@ -683,7 +822,7 @@ await check("Busy, with the copy read before shown meanwhile: asked once more al
     },
   });
   await p.click(p.button("p-empty", "[show the current asks]"));
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   assert.equal(n, 1);
   assert.ok(p.$("i-hist-said").textContent.includes("asking once more at"));
   await p.tick(61_000);
@@ -696,7 +835,7 @@ await check("A busy history's retry while the window is closed: not asked.", asy
   // A busy history's retry while the window is closed: not asked.
   const p = await page({ respond: (cmd) => (cmd === "market_item_history" ? { __refuse: refusal("history_busy", { wait_s: 45 }) } : undefined) });
   await p.click(p.button("p-empty", "[show the current asks]"));
-  await p.click(p.rows()[0].children[0]);
+  await p.click(p.main(0));
   await p.click(p.$("close"));
   await p.tick(120_000);
   assert.equal(p.calls.filter((c) => c.cmd === "market_item_history").length, 1);
@@ -738,6 +877,483 @@ await check("Off from the start: nothing asked of A2-Tracker, whatever is done."
   await p.tick(2000);
   assert.deepEqual(p.priceCalls(), []);
   assert.ok(p.$("p-list").hidden && p.$("p-credit").hidden);
+});
+
+// ---------------------------------------------------------------- favourites
+
+// (Fewer than 50 favourites: one page, as A2-Tracker gives it.)
+const favListAnswer = (ask, ids, pages) => ({ ...listAnswer(ask, ids.map((item) => row(item, item === 100000002 ? null : 1500))), pages: pages || 1 });
+const favRespond = (cmd, args, state) => (cmd === "market_prices" && args.ask.favourites ? favListAnswer(args.ask, state.setup.favourites) : undefined);
+
+await check("A star asks nothing of A2-Tracker; [favourites] asks once, for them all, naming none.", async () => {
+  const p = await page({ respond: favRespond });
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  const n = p.priceCalls().length;
+  const s = p.star(100000001, "p-rows");
+  assert.equal(s.getAttribute("aria-pressed"), "false");
+  assert.ok(s.getAttribute("aria-label").includes("Test item 100000001"), s.getAttribute("aria-label"));
+  await p.click(s);
+  await p.click(p.star(100000002, "p-rows"));
+  assert.deepEqual(p.calls.filter((c) => c.cmd === "set_market_favourite").map((c) => c.args), [{ item: 100000001, on: true }, { item: 100000002, on: true }]);
+  assert.equal(p.priceCalls().length, n, "a star asks nothing");
+  assert.equal(p.star(100000001, "p-rows").getAttribute("aria-pressed"), "true");
+  assert.equal(p.star(100000001, "p-rows").textContent, "★");
+  // [favourites]: one list, for the favourites (the page sends no IDs: the app has them).
+  await p.click(p.$("fav-tab"));
+  const asked = p.priceCalls().slice(n);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].cmd, "market_prices");
+  assert.deepEqual(asked[0].args.ask, { world: 1301, page: 1, sort: "name", dir: "asc", favourites: true });
+  assert.equal(p.rows().length, 2);
+  assert.ok(p.$("tools").hidden, "no search, filters or current/all there");
+  assert.ok(p.$("p-status").textContent.includes("2 favourites"), p.$("p-status").textContent);
+  // One with no ask now still shows, as "no data".
+  assert.ok(p.rows()[1].textContent.includes("no data"), p.rows()[1].textContent);
+  // The credit and its link: A2-Tracker's list, its asks 5 minutes behind.
+  assert.ok(!p.$("p-credit").hidden && p.$("credit-said").textContent.includes("5 min behind"));
+  // Picked again: what's shown is fresh, nothing more asked.
+  await p.click(p.$("fav-tab"));
+  assert.equal(p.priceCalls().length, n + 1);
+  // Sorting there asks once more, for the favourites.
+  await p.click(p.button("p-cols", "ask"));
+  assert.equal(p.priceCalls().length, n + 2);
+  assert.deepEqual(p.priceCalls().at(-1).args.ask, { world: 1301, page: 1, sort: "price", dir: "asc", favourites: true });
+  // [market] again: its own list, as it was, nothing asked.
+  await p.click(p.button("tabs", "[market]"));
+  assert.equal(p.priceCalls().length, n + 2);
+  assert.ok(!p.$("tools").hidden);
+  assert.equal(p.run("P.ask.favourites"), undefined);
+  assert.equal(p.run("P.ask.sort"), "name");
+  // A star taken off in [market] asks nothing; [favourites] (one page) loses its row, and
+  // opened again asks nothing. One added in [market]: the new set is asked for as it opens.
+  await p.click(p.star(100000002, "p-rows"));
+  assert.equal(p.priceCalls().length, n + 2);
+  await p.key("2");
+  assert.equal(p.run("tab"), "favourites");
+  assert.equal(p.rows().length, 1);
+  assert.equal(p.priceCalls().length, n + 2, "what's left is the list for these favourites");
+  await p.key("1");
+  await p.click(p.star(100000002, "p-rows"));
+  assert.equal(p.priceCalls().length, n + 2);
+  await p.key("2");
+  assert.equal(p.priceCalls().length, n + 3, "the favourites changed: asked for when the tab opens");
+});
+
+await check("A star taken off in [favourites] takes its row away at once, and asks nothing.", async () => {
+  const p = await page({ favourites: [100000001, 100000002], respond: favRespond });
+  await p.click(p.$("fav-tab"));
+  assert.equal(p.rows().length, 2);
+  const n = p.priceCalls().length;
+  p.star(100000001, "p-rows").focus();
+  await p.click(p.star(100000001, "p-rows"));
+  assert.equal(p.rows().length, 1);
+  assert.equal(p.priceCalls().length, n, "nothing asked");
+  assert.ok(p.$("p-status").textContent.includes("1 favourite"), p.$("p-status").textContent);
+  assert.equal(p.ctx.document.activeElement, p.star(100000002, "p-rows"), "the focus goes to the next row's star");
+  // The event the app sends for it changes nothing more.
+  await p.emit("market-favourites", [100000002]);
+  assert.equal(p.rows().length, 1);
+  await p.click(p.star(100000002, "p-rows"));
+  assert.equal(p.rows().length, 0);
+  assert.equal(p.priceCalls().length, n);
+  assert.ok(p.$("p-empty").textContent.includes("no favourites yet"), p.$("p-empty").textContent);
+  assert.ok(p.$("p-again").hidden, "nothing to ask for again");
+  // The tab picked again: nothing to ask for.
+  await p.click(p.$("fav-tab"));
+  assert.equal(p.priceCalls().length, n);
+});
+
+await check("[favourites] asks nothing at load, hidden, or until the player picks it.", async () => {
+  // Opened last on [favourites], its page loading hidden at the app's start.
+  const p = await page({ showing: false, favourites: [100000001], stored: { "market-tab": "favourites" }, respond: favRespond });
+  assert.equal(p.run("tab"), "favourites");
+  await p.click(p.$("fav-tab"));
+  await p.key("2");
+  await p.emit("market-shown");
+  await p.tick(5000);
+  assert.deepEqual(p.priceCalls(), [], "nothing while hidden");
+  // Shown: still nothing till the player asks.
+  const q = await page({ favourites: [100000001], stored: { "market-tab": "favourites" }, respond: favRespond });
+  await q.emit("market-shown");
+  q.run("window.on.focus.forEach((f) => f())");
+  await q.tick(5000);
+  assert.deepEqual(q.priceCalls(), []);
+  assert.ok(q.$("p-empty").textContent.includes("your 1 favourite"), q.$("p-empty").textContent);
+  await q.click(q.button("p-empty", "[show their prices]"));
+  assert.equal(q.priceCalls().length, 1);
+  assert.equal(q.priceCalls()[0].args.ask.favourites, true);
+  // Closed: nothing more, whatever is clicked.
+  await q.click(q.$("close"));
+  await q.click(q.$("fav-tab"));
+  await q.click(q.button("p-cols", "ask"));
+  assert.equal(q.priceCalls().length, 1);
+});
+
+await check("No favourites: [favourites] says how to add one, and asks nothing.", async () => {
+  const p = await page({ respond: favRespond });
+  await p.click(p.$("fav-tab"));
+  assert.deepEqual(p.priceCalls(), []);
+  assert.ok(p.$("p-empty").textContent.includes("click ☆ by an item"), p.$("p-empty").textContent);
+  await p.click(p.button("p-empty", "[go to market]"));
+  assert.equal(p.run("tab"), "market");
+});
+
+await check("An item opened from [favourites]: its own view with its star; back returns there.", async () => {
+  const p = await page({ favourites: [100000001, 100000002], respond: favRespond });
+  await p.click(p.$("fav-tab"));
+  const lists = p.calls.filter((c) => c.cmd === "market_prices").length;
+  await p.click(p.main(0));
+  assert.equal(p.run("P.view"), "item");
+  assert.equal(p.$("i-back").textContent, "[← favourites]");
+  const s = p.star(100000001, "i-head");
+  assert.equal(s.getAttribute("aria-pressed"), "true");
+  // Taken off from the item's head: the item stays, its row leaves the list behind.
+  await p.click(s);
+  assert.equal(p.star(100000001, "i-head").getAttribute("aria-pressed"), "false");
+  await p.key("Escape");
+  assert.equal(p.run("P.view"), "list");
+  assert.equal(p.run("tab"), "favourites");
+  assert.equal(p.rows().length, 1);
+  assert.equal(p.calls.filter((c) => c.cmd === "market_prices").length, lists, "back asks nothing");
+});
+
+await check("A full list of favourites: a star refused says so.", async () => {
+  const many = Array.from({ length: 100 }, (_, i) => 200000001 + i);
+  const p = await page({ favourites: many });
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  const s = p.star(100000001, "p-rows");
+  assert.ok(s.title.includes("full"), s.title);
+  await p.click(s);
+  assert.ok(p.$("copied").textContent.includes("100 favourites"), p.$("copied").textContent);
+  assert.equal(p.star(100000001, "p-rows").getAttribute("aria-pressed"), "false");
+  await p.click(p.$("fav-tab"));
+  assert.ok(!p.$("fav-note").hidden && p.$("fav-note").textContent.includes("the most kept"), p.$("fav-note").textContent);
+});
+
+await check("Prices off: [favourites] is the app's own data for them, nothing asked of A2-Tracker.", async () => {
+  const p = await page({ prices: false, favourites: [100000001, 123] });
+  await p.click(p.$("fav-tab"));
+  assert.deepEqual(p.priceCalls(), []);
+  assert.equal(p.calls.filter((c) => c.cmd === "market_favourite_items").length, 1);
+  const rows = p.$("results").children;
+  // The newest first; one the app doesn't know by its ID alone.
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].textContent.includes("item 123"), rows[0].textContent);
+  assert.ok(rows[1].textContent.includes("Testblade"), rows[1].textContent);
+  assert.ok(p.$("tools").hidden && p.$("p-credit").hidden && p.$("p-list").hidden);
+  // A star taken off: its row goes; still nothing asked of A2-Tracker.
+  await p.click(p.star(123, "results"));
+  assert.equal(p.$("results").children.length, 1);
+  await p.click(p.star(100000001, "results"));
+  assert.equal(p.$("results").children.length, 0);
+  assert.ok(p.$("results-empty").textContent.includes("no favourites yet"));
+  assert.deepEqual(p.priceCalls(), []);
+  // Hidden at the app's start: not even the app's own data is asked for.
+  const q = await page({ prices: false, showing: false, favourites: [100000001], stored: { "market-tab": "favourites" } });
+  assert.deepEqual(q.calls.map((c) => c.cmd), ["market_setup"], JSON.stringify(q.calls));
+});
+
+// ---------------------------------------------------------------- picking a tab asks only for what the player asked
+
+const marketAsks = (p) => p.priceCalls().filter((c) => c.cmd === "market_prices" && !c.args.ask.favourites);
+const favAsks = (p) => p.priceCalls().filter((c) => c.cmd === "market_prices" && c.args.ask.favourites);
+const focusWindow = async (p) => {
+  for (const fn of p.ctx.window.on.focus || []) fn({});
+  await p.flush();
+};
+
+await check("[market] picked again: a pick made in it meanwhile is asked for; a world that changed on its own (yours learned) isn't.", async () => {
+  const p = await page({ favourites: [100000001], respond: favRespond });
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  assert.equal(marketAsks(p).length, 1);
+  // A filter picked, then [favourites] before it settles: that tab is asked for as it opens;
+  // the filter, once [market] is back.
+  const grade = p.$("f-grade");
+  grade.value = "Rare";
+  grade.fire("change");
+  await p.key("2");
+  await p.tick(600);
+  assert.equal(marketAsks(p).length, 1, "not asked while [market] is put aside");
+  assert.equal(favAsks(p).length, 1);
+  await p.key("1");
+  assert.equal(marketAsks(p).length, 2);
+  assert.equal(marketAsks(p).at(-1).args.ask.grade, "Rare");
+  // The same with a world: saved as it settles, asked for in [market] when it's back.
+  const world = p.$("world");
+  world.value = "2503";
+  world.fire("change");
+  await p.key("2");
+  await p.tick(600);
+  assert.deepEqual(p.calls.filter((c) => c.cmd === "set_market_world").map((c) => c.args.world), [2503]);
+  assert.equal(marketAsks(p).length, 2);
+  await p.key("1");
+  assert.equal(marketAsks(p).length, 3);
+  assert.deepEqual([marketAsks(p).at(-1).args.ask.world, marketAsks(p).at(-1).args.ask.page], [2503, 1]);
+  // Back to yours; then on [my trades] the meter learns your server is another: the
+  // window's focus reads it, and [market] picked again asks nothing (↻ does).
+  world.value = "";
+  world.fire("change");
+  await p.tick(600);
+  const m = marketAsks(p).length;
+  await p.key("3");
+  p.state.setup.your_server = 2503;
+  p.state.setup.prices.shown = 2503;
+  await focusWindow(p);
+  await p.key("1");
+  await p.click(p.button("tabs", "[favourites]"));
+  await p.click(p.button("tabs", "[market]"));
+  assert.equal(marketAsks(p).length, m, "nothing asked of [market]");
+  assert.equal(marketAsks(p).filter((c) => c.args.ask.world === 2503).length, 1, "only the world picked was asked for, never the one learned");
+  assert.ok(p.$("p-status").textContent.includes("another world than the one picked: ↻ asks for it"), p.$("p-status").textContent);
+});
+
+await check("A [market] search still coming when another tab is picked: asked again (the app's kept answer) when [market] is back.", async () => {
+  let release = null;
+  const p = await page({
+    favourites: [100000001],
+    respond: (cmd, args, state) => {
+      if (cmd === "market_prices" && args.ask.favourites) return favListAnswer(args.ask, state.setup.favourites);
+      if (cmd === "market_prices" && args.ask.q && !release) return new Promise((r) => (release = () => r(listAnswer(args.ask))));
+      return undefined;
+    },
+  });
+  await p.type("blade");
+  await p.key("Enter", p.$("search"));
+  assert.equal(marketAsks(p).length, 1);
+  await p.key("2");
+  release();
+  await p.flush();
+  await p.key("1");
+  assert.equal(marketAsks(p).length, 2);
+  assert.equal(marketAsks(p).at(-1).args.ask.q, "blade");
+  assert.equal(p.rows().length, 2, "the search's list shows");
+  // Its list there now: picking [market] again asks nothing more.
+  await p.key("2");
+  await p.key("1");
+  assert.equal(marketAsks(p).length, 2);
+});
+
+await check("A star taken off in [favourites] (one page): picking the tab again asks nothing; on more pages it does.", async () => {
+  const p = await page({ favourites: [100000001, 100000003], respond: favRespond });
+  await p.click(p.$("fav-tab"));
+  assert.equal(favAsks(p).length, 1);
+  await p.click(p.star(100000001, "p-rows"));
+  await p.key("2");
+  await p.click(p.button("tabs", "[market]"));
+  await p.click(p.$("fav-tab"));
+  assert.equal(favAsks(p).length, 1, "what's left is the list for these favourites");
+  assert.equal(p.rows().length, 1);
+  // A star added: that list is asked for.
+  await p.emit("market-favourites", [100000003, 100000004]);
+  await p.key("2");
+  assert.equal(favAsks(p).length, 2);
+  // Two pages: a row taken off the first moves one up from the next, so it's asked again.
+  const q = await page({ favourites: [100000001, 100000003], respond: (cmd, args, state) => (cmd === "market_prices" && args.ask.favourites ? favListAnswer(args.ask, state.setup.favourites, 2) : undefined) });
+  await q.click(q.$("fav-tab"));
+  await q.click(q.star(100000001, "p-rows"));
+  assert.equal(favAsks(q).length, 1);
+  await q.key("2");
+  assert.equal(favAsks(q).length, 2);
+});
+
+await check("A star taken off while [favourites]'s list is coming: the late answer doesn't bring its row back.", async () => {
+  let release = null;
+  let asks = 0;
+  const p = await page({
+    favourites: [100000001, 100000002],
+    respond: (cmd, args, state) => {
+      if (cmd !== "market_prices" || !args.ask.favourites) return undefined;
+      // The app reads the favourites as it's asked; the second answer comes late.
+      const ids = [...state.setup.favourites];
+      if (++asks === 1) return favListAnswer(args.ask, ids);
+      return new Promise((r) => (release = () => r(favListAnswer(args.ask, ids))));
+    },
+  });
+  await p.click(p.$("fav-tab"));
+  await p.click(p.button("p-cols", "ask"));
+  await p.click(p.star(100000001, "p-rows"));
+  assert.equal(p.rows().length, 1);
+  release();
+  await p.flush();
+  assert.equal(p.rows().length, 1, "the row taken off stays off");
+  assert.equal(p.star(100000001, "p-rows"), undefined);
+  assert.ok(p.$("p-status").textContent.includes("1 favourite") && !p.$("p-status").textContent.includes("2 favourites"), p.$("p-status").textContent);
+  // And it's the list for what's left: picking the tab again asks nothing.
+  await p.key("2");
+  assert.equal(asks, 2);
+});
+
+await check("A favourite A2-Tracker doesn't list still has its row in [favourites] (to open, or take its star off), counted.", async () => {
+  const p = await page({
+    favourites: [100000001, 100000002],
+    respond: (cmd, args, state) => (cmd === "market_prices" && args.ask.favourites ? favListAnswer(args.ask, state.setup.favourites.filter((i) => i !== 100000001)) : undefined),
+  });
+  await p.click(p.$("fav-tab"));
+  assert.equal(p.rows().length, 2);
+  const row = p.rows()[1];
+  assert.ok(row.textContent.includes("Testblade") && row.textContent.includes("not in A2-Tracker's list"), row.textContent);
+  assert.equal(p.star(100000001, "p-rows").getAttribute("aria-pressed"), "true");
+  assert.ok(p.$("p-status").textContent.includes("2 favourites (1 not in A2-Tracker's list)"), p.$("p-status").textContent);
+  // Its name is the app's own (asked of the app, which asks no one): one ask of A2-Tracker.
+  assert.equal(p.calls.filter((c) => c.cmd === "market_favourite_items").length, 1);
+  assert.equal(p.priceCalls().length, 1);
+  // Its star taken off: its row goes, nothing asked.
+  await p.click(p.star(100000001, "p-rows"));
+  assert.equal(p.rows().length, 1);
+  assert.ok(p.$("p-status").textContent.includes("1 favourite") && !p.$("p-status").textContent.includes("not in"), p.$("p-status").textContent);
+  assert.equal(p.priceCalls().length, 1);
+  // Every one unlisted: rows still, not "none left".
+  const q = await page({ favourites: [100000001], respond: (cmd, args) => (cmd === "market_prices" && args.ask.favourites ? favListAnswer(args.ask, []) : undefined) });
+  await q.click(q.$("fav-tab"));
+  assert.equal(q.rows().length, 1);
+  assert.ok(q.$("p-empty").hidden, q.$("p-empty").textContent);
+  // On two pages which are missing can't be told: counted, and prices off shows them all.
+  const r = await page({ favourites: [100000001, 100000002], respond: (cmd, args, state) => (cmd === "market_prices" && args.ask.favourites ? favListAnswer(args.ask, state.setup.favourites.slice(1), 2) : undefined) });
+  await r.click(r.$("fav-tab"));
+  assert.equal(r.rows().length, 1);
+  assert.ok(r.$("p-status").textContent.includes("1 not in A2-Tracker's list: prices off shows them all"), r.$("p-status").textContent);
+});
+
+await check("[favourites]: after 5 minutes picking it asks again (not before); a world and a page ask for the favourites.", async () => {
+  const p = await page({ favourites: [100000001, 100000002], respond: (cmd, args, state) => (cmd === "market_prices" && args.ask.favourites ? favListAnswer(args.ask, state.setup.favourites, 2) : undefined) });
+  await p.click(p.$("fav-tab"));
+  await p.click(p.button("tabs", "[market]"));
+  await p.click(p.$("fav-tab"));
+  assert.equal(favAsks(p).length, 1, "under 5 minutes: nothing");
+  const real = Date.now();
+  p.ctx.Date = class extends Date {
+    static now() {
+      return real + 6 * 60_000;
+    }
+  };
+  await p.click(p.button("tabs", "[market]"));
+  await p.click(p.$("fav-tab"));
+  assert.equal(favAsks(p).length, 2, "over 5 minutes: asked again");
+  p.ctx.Date = Date;
+  const world = p.$("world");
+  world.value = "2503";
+  world.fire("change");
+  await p.tick(600);
+  assert.deepEqual(favAsks(p).at(-1).args.ask, { world: 2503, page: 1, sort: "name", dir: "asc", favourites: true });
+  await p.click(p.$("pg-next"));
+  assert.deepEqual(favAsks(p).at(-1).args.ask, { world: 2503, page: 2, sort: "name", dir: "asc", favourites: true });
+  assert.equal(marketAsks(p).length, 0);
+});
+
+await check("No favourites left in [favourites]: another world asks nothing.", async () => {
+  const p = await page({ favourites: [100000001], respond: favRespond });
+  await p.click(p.$("fav-tab"));
+  await p.click(p.star(100000001, "p-rows"));
+  const n = p.priceCalls().length;
+  const world = p.$("world");
+  world.value = "2503";
+  world.fire("change");
+  await p.tick(600);
+  assert.equal(p.calls.filter((c) => c.cmd === "set_market_world").length, 1);
+  assert.equal(p.priceCalls().length, n);
+});
+
+// ---------------------------------------------------------------- the chart, zoomed
+
+// An item's history (made up) charted at 1 day: `hist` gives its points or hours.
+async function charted(hist) {
+  const H = 3_600_000;
+  const start = Math.floor((NOW - 24 * H) / H) * H;
+  const p = await page({ respond: (cmd, args) => (cmd === "market_item_history" ? { ...historyAnswer(args.item, args.world, args.days), ...hist(start, H), since_ms: start, until_ms: start + 24 * H } : undefined) });
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  await p.click(p.main(0));
+  await p.click(p.$("i-days").children.find((b) => b.dataset.days === "1"));
+  await p.tick(20);
+  const chart = () => p.$("i-chart").children[0];
+  const part = (cls) => chart().all().find((n) => (n.className || "").split(" ")[0] === cls);
+  return { p, start, H, chart, part, plot: 320 - 44 - 10 };
+}
+
+await check("Zoomed into a held ask or an hour, the rule and the mark show where the pointer reads it.", async () => {
+  const a = await charted((start, H) => ({ points: [{ at_ms: start + H, price: 1000, listings: 3 }, { at_ms: start + 11 * H, price: 1200, listings: 3 }, { at_ms: start + 20 * H, price: 1100, listings: 3 }] }));
+  const view = () => a.p.run("({ ...C.view })");
+  const xOf = (t) => 44 + ((t - view().from) / (view().to - view().from)) * a.plot;
+  const target = a.start + 6 * a.H;
+  for (let i = 0; i < 40; i++) a.chart().fire("wheel", { deltaY: -100, deltaX: 0, deltaMode: 0, clientX: xOf(target), preventDefault() {} });
+  await a.p.tick(20);
+  assert.equal(view().to - view().from, 15 * 60_000);
+  const mid = 44 + a.plot / 2;
+  a.chart().fire("pointermove", { clientX: mid });
+  assert.ok(a.p.$("i-read").textContent.includes("1,000"), a.p.$("i-read").textContent);
+  assert.equal(a.part("ch-rule").getAttribute("visibility"), "visible");
+  assert.equal(a.part("ch-mark").getAttribute("visibility"), "visible");
+  assert.ok(Math.abs(Number(a.part("ch-rule").getAttribute("x1")) - mid) < 0.2, a.part("ch-rule").getAttribute("x1"));
+  // Read with the keys: at its own time where that's in view, else the part of it in view.
+  a.chart().fire("keydown", { key: "ArrowRight", preventDefault() {} });
+  a.chart().fire("keydown", { key: "ArrowLeft", preventDefault() {} });
+  await a.p.tick(20);
+  assert.equal(a.part("ch-rule").getAttribute("visibility"), "visible");
+  // Hours: 15 minutes of one hour, its middle out of view.
+  const b = await charted((start, H) => {
+    const hours = [];
+    for (let t = start; t < start + 20 * H; t += H) hours.push({ start_ms: t, lowest: 900, highest: 1100, average: 1000 + ((t - start) / H) * 10, samples: 60 });
+    return { hours };
+  });
+  b.p.run(`C.view = { from: ${b.start + 5 * b.H}, to: ${b.start + 5 * b.H + 15 * 60_000} }; paintChart(C);`);
+  b.chart().fire("pointermove", { clientX: 44 + b.plot / 2 });
+  assert.ok(b.p.$("i-read").textContent.includes("1,050"), b.p.$("i-read").textContent);
+  assert.equal(b.part("ch-rule").getAttribute("visibility"), "visible");
+  assert.ok(Math.abs(Number(b.part("ch-rule").getAttribute("x1")) - (44 + b.plot / 2)) < 0.2);
+  // The mark sits on the line drawn between the hours' middles (here, part way to the hour before).
+  const y = b.p.run("C.y");
+  const cy = Number(b.part("ch-mark").getAttribute("cy"));
+  assert.ok(cy > y(1050) && cy < y(1040), `${cy} between ${y(1050)} and ${y(1040)}`);
+});
+
+await check("The wheel over the chart: a page scroll carrying on over it scrolls on; at the narrowest, inwards scrolls the page.", async () => {
+  const a = await charted((start, H) => ({ points: [{ at_ms: start + H, price: 1000, listings: 3 }, { at_ms: start + 5 * H, price: 1100, listings: 3 }] }));
+  const wheel = (deltaY) => a.chart().fire("wheel", { deltaY, deltaX: 0, deltaMode: 0, clientX: 150, prevented: false, preventDefault() { this.prevented = true; } });
+  const asked = a.p.priceCalls().length;
+  // The page scrolled a moment ago (the wheel over the item's box): the chart lets it go on.
+  for (const fn of a.p.ctx.document.on.wheel || []) fn({ type: "wheel", target: a.p.$("i-box") });
+  assert.equal(wheel(-100).prevented, false);
+  assert.equal(wheel(-100).prevented, false, "and on, while the wheel turns");
+  assert.equal(a.p.frames.asked, 0);
+  // The wheel still a moment: over the chart, it zooms.
+  a.p.run("pageWheelAt = 0");
+  assert.equal(wheel(-100).prevented, true);
+  for (let i = 0; i < 40; i++) wheel(-100);
+  await a.p.tick(20);
+  const span = a.p.run("C.view.to - C.view.from");
+  assert.ok(Math.abs(span - 15 * 60_000) < 1, String(span));
+  assert.equal(wheel(-100).prevented, false, "no narrower: the page scrolls");
+  assert.equal(wheel(100).prevented, true, "outwards still zooms out");
+  assert.equal(a.p.priceCalls().length, asked, "nothing asked");
+});
+
+await check("The item drawn again as the window takes focus: the chart stays, with its zoom, a drag under way and the keys' focus.", async () => {
+  const a = await charted((start, H) => {
+    const points = [];
+    for (let t = start + H; t < start + 20 * H; t += 20 * 60_000) points.push({ at_ms: t, price: 1000 + (points.length % 2) * 300, listings: 3 });
+    return { points, lowest: points[0] };
+  });
+  const first = a.chart();
+  for (let i = 0; i < 8; i++) first.fire("wheel", { deltaY: -100, deltaX: 0, deltaMode: 0, clientX: 150, preventDefault() {} });
+  await a.p.tick(20);
+  const v0 = a.p.run("C.view.from");
+  first.focus();
+  first.fire("focus");
+  first.fire("pointerdown", { button: 0, clientX: 200, pointerId: 1 });
+  await focusWindow(a.p);
+  assert.equal(a.chart(), first, "the same chart");
+  assert.equal(a.p.ctx.document.activeElement, first, "still focused");
+  first.fire("pointermove", { clientX: 260, pointerId: 1 });
+  await a.p.tick(20);
+  assert.ok(a.p.run("C.view.from") < v0, "the drag moved the view");
+  first.fire("pointerup", { pointerId: 1 });
+  // + still zooms (focus kept), and the period's row read is marked again once redrawn.
+  const span = a.p.run("C.view.to - C.view.from");
+  first.fire("keydown", { key: "+", preventDefault() {} });
+  await a.p.tick(20);
+  assert.ok(a.p.run("C.view.to - C.view.from") < span);
+  first.fire("keydown", { key: "Home", preventDefault() {} });
+  await focusWindow(a.p);
+  assert.ok(a.p.$("i-period").children.some((tr) => tr.className.split(" ").includes("on")), "the lowest ask's row is marked");
 });
 
 if (failed.length) {

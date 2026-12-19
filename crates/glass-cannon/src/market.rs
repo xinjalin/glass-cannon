@@ -10,6 +10,11 @@
 //! sites, whose origins it reads from that same file. Nothing here asks any site for
 //! anything: only `a2tracker` does.
 //!
+//! Favourites: the items you star (the settings' `market_favourites`: their IDs only, on
+//! this computer, never in a shared setup), seen together in the [favourites] tab: with
+//! prices on, one A2-Tracker list asked for them all by ID when you open the tab (or page,
+//! sort, refresh, pick a world there); off, the app's own data for them. A star asks nothing.
+//!
 //! Your trades: what the game sent about your own trades (see `meter_core::trades`), kept
 //! per character: listings with their fee, sales, the Kina collected, purchases with the
 //! price paid. Only what the game's messages prove is kept: a fee or price the meter
@@ -48,6 +53,8 @@ const QUERY_MOST: usize = 48;
 const URL_MOST: usize = 600;
 /// The page's table of the market sites: the one place each is written down.
 const SITES_FILE: &str = include_str!("../ui/marketdata.js");
+/// Items kept as favourites at most: as many as one of A2-Tracker's lists takes by ID.
+pub const FAVOURITES_MOST: usize = 100;
 
 /// The market sites as `ui/marketdata.js`'s table has them, in its order: (id, origin).
 pub fn sites() -> &'static [(String, String)] {
@@ -90,6 +97,63 @@ pub(crate) fn site_page(url: &str) -> bool {
     url.len() <= URL_MOST
         && url.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~:/?=&%".contains(&b))
         && sites().iter().any(|(_, origin)| url.strip_prefix(origin.as_str()).is_some_and(|rest| rest.starts_with('/')))
+}
+
+// ---------------------------------------------------------------- your favourites
+
+/// The favourites as kept: item IDs (never 0), each once (its first place), the first
+/// [`FAVOURITES_MOST`].
+pub fn favourites_clean(ids: Vec<u32>) -> Vec<u32> {
+    let mut seen = HashSet::new();
+    ids.into_iter().filter(|i| *i > 0 && seen.insert(*i)).take(FAVOURITES_MOST).collect()
+}
+
+/// Reads the favourites from the settings file leniently: an entry that isn't an item ID is
+/// left out (a hand-edited file loses that entry, not every setting), then as
+/// [`favourites_clean`] has them.
+pub fn favourites_read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let ids = v.as_array().map(|a| a.iter().filter_map(serde_json::Value::as_u64).filter_map(|i| u32::try_from(i).ok()).collect()).unwrap_or_default();
+    Ok(favourites_clean(ids))
+}
+
+/// Stars an item or takes its star off: one starred again keeps its place; the newest go
+/// last; none past [`FAVOURITES_MOST`]. Whether the list changed.
+fn favourite(list: &mut Vec<u32>, item: u32, on: bool) -> Result<bool, String> {
+    if item == 0 {
+        return Err("that isn't an item ID".into());
+    }
+    let had = list.contains(&item);
+    if on && !had {
+        if list.len() >= FAVOURITES_MOST {
+            return Err(format!("that's {FAVOURITES_MOST} favourites, the most kept: take one off first"));
+        }
+        list.push(item);
+    } else if !on && had {
+        list.retain(|i| *i != item);
+    }
+    Ok(on != had)
+}
+
+/// A favourite as the app's own item data has it, for the [favourites] tab with prices off.
+/// One the data doesn't have is its ID alone (the window says "item <id>").
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FavouriteFind {
+    item: u32,
+    name: Option<String>,
+    grade: Option<String>,
+    kind: Option<String>,
+    level: Option<u32>,
+    slot: Option<String>,
+}
+
+fn favourite_finds(ids: &[u32], data: &GameData) -> Vec<FavouriteFind> {
+    ids.iter()
+        .map(|&item| match data.market_item(item) {
+            Some(f) => FavouriteFind { item, name: Some(f.name), grade: f.grade, kind: Some(f.kind), level: f.level, slot: f.slot },
+            None => FavouriteFind { item, name: None, grade: None, kind: None, level: None, slot: None },
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- your trades
@@ -414,6 +478,9 @@ pub struct Setup {
     source: String,
     /// A2-Tracker's prices: on or off, the world they're for, the worlds to pick from.
     prices: crate::a2tracker::PricesSetup,
+    /// The items starred (the [favourites] tab), in the order added; and how many may be.
+    favourites: Vec<u32>,
+    favourites_most: usize,
 }
 
 #[tauri::command]
@@ -421,13 +488,40 @@ pub fn market_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup {
     let your_server = crate::inspect::your_server(&app);
     // Asked of the window before the settings are locked, not while.
     let showing = handle.get_webview_window(MARKET).is_some_and(|w| crate::settings::showing(&w));
-    let (source, prices_on, picked) = {
+    let (source, prices_on, picked, favourites) = {
         let s = lock(&app.settings);
-        (s.market_source.clone(), s.market_prices, s.market_world)
+        (s.market_source.clone(), s.market_prices, s.market_world, s.market_favourites.clone())
     };
     let server_name = your_server.and_then(|id| crate::inspect::servers().iter().find(|(s, _)| *s == id).map(|(_, n)| n.clone()));
     let prices = crate::a2tracker::prices_setup(prices_on, picked, your_server);
-    Setup { showing, your_server, server_name, source, prices }
+    Setup { showing, your_server, server_name, source, prices, favourites, favourites_most: FAVOURITES_MOST }
+}
+
+/// Stars an item in the market window or takes its star off (kept in the settings, on this
+/// computer only: not in a shared setup). Nothing is asked of anyone: the [favourites] tab
+/// asks A2-Tracker when it's next opened or its list asked for. Answers with the favourites
+/// now, and tells the market window (`market-favourites`).
+#[tauri::command]
+pub fn set_market_favourite(handle: AppHandle, app: State<'_, Arc<AppState>>, item: i64, on: bool) -> Result<Vec<u32>, String> {
+    let item = u32::try_from(item).map_err(|_| "that isn't an item ID".to_string())?;
+    let list = {
+        let mut s = lock(&app.settings);
+        if favourite(&mut s.market_favourites, item, on)? {
+            s.save(&app.config_dir);
+        }
+        s.market_favourites.clone()
+    };
+    let _ = handle.emit_to(MARKET, "market-favourites", &list);
+    Ok(list)
+}
+
+/// The favourites as the app's own item data has them (the [favourites] tab with prices
+/// off), in the order added. Asks nothing of anyone.
+#[tauri::command]
+pub fn market_favourite_items(app: State<'_, Arc<AppState>>) -> Vec<FavouriteFind> {
+    let ids = lock(&app.settings).market_favourites.clone();
+    let data = lock(&app.data);
+    favourite_finds(&ids, &data)
 }
 
 /// Shows the market window, or hides it if it's showing (as the history).
@@ -445,11 +539,12 @@ pub fn market_search(app: State<'_, Arc<AppState>>, query: String) -> Vec<Market
     lock(&app.data).find_market_items(&query, FOUND)
 }
 
-/// An item's icon, where the app has one (gear's, a shop item's); most materials have none.
+/// An item's icon, where the app has one (gear's, a shop item's, else a material's,
+/// consumable's or currency's from items.json); a few newer items have none.
 #[tauri::command]
 pub fn market_icon(app: State<'_, Arc<AppState>>, item: u32) -> Option<String> {
     let data = lock(&app.data);
-    data.gear_icon(item).or_else(|| data.shop_icon(item))
+    data.market_icon(item)
 }
 
 /// The site items open on (one of `ui/marketdata.js`'s), kept in the settings.
@@ -568,6 +663,65 @@ mod tests {
         )
         .unwrap();
         GameData::load_for_tests(dir)
+    }
+
+    #[test]
+    fn favourites_are_kept_once_each_in_the_order_added_up_to_the_most() {
+        let mut list = Vec::new();
+        assert_eq!(favourite(&mut list, 610511014, true), Ok(true));
+        assert_eq!(favourite(&mut list, 100000001, true), Ok(true));
+        assert_eq!(favourite(&mut list, 610511014, true), Ok(false), "starred again: it keeps its place");
+        assert_eq!(list, [610511014, 100000001]);
+        assert_eq!(favourite(&mut list, 610511014, false), Ok(true));
+        assert_eq!(favourite(&mut list, 610511014, false), Ok(false));
+        assert_eq!(list, [100000001]);
+        assert!(favourite(&mut list, 0, true).is_err());
+        // The most: one more is refused, saying so; one taken off makes room, at the end.
+        let mut full: Vec<u32> = (1..=FAVOURITES_MOST as u32).collect();
+        let said = favourite(&mut full, 999, true).unwrap_err();
+        assert!(said.contains("100 favourites"), "{said}");
+        assert_eq!(full.len(), FAVOURITES_MOST);
+        assert_eq!(favourite(&mut full, 5, true), Ok(false), "one already in is no more");
+        favourite(&mut full, 5, false).unwrap();
+        assert_eq!(favourite(&mut full, 999, true), Ok(true));
+        assert_eq!((full.len(), full.last()), (FAVOURITES_MOST, Some(&999)));
+    }
+
+    #[test]
+    fn favourites_load_from_an_old_or_hand_edited_settings_file() {
+        let dir = temp_dir("favourites");
+        let load = |json: &str| {
+            fs::write(dir.join("settings.json"), json).unwrap();
+            crate::store::Settings::load(&dir)
+        };
+        // A file from before them: none, and the rest as it was.
+        let s = load(r#"{"market_source":"questlog","market_world":1301,"market_prices":false,"hide_after_s":30}"#);
+        assert!(s.market_favourites.is_empty());
+        assert_eq!((s.market_source.as_str(), s.market_world, s.market_prices, s.hide_after_s), ("questlog", Some(1301), false, 30));
+        // Hand-edited: what isn't an item ID is left out (not the whole file), each once.
+        let s = load(r#"{"market_favourites":[610511014,"x",0,-5,4294967296,1.5,null,100000001,610511014],"hide_after_s":30}"#);
+        assert_eq!(s.market_favourites, [610511014, 100000001]);
+        assert_eq!(s.hide_after_s, 30);
+        assert!(load(r#"{"market_favourites":"610511014","hide_after_s":30}"#).market_favourites.is_empty());
+        // No more than the most: the first kept.
+        let s = load(&format!(r#"{{"market_favourites":{}}}"#, serde_json::to_string(&(1..=150).collect::<Vec<u32>>()).unwrap()));
+        assert_eq!(s.market_favourites, (1..=FAVOURITES_MOST as u32).collect::<Vec<_>>());
+        // Saved and read back the same, in their order.
+        s.save(&dir);
+        assert_eq!(crate::store::Settings::load(&dir).market_favourites, s.market_favourites);
+        assert_eq!(favourites_clean(vec![3, 0, 1, 3, 2]), [3, 1, 2]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn favourites_without_prices_are_the_apps_own_items() {
+        let dir = temp_dir("finds");
+        let data = data(&dir);
+        let finds = favourite_finds(&[610511014, 123], &data);
+        assert_eq!(finds[0], FavouriteFind { item: 610511014, name: Some("Wrathful Will".into()), grade: Some("Unique".into()), kind: Some("item".into()), level: None, slot: None });
+        // One the app doesn't know: its ID alone.
+        assert_eq!(finds[1], FavouriteFind { item: 123, name: None, grade: None, kind: None, level: None, slot: None });
+        fs::remove_dir_all(dir).ok();
     }
 
     // Listing IDs, items, counts, fees and Kina as recorded (2026-10-24, connection 292).

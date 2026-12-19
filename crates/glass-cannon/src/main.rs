@@ -1446,6 +1446,8 @@ fn main() {
             market::open_market_link,
             market::market_trades,
             market::clear_market_trades,
+            market::set_market_favourite,
+            market::market_favourite_items,
             a2tracker::market_prices,
             a2tracker::market_item_prices,
             a2tracker::market_item_history,

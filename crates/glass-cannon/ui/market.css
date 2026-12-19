@@ -1,7 +1,8 @@
-/* The market window (market.html): two tabs. [market]: the site picked, its market, and
+/* The market window (market.html): three tabs. [market]: the site picked, its market, and
    either A2-Tracker's prices (a world, a search, a page of its list; an item's ask on every
    world and its history) or, with prices off, a search over the app's items; each item with
-   its site link and its ID to copy. [my trades]: your trades' totals, per item, and the log. */
+   its star, its site link and its ID to copy. [favourites]: the same parts, with the items
+   starred in place of the search. [my trades]: your trades' totals, per item, and the log. */
 
 .mk-tab { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .mk-tab[hidden] { display: none; }
@@ -55,6 +56,20 @@
 .mk-count { color: var(--muted); white-space: nowrap; }
 
 .mk-prices-off { flex: none; margin: 0.4em 0 0.2em; }
+
+/* The star by an item (a favourite: [favourites]), at a row's start and in an item's head:
+   a small button of its own, never pushing the ask or the links off the row. */
+.mk-star { flex: none; width: 1.3em; padding: 0; color: var(--faint); font-size: 1.1em; line-height: 1.2; text-align: center; }
+.mk-star:hover { color: var(--accent); background: none; }
+.mk-star.on { color: #ffd76a; }
+/* On the light theme, a dark gold: 6.6:1 on its window, 3.9:1 on a darkened box, 5.7:1 on a
+   raised row (the pale gold is 1.3:1 there). */
+html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
+.mk-star:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 0.2em; }
+.mk-star-gap { flex: none; width: 1.3em; font-size: 1.1em; }
+.mk-result .mk-star { margin-right: -0.2em; }
+.mk-fav-note { flex: none; margin: 0 0 0.35em; }
+.mk-fav-note.full { color: var(--warn); }
 .mk-copied { flex: none; min-height: 1.3em; margin: 0.1em 0 0; }
 
 /* With prices: what was copied or opened shows just above the foot for a moment (never
@@ -187,29 +202,66 @@
 .mk-said.warn { color: var(--warn); }
 .mk-said.bad { color: var(--bad); }
 
-/* The history: the chart (with what's under the pointer below it) and the period's four
-   asks beside it, or under it in a narrow window. */
+/* The history: the chart (with what's under the pointer read out below it) and the
+   period's four asks beside it, or under it in a narrow window. Its labels are the text's
+   colour dimmed, never below 4.5 to 1 on the box (the light theme's box is darker, so its
+   labels are dimmed less); the figures read are the text's colour itself. */
+.mk-tab { --read-dim: color-mix(in srgb, var(--text) 74%, transparent); }
+html[data-theme="seafoam-light"] .mk-tab { --read-dim: color-mix(in srgb, var(--text) 93%, transparent); }
 .mk-hist { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4em 0.9em; }
-.mk-chart-box { flex: 1 1 26em; min-width: 0; }
+.mk-chart-box { flex: 1 1 26em; min-width: 0; container-type: inline-size; }
 .mk-chart { position: relative; min-height: 1em; }
-.mk-chart svg { display: block; width: 100%; overflow: visible; }
+.mk-chart svg { display: block; width: 100%; overflow: visible; user-select: none; }
 .mk-chart svg:focus { outline: 1px solid var(--line); outline-offset: 2px; }
-.mk-read { min-height: 1.3em; margin: 0.15em 0 0; font-variant-numeric: tabular-nums; }
+/* What's read: four places (when, the price, its range or how long it held, the listings),
+   each its label over its figure, always in the same place; two by two in a narrow box.
+   An hour on a 12-hour clock ("Mon, 14 Dec 10:30 pm–11:30 pm") takes about 13.5em: four
+   in a row only where "when" has that room, and in a very narrow box "when" has its own
+   row (each with a height that fits its tallest reading, so nothing below moves). */
+.mk-read { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 0.2em 0.9em; min-height: 5.3em; margin: 0.3em 0 0; font-variant-numeric: tabular-nums; }
+@container (min-width: 42em) {
+  .mk-read { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 0.7fr); min-height: 2.6em; }
+}
+@container (max-width: 29em) {
+  .mk-read { min-height: 8em; }
+  .r-when { grid-column: 1 / -1; }
+}
+.r-slot { display: flex; flex-direction: column; min-width: 0; }
+.r-label { overflow: hidden; color: var(--read-dim); font-size: 0.8em; white-space: nowrap; text-overflow: ellipsis; }
+.r-value { overflow: hidden; color: var(--text); white-space: nowrap; text-overflow: ellipsis; }
+.r-price .r-value { font-size: 1.12em; font-weight: 700; line-height: 1.15; }
+.r-value.none { color: var(--read-dim); font-style: italic; font-weight: 400; }
+.r-hint { grid-column: 1 / -1; color: var(--read-dim); font-size: 0.85em; }
+.mk-zoom { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5em; min-height: 1.3em; margin: 0.15em 0 0; color: var(--read-dim); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.mk-zoom[hidden] { display: none; }
+.mk-zoom .mk-link { color: var(--text); }
+#i-chart-note { color: var(--read-dim); }
 .mk-period { flex: 1 1 17em; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.mk-period th { padding: 0.08em 0.6em 0.08em 0; color: var(--muted); font-size: 0.85em; font-weight: 400; text-align: left; white-space: nowrap; }
-.mk-period td { padding: 0.08em 0 0.08em 0.6em; text-align: right; white-space: nowrap; }
+.mk-period th { padding: 0.08em 0.6em 0.08em 0.3em; color: var(--read-dim); font-size: 0.85em; font-weight: 400; text-align: left; white-space: nowrap; }
+.mk-period td { padding: 0.08em 0.3em 0.08em 0.6em; text-align: right; white-space: nowrap; }
+.mk-period .note { color: var(--read-dim); }
 .mk-period .p-ask { color: var(--accent-2); }
 .mk-period .none { text-align: left; }
-/* The chart's parts, in the theme's colours: the series in the accent, the grid and its
-   labels recessive in the text's faint colours. */
-.ch-grid { stroke: var(--line-faint); stroke-width: 1; shape-rendering: crispEdges; }
-.ch-label { fill: var(--faint); font-family: var(--mono); font-size: 10px; }
-.ch-band { fill: color-mix(in srgb, var(--accent) 24%, transparent); stroke: none; }
-.ch-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+/* The row whose ask (or hour) the chart reads: marked at its edge, its text the text's own. */
+.mk-period tr.on { background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: inset 2px 0 var(--accent); }
+.mk-period tr.on th, .mk-period tr.on td { color: var(--text); }
+.mk-period tr.on .p-ask { font-weight: 700; }
+/* The chart's parts, in the theme's colours: the series in the accent (a thin line, sharp
+   at its corners, the same width however the chart is scaled; the band light behind it;
+   the jumps between asks fainter than the asks), the grid recessive, its labels dimmed
+   text; what's read marked with a rule and a dot in the text's colour. */
+.ch-grid { stroke: var(--line-faint); stroke-width: 1; shape-rendering: crispEdges; vector-effect: non-scaling-stroke; }
+.ch-label { fill: var(--read-dim); font-family: var(--mono); font-size: 10px; }
+.ch-band { fill: color-mix(in srgb, var(--accent) 15%, transparent); stroke: none; }
+.ch-line { fill: none; stroke: var(--accent); stroke-width: 1.25; stroke-linejoin: miter; stroke-miterlimit: 2; stroke-linecap: butt; vector-effect: non-scaling-stroke; }
+.ch-jump { fill: none; stroke: var(--accent); stroke-opacity: 0.38; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ch-dot { fill: var(--accent); }
-.ch-rule { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
-.ch-mark { fill: var(--accent); stroke: rgb(var(--win-rgb)); stroke-width: 2; }
+.ch-rule { stroke: var(--text); stroke-opacity: 0.75; stroke-width: 1; shape-rendering: crispEdges; vector-effect: non-scaling-stroke; }
+.ch-rule.gap { stroke-opacity: 0.55; stroke-dasharray: 3 3; }
+.ch-mark { fill: var(--text); stroke: rgb(var(--win-rgb)); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .ch-hit { fill: transparent; cursor: crosshair; }
+.zoomed .ch-hit { cursor: grab; }
+.dragging .ch-hit { cursor: grabbing; }
 
 /* Every world: name, region and side, ask, listings, seen; yours and the one shown marked.
    In a narrow window region and side go under the name. */

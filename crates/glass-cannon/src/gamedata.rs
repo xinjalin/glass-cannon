@@ -198,6 +198,10 @@ struct ItemEntry {
     /// Kina, Abyss Points and such.
     #[serde(default)]
     currency: bool,
+    /// Its icon's name (`<icon>.png` in the data folder; packet-lab market-icons), where
+    /// gear.json and shop-items.json give it none.
+    #[serde(default)]
+    icon: Option<String>,
 }
 
 /// An item as the market window lists it: its name and grade, what it is, and what tells
@@ -1527,6 +1531,19 @@ impl GameData {
         self.icon_data_url(&format!("{}.png", self.gear(item)?.icon.as_deref()?))
     }
 
+    /// A material's, consumable's or currency's icon (`<icon>.png`, its name in items.json;
+    /// packet-lab market-icons), by the same plain names as [`Self::icon_named`].
+    pub fn item_icon(&self, item: u32) -> Option<String> {
+        self.icon_named(self.items.items.get(&item)?.icon.as_deref()?)
+    }
+
+    /// Any item's icon, as the market window shows it: gear's, else the Black Cloud
+    /// Merchant's (a pet's portrait, a skin's icon), else a material's, consumable's or
+    /// currency's.
+    pub fn market_icon(&self, item: u32) -> Option<String> {
+        self.gear_icon(item).or_else(|| self.shop_icon(item)).or_else(|| self.item_icon(item))
+    }
+
     pub fn class_icon(&self, code: u32) -> Option<String> {
         ["webp", "png"]
             .iter()
@@ -2233,6 +2250,68 @@ mod tests {
         assert_eq!(d.gear_icon(110120003).as_deref(), Some("data:image/png;base64,U0tJTg=="));
         assert_eq!(d.gear_icon(1), None);
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_market_finds_an_icon_for_gear_then_the_shop_then_items() {
+        let dir = temp_dir("market-icons");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "1": { "name": "One" } } }"#).unwrap();
+        for (file, bytes) in [("Icon_Gear.png", b"GEAR"), ("Icon_Shop.png", b"SHOP"), ("Icon_Item.png", b"ITEM"), ("pet_1001.png", b"PETS")] {
+            fs::write(dir.join(file), bytes).unwrap();
+        }
+        fs::write(dir.join(GEAR_FILE), r#"{ "gear": { "11": { "name": "Blade", "icon": "Icon_Gear" } } }"#).unwrap();
+        fs::write(
+            dir.join(SHOP_ITEMS_FILE),
+            r#"{ "items": { "11": { "kind": "skin", "name": "Not this", "icon": "Icon_Shop" }, "21": { "kind": "skin", "name": "Robe", "icon": "Icon_Shop" },
+                "22": { "kind": "pet", "name": "Fungie", "pet": 1001 }, "23": { "kind": "skin", "name": "No file", "icon": "Icon_None" } } }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join(ITEMS_FILE),
+            r#"{ "items": { "11": { "name": "Not this", "icon": "Icon_Item" }, "21": { "name": "Not this", "icon": "Icon_Item" },
+                "23": { "name": "Odd Robe", "icon": "Icon_Item" }, "31": { "name": "Odyle", "icon": "Icon_Item" },
+                "32": { "name": "Fungie's Soul", "icon": "pet_1001" }, "33": { "name": "Up", "icon": "..\\Icon_Item" },
+                "34": { "name": "Dotted", "icon": "Icon.Item" }, "35": { "name": "No such file", "icon": "Icon_Gone" },
+                "36": { "name": "No icon" } } }"#,
+        )
+        .unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        let url = |item: u32| d.market_icon(item).map(|u| u.trim_start_matches("data:image/png;base64,").to_string());
+        // Gear first, then the shop (a pet's portrait too), then the items' own.
+        assert_eq!(url(11).as_deref(), Some("R0VBUg=="), "gear's");
+        assert_eq!(url(21).as_deref(), Some("U0hPUA=="), "the shop's");
+        assert_eq!(url(22).as_deref(), Some("UEVUUw=="), "a pet's portrait");
+        assert_eq!(url(23).as_deref(), Some("SVRFTQ=="), "the shop's file isn't there: the item's");
+        assert_eq!(url(31).as_deref(), Some("SVRFTQ=="), "a material's");
+        assert_eq!(d.item_icon(32), d.pet_icon(1001), "a soul shows its pet's portrait");
+        // Names that aren't plain file names are refused; no file, no icon, or not listed: none.
+        assert_eq!(d.item_icon(33), None);
+        assert_eq!(d.item_icon(34), None);
+        assert_eq!(d.item_icon(35), None);
+        assert_eq!(d.item_icon(36), None);
+        assert_eq!(d.market_icon(36), None);
+        assert_eq!(d.market_icon(7), None);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_listed_items_have_their_icons() {
+        // The shipped data: every icon items.json names is there, and the market window has
+        // an icon for nearly every material, consumable and currency (the scrape lacks 4).
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let named: Vec<(u32, &str)> = d.items.items.iter().filter_map(|(id, i)| Some((*id, i.icon.as_deref()?))).collect();
+        assert!(named.len() > 1_900, "{} named", named.len());
+        for (id, icon) in &named {
+            assert!(d.item_icon(*id).is_some(), "{id}: {icon}.png");
+        }
+        let without = d.items.items.keys().filter(|id| d.market_icon(**id).is_none()).count();
+        assert!(without <= 4, "{without} items without an icon");
+        // Wrathful Will, a material: neither gear nor the shop's (its first letter before),
+        // now its own icon.
+        let will = 610_511_014;
+        assert!(d.gear_icon(will).is_none() && d.shop_icon(will).is_none());
+        assert_eq!(d.market_icon(will), d.item_icon(will));
+        assert!(d.market_icon(will).is_some_and(|u| u.starts_with("data:image/png;base64,")));
     }
 
     #[test]

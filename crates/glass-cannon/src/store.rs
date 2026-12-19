@@ -271,6 +271,12 @@ pub struct Settings {
     /// The world the market window's prices are for (a server ID); none: your own.
     #[serde(default)]
     pub market_world: Option<u16>,
+    /// The items starred in the market window (its [favourites] tab), by item ID, in the
+    /// order they were added: each once, at most [`crate::market::FAVOURITES_MOST`]. Only
+    /// the IDs are kept (no name or price of A2-Tracker's), on this computer: they aren't
+    /// in a shared setup. One that can't be read is left out, not the whole file.
+    #[serde(default, deserialize_with = "crate::market::favourites_read")]
+    pub market_favourites: Vec<u32>,
     /// Your character's server, as a party roster or your own spawn last said it (the
     /// legions window opens on it, and the inspect window's search starts there).
     #[serde(default)]
@@ -952,6 +958,7 @@ impl Settings {
         if s.market_world.is_some_and(|w| !crate::a2tracker::is_world(w)) {
             s.market_world = None;
         }
+        s.market_favourites = crate::market::favourites_clean(std::mem::take(&mut s.market_favourites));
         if !HISTORY_KEEPS.contains(&s.history_keep) {
             s.history_keep = default_history_keep();
         }
