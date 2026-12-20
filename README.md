@@ -66,7 +66,7 @@ window's links open market sites in your own browser, when you click one.
   and your price alerts (a row flashes when a refresh meets one).
   And
   **my trades**: your own
-  listings and their fees, sales, the Kina you collected and what you bought and paid,
+  listings (on your server's market or the World Market) and their fees, sales, the Kina you collected and what you bought and paid,
   per character, as the game sent them, with totals and per-item sums. (Other players'
   prices never reach the meter: the prices shown are A2-Tracker's.)
 - **Collection**: every skin, outfit, wing and Pantheon decoration (artworks, statues,

@@ -141,6 +141,22 @@ function kinaSum(sum, n, unknown) {
   return unknown ? `at least ${said}` : said;
 }
 
+// Where a listing went, as a trade row says it (`market` as the app's market_trades gives
+// it): your server's own market by the name the meter has for it ("Triniel (Asia) market"),
+// another server's by its number, marked a guess (the number is read as 10,000 and the
+// server's ID, seen on one server only), "World Market"; "" when the game's message didn't
+// say (a listing kept before the app read it).
+function marketPlace(market, yourServer, yourName) {
+  if (!market) return "";
+  if (market.kind === "world") return "World Market";
+  if (market.kind !== "server" || !Number.isInteger(market.id)) return "";
+  const yours = market.id === yourServer;
+  if (yours && !yourName) return "your server's market";
+  const r = serverRegion(market.id);
+  const where = `${yours ? yourName : `server ${market.id}`}${r ? ` (${r.name})` : ""} market`;
+  return yours ? where : `${where}, a guess from the game's number`;
+}
+
 // The sums of your trades (rows as the app's market_trades gives them) at `fromMs` or
 // later (0: all of them). Kina only as the game proved it: a trade whose Kina wasn't known
 // is counted apart (…Unknown), never as 0. Per item, the newest first: bought (how many

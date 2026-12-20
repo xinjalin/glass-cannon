@@ -2276,6 +2276,47 @@ await check("[drops]: newest first, each once; the drop, the ask and the referen
   assert.equal(p.priceCalls().length, m, "back: nothing asked");
 });
 
+await check("[my trades]: a listing says where it went (your server's market by its name, another's by its number as a guess, the World Market; nothing when it wasn't read), and so does a sale of it; the Kina notes don't claim the 90% reading for the World Market; an unread listing's notes name its causes.", async () => {
+  const at = Date.now() - 3_600_000;
+  const row = (o) => ({ kind: "listed", at_ms: at, id: "A", item: 100000001, name: "Testblade", grade: null, count: 1, kina: 79, listed_ms: null, listed_fee: null, listed_on: null, sold_ms: null, market: null, fits: null, ...o });
+  const rows = [
+    row({ kind: "collected", at_ms: at + 5000, id: "C", item: null, name: null, count: null, kina: 3_591, fits: { id: "A", item: 100000001, name: "Testblade", count: 1, listed_ms: at } }),
+    row({ kind: "sold", at_ms: at + 4000, kina: null, listed_ms: at, listed_fee: 79, market: { kind: "server", id: 1301 } }),
+    row({ at_ms: at + 3000, id: "D" }),
+    row({ at_ms: at + 2000, id: "E", market: { kind: "server", id: 2503 } }),
+    row({ at_ms: at + 1000, id: "B", kina: 149, market: { kind: "world" } }),
+    row({ sold_ms: at + 4000, market: { kind: "server", id: 1301 } }),
+    // As v0.61.0 kept a listing whose fee came from bound Kina: no item, no fee, no market.
+    row({ at_ms: at - 1000, id: "F", item: null, name: null, kina: null }),
+  ];
+  const view = { rev: 2, you: "Testtemplar", kept: 2000, characters: [{ name: "Testtemplar", rows }] };
+  const p = await page({ respond: (cmd) => (cmd === "market_trades" ? JSON.parse(JSON.stringify(view)) : undefined) });
+  await p.key("6");
+  await p.flush();
+  const entries = p.$("log").children;
+  assert.equal(entries.length, 7);
+  const sub = (k) => entries[k].children[2].children[1].textContent;
+  assert.ok(sub(0).startsWith("probably for Testblade"), sub(0));
+  assert.ok(sub(1).includes(" · Testworld (Europe) market · fee "), sub(1));
+  assert.equal(sub(2), "not sold yet, as far as the meter saw");
+  assert.equal(sub(3), "server 2503 (Asia) market, a guess from the game's number · not sold yet, as far as the meter saw");
+  assert.equal(sub(4), "World Market · not sold yet, as far as the meter saw");
+  assert.ok(sub(5).startsWith("Testworld (Europe) market · sold "), sub(5));
+  // The guess and the Kina collected: the 90% reading is the server markets' only.
+  const guess = entries[0].children[2].children[1].title;
+  assert.ok(guess.includes("all on a server's own market") && guess.includes("World Market"), guess);
+  const collected = entries[0].children[3].title;
+  assert.ok(collected.includes("on a server's own market about 10% less") && collected.includes("not known for the World Market"), collected);
+  // A listing kept unread: its tooltips name the bag change and bound Kina, not gear.
+  assert.equal(sub(6), "not sold yet, as far as the meter saw");
+  const name = entries[6].children[2].children[0].children[1];
+  assert.equal(name.textContent, "item not read");
+  assert.ok(name.title.includes("bound Kina") && !name.title.includes("gear"), name.title);
+  const fee = entries[6].children[3];
+  assert.equal(fee.textContent, "Kina unknown");
+  assert.ok(fee.title.includes("bound Kina") && fee.title.includes("didn't come with it"), fee.title);
+});
+
 if (failed.length) {
   console.error(`market page: ${failed.length} failed`);
   process.exit(1);

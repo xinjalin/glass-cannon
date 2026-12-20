@@ -679,7 +679,7 @@ enum Cmd {
         paths: Vec<PathBuf>,
     },
     /// List your own trades at the trade broker in a recording, as the meter reads them:
-    /// listings with their fee, sales, Kina collected, purchases with their price, and which
+    /// listings with their fee and market, sales, Kina collected, purchases with their price, and which
     /// broker messages didn't read. Item names only, never a player's
     Trades {
         /// A session folder (all its game connections) or a flow folder
@@ -2572,7 +2572,7 @@ fn grouped(n: u64) -> String {
 }
 
 fn trades_cmd(path: &Path, json: bool) -> Result<()> {
-    use meter_core::trades::{parse_status, proceeds_fit, TradeEvent, TradeKind, OPCODE_BOUGHT, OPCODE_COLLECTED, OPCODE_LISTED, OPCODE_SOLD, OPCODE_STATUS};
+    use meter_core::trades::{market_of, parse_status, proceeds_fit, Market, TradeEvent, TradeKind, OPCODE_BOUGHT, OPCODE_COLLECTED, OPCODE_LISTED, OPCODE_SOLD, OPCODE_STATUS};
     let names = item_names();
     let (mut messages, mut statuses, mut unread_statuses, mut moved, mut apart) = (0usize, 0usize, 0usize, 0usize, 0usize);
     let mut all: Vec<(String, TradeEvent)> = Vec::new();
@@ -2605,7 +2605,8 @@ fn trades_cmd(path: &Path, json: bool) -> Result<()> {
             .iter()
             .map(|(flow, e)| {
                 json!({ "flow": flow, "kind": e.kind, "at_us": e.at_us, "id": e.id, "item": e.item,
-                        "item_name": e.item.and_then(|i| names.get(&i)), "count": e.count, "kina": e.kina })
+                        "item_name": e.item.and_then(|i| names.get(&i)), "count": e.count, "kina": e.kina,
+                        "place": e.place, "market": e.place.and_then(market_of) })
             })
             .collect();
         println!("{}", serde_json::to_string_pretty(&rows)?);
@@ -2620,17 +2621,31 @@ fn trades_cmd(path: &Path, json: bool) -> Result<()> {
         (None, _) => "item not known".to_string(),
     };
     let kina = |k: Option<u64>| k.map_or("not known".to_string(), |k| format!("{} Kina", grouped(k)));
-    let fees: Vec<(&str, u64)> = all.iter().filter(|(_, e)| e.kind == TradeKind::Listed).filter_map(|(_, e)| Some((e.id.as_str(), e.kina?))).collect();
+    // Where a listing went: its `0xe265`'s last u16.
+    let place = |p: Option<u16>| match (p, p.and_then(market_of)) {
+        (_, Some(Market::Server { id })) => format!("on server {id}"),
+        (_, Some(Market::World)) => "on the World Market".to_string(),
+        (Some(p), None) => format!("place {p} (not known)"),
+        (None, None) => "place not read".to_string(),
+    };
+    // The 90 % reading rests on the server's own market's sales only: World Market listings
+    // (and places not known) are left out of the fees a collection is fitted to.
+    let fees: Vec<(&str, u64)> = all
+        .iter()
+        .filter(|(_, e)| e.kind == TradeKind::Listed && matches!(e.place.and_then(market_of), Some(Market::Server { .. })))
+        .filter_map(|(_, e)| Some((e.id.as_str(), e.kina?)))
+        .collect();
     let mut count = HashMap::new();
     for (flow, e) in &all {
         *count.entry(e.kind).or_insert(0usize) += 1;
         let at = utc(e.at_us / 1000);
         let what = match e.kind {
-            TradeKind::Listed => format!("listed     {}  fee {}", item(e), kina(e.kina)),
+            TradeKind::Listed => format!("listed     {}  fee {}  {}", item(e), kina(e.kina), place(e.place)),
             TradeKind::Sold => format!("sold       {}  (no price is sent)", item(e)),
             TradeKind::Bought => format!("bought     {}  paid {}", item(e), kina(e.kina)),
             TradeKind::Collected => {
-                // Which listings' fees this Kina fits at 2 % and 90 % (a lead, not the game's word).
+                // Which server-market listings' fees this Kina fits at 2 % and 90 % (a lead, not
+                // the game's word).
                 let fits: Vec<&str> = e.kina.map(|k| fees.iter().filter(|(_, f)| proceeds_fit(*f, k)).map(|(id, _)| *id).collect()).unwrap_or_default();
                 let lead = if fits.is_empty() { String::new() } else { format!("  (fits the fee of {})", fits.join(", ")) };
                 format!("collected  {}{lead}", kina(e.kina))
