@@ -79,7 +79,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0xe328` | 2 | an arena match's result, for you: your rating after it, kills and deaths (2026-11-20): the overlay steps aside for the result screen |  |  |
 | `0x6001` | 222 | a world event's state: an invasion's entry open, its fight, or over (event, state, cycle, from, to; decoded 2026-12-19, see protocol.md) |  |  |
 | `0x6000` | 39 | every world event on now, at each connection (decoded 2026-12-19, see protocol.md) |  |  |
-| `0xe265` | 10 | a broker listing registered: its ID (a GUID); the stack and the fee are the `0x561b` just before (decoded 2026-12-19, see protocol.md) |  |  |
+| `0xe265` | 10 | a broker listing registered: its ID (a GUID) and where (the last u16: 12503 on server 2503's own market, read as 10,000 and the server's ID with one server seen; 70 for the World Market; 2026-12-20); the stack and the fee (from Kina or bound Kina) are the `0x561b` just before (decoded 2026-12-19, see protocol.md) |  |  |
 | `0xe26e` | 6 | one of your broker listings sold: its ID, item, count; no price (decoded 2026-12-19) |  |  |
 | `0xe270` | 6 | a broker sale's Kina collected: an ID of its own; the Kina is the `0x561b` just after (decoded 2026-12-19) |  |  |
 | `0xe26d` | 2 | you bought a broker listing: an ID; Kina paid just before, the item just after (decoded 2026-12-19) |  |  |

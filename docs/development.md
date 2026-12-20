@@ -99,7 +99,7 @@ target/release/packet-lab duty captures/<session> captures/<other>
 # message reads to its end, and what the meter holds after each
 target/release/packet-lab events captures/<session> captures/<other>
 
-# Your own trades at the broker: listings with their fee, sales, Kina collected, purchases
+# Your own trades at the broker: listings with their fee and market, sales, Kina collected, purchases
 # with their price (item names, no players'; --json for what the app gets)
 target/release/packet-lab trades captures/<session>
 # Give gamedata/items.json each item's icon name and put its icon into gamedata (48 px),

@@ -16,7 +16,7 @@
 //! sort, refresh, pick a world there); off, the app's own data for them. A star asks nothing.
 //!
 //! Your trades: what the game sent about your own trades (see `meter_core::trades`), kept
-//! per character: listings with their fee, sales, the Kina collected, purchases with the
+//! per character: listings with their fee and market, sales, the Kina collected, purchases with the
 //! price paid. Only what the game's messages prove is kept: a fee or price the meter
 //! couldn't read (Kina's count wasn't known yet) stays unknown, never 0. A trade goes to the
 //! character the meter knew you as when it came, else to you once this login shows it's
@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use meter_core::trades::{proceeds_fit, TradeEvent, TradeKind};
+use meter_core::trades::{market_of, proceeds_fit, Market, TradeEvent, TradeKind};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -174,6 +174,10 @@ pub struct Trade {
     /// The fee (listed), Kina collected, or price paid (bought); none for a sale.
     #[serde(default)]
     pub kina: Option<u64>,
+    /// A listing: where it went, as the game sent it (see `meter_core::trades::market_of`);
+    /// none in what v0.61.0 and before kept.
+    #[serde(default)]
+    pub place: Option<u16>,
     /// Not known whose: the login (your entity ID, the same till you log in again) it came
     /// in, when the meter had it. Never saved.
     #[serde(skip)]
@@ -182,7 +186,7 @@ pub struct Trade {
 
 impl From<&TradeEvent> for Trade {
     fn from(e: &TradeEvent) -> Self {
-        Self { kind: e.kind, at_ms: e.at_us / 1000, id: e.id.clone(), item: e.item, count: e.count, kina: e.kina, login: None }
+        Self { kind: e.kind, at_ms: e.at_us / 1000, id: e.id.clone(), item: e.item, count: e.count, kina: e.kina, place: e.place, login: None }
     }
 }
 
@@ -312,6 +316,9 @@ pub struct TradeRow {
     listed_on: Option<String>,
     /// A listing: when it sold, when that was seen.
     sold_ms: Option<u64>,
+    /// A listing, or a sale whose listing was seen: where it went (a server's own market or
+    /// the World Market), when the game said and the value is one we know.
+    market: Option<Market>,
     /// A collection: the one sold listing its Kina fits (a guess: no message links them).
     fits: Option<Fits>,
 }
@@ -335,6 +342,16 @@ pub struct TradesView {
     kept: usize,
 }
 
+/// Whether a listing's fee may be read by the 90 % rule ([`proceeds_fit`]), which rests on
+/// sales on a server's own market only: one the game said went there. Not one on the World
+/// Market (a 20 % tax by the game's screen, and none of its collections recorded), nor one
+/// whose place isn't a value we know, nor one kept before its place was read (by v0.61.0 or
+/// before: the log began with v0.60.0, in Season 2, and nothing in such a row says it
+/// didn't go to the World Market).
+fn on_server_market(t: &Trade) -> bool {
+    matches!(t.place.and_then(market_of), Some(Market::Server { .. }))
+}
+
 fn named(data: &GameData, item: Option<u32>) -> (Option<String>, Option<String>) {
     match item.and_then(|i| data.market_item(i)) {
         Some(f) => (Some(f.name), f.grade),
@@ -346,8 +363,9 @@ fn named(data: &GameData, item: Option<u32>) -> (Option<String>, Option<String>)
 /// listing (from any character's), a listing with its sale, and a collection with the one
 /// sold listing whose fee its Kina fits ([`proceeds_fit`]), taken in time order, each
 /// listing once, and only when exactly one fits and no sale the meter can't check came
-/// before it (a listing of this character's whose fee wasn't read, or a sale whose
-/// listing isn't this character's): its Kina could be that one's.
+/// before it (a listing of this character's whose fee wasn't read, or that isn't known to
+/// be on a server's own market, or a sale whose listing isn't this character's): its Kina
+/// could be that one's.
 fn view(characters: &BTreeMap<String, Vec<Trade>>, unfiled: &[Trade], you: Option<&str>, data: &GameData, rev: u64) -> TradesView {
     let lists: Vec<(Option<&str>, &[Trade])> = characters
         .iter()
@@ -373,13 +391,15 @@ fn view(characters: &BTreeMap<String, Vec<Trade>>, unfiled: &[Trade], you: Optio
         .iter()
         .map(|(who, list)| {
             // The sales a collection here could be for, as they sold: this character's
-            // listings that sold, with the listing when its fee is known; and None for one
-            // the meter can't check (its fee not read, or a sale whose listing isn't here).
+            // listings that sold, with the listing when its fee is known and the 90 % reading
+            // holds for its market; and None for one the meter can't check (its fee not read,
+            // a listing not known to be on a server's own market, or a sale whose listing
+            // isn't here).
             let here: HashSet<&str> = list.iter().filter(|t| t.kind == TradeKind::Listed).map(|t| t.id.as_str()).collect();
             let mut sold: Vec<(u64, Option<&Trade>)> = list
                 .iter()
                 .filter_map(|t| match t.kind {
-                    TradeKind::Listed => sales.get(t.id.as_str()).map(|s| (s.at_ms, t.kina.map(|_| t))),
+                    TradeKind::Listed => sales.get(t.id.as_str()).map(|s| (s.at_ms, t.kina.filter(|_| on_server_market(t)).map(|_| t))),
                     TradeKind::Sold if !here.contains(t.id.as_str()) => Some((t.at_ms, None)),
                     _ => None,
                 })
@@ -434,6 +454,12 @@ fn view(characters: &BTreeMap<String, Vec<Trade>>, unfiled: &[Trade], you: Optio
                         listed_fee: listing.and_then(|(_, l)| l.kina),
                         listed_on: listing.and_then(|(on, _)| *on).filter(|on| Some(*on) != *who).map(str::to_string),
                         sold_ms: sale.map(|s| s.at_ms),
+                        market: match t.kind {
+                            TradeKind::Listed => t.place,
+                            TradeKind::Sold => listing.and_then(|(_, l)| l.place),
+                            _ => None,
+                        }
+                        .and_then(market_of),
                         fits: fits.get(&k).map(|l| {
                             let item = l.item.or_else(|| sales.get(l.id.as_str()).and_then(|s| s.item));
                             Fits { id: l.id.clone(), item, name: named(data, item).0, count: l.count, listed_ms: l.at_ms }
@@ -743,8 +769,84 @@ mod tests {
     const MIND: &str = "434C2623-E4F0-486C-AB07-40E9B67F6596";
     const T0: u64 = 1_792_775_551_000_000;
 
+    /// A trade as the meter reads it now: a listing on the server's own market (12503, as
+    /// every October listing was).
     fn event(kind: TradeKind, s: u64, id: &str, item: Option<u32>, count: Option<u64>, kina: Option<u64>, owner: Option<&str>) -> TradeEvent {
-        TradeEvent { kind, at_us: T0 + s * 1_000_000, id: id.into(), item, count, kina, owner: owner.map(str::to_string) }
+        let place = (kind == TradeKind::Listed).then_some(12_503);
+        TradeEvent { kind, at_us: T0 + s * 1_000_000, id: id.into(), item, count, kina, owner: owner.map(str::to_string), place }
+    }
+
+    /// A listing with its place (the `0xe265`'s last u16) read.
+    fn listing_at(s: u64, id: &str, fee: Option<u64>, place: u16) -> TradeEvent {
+        TradeEvent { place: Some(place), ..event(TradeKind::Listed, s, id, Some(610511013), Some(2), fee, Some("Testtemplar")) }
+    }
+
+    #[test]
+    fn a_listing_says_its_market_and_the_world_markets_are_never_guessed() {
+        let data = data(&temp_dir("world"));
+        let me = Some("Testtemplar");
+        let world = "11111111-2222-4333-8444-555555555555";
+        let odd = "11111111-2222-4333-8444-666666666666";
+        let collection = |s| event(TradeKind::Collected, s, &format!("C0000000-0000-4000-8000-{s:012}"), None, None, Some(3_780_000), me);
+        let sold = |s, id| event(TradeKind::Sold, s, id, Some(610511013), Some(2), None, me);
+        let view_of = |events: &[TradeEvent]| {
+            let mut log = TradeLog::load(&temp_dir("world-log"));
+            log.add(events, None, None);
+            fs::remove_dir_all(log.path.parent().unwrap()).ok();
+            view(&log.file.characters, &[], me, &data, 1)
+        };
+        let guesses = |v: &TradesView| v.characters[0].rows.iter().filter(|r| r.kind == TradeKind::Collected).map(|r| r.fits.as_ref().map(|f| f.id.clone())).collect::<Vec<_>>();
+
+        // On the server's own market (2503): its market said, and its collection guessed.
+        let v = view_of(&[listing_at(0, MIND, Some(84_000), 12_503), sold(10, MIND), collection(20)]);
+        let row = |v: &TradesView, id: &str, kind| v.characters[0].rows.iter().find(|r| r.id == id && r.kind == kind).cloned().unwrap();
+        assert_eq!(row(&v, MIND, TradeKind::Listed).market, Some(Market::Server { id: 2503 }));
+        assert_eq!(row(&v, MIND, TradeKind::Sold).market, Some(Market::Server { id: 2503 }), "a sale: its listing's");
+        assert_eq!(guesses(&v), [Some(MIND.to_string())]);
+
+        // The same fee on the World Market: never offered, though its Kina would fit.
+        let v = view_of(&[listing_at(0, world, Some(84_000), 70), sold(10, world), collection(20)]);
+        assert_eq!(row(&v, world, TradeKind::Listed).market, Some(Market::World));
+        assert_eq!(guesses(&v), [None]);
+        // And once it has sold, nothing after is guessed: that Kina could be its. A
+        // collection before it keeps its guess.
+        let v = view_of(&[listing_at(0, MIND, Some(84_000), 12_503), sold(10, MIND), listing_at(1, world, Some(84_000), 70), sold(30, world), collection(40)]);
+        assert_eq!(guesses(&v), [None]);
+        let v = view_of(&[listing_at(0, MIND, Some(84_000), 12_503), sold(10, MIND), collection(20), listing_at(1, world, Some(84_000), 70), sold(30, world), collection(40)]);
+        assert_eq!(guesses(&v), [None, Some(MIND.to_string())], "the newest first");
+        // Unsold, it changes nothing.
+        let v = view_of(&[listing_at(0, MIND, Some(84_000), 12_503), listing_at(1, world, Some(84_000), 70), sold(10, MIND), collection(20)]);
+        assert_eq!(guesses(&v), [Some(MIND.to_string())]);
+        // A place we don't know: no market said, and taken as the World Market's.
+        let v = view_of(&[listing_at(0, odd, Some(84_000), 3), sold(10, odd), collection(20)]);
+        assert_eq!((row(&v, odd, TradeKind::Listed).market, guesses(&v)), (None, vec![None]));
+        fs::remove_dir_all(data.dir().parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_log_kept_before_the_market_was_read_loads_and_is_never_guessed() {
+        // trades.json as v0.61.0 wrote it: no place. It loads, but its listing could have
+        // gone to the World Market (the log began in Season 2), so no collection is fitted
+        // to it.
+        let dir = temp_dir("old-log");
+        let data = data(&dir);
+        let row = |kind: &str, s: u64, id: &str, rest: &str| format!(r#"{{"kind":"{kind}","at_ms":{},"id":"{id}"{rest}}}"#, T0 / 1000 + s * 1000);
+        let rows = [
+            row("listed", 0, MIND, r#","item":610511013,"count":2,"kina":84000"#),
+            row("sold", 10, MIND, r#","item":610511013,"count":2,"kina":null"#),
+            row("collected", 20, "C0000000-0000-4000-8000-000000000020", r#","item":null,"count":null,"kina":3780000"#),
+        ];
+        fs::write(dir.join("trades.json"), format!(r#"{{"characters":{{"Testtemplar":[{}]}}}}"#, rows.join(","))).unwrap();
+        let log = TradeLog::load(&dir);
+        let list = &log.file.characters["Testtemplar"];
+        assert_eq!((list.len(), list[0].kina, list[0].place), (3, Some(84_000), None));
+        let v = view(&log.file.characters, &[], Some("Testtemplar"), &data, 1);
+        let rows = &v.characters[0].rows;
+        assert!(rows.iter().all(|r| r.market.is_none()), "no market said");
+        assert_eq!((rows[0].kind, rows[0].fits.is_some()), (TradeKind::Collected, false), "not guessed");
+        assert_eq!((rows[1].kind, rows[1].listed_fee), (TradeKind::Sold, Some(84_000)), "the sale with its listing, as before");
+        assert_eq!((rows[2].kind, rows[2].kina), (TradeKind::Listed, Some(84_000)), "its fee still shown");
+        fs::remove_dir_all(dir).ok();
     }
 
     #[test]
@@ -942,7 +1044,7 @@ mod tests {
     #[test]
     fn the_log_keeps_the_newest_in_time_order() {
         let mut list = Vec::new();
-        let t = |at_ms: u64, id: &str| Trade { kind: TradeKind::Bought, at_ms, id: id.into(), item: None, count: None, kina: None, login: None };
+        let t = |at_ms: u64, id: &str| Trade { kind: TradeKind::Bought, at_ms, id: id.into(), item: None, count: None, kina: None, place: None, login: None };
         assert!(add_new(&mut list, t(5, "a"), 3));
         assert!(add_new(&mut list, t(9, "b"), 3));
         assert!(add_new(&mut list, t(7, "c"), 3), "late: in its place");

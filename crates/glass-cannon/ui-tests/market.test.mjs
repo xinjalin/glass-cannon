@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const src = readFileSync(new URL("../ui/marketdata.js", import.meta.url), "utf8");
-const m = new Function(`${src}\nreturn { REGIONS, MARKET_SITES, marketSite, siteHost, serverRegion, daevaosServer, urlPart, itemLink, marketLink, tradeSums, kinaSum };`)();
+const m = new Function(`${src}\nreturn { REGIONS, MARKET_SITES, marketSite, siteHost, serverRegion, daevaosServer, urlPart, itemLink, marketLink, tradeSums, kinaSum, marketPlace };`)();
 const site = (id) => m.MARKET_SITES.find((s) => s.id === id);
 
 // The sites, A2-Tracker first (the one to begin with); an unknown id gives it too.
@@ -126,6 +126,16 @@ assert.equal(m.kinaSum(665_998, 2, 1), "at least 665,998 Kina");
 assert.equal(m.kinaSum(1_519_998, 2, 0), "1,519,998 Kina");
 const none = m.tradeSums([rows[4], { ...rows[4], at_ms: 4200 }], 0);
 assert.equal(m.kinaSum(none.proceeds, none.collected, none.proceedsUnknown), "Kina unknown");
+
+// Where a listing went (the app's `market`): your server's market by its name, another's by
+// number (marked a guess: one server seen), the World Market; nothing when the game's
+// message didn't say.
+assert.equal(m.marketPlace({ kind: "server", id: 2503 }, 2503, "Triniel"), "Triniel (Asia) market");
+assert.equal(m.marketPlace({ kind: "server", id: 2503 }, 2503, null), "your server's market");
+assert.equal(m.marketPlace({ kind: "server", id: 1101 }, 2503, "Triniel"), "server 1101 (NA East) market, a guess from the game's number");
+assert.equal(m.marketPlace({ kind: "server", id: 9999 }, null, null), "server 9999 market, a guess from the game's number");
+assert.equal(m.marketPlace({ kind: "world" }, 2503, "Triniel"), "World Market");
+for (const unsaid of [null, undefined, {}, { kind: "server" }, { kind: "server", id: "2503" }, { kind: "moon" }]) assert.equal(m.marketPlace(unsaid, 2503, "Triniel"), "");
 
 console.log("ok market links, regions, trade sums and totals");
 

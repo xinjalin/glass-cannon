@@ -2955,7 +2955,11 @@ function drawDrops() {
 // ---------------------------------------------------------------- [my trades]
 
 const KIND_SAID = { listed: "listed", sold: "sold", collected: "collected", bought: "bought" };
-const UNKNOWN_KINA = "The meter didn't know your Kina yet when this came (it learns it at login and at each zone change)";
+const UNKNOWN_KINA = "The meter couldn't read the Kina: it didn't know your Kina yet when this came (it learns it at login and at each zone change), the bag change that carries it didn't come with it or couldn't be told apart from another, or (a listing kept by v0.61.0 or before) the fee came from bound Kina, which those versions didn't read";
+// A listing's item comes from the same bag change as its fee.
+const UNREAD_LISTING = "The meter couldn't read which item: the bag change that carries it didn't come with the listing or couldn't be told apart from another, or (a listing kept by v0.61.0 or before) the fee came from bound Kina, which those versions didn't read";
+// Where a row's listing went, as the meter read it ("" when not known).
+const placeOf = (r) => marketPlace(r.market, server(), setup && setup.server_name);
 
 // The character shown: as picked, else you, else the first.
 function shownCharacter() {
@@ -2977,18 +2981,19 @@ function kinaCell(r) {
   }
   const said = { listed: `fee ${kina(r.kina)}`, collected: `+${kina(r.kina)}`, bought: `−${kina(r.kina)}` }[r.kind];
   const s = el("span", `mk-kina ${r.kind}`, said);
-  s.title = { listed: "The listing fee the broker took", collected: "The Kina that came in for a sale: what the broker paid out (about 10% less than the price, judging by the sales seen so far)", bought: "What you paid" }[r.kind];
+  s.title = { listed: "The listing fee the broker took", collected: "The Kina that came in for a sale: what the broker paid out (on a server's own market about 10% less than the price, judging by the sales in the recordings this reading comes from; not known for the World Market, none of whose sales was in them)", bought: "What you paid" }[r.kind];
   return s;
 }
 
 function detail(r) {
+  const place = placeOf(r);
   if (r.kind === "listed") {
-    return r.sold_ms ? `sold ${when(r.sold_ms)}` : "not sold yet, as far as the meter saw";
+    return `${place ? `${place} · ` : ""}${r.sold_ms ? `sold ${when(r.sold_ms)}` : "not sold yet, as far as the meter saw"}`;
   }
   if (r.kind === "sold") {
     if (r.listed_ms == null) return "listed before the meter saw it";
     const fee = r.listed_fee != null ? ` · fee ${kina(r.listed_fee)}` : "";
-    return `listed ${when(r.listed_ms)}${fee}${r.listed_on ? ` · on ${r.listed_on}` : ""}`;
+    return `listed ${when(r.listed_ms)}${place ? ` · ${place}` : ""}${fee}${r.listed_on ? ` · on ${r.listed_on}` : ""}`;
   }
   if (r.kind === "collected") {
     if (!r.fits) return "the game doesn't say which sale this is for";
@@ -3007,14 +3012,16 @@ function logRow(r) {
   const line = el("div", "mk-line");
   if (r.kind === "collected") line.append(el("span", "mk-name", "Kina from a sale"));
   else {
-    line.append(itemIcon(r.item, r.name, r.grade), nameEl("mk-name", r.item, r.name, r.grade));
+    const n = nameEl("mk-name", r.item, r.name, r.grade);
+    if (r.kind === "listed" && r.item == null) n.title = UNREAD_LISTING;
+    line.append(itemIcon(r.item, r.name, r.grade), n);
     if (r.count != null) line.append(el("span", "mk-count", ` ×${whole(r.count)}`));
   }
   what.append(line);
   const d = detail(r);
   if (d) {
     const sub = el("div", "note mk-sub" + (r.fits ? " guess" : ""), d);
-    if (r.fits) sub.title = "A guess: no message links a collection to its sale. Every sold listing's fee seen so far was 2% of a price and its collection 90% of it; this collection's Kina fits the fee of one sold listing only, and no sale the meter couldn't check (its fee not seen) came before it: that's all it rests on.";
+    if (r.fits) sub.title = "A guess: no message links a collection to its sale. In the recordings this reading comes from, every sold listing's fee was 2% of a price and its collection 90% of it, all on a server's own market; this collection's Kina fits the fee of one sold listing only, and no sale the meter couldn't check (its fee not seen, or a listing not known to be on a server's own market: the World Market's tax is 20%, and none of its collections was in those recordings) came before it: that's all it rests on.";
     what.append(sub);
   }
   li.append(what, kinaCell(r));

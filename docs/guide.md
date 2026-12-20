@@ -1026,28 +1026,39 @@ Glass Cannon; and it opens the market sites in your own browser.
   **[A2-Tracker's Kina pricing ↗]** opens A2-Tracker's own page for it. With prices off,
   it says so and how to turn them on, and asks nothing.
 - **[my trades]**: your own trades at the broker, as the game sent them to the meter
-  while it was open, per character, the newest first: what you **listed** (and the fee it
-  cost), which of your listings **sold** (and, when its listing was seen, when it was
-  listed and its fee), the Kina you **collected** for sales (what the broker paid out:
-  about 10% less than the price, judging by the sales seen so far), and what you
-  **bought** (and what you paid). Totals at the top for the time picked (24
-  hours, 7 days, 30 days or all), and per item: how many you bought, for how much, and
-  the average paid each; how many you listed, and the fees; how many sold. Hover a row for
-  the game's ID of it.
+  while it was open, per character, the newest first: what you **listed** (where: your
+  server's market, by its name, or the **World Market**; another server's market is
+  named by its number, marked as a guess; and the fee it cost, taken from your Kina or
+  your bound Kina), which of your listings **sold** (and, when its listing was seen, when
+  and where it was listed and its fee), the Kina you **collected** for sales (what the
+  broker paid out: on a server's own market about 10% less than the price, judging by
+  the sales in our recordings; not known for the World Market, none of whose sales was in
+  them), and what you **bought** (and what you paid). Totals at the top for the time
+  picked (24 hours, 7 days, 30 days or all), and per item: how many you bought, for how
+  much, and the average paid each; how many you listed, and the fees; how many sold.
+  Hover a row for the game's ID of it.
 
   What it can't know: the game sends no price with a sale (its Kina comes when you
   collect it), and no message says which sale a collection is for. When a collection's
-  Kina fits the fee of one sold listing only (every sold listing's fee seen so far was 2%
-  of a price, and its collection 90% of it), the row says **probably for** that listing,
-  marked as a guess; but not after a sale the meter can't check (one whose fee it didn't
-  read, or of a listing it never saw), since the Kina could be that one's. A fee or a
-  price the meter couldn't read says **Kina unknown** (never 0), and so does a total of
-  nothing but those (one with some says **at least**): the meter learns your Kina at
-  login and at each zone change, so with the app started mid-session the first trades
-  can lack it. Gear or a timed item you bought can show as **item not read**. Listings
+  Kina fits the fee of one sold listing only (in our recordings every sold listing's fee
+  was 2% of a price, and its collection 90% of it, all on a server's own market), the row
+  says **probably for** that listing, marked as a guess; but only a listing the game said
+  went to a server's own market, never one on the World Market (the game gives its tax
+  as 20%, and none of its collections was in our recordings) or one kept by v0.61.0 or
+  before (it doesn't say where it went), and not after a sale the meter can't check (one
+  whose fee it didn't read, one of those, or of a listing it never saw), since the Kina
+  could be that one's. A fee or a price the meter couldn't read says **Kina unknown**
+  (never 0), and so does a total of nothing but those (one with some says **at least**):
+  the meter learns your Kina at login and at each zone change, so with the app started
+  mid-session the first trades can lack it. Gear or a timed item you bought can show as
+  **item not read**. A listing kept by v0.61.0 or before whose fee came from bound Kina
+  shows **item not read** and **Kina unknown**: those versions didn't read bound Kina,
+  and the log didn't keep what the game sent, so it can't be read again. Listings
   cancelled or run out aren't known yet (none has been recorded), so an unsold listing
-  stays "not sold yet, as far as the meter saw". It's all from one October recording of
-  one character's trades at the broker; Season 2's hasn't been checked yet.
+  stays "not sold yet, as far as the meter saw". It's from one October recording of one
+  character's trades at the broker, and one of Season 2 with two listings (one on each
+  market); no Season 2 sale, collection or purchase has been recorded yet. A listing kept
+  by v0.61.0 or before doesn't say where it was listed.
 
   The log is kept on this PC in `trades.json` (the newest 2,000 trades per character),
   never in a shared setup. A trade goes to the character the meter knew you as when it

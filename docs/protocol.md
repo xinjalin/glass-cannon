@@ -1062,7 +1062,7 @@ collections, two purchases, all by one character):
 
 | opcode | payload | what |
 | --- | --- | --- |
-| `0xe265` | u16 0, u8 36, ID (36 bytes), 41 zero bytes, u16 | a listing registered (82 bytes, 10) |
+| `0xe265` | u16 0, u8 36, ID (36 bytes), 41 zero bytes, u16 where | a listing registered (82 bytes, 10; 12 with December's) |
 | `0xe26e` | u8 36, ID, u32 item, u64 count, u16 | one of your listings sold, sent when it happens (51 bytes, 6) |
 | `0xe270` | u16 0, u8 36, ID, u16 | a sale's Kina collected (41 bytes, 6) |
 | `0xe26d` | u16 0, u8 36, ID, 12 zero bytes, u16 | you bought a listing (53 bytes, 2) |
@@ -1072,15 +1072,31 @@ collections, two purchases, all by one character):
 Sure: every ID is a GUID as uppercase text (8-4-4-4-12 hex digits, version 4); a sale's
 ID is its listing's (6 of 6), with the item and count the listing took from the bag (6 of
 6); every message of the four reads to its last byte in these shapes. Not known: the 41
-and 12 zero bytes, and the last u16, 0x30d7 (12503) in all 24 (a server's number, perhaps;
-our server IDs are four digits). The leading u16 is 0 in all 18 replies (`0xe265`, `0xe270` and
-`0xe26d`; a sale has none): a refusal may set it, so the meter reads only 0.
+and 12 zero bytes. The last u16 was 0x30d7 (12503) in all 24, and a recording of
+2026-12-20 (Season 2, the same server, Triniel: 2503) shows what it is in a listing: 12503
+for one on the server's own market, 70 for one on the new World Market. So a listing's is
+where it went: 12503 for server 2503's own market (11 of 11, all on that one server), 70
+for the World Market (1 of 1). That 12503 is 10,000 and the server's ID is a guess until
+another server's listing is recorded; the meter reads any 11,000 to 19,999 so, and the
+window marks another server's as a guess. With no World Market sale, collection or
+purchase recorded, the other three's isn't read. The leading u16 is 0 in all 20 replies
+(`0xe265`, `0xe270` and `0xe26d`; a sale has none): a refusal may set it, so the meter
+reads only 0.
 
 None carries a price. The Kina is in the bag change (`0x561b`) beside each, told by its
 reason byte:
 
 - a listing: one bag change 0 to 104 ms before the `0xe265` removes the whole stack and
-  takes the fee from Kina, both entries reason 0x1a (10 of 10; fees 1,162 to 84,000);
+  takes the fee, both entries reason 0x1a (12 of 12; fees 79 to 84,000). In October the
+  fee came from Kina (930100031, 10 of 10), but no bound Kina was carried at any of
+  them (nor at the two purchases), so October says nothing about which kind the game
+  spends first; in December from bound Kina (930100001, 2 of 2), with tradeable Kina
+  carried and untouched (the game's top bar shows tradeable Kina and a total with bound
+  Kina, and the total fell by the 79 fee). The meter counts both as Kina, summing their
+  changes. A broker fee bigger than the bound Kina hasn't been recorded; three other
+  October payments (reasons 0x48 and 0x4e) that were bigger used up the bound Kina and
+  took the rest from Kina in the one bag change, both entries the same reason: the shape
+  the sum reads;
 - a sale: no bag change;
 - a collection: each `0xe270` is followed 46 to 104 ms later by Kina rising, reason 0x1c,
   before the next `0xe270` (6 of 6; four collected in one go 0.3 s apart);
@@ -1095,7 +1111,14 @@ sold listing's fee (6 of 6) is 2 % of a price, rounded down, whose 90 %, rounded
 one collection's Kina (a 10 % cut on sales), each fee fitting exactly one collection of
 the six; the four unsold listings' fees (1,162 to 14,392) have no collection, and fit
 none of the six. A 4,200,000 listing, for one, cost 84,000 and brought 3,780,000. That is
-our reading, not the game's word.
+our reading, not the game's word, and the server's own market's: December's two fees were
+2 % of the price too on either market (79 of 3,990 on the server's, 149 of 7,490 on the
+World Market, the prices from the game's own dialogs), but the game's market screen gives
+the tax as 10 % on the server's market and 20 % on the World Market, and no World Market
+sale or collection has been recorded, so the meter fits a collection only to a listing
+the game said went to a server's own market: never to a World Market listing, nor to one
+kept before the place was read (the log began in Season 2, so such a row could be a World
+Market listing).
 
 The status block's four i64 values were 0 in all 89 blocks (nine recordings, October to
 December), before and after the listings and sales; the first entry's limit is 500,000,000
@@ -1110,17 +1133,21 @@ unexplained: read nothing from it. `packet-lab trades` counts the blocks whose e
 times differ.
 
 Not seen: a listing cancelled or running out (the four unsold listings' items never came
-back during the recording), a refused request, and anything in Season 2: the December
-recordings have no broker use, only the status block, laid out as in October. Nor whether
-a sale reaches you on another character than the one that listed it.
+back during the recording), a refused request, and in Season 2 anything but the two
+listings: no sale, collection or purchase (on either market); its status block is laid
+out as in October. Searching both markets in the December recording brought no message
+of a new type and no price in over the game's connection (what the game sends is
+encrypted, so its side can't be checked). Nor whether a sale reaches you on another
+character than the one that listed it.
 
 The meter puts them together (`meter_core::trades`): a broker message takes a bag change
 waiting for it only when exactly one is, within a second; with none, or two at once, its
 event comes without the item, count or Kina it would have given, never with a guess. Nor
 does it pair one within a second of another of its kind going without its partner (it
 waited too long, or wasn't alone): the bag change could be that one's, come late.
-`packet-lab trades <recording>` lists every trade as the meter reads it (and which
-collections fit which fees), and counts the status blocks.
+`packet-lab trades <recording>` lists every trade as the meter reads it (where each
+listing went, and which collections fit which server-market fees), and counts the status
+blocks.
 
 ### The Duty Mission board and the daily reset (confirmed 2026-12-19)
 

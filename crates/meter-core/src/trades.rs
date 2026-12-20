@@ -1,25 +1,42 @@
-//! Your own trades at the trade broker: what you listed (and the fee it cost), which of your
-//! listings sold, the Kina you collected for sales, and what you bought (and what it cost).
-//! Worked out on our recording of 2026-10-24 (an hour in town: ten listings, six sales, six
-//! collections, two purchases); nobody else's notes had these. Other players' listings,
-//! searches and prices never come over the game's connection (they ride the game's HTTPS
-//! connections, which a traffic reader can't see).
+//! Your own trades at the trade broker: what you listed (where, and the fee it cost), which
+//! of your listings sold, the Kina you collected for sales, and what you bought (and what it
+//! cost). Worked out on our recording of 2026-10-24 (an hour in town: ten listings, six
+//! sales, six collections, two purchases) and checked on one of 2026-12-20 (Season 2: one
+//! listing on the server's own market, one on the new World Market, no other trade);
+//! nobody else's notes had these. Other players' listings, searches and prices never come
+//! over the game's connection (they ride the game's HTTPS connections, which a traffic
+//! reader can't see; searching both markets in the December recording brought no message
+//! of a new type and no price in: what the game sends is encrypted, so its side can't be
+//! checked).
 //!
 //! ```text
 //! 0xe265  a listing registered: u16 0, u8 36, the listing's ID (36 ASCII characters, a
-//!         GUID), 41 bytes (all 0), u16 (0x30d7 in every message)
+//!         GUID), 41 bytes (all 0), u16 where it is listed (see market_of)
 //! 0xe26e  one of your listings sold (sent whenever it happens): u8 36, the listing's ID,
 //!         u32 item, u64 count, u16
 //! 0xe270  a sale's Kina collected: u16 0, u8 36, an ID (not the listing's), u16
 //! 0xe26d  you bought a listing: u16 0, u8 36, an ID, 12 bytes (all 0), u16
 //! ```
 //!
+//! A listing's last u16 is where it went: 0x30d7 (12503) for the eleven on the server's own
+//! market (ten in October, one in December, all on one server, 2503), 70 for the one on the
+//! World Market (see [`market_of`]). That 12503 is 10,000 and the server's ID is a guess
+//! until another server's listing is recorded. The others' last u16 was 0x30d7 in every
+//! one (6 sales, 6 collections, 2 purchases, all in October, all on the server's market);
+//! with no World Market sale, collection or purchase recorded, whether theirs says the
+//! market too isn't known, and it isn't read.
+//!
 //! None of them carries a price. The Kina is in the bag change (`0x561b`, see
 //! [`crate::inventory`]) that comes with each, marked by its reason byte (a plain entry's
 //! one nonzero byte after the stack):
 //!
 //! - a listing: one bag change 0 to 104 ms before the `0xe265` removes the stack and takes
-//!   the fee, both entries reason 0x1a (10 of 10);
+//!   the fee, both entries reason 0x1a (12 of 12). The fee came from Kina in October (10 of
+//!   10, with no bound Kina carried at any of them, so they don't show which kind the game
+//!   spends first) and from bound Kina ([`KINA_BOUND`]) in December (2 of 2, with
+//!   tradeable Kina in the bag, untouched; the game's top bar shows tradeable Kina and a
+//!   total with bound Kina, and the total fell by the 79 fee). So both are Kina here: a bag
+//!   change's Kina is the sum of the two's changes;
 //! - a purchase: Kina paid (0x1b) 95 to 98 ms before the `0xe26d`, the item added (0x1d) 50
 //!   to 54 ms after it (2 of 2);
 //! - a collection: Kina added (0x1c) 46 to 104 ms after each `0xe270`, before the next
@@ -29,10 +46,14 @@
 //! A sale names its listing (6 of 6 IDs are an `0xe265`'s, item and count those of the stack
 //! the listing took), but a collection doesn't: its ID is no listing's, and four sales were
 //! collected in one go, newest first. So a collection's Kina isn't tied to a sale here.
-//! Every sold listing's fee in the recording (6 of 6) is 2 % of a price, rounded down, whose
-//! 90 %, rounded down, is exactly one collection's Kina (each fitting one only: see
-//! [`proceeds_fit`]); the four unsold listings' fees have no collection. No message says
-//! so, and it is not used to pair them.
+//! Every sold listing's fee in October's recording (6 of 6) is 2 % of a price, rounded
+//! down, whose 90 %, rounded down, is exactly one collection's Kina (each fitting one only:
+//! see [`proceeds_fit`]); its four unsold listings' fees have no collection. No message says
+//! so, and it is not used to pair them. That is the server's market only: in December both
+//! fees were 2 % of the price, rounded down, on either market (79 of 3,990 on the server's,
+//! 149 of 7,490 on the World Market; the prices from the game's own dialogs), but the
+//! game's market screen gives the tax as 10 % on the server's market and 20 % on the World
+//! Market, and no World Market sale or collection is in any recording.
 //!
 //! A broker message takes a bag change waiting for it only when exactly one is, within
 //! [`PAIR_WAIT_US`]: with none, or more than one, the event comes without what the bag
@@ -41,16 +62,21 @@
 //! be that one's, come late.
 //!
 //! Not in any recording: a listing cancelled or running out, a request refused (the
-//! leading u16 is always 0; a message with another value is left unread), a trade in
-//! Season 2 (the December recordings have no broker use; their status block, `0xe262`, is
-//! laid out as October's), a piece of gear or a timed item bought (its bag change's reason
-//! isn't read, see `read_bag`, so such a purchase would come without its item).
+//! leading u16 is always 0; a message with another value is left unread), a sale,
+//! collection or purchase on the World Market, any sale, collection or purchase in Season 2
+//! (its status block, `0xe262`, is laid out as October's), a broker fee bigger than your
+//! bound Kina (other payments in October, reasons 0x48 and 0x4e, 3 of 3, used up the bound
+//! Kina and took the rest from Kina in the one bag change, both entries the same reason:
+//! the shape the sum reads; whether the broker does the same isn't known), a purchase paid
+//! from bound Kina (it would be read the same way; none was carried at October's two), a
+//! piece of gear or a timed item bought (its bag change's reason isn't read, see
+//! `read_bag`, so such a purchase would come without its item).
 
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use crate::inventory::{stacks, ItemChange, KINA, OPCODE_INVENTORY_CHANGED, STACK_LEN};
+use crate::inventory::{stacks, ItemChange, KINA, KINA_BOUND, OPCODE_INVENTORY_CHANGED, STACK_LEN};
 
 /// A listing registered.
 pub const OPCODE_LISTED: u16 = 0xe265;
@@ -71,6 +97,12 @@ pub const REASON_PAID: u8 = 0x1b;
 pub const REASON_PROCEEDS: u8 = 0x1c;
 /// A bought item added.
 pub const REASON_BOUGHT: u8 = 0x1d;
+
+/// A listing's place (its `0xe265`'s last u16) on the World Market: one listing seen.
+pub const PLACE_WORLD_MARKET: u16 = 70;
+/// A listing's place on a server's own market is this and the server's ID: a guess from
+/// one server (12503 for 2503, eleven listings) until another server's is recorded.
+pub const PLACE_SERVER_FROM: u16 = 10_000;
 
 /// How far apart (capture time) a broker message and its bag change may be. The
 /// recording's were 0 to 104 ms apart.
@@ -97,8 +129,8 @@ pub enum TradeKind {
     /// One of your listings sold: `item` × `count` as the game says; never a price.
     Sold,
     /// You collected a sale's Kina: `kina` what came in (what the broker paid out; about
-    /// 10 % less than the price by the sales seen so far, an inference). Its `id` is not a
-    /// listing's.
+    /// 10 % less than the price by the sales seen so far, all on a server's own market, an
+    /// inference). Its `id` is not a listing's.
     Collected,
     /// You bought a listing: `kina` what you paid, `item` × `count` what came in.
     Bought,
@@ -123,6 +155,32 @@ pub struct TradeEvent {
     pub kina: Option<u64>,
     /// Who you were (your character's name) when it came, if the meter knew.
     pub owner: Option<String>,
+    /// A listing: where it went, the `0xe265`'s last u16 as sent (see [`market_of`]). None
+    /// for the other kinds, and in what was stored before it was read.
+    #[serde(default)]
+    pub place: Option<u16>,
+}
+
+/// Where a listing went, by its place (see [`market_of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Market {
+    /// A server's own market: the server's game ID.
+    Server { id: u16 },
+    /// The World Market.
+    World,
+}
+
+/// Where a listing went, by its `0xe265`'s last u16: 12503 is server 2503's own market (11
+/// of 11 so far, all on that one server), and any 10,000 and a four-digit server ID is
+/// read as that server's (a guess until another server's listing is recorded); 70 the
+/// World Market (1 of 1); any other value isn't known (None).
+pub fn market_of(place: u16) -> Option<Market> {
+    match place {
+        PLACE_WORLD_MARKET => Some(Market::World),
+        11_000..=19_999 => Some(Market::Server { id: place - PLACE_SERVER_FROM }),
+        _ => None,
+    }
 }
 
 /// `u8 36` and a listing ID in the GUID's shape (8-4-4-4-12 hex digits) at `at`.
@@ -146,9 +204,10 @@ fn reply_id(p: &[u8], len: usize) -> Option<String> {
     id_at(p, 2)
 }
 
-/// A listing registered (`0xe265`): its ID.
-pub fn parse_listed(p: &[u8]) -> Option<String> {
-    reply_id(p, 3 + ID_LEN + 41 + 2)
+/// A listing registered (`0xe265`): its ID and its place (the last u16: see [`market_of`]).
+pub fn parse_listed(p: &[u8]) -> Option<(String, u16)> {
+    let id = reply_id(p, 3 + ID_LEN + 41 + 2)?;
+    Some((id, u16::from_le_bytes(p[p.len() - 2..].try_into().ok()?)))
 }
 
 /// A purchase (`0xe26d`): its ID.
@@ -224,14 +283,16 @@ pub fn parse_status(p: &[u8]) -> Option<BrokerStatus> {
 
 /// The price a listing's fee points to, if the fee is 2 % of it rounded down: the lowest
 /// and the highest whole price that give it. An inference (see the module's notes): no
-/// message carries a price.
+/// message carries a price. Both markets' fees seen so far (2 of 2 in Season 2) fit it.
 pub fn price_from_fee(fee: u64) -> (u64, u64) {
     (fee.saturating_mul(50), fee.saturating_mul(50).saturating_add(49))
 }
 
 /// Whether a collection's Kina could be a listing's by that reading: some price gives both
 /// its fee (2 %, rounded down) and this Kina (90 %, rounded down). Every pair in our
-/// recording fits, and each fee fits one collection only; it is a lead, not the game's word.
+/// recording fits, and each fee fits one collection only; it is a lead, not the game's word,
+/// and a server's own market's only: the World Market's tax is 20 % by the game's screen,
+/// and none of its collections has been recorded.
 pub fn proceeds_fit(fee: u64, proceeds: u64) -> bool {
     let (lo, hi) = price_from_fee(fee);
     // 90 % rounded down never skips a whole number as the price rises by one.
@@ -244,13 +305,18 @@ pub fn proceeds_fit(fee: u64, proceeds: u64) -> bool {
 struct Bag {
     at_us: u64,
     reason: u8,
-    /// Kina gained (above 0) or spent; None when the message has no Kina, or Kina's count
-    /// before it wasn't known.
+    /// Kina gained (above 0) or spent, Kina and bound Kina together; None when the message
+    /// has neither, or the count before of one it has wasn't known.
     kina: Option<i64>,
-    /// The one item other than Kina in it (None when none, or more than one).
+    /// The one item other than Kina (of either kind) in it (None when none, or more than one).
     item: Option<u32>,
     /// That item's change, when its count before was known.
     delta: Option<i64>,
+}
+
+/// Kina of either kind: a fee has come from each (see the module's notes).
+fn is_kina(item: u32) -> bool {
+    item == KINA || item == KINA_BOUND
 }
 
 /// A bag change's reason and what it did to Kina and the one other item. `changes` is what
@@ -260,7 +326,7 @@ fn read_bag(at_us: u64, p: &[u8], changes: &[ItemChange]) -> Option<Bag> {
     if found.is_empty() || p.first().map(|n| usize::from(*n)) != Some(found.len()) {
         return None;
     }
-    let (mut reason, mut has_kina, mut items) = (None, false, Vec::new());
+    let (mut reason, mut kinas, mut items) = (None, Vec::new(), Vec::new());
     for (k, s) in found.iter().enumerate() {
         // An entry ends where the next one's two bytes before its stack begin.
         let end = found.get(k + 1).map_or(p.len(), |next| next.at.saturating_sub(2));
@@ -278,10 +344,9 @@ fn read_bag(at_us: u64, p: &[u8], changes: &[ItemChange]) -> Option<Bag> {
                 reason = Some(r);
             }
         }
-        if s.item == KINA {
-            has_kina = true;
-        } else if !items.contains(&s.item) {
-            items.push(s.item);
+        let list = if is_kina(s.item) { &mut kinas } else { &mut items };
+        if !list.contains(&s.item) {
+            list.push(s.item);
         }
     }
     let item = (items.len() == 1).then(|| items[0]);
@@ -289,7 +354,8 @@ fn read_bag(at_us: u64, p: &[u8], changes: &[ItemChange]) -> Option<Bag> {
     Some(Bag {
         at_us,
         reason: reason?,
-        kina: if has_kina { change(KINA) } else { None },
+        // Each kind of Kina in it, its change known; none when one's isn't.
+        kina: if kinas.is_empty() { None } else { kinas.iter().map(|k| change(*k)).sum() },
         item,
         delta: item.and_then(change),
     })
@@ -335,7 +401,7 @@ impl TradeTracker {
     /// ([`crate::inventory::Inventory`], fed first); `me` is who the meter knows you as.
     pub fn feed(&mut self, ts_us: u64, opcode: u16, p: &[u8], bag: &[ItemChange], me: Option<&str>) {
         self.expire(ts_us);
-        let event = |kind, id| TradeEvent { kind, at_us: ts_us, id, item: None, count: None, kina: None, owner: me.map(str::to_string) };
+        let event = |kind, id| TradeEvent { kind, at_us: ts_us, id, item: None, count: None, kina: None, owner: me.map(str::to_string), place: None };
         let spent = |k: Option<i64>| k.filter(|k| *k < 0).map(i64::unsigned_abs);
         let gained = |k: Option<i64>| k.filter(|k| *k > 0).map(i64::unsigned_abs);
         match opcode {
@@ -366,8 +432,9 @@ impl TradeTracker {
                 }
             }
             OPCODE_LISTED => {
-                let Some(id) = parse_listed(p) else { return };
+                let Some((id, place)) = parse_listed(p) else { return };
                 let mut e = event(TradeKind::Listed, id);
+                e.place = Some(place);
                 if let Some(b) = self.claim(REASON_LISTED, ts_us) {
                     (e.item, e.count, e.kina) = (b.item, spent(b.delta), spent(b.kina));
                 }
@@ -577,6 +644,14 @@ mod tests {
         reply(id, 41)
     }
 
+    /// A listing whose last u16 (its place) is this.
+    fn listed_at(id: &str, place: u16) -> Vec<u8> {
+        let mut p = listed(id);
+        let n = p.len();
+        p[n - 2..].copy_from_slice(&place.to_le_bytes());
+        p
+    }
+
     fn bought(id: &str) -> Vec<u8> {
         reply(id, 12)
     }
@@ -646,7 +721,8 @@ mod tests {
                 item: Some(610_511_014),
                 count: Some(2),
                 kina: Some(14_799),
-                owner: Some("Testtemplar".into())
+                owner: Some("Testtemplar".into()),
+                place: Some(12_503),
             }]
         );
         // Sold 22 minutes later: the listing's ID, item and count, no price.
@@ -713,7 +789,7 @@ mod tests {
         r.feed(T0, OPCODE_SOLD, &sold(&id(3), 0, 5));
         r.feed(T0, OPCODE_SOLD, &sold(&id(3), ODYLE, 0));
         assert!(r.trades.flush().is_empty());
-        assert_eq!(parse_listed(&listed(&id(4))), Some(id(4)));
+        assert_eq!(parse_listed(&listed(&id(4))), Some((id(4), 0x30d7)));
     }
 
     #[test]
@@ -877,6 +953,118 @@ mod tests {
         assert!(m.take_trades().is_empty(), "taken once; the collection still waits");
         let got = m.flush_trades();
         assert_eq!((got.len(), got[0].kind, got[0].kina), (1, TradeKind::Collected, None));
+    }
+
+    const CALENDULA: u32 = 610_670_044;
+    const CALENDULA_STACK: u64 = 0x0000_3200_0000_0004;
+    const BOUND_STACK: u64 = 0x0000_3200_0000_0005;
+
+    /// Season 2: Kina and bound Kina both carried, and one Calendula (made-up stack IDs).
+    fn season2(kina: u64, bound: u64) -> Rig {
+        let mut r = Rig::default();
+        r.login(&[(KINA_STACK, KINA, kina), (BOUND_STACK, KINA_BOUND, bound), (CALENDULA_STACK, CALENDULA, 1)]);
+        r
+    }
+
+    /// A bag change as December's came: each entry's tail (after its stack) zeros, its
+    /// reason, zeros, in these lengths (what, stack ID, item, count, zeros, reason, zeros).
+    fn bag_as_sent(entries: &[(u8, u64, u32, u64, usize, u8, usize)]) -> Vec<u8> {
+        let mut p = vec![entries.len() as u8];
+        for &(what, id, item, count, before, reason, after) in entries {
+            p.extend([what, 0]);
+            p.extend(stack(id, item, count));
+            p.extend(vec![0; before]);
+            p.push(reason);
+            p.extend(vec![0; after]);
+        }
+        p
+    }
+
+    #[test]
+    fn a_season_2_listing_paid_from_bound_kina() {
+        // In the shape recorded on 2026-12-20 (the balances made up): one Calendula listed
+        // on the server's own market (2503) at 3,990; the 79 fee taken from bound Kina, the
+        // tradeable Kina untouched. An 80-byte bag change, as the game's was.
+        let mut r = season2(1_000_000, 500_000);
+        let listing = bag_as_sent(&[(2, CALENDULA_STACK, CALENDULA, 0, 11, REASON_LISTED, 1), (1, BOUND_STACK, KINA_BOUND, 500_000 - 79, 10, REASON_LISTED, 1)]);
+        assert_eq!(listing.len(), 80);
+        r.feed(T0 - 50 * MS, OPCODE_INVENTORY_CHANGED, &listing);
+        r.feed(T0, OPCODE_LISTED, &listed_at(&id(1), 12_503));
+        let got = r.trades.take(T0);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].kind, &got[0].id), (TradeKind::Listed, &id(1)));
+        assert_eq!((got[0].item, got[0].count, got[0].kina, got[0].place), (Some(CALENDULA), Some(1), Some(79), Some(12_503)));
+        assert_eq!(got[0].place.and_then(market_of), Some(Market::Server { id: 2503 }));
+        let (lo, hi) = price_from_fee(79);
+        assert!((lo..=hi).contains(&3_990));
+    }
+
+    #[test]
+    fn a_world_market_listing() {
+        // In the shape recorded on 2026-12-20 (the counts made up): one Calendula moved from
+        // a bigger stack into a new one of its own (one bag change, two entries, reasons
+        // 0x22 and 0x10: no trade), then listed on the World Market at 7,490, the 149 fee
+        // from bound Kina.
+        let (pile, moved) = (0x0000_3200_0000_0006, 0x0000_3200_0000_0008);
+        let mut r = Rig::default();
+        r.login(&[(KINA_STACK, KINA, 1_000_000), (BOUND_STACK, KINA_BOUND, 500_000 - 79), (pile, CALENDULA, 20)]);
+        let mv = bag_as_sent(&[(1, pile, CALENDULA, 19, 11, 0x22, 1), (0, moved, CALENDULA, 1, 9, 0x10, 2)]);
+        assert_eq!(mv.len(), 80);
+        r.feed(T0 - 2_000 * MS, OPCODE_INVENTORY_CHANGED, &mv);
+        // Its entries' reasons differ: it isn't read, and nothing waits for a broker message.
+        assert_eq!(stacks(&mv, 1).len(), 2);
+        assert!(read_bag(T0, &mv, r.inv.last_changes()).is_none());
+        assert!(r.trades.bags.is_empty());
+        let listing = bag_as_sent(&[(2, moved, CALENDULA, 0, 11, REASON_LISTED, 1), (1, BOUND_STACK, KINA_BOUND, 500_000 - 79 - 149, 10, REASON_LISTED, 1)]);
+        r.feed(T0 - 50 * MS, OPCODE_INVENTORY_CHANGED, &listing);
+        r.feed(T0, OPCODE_LISTED, &listed_at(&id(2), PLACE_WORLD_MARKET));
+        let got = r.trades.flush();
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].item, got[0].count, got[0].kina, got[0].place), (Some(CALENDULA), Some(1), Some(149), Some(70)));
+        assert_eq!(got[0].place.and_then(market_of), Some(Market::World));
+        let (lo, hi) = price_from_fee(149);
+        assert!((lo..=hi).contains(&7_490));
+    }
+
+    #[test]
+    fn a_fee_split_over_both_kinds_of_kina() {
+        // Made up (no recording has it): a fee of 149 with 100 bound Kina left, taken from
+        // both in one bag change. The Kina is the two changes summed.
+        let mut r = season2(1_000_000, 100);
+        r.feed(T0 - 50 * MS, OPCODE_INVENTORY_CHANGED, &bag(REASON_LISTED, &[(2, CALENDULA_STACK, CALENDULA, 0), (2, BOUND_STACK, KINA_BOUND, 0), (1, KINA_STACK, KINA, 1_000_000 - 49)]));
+        r.feed(T0, OPCODE_LISTED, &listed_at(&id(3), 12_503));
+        let got = r.trades.flush();
+        assert_eq!((got.len(), got[0].item, got[0].count, got[0].kina), (1, Some(CALENDULA), Some(1), Some(149)));
+
+        // Made up too: one of the two stacks never seen before, so its change isn't known:
+        // nor is the fee (never just the other's part of it); the item still is.
+        let mut r = season2(1_000_000, 100);
+        r.feed(T0 - 50 * MS, OPCODE_INVENTORY_CHANGED, &bag(REASON_LISTED, &[(2, CALENDULA_STACK, CALENDULA, 0), (1, 0x0000_3200_0000_0007, KINA_BOUND, 0), (1, KINA_STACK, KINA, 1_000_000 - 49)]));
+        r.feed(T0, OPCODE_LISTED, &listed_at(&id(4), 12_503));
+        let got = r.trades.flush();
+        assert_eq!((got.len(), got[0].item, got[0].count, got[0].kina), (1, Some(CALENDULA), Some(1), None));
+    }
+
+    #[test]
+    fn where_a_listing_went() {
+        assert_eq!(market_of(0x30d7), Some(Market::Server { id: 2503 }));
+        assert_eq!(market_of(11_101), Some(Market::Server { id: 1101 }));
+        assert_eq!(market_of(70), Some(Market::World));
+        for other in [0, 69, 71, 1101, 2503, 10_000, 10_999, 20_000, u16::MAX] {
+            assert_eq!(market_of(other), None, "{other}");
+        }
+        // As the window gets it.
+        assert_eq!(serde_json::to_string(&Market::Server { id: 2503 }).unwrap(), r#"{"kind":"server","id":2503}"#);
+        assert_eq!(serde_json::to_string(&Market::World).unwrap(), r#"{"kind":"world"}"#);
+    }
+
+    #[test]
+    fn a_trade_stored_before_the_place_was_read_still_loads() {
+        let old = r#"{"kind":"listed","at_us":1792775551477851,"id":"00000001-0000-4000-8000-000000000001","item":610511014,"count":2,"kina":14799,"owner":"Testtemplar"}"#;
+        let e: TradeEvent = serde_json::from_str(old).unwrap();
+        assert_eq!((e.kind, e.item, e.count, e.kina, e.place), (TradeKind::Listed, Some(610_511_014), Some(2), Some(14_799), None));
+        let back: TradeEvent = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!(back, e);
     }
 
     #[test]
