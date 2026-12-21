@@ -99,9 +99,11 @@ target/release/packet-lab duty captures/<session> captures/<other>
 # message reads to its end, and what the meter holds after each
 target/release/packet-lab events captures/<session> captures/<other>
 
-# Your own trades at the broker: listings with their fee and market, sales, Kina collected, purchases
-# with their price (item names, no players'; --json for what the app gets)
-target/release/packet-lab trades captures/<session>
+# Your own trades at the broker: listings with their fee and market, sales, Kina collected and
+# its market (with the listings whose fee it fits there, and the price that works out to),
+# purchases with their price (item names, no players'; --json for what the app gets). Give
+# several recordings to read them as one run: a listing in one, collected in a later one
+target/release/packet-lab trades captures/<session> captures/<later>
 # Give gamedata/items.json each item's icon name and put its icon into gamedata (48 px),
 # from icons already downloaded at full size, else NCSOFT's asset server one at a time
 # (see gamedata/README.md for this and the other game data commands)
@@ -158,7 +160,10 @@ What's known about the protocol is in [docs/protocol.md](protocol.md). Captures 
   limit), sorted, filtered and paged in the page. Its estimate's two formulas are
   `boardEstimate` in `ui/marketdata.js`, with the fees read from the answer's
   `worldMarket` block (rates exactly, in millionths: `a2tracker::Rate`), never written in
-  the app. The board gives no rank in the pool, so "place" is your ask against the pool's
+  the app. The item page's listing calculator is the other way on purpose: it asks nothing,
+  so its rates (the game's own as seen on 20 and 21 December 2026) are written in
+  `ui/marketdata.js` (`LISTING_FEE_PCT`, `MARKET_TAX_PCT`, used by `listingSums`); a change
+  of rate in the game is made there. The board gives no rank in the pool, so "place" is your ask against the pool's
   lowest, median and highest. A stale ask (`isStale` against the answer's
   `staleAfterSeconds`, as [market] marks one) is flagged in `boardFigures` but still
   counts in the estimate, the sort and the filters, so the tab agrees with the site's own

@@ -67,7 +67,10 @@
       </div>
       <!-- (Not in [favourites]: its list is the items starred.) -->
       <div id="tools" class="mk-tools">
-        <input id="search" class="mk-search" type="search" placeholder="item name or ID ( / )" autocomplete="off" spellcheck="false" maxlength="48" aria-label="Find an item by name or ID">
+        <input id="search" class="mk-search" type="search" placeholder="item name or ID ( / )" autocomplete="off" spellcheck="false" maxlength="48" aria-label="Find an item by name or ID" aria-controls="recent">
+        <!-- Your last searches here (on this PC only), offered while the box is empty and
+             has the cursor: one picked is searched as if typed and Entered. -->
+        <div id="recent" class="mk-recent" role="group" aria-label="Recent searches" hidden></div>
         <button id="go" type="button" class="mk-link" title="Ask A2-Tracker for this search (Enter) · with the box empty, its whole list" hidden>[search]</button>
         <nav id="priced" class="tabs mk-priced" role="tablist" aria-label="Which items" hidden>
           <button type="button" role="tab" data-priced="current" title="Only items someone is selling now">[current asks]</button>
@@ -102,6 +105,13 @@
           <button id="p-again" type="button" class="mk-link mk-again" title="Ask A2-Tracker for this page again (an answer is kept for 5 minutes)" aria-label="ask again">↻</button>
         </div>
         <p id="p-warn" class="note mk-warn" hidden></p>
+        <!-- [favourites]: how many of your price alerts the list read meets (checked on that
+             read, asking nothing more), only those rows, or those first (kept). -->
+        <div id="p-alerts" class="mk-alerts-line" hidden>
+          <span id="p-alerts-said" class="note" aria-live="polite"></span>
+          <button id="p-only-met" type="button" class="mk-link" aria-pressed="false" title="Show only the favourites whose alert this read meets">[only met]</button>
+          <button id="p-met-first" type="button" class="mk-link" aria-pressed="false" title="Put the favourites whose alert this read meets first, in the order picked (kept)">[met first]</button>
+        </div>
         <div class="mk-cols-line">
           <span class="mk-star-gap"></span>
           <div id="p-cols" class="mk-pcols"></div>
@@ -128,19 +138,40 @@
         </div>
         <div class="scroll" id="i-box">
           <section id="i-ask" class="ck-box mk-ask-box" aria-label="Its ask"></section>
+          <!-- "What did it last sell for?": not from A2-Tracker (it publishes no sales), so where
+               the game shows it. In the scrolling page, not the fixed foot (a small window keeps
+               its room). -->
+          <p id="i-sold-note" class="note mk-said">asks only: A2-Tracker publishes no sales · the game's own listing window shows an item's last traded price and its 28-day lowest, highest and average</p>
           <!-- Your price alert on it (kept in the settings, on this computer only): shown and
-               checked on the overlay's market pins widget when its ↻ lands, against the ask on
-               the market window's world (the one picked, else yours). Asks nothing. The boxes'
-               labels say the currency as the item is drawn (Kina, or a Kina chest's own). -->
+               checked on the overlay's market pins widget when its ↻ lands, and in
+               [favourites] when its list is read, against the ask on the market window's world
+               (the one picked, else yours). Asks nothing. The boxes' labels say the currency as
+               the item is drawn (Kina, or a Kina chest's own). -->
           <section id="i-alert" class="ck-box mk-alert-box" aria-label="Your price alert">
-            <h2 class="ck-head mk-box-head">price alert <span class="note mk-alert-where">· on the overlay's market pins widget</span></h2>
+            <h2 class="ck-head mk-box-head">price alert <span class="note mk-alert-where">· on the overlay's market pins widget and in [favourites]</span></h2>
             <div class="mk-alert-line">
-              <label class="mk-alert-field" title="The widget's row flashes when its ask on the market window's world (the one picked there, else yours) is this or lower">at or below <input id="i-alert-below" class="mk-level mk-alert-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="none" aria-label="Alert when its ask on the market window's world is at or below this"></label>
-              <label class="mk-alert-field" title="The widget's row flashes when its ask on the market window's world (the one picked there, else yours) is this or higher">at or above <input id="i-alert-above" class="mk-level mk-alert-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="none" aria-label="Alert when its ask on the market window's world is at or above this"></label>
+              <label class="mk-alert-field" title="Its row flashes (the widget's, and in [favourites]) when its ask on the market window's world (the one picked there, else yours) is this or lower">at or below <input id="i-alert-below" class="mk-level mk-alert-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="none" aria-label="Alert when its ask on the market window's world is at or below this"></label>
+              <label class="mk-alert-field" title="Its row flashes (the widget's, and in [favourites]) when its ask on the market window's world (the one picked there, else yours) is this or higher">at or above <input id="i-alert-above" class="mk-level mk-alert-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="none" aria-label="Alert when its ask on the market window's world is at or above this"></label>
               <button id="i-alert-set" type="button" class="mk-link" title="Keep this alert (Enter in a box does too)">[set]</button>
               <button id="i-alert-clear" type="button" class="mk-link" title="Take this item's alert away">[clear]</button>
             </div>
             <p id="i-alert-said" class="note mk-said" aria-live="polite"></p>
+          </section>
+          <!-- What listing it would cost and pay: a price each and a quantity in, the fee, the
+               tax and what you'd receive out, at the game's own rates as seen (marketdata.js
+               listingSums). Arithmetic in the page: it asks nothing. Not for a Kina chest. -->
+          <section id="i-calc" class="ck-box mk-calc-box" aria-label="Listing calculator">
+            <h2 class="ck-head mk-box-head">if you list it <span class="note mk-alert-where">· the broker's fee and tax</span></h2>
+            <div class="mk-alert-line">
+              <label class="mk-alert-field">price each <input id="c-each" class="mk-level mk-alert-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Kina" aria-label="Price each, in Kina"></label>
+              <label class="mk-alert-field">quantity <input id="c-count" class="mk-level mk-calc-count" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="1" aria-label="How many"></label>
+              <nav id="c-market" class="tabs mk-priced" role="tablist" aria-label="Which market">
+                <button type="button" role="tab" data-calc="server" title="Your server's own market: a tax of 10 % on a sale">[my server · 10%]</button>
+                <button type="button" role="tab" data-calc="world" title="The World Market: a tax of 20 % on a sale">[World Market · 20%]</button>
+              </nav>
+            </div>
+            <div id="c-sums" class="mk-calc-sums" aria-live="polite"></div>
+            <p id="c-note" class="note mk-said"></p>
           </section>
           <section class="ck-box" aria-label="Price history">
             <h2 class="ck-head mk-box-head">price history

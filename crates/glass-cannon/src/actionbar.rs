@@ -2,7 +2,7 @@
 //! the others "action-bar-2" to "action-bar-6"), each set up from a panel beside it while
 //! you arrange the overlay. A bar tracks your skills' cooldowns, the buffs on you, both (a
 //! skill shows the buff it gave you while that runs, else its cooldown), or the debuffs on
-//! you, and has a look of its own: icons (square or round, of a size, with spacing, in a
+//! you, and has a look of its own: icons (square, sharp or round, of a size, with spacing, in a
 //! row or a column) or timer bars; the countdown, with tenths under 3 s, coloured or not;
 //! skills on cooldown in grey or not; a glow when ready; its colours and opacity. It shows
 //! always, or only what's running, ready or missing, and can hide out of combat.
@@ -35,7 +35,10 @@ pub const TRACKS: [&str; 4] = ["cooldowns", "buffs", "both", "debuffs"];
 /// What of it shows: all, or only what's running, ready, or missing (a buff not on you).
 pub const SHOWS: [&str; 4] = ["always", "running", "ready", "missing"];
 pub const LOOKS: [&str; 2] = ["icons", "bars"];
-pub const SHAPES: [&str; 2] = ["square", "round"];
+/// An icon's shape: a square with its corners a little rounded, a square with sharp corners
+/// (none rounded at all), or round. In the order the settings offer them; the first is the
+/// default, and the shape of a bar saved with none (or with one not here).
+pub const SHAPES: [&str; 3] = ["square", "sharp", "round"];
 /// How long a skill pulses once it's ready again: a moment, 5 or 10 seconds, or for as
 /// long as it stays ready.
 pub const PULSES: [&str; 4] = ["moment", "5", "10", "always"];
@@ -908,6 +911,25 @@ mod tests {
         assert_eq!((before.glow, before.pulse.as_str(), before.look.as_str()), (false, "moment", "bars"));
         let old: BarSetup = serde_json::from_str("{}").unwrap();
         assert_eq!(old, BarSetup::default());
+    }
+
+    #[test]
+    fn an_icons_shape_is_one_of_three() {
+        // Each shape stays as chosen; anything else is the square with rounded corners.
+        for shape in SHAPES {
+            assert_eq!(BarStyle { shape: shape.into(), ..BarStyle::default() }.sanitized().shape, shape);
+        }
+        assert_eq!(BarStyle { shape: "hexagon".into(), ..BarStyle::default() }.sanitized().shape, "square");
+        assert_eq!(BarStyle { shape: "Sharp".into(), ..BarStyle::default() }.sanitized().shape, "square");
+        // A bar saved before sharp corners were a choice keeps its shape (none saved: the
+        // square), and one saved sharp comes back sharp.
+        for (saved, shape) in [(r#"{ "style": { "shape": "round" } }"#, "round"), (r#"{ "style": { "shape": "square" } }"#, "square"), (r#"{ "style": {} }"#, "square"), (r#"{ "style": { "shape": "sharp", "icon_size": 48 } }"#, "sharp")] {
+            let bar: BarSetup = serde_json::from_str(saved).unwrap();
+            assert_eq!(bar.sanitized().style.shape, shape, "{saved}");
+        }
+        // It's written as it's kept.
+        let sharp = BarStyle { shape: "sharp".into(), ..BarStyle::default() };
+        assert!(serde_json::to_string(&sharp).unwrap().contains(r#""shape":"sharp""#));
     }
 
     #[test]

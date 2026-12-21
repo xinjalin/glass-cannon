@@ -157,6 +157,15 @@ function marketPlace(market, yourServer, yourName) {
   return yours ? where : `${where}, a guess from the game's number`;
 }
 
+// A sale's price as the app works it out from its listing's fee and its collection's Kina
+// (`{ lo, hi }`, the lowest and the highest whole price that give both): "3,990 Kina" when
+// one does, "3,990 to 3,991 Kina" when more do; "" when there's none.
+function priceSaid(p) {
+  if (!p || !Number.isFinite(p.lo) || !Number.isFinite(p.hi)) return "";
+  const n = (x) => Math.round(x).toLocaleString("en-US");
+  return p.lo === p.hi ? `${n(p.lo)} Kina` : `${n(p.lo)} to ${n(p.hi)} Kina`;
+}
+
 // The sums of your trades (rows as the app's market_trades gives them) at `fromMs` or
 // later (0: all of them). Kina only as the game proved it: a trade whose Kina wasn't known
 // is counted apart (…Unknown), never as 0. Per item, the newest first: bought (how many
@@ -388,6 +397,91 @@ const ordinalText = (n) => `${Math.round(n).toLocaleString("en-US")}${n % 100 >=
 // When to ask once more for a busy history (A2-Tracker asks for 30 to 60 s): after the
 // app's own hold on it (`waitS`), in that span.
 const historyRetryS = (waitS) => Math.min(60, Math.max(30, Math.ceil(isAmount(waitS) ? waitS : 45) + 1));
+
+// ---------------------------------------------------------------- your price alerts
+
+// Whether a price alert (`a`: { below, above }, whole numbers in the item's own currency:
+// Kina, or a Kina chest's) is met by an ask: one that's there (no data never meets one), not
+// stale at `atMs` (when the answer it's in was read: seen within A2-Tracker's stale time),
+// at or below `below` or at or above `above`. The one rule for it: the overlay's market pins
+// widget checks a refresh's asks with it (marketpins.js), and [favourites] its list's (market.js).
+function priceAlertMet(a, price, observedMs, atMs, staleAfterS) {
+  if (!a || !isAmount(price)) return false;
+  if (isStale(price, observedMs, atMs, staleAfterS)) return false;
+  return (isAmount(a.below) && price <= a.below) || (isAmount(a.above) && price >= a.above);
+}
+
+// An alert's thresholds, short: "≤ 1,250 ≥ 2,000".
+const priceAlertText = (a) => (a ? [isAmount(a.below) ? `≤ ${kinaText(a.below)}` : null, isAmount(a.above) ? `≥ ${kinaText(a.above)}` : null].filter(Boolean).join(" ") : "");
+
+// The sound a met alert plays, as the market pins widget's settings have it (`look`): its
+// choice (the chime, or a sound file of yours), or null when its alert sound is off. Once
+// for a read, however many alerts it meets. (The overlay plays the widget's only with the
+// alert sound on, settings → sound; the market window checks that switch itself.)
+const priceAlertSound = (look) => (look && look.sound ? (typeof look.sound_choice === "string" && look.sound_choice && look.sound_choice !== "none" ? look.sound_choice : "chime") : null);
+
+// Rows with the alerts met first, each part in the order it had.
+const metFirst = (rows, isMet) => [...rows.filter((r) => isMet(r)), ...rows.filter((r) => !isMet(r))];
+
+// ---------------------------------------------------------------- listing an item
+
+// What listing at the trade broker costs and pays, as the game showed it on 20 and 21
+// December 2026: a fee of 2 % of the price, rounded down, paid as you list; once it sells,
+// the market keeps its tax (the game's "current tax rate": 10 % on your server's own market,
+// 20 % on the World Market) and the rest is yours at the Settlement screen. The game calls the
+// rate current, so it can change. Seen on listings of one item each, both paying exactly 90 %
+// and 80 %: how the game rounds what you receive isn't shown on either market (October's six
+// fit rounding down or up), so it is worked rounded down here, a guess, the tax being what's
+// left. These are written here on purpose, not taken from A2-Tracker's World Market terms
+// (the board's): the calculator asks nothing. A change of rate is made here.
+const LISTING_FEE_PCT = 2;
+const MARKET_TAX_PCT = { server: 10, world: 20 };
+// A price each and a quantity (whole numbers, 1 or more) on `market` ("server" or "world"):
+// { total, fee, tax, receive, net } in Kina (net: what you receive less the fee), or null
+// when either isn't one, or the total is past what the page holds exactly. A stack's figures
+// are worked on its whole price: a guess (only one-item listings were seen).
+function listingSums(each, count, market) {
+  const pct = MARKET_TAX_PCT[market];
+  if (pct == null || !Number.isSafeInteger(each) || each < 1 || !Number.isSafeInteger(count) || count < 1) return null;
+  const total = BigInt(each) * BigInt(count);
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  const fee = (total * BigInt(LISTING_FEE_PCT)) / 100n;
+  const receive = (total * BigInt(100 - pct)) / 100n;
+  return { total: Number(total), fee: Number(fee), tax: Number(total - receive), receive: Number(receive), net: Number(receive - fee) };
+}
+
+// ---------------------------------------------------------------- recent searches
+
+// [market]'s last searches, kept on this PC only (the page's own storage: never in a setting,
+// an export or a shared setup). What was kept, read leniently: texts only, trimmed, each once
+// (whatever its case), the newest first, at most RECENT_MOST.
+const RECENT_MOST = 8;
+function recentRead(kept) {
+  let list = kept;
+  if (typeof kept === "string") {
+    try {
+      list = JSON.parse(kept);
+    } catch {
+      list = [];
+    }
+  }
+  const out = [];
+  if (!Array.isArray(list)) return out;
+  for (const x of list) {
+    if (typeof x !== "string") continue;
+    const t = x.trim().slice(0, A2T_QUERY_MOST);
+    if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+    if (out.length >= RECENT_MOST) break;
+  }
+  return out;
+}
+// The list with `text` searched last: first, once.
+function recentWith(kept, text) {
+  const t = String(text == null ? "" : text).trim().slice(0, A2T_QUERY_MOST);
+  const old = recentRead(kept);
+  if (!t) return old;
+  return [t, ...old.filter((x) => x.toLowerCase() !== t.toLowerCase())].slice(0, RECENT_MOST);
+}
 
 // ---------------------------------------------------------------- the World Market, the drops, the Kina chests
 
