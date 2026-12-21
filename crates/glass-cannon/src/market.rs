@@ -794,8 +794,12 @@ mod tests {
         assert!(!site_page(&format!("https://a2-tracker.com/{}", "a".repeat(URL_MOST))));
     }
 
+    /// A folder of its own for each call: tests run side by side, and two that asked in the
+    /// same millisecond were once given the same one (one read the other's trades).
     fn temp_dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("glass-cannon-market-{tag}-{}-{}", std::process::id(), crate::hotkeys::now_ms()));
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let d = std::env::temp_dir().join(format!("glass-cannon-market-{tag}-{}-{}-{n}", std::process::id(), crate::hotkeys::now_ms()));
         fs::create_dir_all(&d).unwrap();
         d
     }
