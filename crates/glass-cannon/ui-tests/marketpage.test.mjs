@@ -2435,9 +2435,24 @@ await check("[favourites]: its alerts are checked on the read the player asked f
   assert.equal(p.priceCalls().length, 5);
   assert.equal(heardN(p), 2);
   assert.ok(hasClass(favRow(p, 100000001), "flash"));
+  // An older kept answer shown again after it (going back to another order's): figures older
+  // than the ones already checked say nothing new, and neither do the newer ones shown once more.
+  const newer = figures;
+  figures = alertRows;
+  fetched = NOW;
+  await p.click(p.button("p-cols", "ask"));
+  assert.equal(p.priceCalls().length, 6);
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"), "older figures, already checked: marked, no flash");
+  assert.equal(heardN(p), 2);
+  figures = newer;
+  fetched = NOW + 2_000;
+  await p.click(p.button("p-cols", "name"));
+  assert.equal(p.priceCalls().length, 7);
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"));
+  assert.equal(heardN(p), 2);
   // Nothing on a timer: a minute on, nothing asked, nothing heard.
   await p.tick(60_000);
-  assert.deepEqual([p.priceCalls().length, heardN(p)], [5, 2]);
+  assert.deepEqual([p.priceCalls().length, heardN(p)], [7, 2]);
   // [market]'s list (no favourites' read) has no alert parts.
   await p.key("1");
   await p.click(p.button("p-empty", "[show the current asks]"));
@@ -2549,13 +2564,13 @@ await check("[favourites]: a row's [⚑] sets, changes or clears its alert in pl
   await p.click(p.$("i-back"));
   // Its boxes' note: the widget named only for a pinned item (it checks only its pins).
   await p.click(flag(100000001));
-  assert.ok(favRow(p, 100000001).textContent.includes("checked on [favourites]' next read · 📌 pin it to have the widget check it too"), favRow(p, 100000001).textContent);
+  assert.ok(favRow(p, 100000001).textContent.includes("checked on each read of [favourites] · 📌 pin it to have the widget check it too"), favRow(p, 100000001).textContent);
   await p.click(favRow(p, 100000001).all().find((x) => x.localName === "button" && x.textContent === "[×]"));
   const pinned = await page({ favourites: FAV3, pins: [100000001], respond: alertRespond() });
   await pinned.click(pinned.$("fav-tab"));
   const prow = () => pinned.rows().find((li) => li.all().some((x) => x.dataset.star === "100000001"));
   await pinned.click(prow().all().find((x) => x.dataset.focus === "alert:100000001"));
-  assert.ok(prow().textContent.includes("checked on [favourites]' next read, and the widget's"), prow().textContent);
+  assert.ok(prow().textContent.includes("checked on each read of [favourites], and the widget's"), prow().textContent);
   // The widget's settings changed them (the app tells every page): the rows follow.
   await p.emit("market-pins", { pins: [], alerts: [{ item: 100000002, below: 900, above: null }], look: {} });
   assert.ok(!favRow(p, 100000001).textContent.includes("⚑ alert"));

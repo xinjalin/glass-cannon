@@ -1779,9 +1779,10 @@ const FA = {
   // first (kept, as the page's other small choices).
   only: false,
   first: stored("market-fav-met-first") === "1",
-  // Each item whose alert a read last met: the figures and the alert it was met with (a row
-  // met again on the same is heard once); and the rows to flash as the read is drawn (once: a
-  // row drawn again later doesn't flash again).
+  // Each item with an alert, as a read last checked it: the alert and world, the figures (the
+  // ask and when it was seen) and whether they met it. A row met again on the same figures is
+  // heard once, and figures older than these aren't checked again. And the rows to flash as
+  // the read is drawn (once: a row drawn again later doesn't flash again).
   heard: new Map(),
   flashing: new Set(),
   // The row whose alert is being set in place, what's typed in its boxes, and what it says.
@@ -1799,19 +1800,25 @@ const rowMet = (r, L) => !!L && priceAlertMet(alertOf(r.item), r.price, r.observ
 
 // A read of the favourites just came: its alerts checked. Rows it meets on figures (or an
 // alert) not already heard flash once, and one sound plays for them; the same figures again
-// (or none met) neither.
+// (or none met) neither. Nor figures older than ones already checked for that alert: a kept
+// answer shown again after a newer one (going back to an order or a page) says nothing new.
 function favouritesLanded(L) {
   L.landed_ms = Date.now();
   const fresh = [];
   for (const r of L.items) {
-    if (!rowMet(r, L)) {
+    const a = alertOf(r.item);
+    if (!a) {
       FA.heard.delete(r.item);
       continue;
     }
-    const a = alertOf(r.item);
-    const key = `${L.world}|${r.price}|${r.observed_ms}|${a.below}|${a.above}`;
-    if (FA.heard.get(r.item) !== key) fresh.push(r.item);
-    FA.heard.set(r.item, key);
+    const on = `${L.world}|${a.below}|${a.above}`;
+    const seen = Number(r.observed_ms) || 0;
+    const h = FA.heard.get(r.item);
+    const same = !!h && h.on === on;
+    if (same && seen < h.seen) continue;
+    const met = rowMet(r, L);
+    if (met && !(same && h.met && seen === h.seen && r.price === h.price)) fresh.push(r.item);
+    FA.heard.set(r.item, { on, seen, price: r.price, met });
   }
   FA.flashing = new Set(fresh);
   if (fresh.length) alertSound();
@@ -1906,7 +1913,7 @@ function rowAlertEditor(r, name) {
   close.setAttribute("aria-label", "close the alert's boxes");
   box.append(close);
   // (The widget checks only its pins.)
-  const checked = `checked on [favourites]' next read${isPinned(r.item) ? ", and the widget's" : " · 📌 pin it to have the widget check it too"}`;
+  const checked = `checked on each read of [favourites]${isPinned(r.item) ? ", and the widget's" : " · 📌 pin it to have the widget check it too"}`;
   box.append(el("span", "note mk-row-alert-said", FA.said || `${chest ? "in the chest's own currency, not Kina" : "in Kina"} · ${checked}`));
   return box;
 }

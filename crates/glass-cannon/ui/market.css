@@ -427,7 +427,7 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
 .mk-item-head { display: flex; flex: 1; align-items: center; gap: 0.5em; min-width: 0; }
 .mk-item-head .mk-what { flex: 1; min-width: 0; }
 .mk-item-head .mk-name { display: block; font-weight: 700; }
-.mk-item-head .mk-sub { white-space: nowrap; }
+.mk-item-head .mk-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-ask-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1em 0.8em; }
 .mk-ask-price { color: var(--accent-2); font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mk-ask-price.none { font-size: 1.1em; font-weight: 400; }
