@@ -291,7 +291,8 @@ finishes. The widgets:
   picked through a change of build, another player's version of it, and a restart. An effect with no set length (an
   aura), or one of an hour or more, shows as its icon alone, for as long as it's on you.
   Each bar's **style**: icons or timer bars; icon size and spacing; a row or a column;
-  square or round; the countdown, with tenths under 3 s, coloured (amber in the last 10 s,
+  the icons' shape (**square**, its corners slightly rounded; **sharp**, a square with no
+  corner rounded; or **round**); the countdown, with tenths under 3 s, coloured (amber in the last 10 s,
   red in the last 3); grey icons on cooldown; a pulse when a skill is ready (for a moment, 5 or 10 seconds, or for as long as it stays ready); the bars' width,
   background and colours (ready, buffs, cooldown); its opacity. Its **preferences**: show
   everything, or only what's running, ready or missing (a buff not on you), and hide out
@@ -845,9 +846,22 @@ Glass Cannon; and it opens the market sites in your own browser.
   in whole Kina, how many are listed, and how long ago A2-Tracker saw that ask; one seen
   over 15 minutes ago, or with no time given for it, is marked stale (**!**), and an item
   with no ask says **no data**,
-  never 0. **[↗]** opens the item on the site picked above, **[ID]** copies its ID. In a
+  never 0. **[↗]** opens the item on the site picked above, **[ID]** copies its ID and
+  **[name]** its name (the game's own market search takes a name, not an ID). In a
   narrow window the grade and level go first, then listings and when seen move under the
-  name; the name, the ask and the buttons stay.
+  name; the name, the ask and the buttons stay. Under 680 px a row leaves **[name]** out,
+  so the item's name keeps its room (the item's own page has **[copy name]**).
+
+  **Recent searches**: your last 8 searches in this tab show under the box while it's
+  empty and has the cursor, once you click in it, press **↓** or empty it (not when the
+  window just opens with the cursor there: **Esc** then still closes the window). **↓**
+  goes into them, **Esc** shuts them. Emptying the box while they show asks nothing (you're
+  there to pick one): **Enter** or **[search]** asks for the whole list. Pick one to search
+  it again exactly as if typed and Entered: the same rules, so it asks nothing when that
+  search is the one shown, and one request at a time. A search is kept when you press
+  **Enter** or **[search]**, or leave the box with it there. They're kept on this PC only,
+  in the window's own storage (not in the settings, so never in an export or a shared
+  setup); **[clear]** forgets them.
 
   Click a row (or **Enter** on it), or type an item's ID and press **Enter**, to open the
   item: its ask on the world shown (with its listings and how long ago it was seen), its
@@ -866,8 +880,31 @@ Glass Cannon; and it opens the market sites in your own browser.
   to scroll the window; in your local time), and its ask **on every
   world** (world, region, side, ask, listings, when seen; click a head to sort; your
   world and the one shown are marked, and the line says where the world shown stands).
-  **[← list]** or **Esc** goes back to the list as it was, without asking again; **Esc**
-  on the list closes the window.
+  **[← list]** or **Esc** goes back to the list as it was, without asking again (from a box
+  on the item's page too); **Esc** on the list closes the window. The item's ask has
+  **[copy ID]** and **[copy name]** beside it.
+
+  **If you list it**, under the ask: type a price each (it starts as the item's current
+  ask on the world shown, when it has one that isn't stale) and a quantity, both whole
+  numbers (one with a decimal part, such as 7490.00, is refused, not read as 749,000), and pick
+  **[my server · 10%]** or **[World Market · 20%]**; it shows the price, the **listing
+  fee** (2% of the price, rounded down, paid as you list), the **tax** the market keeps
+  when it sells, what **you receive** at the Settlement screen (the price less the tax)
+  and that less the fee. These are the game's own rates as seen on 20 and 21 December
+  2026 (the fees the game took for two listings, both rounded down, and its Settlement
+  screens' price, tax rate and amount for their sales); the game calls the tax rate
+  "current", so it can change. Both sales paid exactly 90% and 80%, so how the game
+  rounds what you receive isn't shown: it's worked rounded down, a guess that can be 1
+  Kina off (the tax is what's left). For more than one, it's worked on the whole price: a
+  guess, as only one-item listings were seen. It's arithmetic in the window and asks
+  nothing; the market picked is kept. Not for a Kina chest (its asks aren't in Kina).
+  The rates are written in the app, on purpose: the calculator asks nothing, so it doesn't
+  use the World Market terms A2-Tracker's board gives ([world market], below); if the two
+  ever differ, the game's own screen is the one to trust.
+
+  Under the item's ask: "what did it last sell for?" answered. A2-Tracker publishes no
+  sales; the game's own listing window shows an item's last traded price and its 28-day
+  lowest, highest and average.
 
   Under it all, always: that the prices are A2-Tracker's public view, the lowest asks
   (not what sold) and 5 minutes behind, with **[A2-Tracker ↗]** to open the matching page
@@ -906,8 +943,8 @@ Glass Cannon; and it opens the market sites in your own browser.
   its name in its grade's colour, and what tells items of one name apart (gear's names
   repeat: its level, grade and ID). **[open ↗ site]** opens the item's page on the site
   picked above (**open on**: A2-Tracker to begin with, aion2.exchange, QuestLog, DaevaOS
-  or aion2.market; kept in the settings), and **[copy ID]** copies its ID to paste in
-  any site's search. **[open the market on …]** opens the site's market, for your
+  or aion2.market; kept in the settings), **[copy ID]** copies its ID to paste in
+  any site's search, and **[copy name]** its name, for the game's own market search. **[open the market on …]** opens the site's market, for your
   server where the site has one (QuestLog and DaevaOS do; the meter learns your server
   the first time it sees you in game). Every button says where it goes (the site) before
   you click. A site that can't open what you asked says so instead of opening a wrong
@@ -938,6 +975,26 @@ Glass Cannon; and it opens the market sites in your own browser.
   (its site has no page for your favourites alone). With no favourites yet, it says how
   to add one.
 
+  **Price alerts here**: the list the tab reads (when you open it, **↻**, a page, an
+  order or a world: your own asks) is the one your alerts are checked on, so they cost no
+  request of their own. A favourite with an alert shows it under its name (**⚑ alert ≤
+  1,250 Kina**; a Kina chest's in its own currency), and **⚑ alert met** while that read
+  meets it: its ask current (seen within A2-Tracker's 15 minutes) and at or below, or at
+  or above, yours; a stale ask or no data never does. It's the widget's own rule. A read
+  that meets an alert on figures it hadn't been met on (a new ask or seen-time, another
+  world, or the alert changed) flashes those rows once and plays the alert sound once
+  (the market pins widget's sound and choice, when its alert sound is on and so is
+  settings → sound's), only while the window is up; the same figures again flash and
+  sound nothing, however they come (the app's answer kept for 5 minutes, another order or
+  page, or going back to one), and the marks stay till the next read. The line under a
+  name is cut short in a narrow window: its tooltip gives the alert whole. The line above
+  the list says how many alerts that read meets (on this page, when there are more), with **[only met]** to show only those rows and **[met first]** to put
+  them first (kept, as the tab's order is; the column heads still sort by name, ask and
+  the rest). Each row's **[⚑]** opens its alert's boxes under it (**at or below**, **at or
+  above**, **[set]** or **Enter**, **[clear]**, **[×]** or **Esc**): the same alert as the
+  item's own boxes and the widget's, each following the others, asking nothing. The
+  widget checks it only when the item is pinned (📌); the boxes say which.
+
   With prices off, it's your favourites as the app's own item data has them (the newest
   first; one the app doesn't know reads **item** and its ID), each with its site link and
   **[copy ID]**, and nothing is asked of A2-Tracker.
@@ -946,7 +1003,8 @@ Glass Cannon; and it opens the market sites in your own browser.
   take it off. Up to 20 are kept, in the settings, on this PC only (their IDs; not in a
   shared setup); pinning asks nothing of anyone. An item's own view has its **price
   alert** under its ask (see the overlay's market pins above): your thresholds, kept the
-  same way.
+  same way, checked on the widget's refresh when it's pinned and in [favourites]' list
+  when it's starred.
 - **[world market]** (prices on; **3**): A2-Tracker's **World Market board** for the world
   shown: every item it tracks there, with your world's lowest ask beside the World
   Market's own and the asks on its **pool** (the worlds that share a World Market with
@@ -1030,35 +1088,52 @@ Glass Cannon; and it opens the market sites in your own browser.
   server's market, by its name, or the **World Market**; another server's market is
   named by its number, marked as a guess; and the fee it cost, taken from your Kina or
   your bound Kina), which of your listings **sold** (and, when its listing was seen, when
-  and where it was listed and its fee), the Kina you **collected** for sales (what the
-  broker paid out: on a server's own market about 10% less than the price, judging by
-  the sales in our recordings; not known for the World Market, none of whose sales was in
-  them), and what you **bought** (and what you paid). Totals at the top for the time
-  picked (24 hours, 7 days, 30 days or all), and per item: how many you bought, for how
-  much, and the average paid each; how many you listed, and the fees; how many sold.
-  Hover a row for the game's ID of it.
+  and where it was listed and its fee), the Kina you **collected** for sales and on which
+  market (what the broker paid out: the price less the market's tax, 10% on a server's own
+  market and 20% on the World Market, as the game's market screen gave it on 20 December
+  2026 and its Settlement screens, as the "current tax rate", on 21 December; it may
+  change), and what you
+  **bought** (and what you paid). Totals at the top for the time picked (24 hours, 7
+  days, 30 days or all), and per item: how many you bought, for how much, and the
+  average paid each; how many you listed, and the fees; how many sold. Hover a row for
+  the game's ID of it.
 
   What it can't know: the game sends no price with a sale (its Kina comes when you
-  collect it), and no message says which sale a collection is for. When a collection's
-  Kina fits the fee of one sold listing only (in our recordings every sold listing's fee
-  was 2% of a price, and its collection 90% of it, all on a server's own market), the row
-  says **probably for** that listing, marked as a guess; but only a listing the game said
-  went to a server's own market, never one on the World Market (the game gives its tax
-  as 20%, and none of its collections was in our recordings) or one kept by v0.61.0 or
-  before (it doesn't say where it went), and not after a sale the meter can't check (one
-  whose fee it didn't read, one of those, or of a listing it never saw), since the Kina
-  could be that one's. A fee or a price the meter couldn't read says **Kina unknown**
-  (never 0), and so does a total of nothing but those (one with some says **at least**):
-  the meter learns your Kina at login and at each zone change, so with the app started
-  mid-session the first trades can lack it. Gear or a timed item you bought can show as
-  **item not read**. A listing kept by v0.61.0 or before whose fee came from bound Kina
-  shows **item not read** and **Kina unknown**: those versions didn't read bound Kina,
-  and the log didn't keep what the game sent, so it can't be read again. Listings
-  cancelled or run out aren't known yet (none has been recorded), so an unsold listing
-  stays "not sold yet, as far as the meter saw". It's from one October recording of one
-  character's trades at the broker, and one of Season 2 with two listings (one on each
-  market); no Season 2 sale, collection or purchase has been recorded yet. A listing kept
-  by v0.61.0 or before doesn't say where it was listed.
+  collect it), no message says which sale a collection is for, and a listing that sells
+  while you're out of the game sends no sale message at all (not even at your next
+  login). When a collection's Kina fits the fee of one listing only, on the market it
+  paid out on (in our recordings the fee was 2% of the price, rounded down, on both
+  markets, and the collection the price less that market's tax; whether the game rounds
+  that down or up isn't shown, as every sale recorded fits either, so both are taken),
+  the row says **probably for** that listing and **sold for** the prices that work out
+  (one price, or a range of the few that fit, such as 3,989 to 3,991), marked as a guess;
+  the listing, and its sale when seen, say **probably sold for** it too. The listing
+  needn't have been seen to sell: such a row says it **sold with no sale message**. There's
+  no guess when another listing fits, when another collection could only be this
+  listing's (one of the two is another listing's, and which can't be told; the same item
+  listed again at the same price after a collection is no such case: each collection goes
+  to the listing made before it), or when a listing or sale the meter can't check could be
+  the one: a listing whose fee it didn't read, one kept by v0.61.0 or before (it doesn't
+  say where it went) whose fee could fit, or the sale of a listing it never saw; such a
+  listing keeps every later collection on its market unguessed, as it could have sold
+  unseen (**[clear this log]** ends that). No message for a cancelled or expired listing
+  has been recorded, so the meter keeps such a listing as one that could still sell: a
+  guess can name it, and it can keep later guesses away, till **[clear this log]**. A
+  listing the meter never saw at all could still be the one: that's why it's a guess. A
+  collection kept by v0.61.1 or before doesn't say its market; it's fitted by each
+  listing's own market's tax. A fee or a price the meter couldn't read says **Kina
+  unknown** (never 0), and so does a total of nothing but those (one with some says **at
+  least**): the meter learns your Kina at login and at each zone change, so with the app
+  started mid-session the first trades can lack it. Gear or a timed item you bought can
+  show as **item not read**. A listing kept by v0.61.0 or before whose fee came from
+  bound Kina shows **item not read** and **Kina unknown**: those versions didn't read
+  bound Kina, and the log didn't keep what the game sent, so it can't be read again.
+  Listings cancelled or run out aren't known yet (none has been recorded), so an unsold
+  listing stays "not sold yet, as far as the meter saw". It's from one October recording
+  of one character's trades at the broker, and two of Season 2: two listings (one on
+  each market) and, the next day, their collections; no Season 2 sale message or
+  purchase has been recorded yet. A listing kept by v0.61.0 or before doesn't say where
+  it was listed.
 
   The log is kept on this PC in `trades.json` (the newest 2,000 trades per character),
   never in a shared setup. A trade goes to the character the meter knew you as when it
@@ -1072,8 +1147,9 @@ Glass Cannon; and it opens the market sites in your own browser.
   ([market], [favourites], [world market], [drops], [kina], [my trades]: [my trades]
   moved from **3** to **6**; **3**, **4** and **5** are the new [world market], [drops]
   and [kina]), **/** goes to the search (on [world market]'s board
-  when one is shown, with prices on), and **Esc** closes it (from an item, it goes back to
-  the list first). In a narrow window the longer tab names are shortened ([favs],
+  when one is shown, with prices on; never while you type in a box), and **Esc** closes it
+  (first it shuts your recent searches or a row's alert boxes, and from an item it goes
+  back to the list). In a narrow window the longer tab names are shortened ([favs],
   [w.market], [trades]) so the six fit on one line.
 
 **Collection** (the hanger on the launcher): every skin, outfit, wing and Pantheon

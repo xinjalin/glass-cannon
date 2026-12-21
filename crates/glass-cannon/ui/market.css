@@ -43,6 +43,27 @@
 }
 .mk-search::placeholder { color: var(--faint); }
 .mk-search:focus { border-color: var(--accent); }
+/* Your recent searches: a list under the search box while it's empty and has the cursor. */
+#tools { position: relative; }
+.mk-recent {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 26ch;
+  max-width: 100%;
+  margin-top: 0.15em;
+  padding: 0.25em 0.3em;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 0.3em;
+}
+.mk-recent-item { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.mk-recent-item:focus-visible, .mk-recent-clear:focus-visible { outline: 1px solid var(--accent); }
+.mk-recent-clear { align-self: flex-end; margin-top: 0.15em; }
 
 /* An item: its icon (framed in its grade's colour), its name (in it too) and what it is,
    then its two buttons. */
@@ -62,7 +83,10 @@
 .mk-sub-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mk-id { flex: none; white-space: pre; }
 .mk-sub.guess { font-style: italic; }
+.mk-guess { font-style: italic; }
 .mk-acts { display: flex; flex: none; gap: 0.3em; font-size: 0.9em; }
+/* (With prices off a result's three buttons go onto two lines before its name is squeezed.) */
+.mk-result .mk-acts { flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
 .mk-count { color: var(--muted); white-space: nowrap; }
 
 .mk-prices-off { flex: none; margin: 0.4em 0 0.2em; }
@@ -86,7 +110,18 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
 .mk-alert-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.9em; }
 .mk-alert-field { display: inline-flex; align-items: baseline; gap: 0.4em; color: var(--muted); }
 .mk-alert-field .mk-alert-in { width: 14ch; text-align: right; padding: 0.1em 0.35em; font-variant-numeric: tabular-nums; }
+/* (The calculator fills its price in itself: room for a ten-digit ask with its commas.) */
+.mk-alert-field #c-each { width: 16ch; }
 .mk-alert-where { font-weight: normal; }
+/* What listing it would cost and pay: a figure a line, what you'd receive brighter. */
+.mk-calc-count { width: 7ch; text-align: right; padding: 0.1em 0.35em; font-variant-numeric: tabular-nums; }
+.mk-calc-sums { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); align-items: baseline; gap: 0.1em 0.8em; margin: 0.35em 0 0.2em; font-variant-numeric: tabular-nums; }
+.mk-calc-row { display: contents; }
+.mk-calc-sums > .note { grid-column: 1 / -1; }
+.mk-calc-label { color: var(--muted); }
+.mk-calc-fig { justify-self: end; color: var(--accent-2); }
+.mk-calc-row .note { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mk-calc-main .mk-calc-label, .mk-calc-main .mk-calc-fig { color: var(--accent); font-weight: 700; }
 .mk-result .mk-star { margin-right: -0.2em; }
 .mk-fav-note { flex: none; margin: 0 0 0.35em; }
 .mk-fav-note.full { color: var(--warn); }
@@ -162,7 +197,16 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
    and its tooltip), then listings and when seen move under the name. The name, the ask and
    the buttons stay. */
 .mk-plist, .mk-pitem { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em 3.6em 4.4em; --acts-w: 4.6em; }
+.mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em 3.6em 4.4em; --acts-w: 8.6em; }
+/* (A favourite's row has its alert's [⚑] too.) */
+.mk-tab.favs .mk-plist { --acts-w: 11.1em; }
+/* Under 680 px a row's [name] is left out (it stays on the item's page, and with prices off),
+   so the item's name keeps the room it had: the board's rows too. */
+@media (max-width: 679px) {
+  .mk-prow .mk-name-copy { display: none; }
+  .mk-plist { --acts-w: 4.6em; }
+  .mk-tab.favs .mk-plist { --acts-w: 7.1em; }
+}
 @media (min-width: 680px) { .mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em 3.6em 4.4em 4.4em 2.6em; } }
 @media (max-width: 499px) { .mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em; } }
 .mk-status { display: flex; flex: none; align-items: baseline; gap: 0.5em; min-height: 1.4em; }
@@ -173,7 +217,9 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
 .mk-cols-line { display: flex; flex: none; align-items: baseline; gap: 0.4em; padding: 0.2em 0.75em 0.15em 0; border-bottom: 1px solid var(--line-faint); }
 .mk-pcols, .mk-prow-main { display: grid; flex: 1; min-width: 0; grid-template-columns: var(--pcols); align-items: center; column-gap: 0.45em; }
 .mk-pcols { padding: 0 0.3em; }
-.mk-acts-gap { flex: none; width: var(--acts-w); }
+/* (The rows' buttons are at 0.9em: the gap's width taken at the same size, so the heads sit
+   over their columns.) */
+.mk-acts-gap { flex: none; width: var(--acts-w); font-size: 0.9em; }
 .mk-col { justify-self: end; padding: 0; color: var(--muted); font-size: 0.85em; white-space: nowrap; }
 .mk-col.h-name { justify-self: start; }
 .mk-col:hover { color: var(--accent); }
@@ -196,6 +242,38 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
 .stale { color: var(--warn); }
 .mk-stale-mark { margin-left: 0.2em; font-weight: 700; }
 .mk-psub { display: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* [favourites]: your price alerts on its read. A row's alert under its name, marked (and its
+   ask) while the read meets it; the line over the rows says how many; a read with new figures
+   that meets one flashes its row once, behind its text (opacity only). A row's [⚑] opens its
+   alert's boxes under it. */
+.mk-alerts-line { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.6em; margin: 0.1em 0 0.25em; }
+#p-alerts-said.met { color: var(--accent); font-weight: 700; }
+.mk-alerts-line .mk-link[aria-pressed="true"], .mk-alert-open[aria-expanded="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
+.mk-palert { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: normal; }
+.mk-palert.met { color: var(--accent); font-weight: 700; }
+.mk-prow.met .c-ask { color: var(--accent); font-weight: 700; }
+.mk-alert-open.on { font-weight: 700; }
+.mk-prow.editing { flex-wrap: wrap; }
+.mk-row-alert { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.9em; padding: 0.15em 0.3em 0.4em 2.9em; }
+.mk-row-alert-said { flex: 1 1 auto; min-width: 0; }
+.mk-prow.flash { position: relative; isolation: isolate; }
+.mk-prow.flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent-fill);
+  opacity: 0;
+  pointer-events: none;
+  animation: mk-flash 0.9s ease-in-out 1;
+}
+@keyframes mk-flash {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) { .mk-prow.flash::after { animation: none; } }
 .c-grade, .c-level, .h-grade, .h-level { display: none; }
 @media (min-width: 680px) { .c-grade, .c-level, .h-grade, .h-level { display: block; } }
 @media (max-width: 499px) {
@@ -218,7 +296,8 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
    ones with a column come first (so the first one shown loses its "·" by the same widths). */
 .mk-board, .mk-drops { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .mk-board[hidden], .mk-drops[hidden] { display: none; }
-.mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em; --acts-w: 3.9em; }
+.mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em; --acts-w: 7.8em; }
+@media (max-width: 679px) { .mk-board { --acts-w: 3.9em; } }
 @media (min-width: 680px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em 4.4em 6.2em; } }
 @media (min-width: 1040px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em 4.4em 6.2em 4.4em 6.6em 4.4em 4.4em; } }
 @media (max-width: 499px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em; } }
@@ -348,7 +427,7 @@ html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
 .mk-item-head { display: flex; flex: 1; align-items: center; gap: 0.5em; min-width: 0; }
 .mk-item-head .mk-what { flex: 1; min-width: 0; }
 .mk-item-head .mk-name { display: block; font-weight: 700; }
-.mk-item-head .mk-sub { white-space: nowrap; }
+.mk-item-head .mk-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-ask-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1em 0.8em; }
 .mk-ask-price { color: var(--accent-2); font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mk-ask-price.none { font-size: 1.1em; font-weight: 400; }

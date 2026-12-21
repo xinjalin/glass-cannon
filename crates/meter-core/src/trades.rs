@@ -1,30 +1,34 @@
 //! Your own trades at the trade broker: what you listed (where, and the fee it cost), which
 //! of your listings sold, the Kina you collected for sales, and what you bought (and what it
 //! cost). Worked out on our recording of 2026-10-24 (an hour in town: ten listings, six
-//! sales, six collections, two purchases) and checked on one of 2026-12-20 (Season 2: one
-//! listing on the server's own market, one on the new World Market, no other trade);
-//! nobody else's notes had these. Other players' listings, searches and prices never come
-//! over the game's connection (they ride the game's HTTPS connections, which a traffic
-//! reader can't see; searching both markets in the December recording brought no message
-//! of a new type and no price in: what the game sends is encrypted, so its side can't be
-//! checked).
+//! sales, six collections, two purchases) and checked on two of Season 2: 2026-12-20 (one
+//! listing on the server's own market, one on the new World Market, no other trade) and
+//! 2026-12-21 (those two sales collected, no other trade); nobody else's notes had these.
+//! Other players' listings, searches and prices never come over the game's connection (they
+//! ride the game's HTTPS connections, which a traffic reader can't see; searching both
+//! markets in the December recording brought no message of a new type and no price in:
+//! what the game sends is encrypted, so its side can't be checked).
 //!
 //! ```text
 //! 0xe265  a listing registered: u16 0, u8 36, the listing's ID (36 ASCII characters, a
 //!         GUID), 41 bytes (all 0), u16 where it is listed (see market_of)
-//! 0xe26e  one of your listings sold (sent whenever it happens): u8 36, the listing's ID,
-//!         u32 item, u64 count, u16
-//! 0xe270  a sale's Kina collected: u16 0, u8 36, an ID (not the listing's), u16
+//! 0xe26e  one of your listings sold (sent when it happens with you in the game; not
+//!         later for a sale made while you weren't): u8 36, the listing's ID, u32 item,
+//!         u64 count, u16
+//! 0xe270  a sale's Kina collected: u16 0, u8 36, an ID (not the listing's), u16 the
+//!         market it paid out on (as a listing's)
 //! 0xe26d  you bought a listing: u16 0, u8 36, an ID, 12 bytes (all 0), u16
 //! ```
 //!
 //! A listing's last u16 is where it went: 0x30d7 (12503) for the eleven on the server's own
 //! market (ten in October, one in December, all on one server, 2503), 70 for the one on the
 //! World Market (see [`market_of`]). That 12503 is 10,000 and the server's ID is a guess
-//! until another server's listing is recorded. The others' last u16 was 0x30d7 in every
-//! one (6 sales, 6 collections, 2 purchases, all in October, all on the server's market);
-//! with no World Market sale, collection or purchase recorded, whether theirs says the
-//! market too isn't known, and it isn't read.
+//! until another server's is recorded. A collection's last u16 is the same: on 2026-12-21
+//! the World Market's sale was collected with 70 and the server market's, 17 s later, with
+//! 12503 (each paying that market's share, below); October's six, all on the server's
+//! market, end 12503. A sale's and a purchase's last u16 was 12503 in every one (6 sales,
+//! 2 purchases, all in October, all on the server's market); with none on the World Market
+//! recorded, whether theirs says the market too isn't known, and it isn't read.
 //!
 //! None of them carries a price. The Kina is in the bag change (`0x561b`, see
 //! [`crate::inventory`]) that comes with each, marked by its reason byte (a plain entry's
@@ -40,20 +44,27 @@
 //! - a purchase: Kina paid (0x1b) 95 to 98 ms before the `0xe26d`, the item added (0x1d) 50
 //!   to 54 ms after it (2 of 2);
 //! - a collection: Kina added (0x1c) 46 to 104 ms after each `0xe270`, before the next
-//!   `0xe270` of the same burst (6 of 6);
+//!   `0xe270` of the same burst (8 of 8; December's two were tradeable Kina);
 //! - a sale: no bag change (its Kina waits to be collected).
 //!
 //! A sale names its listing (6 of 6 IDs are an `0xe265`'s, item and count those of the stack
-//! the listing took), but a collection doesn't: its ID is no listing's, and four sales were
-//! collected in one go, newest first. So a collection's Kina isn't tied to a sale here.
+//! the listing took), but a collection doesn't: its ID is no listing's (0 of 8), and four
+//! sales were collected in one go, newest first. So a collection's Kina isn't tied to a sale
+//! here. And a sale can come with no message at all: December's two listings sold while the
+//! game was closed (the game's Settlement screen gave their times), and no `0xe26e` came at
+//! the next login or after, up to their collection.
+//!
 //! Every sold listing's fee in October's recording (6 of 6) is 2 % of a price, rounded
-//! down, whose 90 %, rounded down, is exactly one collection's Kina (each fitting one only:
-//! see [`proceeds_fit`]); its four unsold listings' fees have no collection. No message says
-//! so, and it is not used to pair them. That is the server's market only: in December both
-//! fees were 2 % of the price, rounded down, on either market (79 of 3,990 on the server's,
-//! 149 of 7,490 on the World Market; the prices from the game's own dialogs), but the
-//! game's market screen gives the tax as 10 % on the server's market and 20 % on the World
-//! Market, and no World Market sale or collection is in any recording.
+//! down, whose 90 % is exactly one collection's Kina (each fitting one only), rounded down
+//! or rounded up alike: each of the six fits either, so how the payout rounds isn't shown;
+//! its four unsold listings' fees have no collection. December's fit the same way by
+//! their own market's share ([`payout_percent`]): the game's Settlement screens gave the
+//! sale price and the settlement amount, 3,990 and 3,591 (exactly 90 %) on the server's
+//! market, 7,490 and 5,992 (exactly 80 %) on the World Market, with a "current tax rate" of
+//! 10 % and 20 %; both fees were 2 % of the price, rounded down (79 and 149). So a
+//! collection's Kina fits a listing when some price gives both its fee and that Kina on the
+//! collection's market ([`sale_prices`]). No message says so, and the meter doesn't pair
+//! them on it; the market window offers it as a guess.
 //!
 //! A broker message takes a bag change waiting for it only when exactly one is, within
 //! [`PAIR_WAIT_US`]: with none, or more than one, the event comes without what the bag
@@ -62,9 +73,12 @@
 //! be that one's, come late.
 //!
 //! Not in any recording: a listing cancelled or running out, a request refused (the
-//! leading u16 is always 0; a message with another value is left unread), a sale,
-//! collection or purchase on the World Market, any sale, collection or purchase in Season 2
-//! (its status block, `0xe262`, is laid out as October's), a broker fee bigger than your
+//! leading u16 is always 0; a message with another value is left unread), a sale or
+//! purchase on the World Market, a sale message or a purchase in Season 2 (its status
+//! block, `0xe262`, is laid out as October's), a payout that shows how it rounds on either
+//! market (October's six fit rounding down or up, December's two were exact), a tax rate
+//! other than 10 % and 20 % (the game calls it the current one, so it may change), a broker
+//! fee bigger than your
 //! bound Kina (other payments in October, reasons 0x48 and 0x4e, 3 of 3, used up the bound
 //! Kina and took the rest from Kina in the one bag change, both entries the same reason:
 //! the shape the sum reads; whether the broker does the same isn't known), a purchase paid
@@ -98,10 +112,12 @@ pub const REASON_PROCEEDS: u8 = 0x1c;
 /// A bought item added.
 pub const REASON_BOUGHT: u8 = 0x1d;
 
-/// A listing's place (its `0xe265`'s last u16) on the World Market: one listing seen.
+/// A listing's or a collection's place (its `0xe265`'s or `0xe270`'s last u16) on the World
+/// Market: one listing and one collection seen.
 pub const PLACE_WORLD_MARKET: u16 = 70;
-/// A listing's place on a server's own market is this and the server's ID: a guess from
-/// one server (12503 for 2503, eleven listings) until another server's is recorded.
+/// A place on a server's own market is this and the server's ID: a guess from one server
+/// (12503 for 2503, eleven listings and seven collections) until another server's is
+/// recorded.
 pub const PLACE_SERVER_FROM: u16 = 10_000;
 
 /// How far apart (capture time) a broker message and its bag change may be. The
@@ -128,9 +144,10 @@ pub enum TradeKind {
     Listed,
     /// One of your listings sold: `item` × `count` as the game says; never a price.
     Sold,
-    /// You collected a sale's Kina: `kina` what came in (what the broker paid out; about
-    /// 10 % less than the price by the sales seen so far, all on a server's own market, an
-    /// inference). Its `id` is not a listing's.
+    /// You collected a sale's Kina: `kina` what came in (what the broker paid out: the
+    /// price less the market's tax, 10 % on a server's own market and 20 % on the World
+    /// Market by the sales seen so far, an inference: see [`payout_percent`]). Its `id` is
+    /// not a listing's; its `place` is the market's.
     Collected,
     /// You bought a listing: `kina` what you paid, `item` × `count` what came in.
     Bought,
@@ -155,8 +172,10 @@ pub struct TradeEvent {
     pub kina: Option<u64>,
     /// Who you were (your character's name) when it came, if the meter knew.
     pub owner: Option<String>,
-    /// A listing: where it went, the `0xe265`'s last u16 as sent (see [`market_of`]). None
-    /// for the other kinds, and in what was stored before it was read.
+    /// A listing: where it went; a collection: the market it paid out on. The `0xe265`'s or
+    /// `0xe270`'s last u16 as sent (see [`market_of`]). None for a sale or a purchase (theirs
+    /// isn't read), and in what was stored before it was read (a listing's by v0.61.0 and
+    /// before, a collection's by v0.61.1 and before).
     #[serde(default)]
     pub place: Option<u16>,
 }
@@ -171,10 +190,11 @@ pub enum Market {
     World,
 }
 
-/// Where a listing went, by its `0xe265`'s last u16: 12503 is server 2503's own market (11
-/// of 11 so far, all on that one server), and any 10,000 and a four-digit server ID is
-/// read as that server's (a guess until another server's listing is recorded); 70 the
-/// World Market (1 of 1); any other value isn't known (None).
+/// Where a listing went (or a collection paid out), by its `0xe265`'s (`0xe270`'s) last
+/// u16: 12503 is server 2503's own market (11 listings and 7 collections so far, all on that
+/// one server), and any 10,000 and a four-digit server ID is read as that server's (a guess
+/// until another server's is recorded); 70 the World Market (1 listing, 1 collection); any
+/// other value isn't known (None).
 pub fn market_of(place: u16) -> Option<Market> {
     match place {
         PLACE_WORLD_MARKET => Some(Market::World),
@@ -215,9 +235,11 @@ pub fn parse_bought(p: &[u8]) -> Option<String> {
     reply_id(p, 3 + ID_LEN + 12 + 2)
 }
 
-/// A collection (`0xe270`): its ID.
-pub fn parse_collected(p: &[u8]) -> Option<String> {
-    reply_id(p, 3 + ID_LEN + 2)
+/// A collection (`0xe270`): its ID and its place (the last u16, as a listing's: see
+/// [`market_of`]).
+pub fn parse_collected(p: &[u8]) -> Option<(String, u16)> {
+    let id = reply_id(p, 3 + ID_LEN + 2)?;
+    Some((id, u16::from_le_bytes(p[p.len() - 2..].try_into().ok()?)))
 }
 
 /// A sale (`0xe26e`): the listing's ID, the item and how many.
@@ -288,16 +310,50 @@ pub fn price_from_fee(fee: u64) -> (u64, u64) {
     (fee.saturating_mul(50), fee.saturating_mul(50).saturating_add(49))
 }
 
-/// Whether a collection's Kina could be a listing's by that reading: some price gives both
-/// its fee (2 %, rounded down) and this Kina (90 %, rounded down). Every pair in our
-/// recording fits, and each fee fits one collection only; it is a lead, not the game's word,
-/// and a server's own market's only: the World Market's tax is 20 % by the game's screen,
-/// and none of its collections has been recorded.
-pub fn proceeds_fit(fee: u64, proceeds: u64) -> bool {
+/// The share of a sale's price, in percent, that a market pays out when you collect it:
+/// 90 on a server's own market (October's six fit it; December's one is exact), 80 on the
+/// World Market (December's one, exact). The game's market screen gave the tax as 10 % and
+/// 20 % on 2026-12-20, and its Settlement screens as the "current tax rate", the same, on
+/// 2026-12-21: it may change. An inference from those eight sales (seven on the server's
+/// market, one on the World Market), not a message's word.
+pub fn payout_percent(market: Market) -> u64 {
+    match market {
+        Market::Server { .. } => 90,
+        Market::World => 80,
+    }
+}
+
+/// What a sale at `price` pays out on `market` ([`payout_percent`]): rounded down and
+/// rounded up (the same when the share is whole). How the game rounds isn't shown on either
+/// market: October's six fit either, and December's two were exact.
+pub fn payout(price: u64, market: Market) -> (u64, u64) {
+    let share = u128::from(price) * u128::from(payout_percent(market));
+    ((share / 100) as u64, share.div_ceil(100) as u64)
+}
+
+/// The whole prices that give both a listing's fee (2 %, rounded down) and a collection's
+/// Kina on that market ([`payout`]), rounded down or rounded up (so rounded to the nearest
+/// too: how the game rounds isn't known): the lowest and the highest (the payout never falls
+/// as the price rises, and the two roundings' prices meet, so every price between gives them
+/// too); None when no price does. A lead, not the game's word: see the module's notes.
+pub fn sale_prices(fee: u64, proceeds: u64, market: Market) -> Option<(u64, u64)> {
     let (lo, hi) = price_from_fee(fee);
-    // 90 % rounded down never skips a whole number as the price rises by one.
-    let net = |price: u64| price / 10 * 9 + price % 10 * 9 / 10;
-    (net(lo)..=net(hi)).contains(&proceeds)
+    let (n, k) = (u128::from(proceeds), u128::from(payout_percent(market)));
+    // The prices whose payout is `proceeds`: rounded up, from (100n - 99) / k rounded up;
+    // rounded down, to (100n + 99) / k rounded down.
+    let from = (100 * n).saturating_sub(99).div_ceil(k);
+    let to = (100 * n + 99) / k;
+    let (lo, hi) = (from.max(u128::from(lo)), to.min(u128::from(hi)));
+    // When lo <= hi, both lie within the fee's prices, so in a u64.
+    (lo <= hi).then_some((lo as u64, hi as u64))
+}
+
+/// Whether a collection's Kina could be a listing's on that market: some price gives both
+/// ([`sale_prices`]). Every pair in our recordings fits (eight: seven on the server's
+/// market, one on the World Market), and each fee fits one collection only; it is a lead,
+/// not the game's word.
+pub fn proceeds_fit(fee: u64, proceeds: u64, market: Market) -> bool {
+    sale_prices(fee, proceeds, market).is_some()
 }
 
 /// What a bag change did, as far as the broker needs it.
@@ -455,8 +511,10 @@ impl TradeTracker {
                 self.push(e);
             }
             OPCODE_COLLECTED => {
-                let Some(id) = parse_collected(p) else { return };
-                self.collecting.push(event(TradeKind::Collected, id));
+                let Some((id, place)) = parse_collected(p) else { return };
+                let mut e = event(TradeKind::Collected, id);
+                e.place = Some(place);
+                self.collecting.push(e);
             }
             _ => {}
         }
@@ -660,6 +718,14 @@ mod tests {
         reply(id, 0)
     }
 
+    /// A collection whose last u16 (its market's place) is this.
+    fn collected_at(id: &str, place: u16) -> Vec<u8> {
+        let mut p = collected(id);
+        let n = p.len();
+        p[n - 2..].copy_from_slice(&place.to_le_bytes());
+        p
+    }
+
     fn sold(id: &str, item: u32, count: u64) -> Vec<u8> {
         let mut p = vec![36];
         p.extend(id.as_bytes());
@@ -757,6 +823,67 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].kind, got[0].id.as_str()), (TradeKind::Collected, "41FF776B-6DFE-47EB-947D-F9E8D0A8952F"));
         assert_eq!((got[0].kina, got[0].item, got[0].count), (Some(1_979_988), None, None));
+        // Its last u16: the server's own market, as every October collection's.
+        assert_eq!((got[0].place, got[0].place.and_then(market_of)), (Some(12_503), Some(Market::Server { id: 2503 })));
+    }
+
+    #[test]
+    fn a_collection_on_each_market_says_which() {
+        // In the shape recorded on 2026-12-21 (the balances and IDs made up): the World
+        // Market's sale collected (last u16 70), then the server market's (12503) 17 s later,
+        // each followed by its Kina about 50 ms after.
+        let mut r = season2(1_000_000, 500_000);
+        r.feed(T0, OPCODE_COLLECTED, &collected_at(&id(1), PLACE_WORLD_MARKET));
+        r.feed(T0 + 48 * MS, OPCODE_INVENTORY_CHANGED, &bag(REASON_PROCEEDS, &[(1, KINA_STACK, KINA, 1_005_992)]));
+        r.feed(T0 + 17_000 * MS, OPCODE_COLLECTED, &collected_at(&id(2), 12_503));
+        r.feed(T0 + 17_050 * MS, OPCODE_INVENTORY_CHANGED, &bag(REASON_PROCEEDS, &[(1, KINA_STACK, KINA, 1_009_583)]));
+        let got = r.trades.flush();
+        let read: Vec<_> = got.iter().map(|e| (e.kind, e.id.clone(), e.kina, e.place.and_then(market_of))).collect();
+        assert_eq!(
+            read,
+            [
+                (TradeKind::Collected, id(1), Some(5_992), Some(Market::World)),
+                (TradeKind::Collected, id(2), Some(3_591), Some(Market::Server { id: 2503 })),
+            ]
+        );
+        assert_eq!(parse_collected(&collected_at(&id(3), 70)), Some((id(3), 70)));
+    }
+
+    #[test]
+    fn what_each_market_pays_out_and_the_price_it_points_to() {
+        let (server, world) = (Market::Server { id: 2503 }, Market::World);
+        // The game's Settlement screens of 2026-12-21: 3,990 paid 3,591 on the server's
+        // market, 7,490 paid 5,992 on the World Market.
+        assert_eq!((payout(3_990, server), payout(7_490, world)), ((3_591, 3_591), (5_992, 5_992)));
+        // Worked back from the fees (79, 149) and the Kina, on its own market only: each true
+        // price, the one above it (rounding down would lose it) and the one below (rounding
+        // up would): how the game rounds isn't shown.
+        assert_eq!(sale_prices(79, 3_591, server), Some((3_989, 3_991)));
+        assert_eq!(sale_prices(149, 5_992, world), Some((7_489, 7_491)));
+        assert_eq!((sale_prices(79, 3_591, world), sale_prices(149, 5_992, server)), (None, None));
+        assert!(proceeds_fit(79, 3_591, server) && !proceeds_fit(79, 3_591, world));
+        // October's 4,200,000 listing: fee 84,000, Kina 3,780,000 (4,199,999 would be a fee
+        // of 83,999).
+        assert_eq!(sale_prices(84_000, 3_780_000, server), Some((4_200_000, 4_200_001)));
+        // October's 739,998 one (fee 14,799, Kina 665,998): 739,997 if it rounded up.
+        assert_eq!(sale_prices(14_799, 665_998, server), Some((739_997, 739_998)));
+        // 9 pays 8.1 at 90 %, 7.2 at 80 %.
+        assert_eq!((payout(9, server), payout(9, world)), ((8, 9), (7, 8)));
+        assert_eq!(payout(u64::MAX, server), (u64::MAX / 10 * 9 + 4, u64::MAX / 10 * 9 + 5));
+        // Every price between the lowest and the highest gives both, rounded down or up; and
+        // a price that gives them rounded to the nearest is among them.
+        for (fee, kina, m) in [(79, 3_591, server), (149, 5_992, world), (4_324, 194_580, server), (14_799, 665_998, server), (149, 5_995, world), (79, 3_595, server)] {
+            let (lo, hi) = sale_prices(fee, kina, m).unwrap();
+            for p in lo - 3..=hi + 3 {
+                let (down, up) = payout(p, m);
+                let gives = p / 50 == fee && (down == kina || up == kina);
+                assert_eq!(gives, (lo..=hi).contains(&p), "{fee} {kina} {p}");
+                let nearest = (u128::from(p) * u128::from(payout_percent(m)) + 50) / 100;
+                if p / 50 == fee && nearest == u128::from(kina) {
+                    assert!((lo..=hi).contains(&p), "nearest {fee} {kina} {p}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1065,21 +1192,30 @@ mod tests {
         assert_eq!((e.kind, e.item, e.count, e.kina, e.place), (TradeKind::Listed, Some(610_511_014), Some(2), Some(14_799), None));
         let back: TradeEvent = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
         assert_eq!(back, e);
+        // A collection as v0.61.1 stored it: no place either.
+        let old = r#"{"kind":"collected","at_us":1792775551477851,"id":"00000002-0000-4000-8000-000000000002","item":null,"count":null,"kina":3591,"owner":"Testtemplar"}"#;
+        let e: TradeEvent = serde_json::from_str(old).unwrap();
+        assert_eq!((e.kind, e.kina, e.place), (TradeKind::Collected, Some(3_591), None));
     }
 
     #[test]
     fn fees_and_collections_fit_one_to_one() {
-        // The recording's six sold listings' fees and its six collections: each fee fits
-        // exactly one collection.
+        // The October recording's six sold listings' fees and its six collections, all on
+        // the server's own market: each fee fits exactly one collection.
+        let server = Market::Server { id: 2503 };
         let fees = [14_799, 13_795, 84_000, 43_999, 4_324, 4_973];
         let collected = [665_998, 620_775, 3_780_000, 1_979_988, 194_580, 223_803];
         for (k, fee) in fees.iter().enumerate() {
-            let fits: Vec<usize> = (0..collected.len()).filter(|&j| proceeds_fit(*fee, collected[j])).collect();
+            let fits: Vec<usize> = (0..collected.len()).filter(|&j| proceeds_fit(*fee, collected[j], server)).collect();
             assert_eq!(fits, [k], "fee {fee}");
+            // By the World Market's share, none of them would.
+            assert!(collected.iter().all(|c| !proceeds_fit(*fee, *c, Market::World)), "fee {fee}");
         }
         assert_eq!(price_from_fee(84_000), (4_200_000, 4_200_049));
-        assert!(proceeds_fit(0, 0) && !proceeds_fit(0, 45));
-        assert!(!proceeds_fit(u64::MAX, 1), "no overflow");
+        // A fee of 0 is a price of 0 to 49: 49 pays 44.1, so 44 or 45.
+        assert!(proceeds_fit(0, 0, server) && proceeds_fit(0, 45, server) && !proceeds_fit(0, 46, server));
+        assert!(!proceeds_fit(u64::MAX, 1, server) && !proceeds_fit(u64::MAX, u64::MAX, Market::World), "no overflow");
+        assert_eq!(sale_prices(u64::MAX, u64::MAX / 10 * 9, server), None);
     }
 
     #[test]

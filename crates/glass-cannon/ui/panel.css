@@ -830,6 +830,9 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 /* Icons. */
 .bar-slot { position: relative; flex: none; width: var(--icon); height: var(--icon); border-radius: calc(var(--icon) * 0.12); overflow: hidden; background: rgba(0, 0, 0, 0.35); font-size: calc(var(--icon) * 0.36); }
 .bar.round .bar-slot { border-radius: 50%; }
+/* Sharp: a square with no corner rounded, the icon itself included (it has corners of its
+   own); the sweep, rims, glow and ring take the slot's (they inherit it, or are clipped to it). */
+.bar.sharp .bar-slot, .bar.sharp .bar-slot .icon { border-radius: 0; }
 .bar-slot .icon { width: 100%; height: 100%; display: block; object-fit: cover; }
 .bar-slot .icon.blank { display: grid; place-items: center; color: var(--muted); }
 .bar-slot.grey .icon { filter: grayscale(1) brightness(0.8); }

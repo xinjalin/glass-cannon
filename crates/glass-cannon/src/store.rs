@@ -2281,6 +2281,36 @@ mod tests {
     }
 
     #[test]
+    fn an_action_bars_icon_shape_loads_and_saves_as_it_was() {
+        // Bars saved square (rounded corners), round, sharp, with no shape, and with one no
+        // app has: each keeps its own, the unknown one becomes the square, and saving and
+        // loading again changes nothing.
+        let dir = temp_dir("bar-shapes");
+        fs::write(
+            dir.join("settings.json"),
+            r#"{ "bars": { "18": {
+                "1": { "skills": [18010000], "style": { "shape": "square" } },
+                "2": { "skills": [18020000], "style": { "shape": "round" } },
+                "3": { "skills": [18030000], "style": { "shape": "sharp", "icon_size": 36 } },
+                "4": { "skills": [18040000], "style": {} },
+                "5": { "skills": [18050000], "style": { "shape": "hexagon" } }
+            } } }"#,
+        )
+        .unwrap();
+        let shapes = |s: &Settings| s.bars["18"].values().map(|b| b.style.shape.clone()).collect::<Vec<_>>();
+        let s = Settings::load(&dir);
+        assert_eq!(shapes(&s), ["square", "round", "sharp", "square", "square"]);
+        assert_eq!(s.bars["18"][&3].style.icon_size, 36);
+        s.save(&dir);
+        assert_eq!(shapes(&Settings::load(&dir)), ["square", "round", "sharp", "square", "square"]);
+        // The one bar each class had before there were several carries over as it looked.
+        fs::write(dir.join("settings.json"), r#"{ "action_bars": { "18": { "skills": [18010000], "style": "round" }, "12": { "skills": [12010000], "style": "icons" } } }"#).unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!((s.bars["18"][&1].style.shape.as_str(), s.bars["12"][&1].style.shape.as_str()), ("round", "square"));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn missing_or_odd_refresh_rates_become_the_default() {
         let dir = temp_dir("refresh");
         assert_eq!(Settings::load(&dir).refresh_ms, DEFAULT_REFRESH_MS);

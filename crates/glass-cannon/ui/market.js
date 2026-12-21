@@ -27,8 +27,11 @@
 // an item opened (its every-world asks, then its history, one after the other), a history's
 // days, [favourites] opened, [world market], [drops] or [kina] opened (with no answer for it
 // under 5 minutes old). A star asks nothing (taking one off in [favourites] takes its row away
-// from what's shown), nor does sorting, filtering, searching or paging [world market]'s board,
-// switching tabs back and forth, or zooming the history's chart. Nothing when the page loads, while
+// from what's shown), nor does a price alert (set, or checked: [favourites] checks its alerts
+// on the list it read, the widget on its own refresh), the listing calculator, a recent
+// search shown (one picked is a search, as typed), sorting, filtering, searching or paging
+// [world market]'s board, switching tabs back and forth, or zooming the history's chart.
+// Nothing when the page loads, while
 // the window is hidden, or on a timer, but for one thing: a busy history is asked once more
 // after 30 to 60 s, while it's still open and the window up. Going back from an item shows
 // the list as it was, unasked.
@@ -293,6 +296,27 @@ async function copyId(f) {
   }
 }
 
+// An item's name to copy, beside its ID: the game's own market search takes a name, not an
+// ID. The name as the app's item data has it, else A2-Tracker's; none known, the button
+// can't be clicked. `short`: a row's.
+function nameButton(item, name, short) {
+  const known = typeof name === "string" && !!name.trim() && name !== `item ${item}`;
+  // (A row's [name] is left out under 680 px, market.css: the item's name needs the room.)
+  const b = button(short ? "mk-link mk-name-copy" : "mk-link", short ? "[name]" : "[copy name]", known ? `Copies “${name}” to paste in the game's own market search` : "Its name isn't known here: copy its ID instead", () => copyName(name));
+  b.disabled = !known;
+  b.dataset.focus = `name:${item}`;
+  if (short) b.setAttribute("aria-label", known ? `copy the name ${name}` : "no name to copy");
+  return b;
+}
+async function copyName(name) {
+  try {
+    await navigator.clipboard.writeText(name);
+    say(`copied the name: ${name} (for the game's market search)`);
+  } catch (e) {
+    say(`couldn't copy: ${e}`);
+  }
+}
+
 // ---------------------------------------------------------------- [market]
 
 const SITE_TIPS = {
@@ -378,7 +402,7 @@ function resultRow(f) {
   go.disabled = !link.url;
   const copy = button("mk-link", "[copy ID]", `Copies ${f.item} to paste in a site's search`, () => copyId(f));
   const acts = el("div", "mk-acts");
-  acts.append(go, copy);
+  acts.append(go, copy, nameButton(f.item, f.name, false));
   li.append(acts);
   return li;
 }
@@ -454,6 +478,7 @@ const PRICES_OFF = {
 function drawMarket() {
   drawSites();
   drawOpen();
+  drawRecent();
   const on = pricesOn();
   const fav = favs();
   const wm = wmTab();
@@ -503,17 +528,133 @@ function drawMarket() {
 let searchTimer = null;
 $("search").addEventListener("input", () => {
   clearTimeout(searchTimer);
+  // The box emptied by you: your recent searches offered.
+  if (!$("search").value.trim()) openRecent();
+  else drawRecent();
   // Prices: asked once you stop typing for a moment (or at once with Enter); the app's own
-  // items as you type.
-  if (pricesOn()) searchTimer = setTimeout(() => searchPrices(false), TYPING_MS);
-  else searchTimer = setTimeout(search, 150);
+  // items as you type. Not the whole list for a box emptied while your recent searches show
+  // (you're there to pick one): Enter or [search] asks it.
+  if (pricesOn()) {
+    if ($("search").value.trim() || $("recent").hidden) searchTimer = setTimeout(() => searchPrices(false), TYPING_MS);
+  } else searchTimer = setTimeout(search, 150);
 });
 $("search").addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || !pricesOn()) return;
+  // ↓ from the box: your recent searches opened, then into them.
+  if (e.key === "ArrowDown") {
+    if ($("recent").hidden) openRecent();
+    else {
+      const first = $("recent").querySelector("[data-recent]");
+      if (first) first.focus();
+    }
+    if (!$("recent").hidden) e.preventDefault();
+    return;
+  }
+  if (e.key !== "Enter") return;
+  rememberSearch();
+  if (!pricesOn()) return;
   e.preventDefault();
   clearTimeout(searchTimer);
   searchPrices(true);
 });
+// A search left with its text in the box (the cursor gone elsewhere: a result clicked) is
+// one of your recent ones, as one Entered is.
+$("search").addEventListener("change", rememberSearch);
+// Offered on a click in the box (or ↓, or the box emptied), never on the cursor put there by
+// the page (the window shown, or come back to): Esc then closes the window, as before.
+$("search").addEventListener("click", () => openRecent());
+$("search").addEventListener("blur", (e) => {
+  if (!inRecent(e.relatedTarget)) closeRecent();
+});
+
+// ---- your recent searches
+//
+// [market]'s last searches (marketdata.js recentWith: RECENT_MOST, the newest first), kept on
+// this PC only, in the page's own storage as its tab and order are: never in the settings, so
+// never in an export or a shared setup. Offered while the search box has the cursor and is
+// empty, once you click in it, press ↓ or empty it; one picked is searched as if typed and
+// Entered (the same gate, the app's kept answers, one request at a time); [clear] forgets
+// them.
+let recent = recentRead(stored("market-recent"));
+let recentOpen = false;
+// (Set while the cursor is put back in the box by Esc: the list stays shut.)
+let recentShut = false;
+const inRecent = (n) => !!n && !!n.closest && !!n.closest("#recent");
+
+function remember(text) {
+  const next = recentWith(recent, text);
+  if (JSON.stringify(next) === JSON.stringify(recent)) return;
+  recent = next;
+  store("market-recent", JSON.stringify(recent));
+}
+// The text in the box, as a search worth keeping: an ID, or two letters or more.
+function rememberSearch() {
+  const q = $("search").value.trim();
+  if (tab === "market" && (/^\d+$/.test(q) || q.length >= 2)) remember(q);
+}
+function openRecent() {
+  if (recentShut) return;
+  recentOpen = true;
+  drawRecent();
+}
+function closeRecent() {
+  if (!recentOpen) return;
+  recentOpen = false;
+  drawRecent();
+}
+function drawRecent() {
+  const box = $("recent");
+  const show = recentOpen && tab === "market" && !$("search").value.trim() && recent.length > 0 && !(pricesOn() && P.view === "item");
+  box.hidden = !show;
+  $("search").setAttribute("aria-expanded", String(show));
+  if (!show) return box.replaceChildren();
+  const leave = (e) => {
+    if (e.relatedTarget !== $("search") && !inRecent(e.relatedTarget)) closeRecent();
+  };
+  const items = recent.map((text, i) => {
+    const b = button("mk-link mk-recent-item", text, `Search for “${text}” again, as if typed and Entered`, () => pickRecent(text));
+    b.dataset.recent = String(i);
+    // (A click leaves the cursor in the box till the search is made.)
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("blur", leave);
+    b.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const to = box.querySelector(`[data-recent="${i + (e.key === "ArrowDown" ? 1 : -1)}"]`);
+      if (to) to.focus();
+      else if (e.key === "ArrowUp") $("search").focus();
+    });
+    return b;
+  });
+  const clear = button("mk-link mk-recent-clear", "[clear]", "Forget these searches (kept on this PC only)", clearRecent);
+  clear.addEventListener("mousedown", (e) => e.preventDefault());
+  clear.addEventListener("blur", leave);
+  box.replaceChildren(el("span", "note mk-recent-head", "recent searches"), ...items, clear);
+}
+// A recent search picked: in the box, and searched as if typed and Entered.
+function pickRecent(text) {
+  recentOpen = false;
+  $("search").value = text;
+  drawRecent();
+  focusSearch();
+  clearTimeout(searchTimer);
+  remember(text);
+  if (pricesOn()) searchPrices(true);
+  else search();
+}
+function clearRecent() {
+  recent = [];
+  store("market-recent", "[]");
+  recentOpen = false;
+  drawRecent();
+  focusSearch();
+  say("your recent searches are forgotten");
+}
+// The cursor back in the box, the list left shut.
+function focusSearch() {
+  recentShut = true;
+  $("search").focus();
+  recentShut = false;
+}
 // What the app's own items were last looked up for (asked, maybe not answered yet).
 let lookingFor = null;
 async function search() {
@@ -891,6 +1032,8 @@ function askList(changes, again) {
       P.list = landed(ids ? keptOnly(answer, ids) : answer);
       P.listKey = ids && wholeFor(P.list, ids) ? priceListKey(a, favourites()) : key;
       P.error = null;
+      // [favourites]' alerts, checked on this read (nothing more is asked for them).
+      if (ids && P.list && Array.isArray(P.list.items)) favouritesLanded(P.list);
       if (P.view === "list") $("p-box").scrollTop = 0;
       drawPrices();
     },
@@ -972,8 +1115,9 @@ const unlistedRow = (f) => ({ item: f.item, name: f.name || null, app_name: f.na
 
 // A row of the list: the item (its icon, name in its grade's colour, ask, listings, when
 // seen, grade, level), a button that opens it here; then its site link and its ID to copy.
-// `world`: the list's, whose figures these are.
-function priceRow(r, now, after, world) {
+// `world`: the list's, whose figures these are. `fav`: [favourites]' read, when it's one of
+// its rows: its alert under its name (marked while the read meets it) and its [⚑].
+function priceRow(r, now, after, world, fav) {
   const li = el("li", "mk-prow");
   const name = r.name || r.app_name || `item ${r.item}`;
   li.append(star(r.item, name), pinButton(r.item, name));
@@ -993,6 +1137,12 @@ function priceRow(r, now, after, world) {
   if (seen) bits.push(`seen ${seen}${stale ? " · stale" : ""}`);
   else if (stale) bits.push("stale: not known when seen");
   cell.append(el("span", "note mk-psub" + (stale ? " stale" : ""), bits.join(" · ") || (r.unlisted ? UNLISTED : awaiting ? "not priced yet" : "no ask seen")));
+  const alertLine = fav ? rowAlertLine(r, fav) : null;
+  if (alertLine) cell.append(alertLine);
+  if (fav && rowMet(r, fav)) {
+    li.classList.add("met");
+    if (FA.flashing.has(r.item)) li.classList.add("flash");
+  }
   main.append(cell);
   main.append(el("span", "c-ask" + (r.price == null ? " none" : ""), r.price == null ? "no data" : kinaText(r.price)));
   main.append(el("span", "c-count" + (r.listings == null ? " none" : ""), r.listings == null ? "–" : countText(r.listings)));
@@ -1013,7 +1163,13 @@ function priceRow(r, now, after, world) {
     .filter(Boolean)
     .join("\n");
   main.addEventListener("click", () => openItem(r, false, world));
-  li.append(main, itemActs(r.item, r.app_name || r.name, true));
+  const acts = itemActs(r.item, r.app_name || r.name, true);
+  if (fav) acts.prepend(rowAlertButton(r, name));
+  li.append(main, acts);
+  if (fav && FA.editing === r.item) {
+    li.classList.add("editing");
+    li.append(rowAlertEditor(r, name));
+  }
   return li;
 }
 
@@ -1031,7 +1187,7 @@ function itemActs(item, name, short) {
   copy.dataset.focus = `id:${item}`;
   if (short) copy.setAttribute("aria-label", `copy ID ${item}`);
   const acts = el("div", "mk-acts");
-  acts.append(go, copy);
+  acts.append(go, copy, nameButton(item, name, short));
   return acts;
 }
 
@@ -1082,9 +1238,21 @@ function drawPriceList() {
   // The rows: A2-Tracker's, then (in [favourites]) the favourites it doesn't list, by the
   // app's own item data (asked of the app, which asks no one).
   const unlisted = unlistedFavourites(L);
+  // (Their names asked for now: the rows are drawn again when they come.)
+  const findsComing = unlisted.length > 0 && up && favFindsFor !== favourites().join(",");
   if (unlisted.length) loadFavouriteFinds();
   const known = new Map((favFinds || []).map((f) => [f.item, f]));
-  const rows = L ? [...L.items.map((r) => priceRow(r, now, L.stale_after_s, L.world)), ...unlisted.map((i) => priceRow(unlistedRow(known.get(i) || { item: i }), now, L.stale_after_s, L.world))] : [];
+  let data = L ? [...L.items, ...unlisted.map((i) => unlistedRow(known.get(i) || { item: i }))] : [];
+  // [favourites]: its alerts on this read, and the rows met first or only those, as picked.
+  const favL = L && L === favouritesRead() ? L : null;
+  drawFavouriteAlerts(favL, data);
+  const onlyMet = !!favL && FA.only;
+  if (favL && FA.first) data = metFirst(data, (r) => rowMet(r, favL));
+  if (onlyMet) data = data.filter((r) => rowMet(r, favL));
+  const rows = data.map((r) => priceRow(r, now, L.stale_after_s, L.world, favL));
+  // (A read's flash is drawn once: on the rows that stay, so not before the names asked for
+  // just now redraw them.)
+  if (favL && !findsComing) FA.flashing.clear();
   $("p-cols").parentElement.hidden = !rows.length;
   keepFocus(() => $("p-rows").replaceChildren(...rows));
   // Nothing to show: say why, with what can be done.
@@ -1108,6 +1276,12 @@ function drawPriceList() {
   } else if (!L) {
     empty.replaceChildren(el("div", "", `A2-Tracker's prices for ${wName}: type an item's name and press Enter, or see every item with an ask, 50 a page · nothing is asked until you do`));
     moves.push(button("mk-link", "[show the current asks]", "Ask A2-Tracker for the first page of its list", () => askList({ page: 1 }, true)));
+  } else if (L && !rows.length && onlyMet) {
+    empty.replaceChildren(el("div", "", `none of your alerts met on this read${(L.pages || 1) > 1 ? " (this page)" : ""}`));
+    moves.push(button("mk-link", "[show them all]", "Every favourite on this read again", () => {
+      FA.only = false;
+      drawPriceList();
+    }));
   } else if (L && !rows.length && fav) {
     empty.replaceChildren(el("div", "", L.page > 1 ? "none of your favourites on this page" : "none of your favourites are left in this list: ↻ asks for them again"));
     if (L.page > 1) moves.push(button("mk-link", "[the first page]", "Your favourites' first page", () => askList({ page: 1 })));
@@ -1223,6 +1397,7 @@ function pickPriced(priced) {
 for (const b of document.querySelectorAll("#priced [data-priced]")) b.addEventListener("click", () => pickPriced(b.dataset.priced));
 $("go").addEventListener("click", () => {
   clearTimeout(searchTimer);
+  rememberSearch();
   searchPrices(true);
 });
 $("p-again").addEventListener("click", () => {
@@ -1236,6 +1411,9 @@ function showList() {
   P.item = null;
   P.itemSeq++;
   P.view = "list";
+  // (Its alert's boxes filled afresh when an item is opened again: the alert may have been
+  // changed meanwhile, by a row's [⚑] or the widget's settings.)
+  alertFor = null;
 }
 
 // Back from an item: the list as it was (nothing asked), where it was scrolled to; asked
@@ -1405,6 +1583,81 @@ function drawAsk(it, name, now) {
   if (chest) parts.push(el("div", "note", "a Kina chest: a market of its own, apart from items; its asks aren't in Kina"));
   if (!w && it.askingWorlds && read) parts.push(el("div", "note", "asking A2-Tracker…"));
   box.replaceChildren(...parts);
+  drawCalc(it, read && !stale ? price : null);
+}
+
+// ---- what listing it would cost and pay
+//
+// A price each and a quantity in; the broker's fee, the market's tax and what you'd receive
+// out (marketdata.js listingSums: the game's own rates as seen). Arithmetic in the page:
+// nothing is asked. The price each is the item's current ask on the world shown, when it has
+// a fresh one, and follows it (the every-world answer coming after the list's row) until you
+// type in it. Not for a Kina chest (its asks aren't in Kina). The market picked is kept, as
+// the page's other small choices.
+const CALC = { market: stored("market-calc-on") === "world" ? "world" : "server", item: null, prefill: "" };
+function drawCalc(it, fresh) {
+  const chest = isChest(it);
+  $("i-calc").hidden = chest;
+  if (chest) return;
+  const each = $("c-each");
+  if (CALC.item !== it.item) {
+    CALC.item = it.item;
+    CALC.prefill = "";
+    each.value = "";
+    $("c-count").value = "";
+  }
+  if (each.value === CALC.prefill && document.activeElement !== each) {
+    each.value = isAmount(fresh) && fresh >= 1 ? kinaText(fresh) : "";
+    CALC.prefill = each.value;
+  }
+  drawCalcSums();
+}
+// A whole number typed in the calculator (as alertPrice), but never one with a decimal part:
+// "7490.00", "3.5" or "1,5" is refused, not read as 749,000, 35 or 15 (a dot or comma with
+// one or two digits after it at the end, or a dot before a comma).
+function calcAmount(text) {
+  const t = String(text).trim();
+  return /[.,]\d{1,2}$/.test(t) || /\.\d*,/.test(t) ? false : alertPrice(t);
+}
+function drawCalcSums() {
+  for (const b of document.querySelectorAll("#c-market [data-calc]")) b.setAttribute("aria-selected", String(b.dataset.calc === CALC.market));
+  const each = calcAmount($("c-each").value);
+  const count = $("c-count").value.trim() ? calcAmount($("c-count").value) : 1;
+  const out = $("c-sums");
+  const tax = MARKET_TAX_PCT[CALC.market];
+  const where = CALC.market === "world" ? "the World Market" : "your server's market";
+  if (each == null) out.replaceChildren(el("div", "note", "type a price each (in Kina) to see the fee, the tax and what you'd receive"));
+  else if (each === false || count === false) out.replaceChildren(el("div", "note bad", "a price each and a quantity are whole numbers, 1 or more, with no decimal part"));
+  else {
+    const s = listingSums(each, count, CALC.market);
+    if (!s) out.replaceChildren(el("div", "note bad", "that's more Kina than this can work out exactly"));
+    else {
+      const line = (label, value, note, cls) => {
+        const d = el("div", "mk-calc-row" + (cls ? ` ${cls}` : ""));
+        const said = el("span", "note", note);
+        // (Cut short in a narrow window: whole in its tooltip.)
+        if (note) said.title = note;
+        d.append(el("span", "mk-calc-label", label), el("span", "mk-calc-fig", `${kinaText(value)} Kina`), said);
+        return d;
+      };
+      out.replaceChildren(
+        line("price", s.total, count > 1 ? `${kinaText(each)} × ${whole(count)}` : CALC.prefill && $("c-each").value === CALC.prefill ? "its current ask here" : ""),
+        line(`listing fee (${LISTING_FEE_PCT}%)`, s.fee, "paid as you list"),
+        line(`tax (${tax}%)`, s.tax, `kept by ${where} when it sells`),
+        line("you receive", s.receive, "at the Settlement screen, once it sells", "mk-calc-main"),
+        line("after the fee", s.net, "what you receive less the fee"),
+      );
+    }
+  }
+  $("c-note").textContent = `the game's own rates, as seen on 20 and 21 December 2026: a fee of ${LISTING_FEE_PCT}% of the price, rounded down (as both fees seen were), and a tax of ${MARKET_TAX_PCT.server}% on your server's market or ${MARKET_TAX_PCT.world}% on the World Market; the game calls the tax rate "current", so it can change · what you receive is worked rounded down, the tax being what's left: a guess, as no sale seen shows how the game rounds it (it can be 1 Kina off) · for more than one, worked on the whole price: a guess (only one-item listings were seen) · asks nothing`;
+}
+for (const id of ["c-each", "c-count"]) $(id).addEventListener("input", drawCalcSums);
+for (const b of document.querySelectorAll("#c-market [data-calc]")) {
+  b.addEventListener("click", () => {
+    CALC.market = b.dataset.calc === "world" ? "world" : "server";
+    store("market-calc-on", CALC.market);
+    drawCalcSums();
+  });
 }
 
 // An item that's a Kina chest (a market of its own: its asks aren't in Kina): by what
@@ -1461,34 +1714,251 @@ function drawAlert(it, again) {
   const said = [];
   if (a) said.push(`set: ${[a.below != null ? `at or below ${kinaText(a.below)}` : null, a.above != null ? `at or above ${kinaText(a.above)}` : null].filter(Boolean).join(" · ")}${chest ? " (its own currency, not Kina)" : " Kina"}`);
   else said.push("none set");
-  said.push(isPinned(it.item) ? `checked when the widget's ↻ lands, against a current ask on ${on}` : "📌 pin it to see it on the widget");
+  const where = [isPinned(it.item) ? "the widget's ↻ lands" : null, isFavourite(it.item) ? "[favourites]' list is read" : null].filter(Boolean);
+  said.push(where.length ? `checked when ${where.join(" or ")}, against a current ask on ${on}` : "📌 pin it (the overlay's widget) or ☆ star it ([favourites]) to have it checked");
   $("i-alert-said").textContent = said.join(" · ");
+}
+
+// An alert as typed in two boxes ("at or below", "at or above"): { below, above } (none for
+// an empty box), or { why } when it can't be one. `chest`: a Kina chest's (its own currency).
+function alertTyped(belowText, aboveText, chest) {
+  const below = alertPrice(belowText);
+  const above = alertPrice(aboveText);
+  if (below === false || above === false) return { why: `a price is a whole number${chest ? " (in the chest's own currency, not Kina)" : " of Kina"}, 1 or more (or leave the box empty)` };
+  // Both set: a band, "at or below" under "at or above" (else every price meets one of them).
+  if (below != null && above != null && below >= above) return { why: "'at or below' must be under 'at or above' (else every price meets one of them)" };
+  return { below, above };
+}
+
+// Keeps an item's alert (both none: clears it), asking nothing of anyone; the alerts as the
+// app has them now, or why not (thrown). The widget, the item's boxes and [favourites]' rows
+// follow (the app tells every page: market-pins).
+async function keepAlert(item, below, above) {
+  const list = await invoke("set_market_alert", { item, below, above });
+  if (setup) setup.alerts = list;
+  alertsChanged();
+  return list;
 }
 
 async function saveAlert(clear) {
   const it = P.item;
   if (!it) return;
-  const below = clear ? null : alertPrice($("i-alert-below").value);
-  const above = clear ? null : alertPrice($("i-alert-above").value);
-  if (below === false || above === false) {
-    $("i-alert-said").textContent = `a price is a whole number${isChest(it) ? " (in the chest's own currency, not Kina)" : " of Kina"}, 1 or more (or leave the box empty)`;
+  const t = clear ? { below: null, above: null } : alertTyped($("i-alert-below").value, $("i-alert-above").value, isChest(it));
+  if (t.why) {
+    $("i-alert-said").textContent = t.why;
     return;
   }
-  // Both set: a band, "at or below" under "at or above" (else every price meets one of them).
-  if (below != null && above != null && below >= above) {
-    $("i-alert-said").textContent = "'at or below' must be under 'at or above' (else every price meets one of them)";
-    return;
-  }
-  let list;
   try {
-    list = await invoke("set_market_alert", { item: it.item, below, above });
+    await keepAlert(it.item, t.below, t.above);
   } catch (e) {
     $("i-alert-said").textContent = String(e);
     return;
   }
-  if (setup) setup.alerts = list;
   if (P.item === it) drawAlert(it, true);
 }
+
+// The alerts changed (here, or in another window): the rows of [favourites] that show them
+// follow, asking nothing.
+function alertsChanged() {
+  if (favs() && P.view === "list" && pricesOn()) drawPriceList();
+}
+
+// ---- your price alerts in [favourites]
+//
+// The list [favourites] reads (when it's opened, ↻, a page, an order, a world: the player's
+// own asks, and no other) is the one its alerts are checked on: no request is made for them.
+// Each row with an alert shows it, marked while that read meets it (marketdata.js
+// priceAlertMet, the widget's own rule: a current ask, never a stale one or no data); a read
+// whose figures meet an alert they hadn't met before (a new ask, a new seen-time, another
+// world, or the alert changed) flashes those rows once and plays the alert sound once (the
+// widget's, if it's on: settings → sound and the widget's own switch), only while the window
+// is up. The same figures again flash and sound nothing, however they come: the app's kept
+// answer (within its 5 minutes), another order or page, or going back to one.
+const FA = {
+  // [only met]: only the rows whose alert the read meets (for this run); [met first]: those
+  // first (kept, as the page's other small choices).
+  only: false,
+  first: stored("market-fav-met-first") === "1",
+  // Each item with an alert, as a read last checked it: the alert and world, the figures (the
+  // ask and when it was seen) and whether they met it. A row met again on the same figures is
+  // heard once, and figures older than these aren't checked again. And the rows to flash as
+  // the read is drawn (once: a row drawn again later doesn't flash again).
+  heard: new Map(),
+  flashing: new Set(),
+  // The row whose alert is being set in place, what's typed in its boxes, and what it says.
+  editing: null,
+  typed: { below: "", above: "" },
+  said: "",
+};
+
+// The favourites' list shown, when [favourites] shows its read.
+const favouritesRead = () => (listMode === "favourites" && P.list && P.list.asked && P.list.asked.favourites ? P.list : null);
+// A row that's a Kina chest (its asks, and its alert, in its own currency).
+const chestRow = (r) => !!r && (r.market_kind === "kina-chests" || ((setup && setup.prices && setup.prices.chests) || []).some((c) => c.item === r.item));
+// Whether a row's alert is met on the read it's in (as of when that read came).
+const rowMet = (r, L) => !!L && priceAlertMet(alertOf(r.item), r.price, r.observed_ms, L.landed_ms != null ? L.landed_ms : L.fetched_ms, L.stale_after_s);
+
+// A read of the favourites just came: its alerts checked. Rows it meets on figures (or an
+// alert) not already heard flash once, and one sound plays for them; the same figures again
+// (or none met) neither. Nor figures older than ones already checked for that alert: a kept
+// answer shown again after a newer one (going back to an order or a page) says nothing new.
+function favouritesLanded(L) {
+  L.landed_ms = Date.now();
+  const fresh = [];
+  for (const r of L.items) {
+    const a = alertOf(r.item);
+    if (!a) {
+      FA.heard.delete(r.item);
+      continue;
+    }
+    const on = `${L.world}|${a.below}|${a.above}`;
+    const seen = Number(r.observed_ms) || 0;
+    const h = FA.heard.get(r.item);
+    const same = !!h && h.on === on;
+    if (same && seen < h.seen) continue;
+    const met = rowMet(r, L);
+    if (met && !(same && h.met && seen === h.seen && r.price === h.price)) fresh.push(r.item);
+    FA.heard.set(r.item, { on, seen, price: r.price, met });
+  }
+  FA.flashing = new Set(fresh);
+  if (fresh.length) alertSound();
+}
+
+// The alert sound, once: the widget's choice (its own switch on) under the alert sound's
+// switch and volume (settings → sound); never while the window is hidden. Whether it played.
+function alertSound() {
+  const choice = priceAlertSound(setup && setup.pins_look);
+  const s = setup && setup.sound;
+  if (!choice || !s || !s.on || !canAsk() || typeof hearChoice !== "function") return false;
+  if (typeof soundVolume !== "undefined") soundVolume = Math.max(0.05, Math.min(1, (Number(s.volume) || 100) / 100));
+  hearChoice(choice, typeof CHIMES !== "undefined" ? CHIMES.price : undefined);
+  return true;
+}
+
+// A row's alert, under its name: its thresholds, marked when met.
+function rowAlertLine(r, L) {
+  const a = alertOf(r.item);
+  if (!a) return null;
+  const met = rowMet(r, L);
+  const unit = chestRow(r) ? " (its own currency)" : " Kina";
+  const line = el("span", "note mk-palert" + (met ? " met" : ""), `⚑ ${met ? "alert met: " : "alert "}${priceAlertText(a)}${unit}`);
+  // (Its thresholds first: a narrow row cuts the line short.)
+  line.title = `Your alert: ${priceAlertText(a)}${unit}\n` + (met
+    ? "Its current ask on this read meets your alert"
+    : r.price == null
+      ? "No ask on this read: no data never meets an alert"
+      : isStale(r.price, r.observed_ms, L.landed_ms != null ? L.landed_ms : L.fetched_ms, L.stale_after_s)
+        ? "Its ask on this read is stale: a stale ask never meets an alert"
+        : "Its ask on this read doesn't meet your alert");
+  return line;
+}
+
+// The row's [⚑]: sets, changes or clears its alert in place.
+function rowAlertButton(r, name) {
+  const a = alertOf(r.item);
+  const open = FA.editing === r.item;
+  const b = button("mk-link mk-alert-open" + (a ? " on" : ""), "[⚑]", a ? `Your alert on ${name}: ${priceAlertText(a)} · click to change or clear it` : `Set a price alert on ${name}`, () => editRowAlert(r.item, !open));
+  b.dataset.focus = `alert:${r.item}`;
+  b.setAttribute("aria-expanded", String(open));
+  b.setAttribute("aria-label", `price alert: ${name}`);
+  return b;
+}
+
+function editRowAlert(item, open) {
+  if (open) {
+    const a = alertOf(item);
+    FA.editing = item;
+    FA.typed = { below: a && a.below != null ? kinaText(a.below) : "", above: a && a.above != null ? kinaText(a.above) : "" };
+    FA.said = "";
+  } else FA.editing = null;
+  drawPriceList();
+  const to = document.querySelector(`[data-focus="${CSS.escape(open ? `fa-below:${item}` : `alert:${item}`)}"]`);
+  if (to) to.focus({ preventScroll: true });
+}
+
+// The boxes under a row: "at or below", "at or above", [set], [clear], [×].
+function rowAlertEditor(r, name) {
+  const chest = chestRow(r);
+  const box = el("div", "mk-row-alert");
+  box.dataset.alertEditor = String(r.item);
+  const field = (key, label) => {
+    const l = el("label", "mk-alert-field", `${label} `);
+    const i = el("input", "mk-level mk-alert-in");
+    i.type = "text";
+    i.setAttribute("inputmode", "numeric");
+    i.setAttribute("autocomplete", "off");
+    i.placeholder = "none";
+    i.value = FA.typed[key];
+    i.dataset.focus = `fa-${key}:${r.item}`;
+    i.setAttribute("aria-label", `${name}: alert when its ask is ${label} this, ${chest ? "in the chest's own currency (not Kina)" : "in Kina"}`);
+    i.addEventListener("input", () => (FA.typed[key] = i.value));
+    i.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      saveRowAlert(r, false);
+    });
+    l.append(i);
+    return l;
+  };
+  box.append(field("below", "at or below"), field("above", "at or above"));
+  const set = button("mk-link", "[set]", "Keep this alert (Enter in a box does too)", () => saveRowAlert(r, false));
+  set.dataset.focus = `fa-set:${r.item}`;
+  box.append(set);
+  if (alertOf(r.item)) {
+    const clear = button("mk-link", "[clear]", "Take this item's alert away", () => saveRowAlert(r, true));
+    clear.dataset.focus = `fa-clear:${r.item}`;
+    box.append(clear);
+  }
+  const close = button("mk-link", "[×]", "Close, keeping the alert as it was (Esc)", () => editRowAlert(r.item, false));
+  close.setAttribute("aria-label", "close the alert's boxes");
+  box.append(close);
+  // (The widget checks only its pins.)
+  const checked = `checked on each read of [favourites]${isPinned(r.item) ? ", and the widget's" : " · 📌 pin it to have the widget check it too"}`;
+  box.append(el("span", "note mk-row-alert-said", FA.said || `${chest ? "in the chest's own currency, not Kina" : "in Kina"} · ${checked}`));
+  return box;
+}
+
+async function saveRowAlert(r, clear) {
+  const t = clear ? { below: null, above: null } : alertTyped(FA.typed.below, FA.typed.above, chestRow(r));
+  if (t.why) {
+    FA.said = t.why;
+    return keepFocus(drawPriceList);
+  }
+  try {
+    await keepAlert(r.item, t.below, t.above);
+  } catch (e) {
+    FA.said = String(e);
+    return keepFocus(drawPriceList);
+  }
+  editRowAlert(r.item, false);
+}
+
+// The line over [favourites]' rows: how many of their alerts this read meets, [only met],
+// [met first]. Hidden when none of them has an alert.
+function drawFavouriteAlerts(L, data) {
+  const line = $("p-alerts");
+  const set = L ? data.filter((r) => alertOf(r.item)) : [];
+  // (No alert left on its read: [only met] goes, or the list would stay empty.)
+  if (L && !set.length) FA.only = false;
+  line.hidden = !set.length;
+  if (!set.length) return;
+  const met = set.filter((r) => rowMet(r, L)).length;
+  const page = (L.pages || 1) > 1 ? " (this page)" : "";
+  $("p-alerts-said").textContent = met ? `⚑ ${whole(met)} of ${plural(set.length, "alert")} met on this read${page}` : `none of your ${plural(set.length, "alert")} met on this read${page}`;
+  $("p-alerts-said").title = `Checked on the asks this list was read with (${agoText(L.fetched_ms, Date.now()) || "–"}), asking nothing more: a current ask at or below, or at or above, yours; a stale ask or no data never meets one`;
+  $("p-alerts-said").classList.toggle("met", met > 0);
+  $("p-only-met").setAttribute("aria-pressed", String(FA.only));
+  $("p-met-first").setAttribute("aria-pressed", String(FA.first));
+}
+$("p-only-met").addEventListener("click", () => {
+  FA.only = !FA.only;
+  keepFocus(drawPriceList);
+});
+$("p-met-first").addEventListener("click", () => {
+  FA.first = !FA.first;
+  store("market-fav-met-first", FA.first ? "1" : "0");
+  keepFocus(drawPriceList);
+});
 
 $("i-alert-set").addEventListener("click", () => saveAlert(false));
 $("i-alert-clear").addEventListener("click", () => saveAlert(true));
@@ -2074,6 +2544,8 @@ function drawCredit() {
   const s = site();
   const elsewhere = s.id !== MARKET_SITES[0].id && (item != null || !ownTab()) ? ` · items open on ${s.name}; the prices are A2-Tracker's` : "";
   const whose = item != null ? "prices: A2-Tracker's public view · lowest asks, not sales" : wmTab() ? "prices: A2-Tracker's World Market board · lowest asks, not sales" : dropsTab() ? "drops: A2-Tracker's market drops feed · asks, not sales" : "prices: A2-Tracker's public view · lowest asks, not sales";
+  // (On an item, the question its asks leave, "what did it last sell for?", is answered under
+  // its ask, #i-sold-note: in the game.)
   $("credit-said").textContent = `${whose} · ${Math.round(delay / 60)} min behind${elsewhere}`;
   const b = $("credit-link");
   // [kina]: A2-Tracker's own page comparing the chests.
@@ -2432,7 +2904,7 @@ function a2tActs(item, name, link) {
   const copy = button("mk-link", "[ID]", `Copies ${item} to paste in a site's search`, () => copyId({ item, name: what }));
   copy.setAttribute("aria-label", `copy ID ${item}`);
   const acts = el("div", "mk-acts");
-  acts.append(go, copy);
+  acts.append(go, copy, nameButton(item, name, true));
   return acts;
 }
 
@@ -2958,8 +3430,13 @@ const KIND_SAID = { listed: "listed", sold: "sold", collected: "collected", boug
 const UNKNOWN_KINA = "The meter couldn't read the Kina: it didn't know your Kina yet when this came (it learns it at login and at each zone change), the bag change that carries it didn't come with it or couldn't be told apart from another, or (a listing kept by v0.61.0 or before) the fee came from bound Kina, which those versions didn't read";
 // A listing's item comes from the same bag change as its fee.
 const UNREAD_LISTING = "The meter couldn't read which item: the bag change that carries it didn't come with the listing or couldn't be told apart from another, or (a listing kept by v0.61.0 or before) the fee came from bound Kina, which those versions didn't read";
-// Where a row's listing went, as the meter read it ("" when not known).
+// Where a row's listing went, or a collection paid out, as the meter read it ("" when not
+// known).
 const placeOf = (r) => marketPlace(r.market, server(), setup && setup.server_name);
+// What each market keeps of a sale, as the game's screens gave it.
+const TAX_SAID = "10% on a server's own market and 20% on the World Market: the game's market screen on 20 December 2026 and its Settlement screens on 21 December (its \"current tax rate\", which may change)";
+const FITS_TITLE = `A guess: no message links a collection to its sale, and none sends a price. The broker's fee is 2% of the price on both markets, rounded down, and it pays out the price less the market's tax (${TAX_SAID}); how it rounds what it pays out isn't shown (every sale in our recordings fits rounding down or up alike), so either is taken. This collection's Kina fits the fee of one listing only, on the market it paid out on, and no other collection could only be that listing's; no listing or sale the meter couldn't check (its fee or market not read, or a sale of a listing it never saw) could be the one. A listing can sell with no sale message (one sold while you're out of the game sends none), so it needn't have been seen to sell; and a listing the meter never saw could still be the one. No message for a cancelled or expired listing has been recorded, so the meter keeps such a listing as one that could still sell: a guess can name it, and it can keep later guesses away till [clear this log]. The price is every whole price that gives both the fee and this Kina: it rests on the same guess.`;
+const PRICE_TITLE = `A guess: worked back from this listing's fee (2% of the price) and the Kina of the collection that fits it (the price less the market's tax: ${TAX_SAID}; rounded down or up, as how the game rounds isn't shown). No message links them, and none sends a price.`;
 
 // The character shown: as picked, else you, else the first.
 function shownCharacter() {
@@ -2981,14 +3458,15 @@ function kinaCell(r) {
   }
   const said = { listed: `fee ${kina(r.kina)}`, collected: `+${kina(r.kina)}`, bought: `−${kina(r.kina)}` }[r.kind];
   const s = el("span", `mk-kina ${r.kind}`, said);
-  s.title = { listed: "The listing fee the broker took", collected: "The Kina that came in for a sale: what the broker paid out (on a server's own market about 10% less than the price, judging by the sales in the recordings this reading comes from; not known for the World Market, none of whose sales was in them)", bought: "What you paid" }[r.kind];
+  s.title = { listed: "The listing fee the broker took", collected: `The Kina that came in for a sale: what the broker paid out, the price less the market's tax (${TAX_SAID})`, bought: "What you paid" }[r.kind];
   return s;
 }
 
 function detail(r) {
   const place = placeOf(r);
   if (r.kind === "listed") {
-    return `${place ? `${place} · ` : ""}${r.sold_ms ? `sold ${when(r.sold_ms)}` : "not sold yet, as far as the meter saw"}`;
+    const sold = r.sold_ms ? `sold ${when(r.sold_ms)}` : r.collected ? "no sale message came" : "not sold yet, as far as the meter saw";
+    return `${place ? `${place} · ` : ""}${sold}`;
   }
   if (r.kind === "sold") {
     if (r.listed_ms == null) return "listed before the meter saw it";
@@ -2996,11 +3474,21 @@ function detail(r) {
     return `listed ${when(r.listed_ms)}${place ? ` · ${place}` : ""}${fee}${r.listed_on ? ` · on ${r.listed_on}` : ""}`;
   }
   if (r.kind === "collected") {
-    if (!r.fits) return "the game doesn't say which sale this is for";
+    const on = place ? `${place} · ` : "";
+    if (!r.fits) return `${on}the game doesn't say which sale this is for`;
     const f = r.fits;
-    return `probably for ${f.name || (f.item != null ? `item ${f.item}` : "a listing")}${f.count != null ? ` ×${whole(f.count)}` : ""}, listed ${when(f.listed_ms)} · a guess`;
+    // The listing's market, when the collection didn't say its own (kept by v0.61.1 or before).
+    const listedOn = !place ? marketPlace(f.market, server(), setup && setup.server_name) : "";
+    const unseen = f.sold_ms == null ? " · sold with no sale message (one sold while you're out of the game sends none)" : "";
+    return `${on}probably for ${f.name || (f.item != null ? `item ${f.item}` : "a listing")}${f.count != null ? ` ×${whole(f.count)}` : ""}, listed ${when(f.listed_ms)}${listedOn ? ` on ${listedOn}` : ""} · sold for ${priceSaid(f.price)}${unseen} · a guess`;
   }
   return "";
+}
+
+// A listing's or its sale's price, from the collection fitted to it: a guess.
+function soldFor(r) {
+  const c = r.kind === "listed" || r.kind === "sold" ? r.collected : null;
+  return c ? `probably sold for ${priceSaid(c.price)}, collected ${when(c.at_ms)} · a guess` : "";
 }
 
 function logRow(r) {
@@ -3019,9 +3507,15 @@ function logRow(r) {
   }
   what.append(line);
   const d = detail(r);
-  if (d) {
+  const price = soldFor(r);
+  if (d || price) {
     const sub = el("div", "note mk-sub" + (r.fits ? " guess" : ""), d);
-    if (r.fits) sub.title = "A guess: no message links a collection to its sale. In the recordings this reading comes from, every sold listing's fee was 2% of a price and its collection 90% of it, all on a server's own market; this collection's Kina fits the fee of one sold listing only, and no sale the meter couldn't check (its fee not seen, or a listing not known to be on a server's own market: the World Market's tax is 20%, and none of its collections was in those recordings) came before it: that's all it rests on.";
+    if (r.fits) sub.title = FITS_TITLE;
+    if (price) {
+      const g = el("span", "mk-guess", `${d ? " · " : ""}${price}`);
+      g.title = PRICE_TITLE;
+      sub.append(g);
+    }
     what.append(sub);
   }
   li.append(what, kinaCell(r));
@@ -3194,6 +3688,8 @@ function drawTab() {
 function showTab(t) {
   disarmClear();
   if (pricesOn()) clearTimeout(searchTimer);
+  recentOpen = false;
+  FA.editing = null;
   tab = t;
   store("market-tab", t);
   if (LIST_TABS.includes(t)) useList(t);
@@ -3216,11 +3712,28 @@ function showTab(t) {
 }
 for (const b of document.querySelectorAll("#tabs [data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
 
-// Esc on an item goes back to the list first (before the window closes, panel.js).
+// Esc, before the window closes (panel.js): your recent searches shut first (the cursor back
+// in the box), then a favourite's alert boxes (back on its [⚑]), then an item goes back to
+// the list it was opened from.
 window.addEventListener(
   "keydown",
   (e) => {
-    if (e.key !== "Escape" || !LIST_TABS.includes(tab) || !pricesOn() || P.view !== "item") return;
+    if (e.key !== "Escape") return;
+    if (!$("recent").hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      recentOpen = false;
+      drawRecent();
+      focusSearch();
+      return;
+    }
+    const editor = FA.editing != null && e.target && e.target.closest ? e.target.closest("[data-alert-editor]") : null;
+    if (editor) {
+      e.preventDefault();
+      e.stopPropagation();
+      return editRowAlert(FA.editing, false);
+    }
+    if (!LIST_TABS.includes(tab) || !pricesOn() || P.view !== "item") return;
     e.preventDefault();
     e.stopPropagation();
     backToList();
@@ -3292,11 +3805,18 @@ tauri.event.listen("market-pins", (e) => {
   const said = e.payload;
   if (!setup || !said || typeof said !== "object") return;
   if (Array.isArray(said.pins)) pinsChanged(said.pins);
+  // (The widget's look: its alert sound, which [favourites] plays too.)
+  if (said.look && typeof said.look === "object") setup.pins_look = said.look;
   if (Array.isArray(said.alerts)) {
     setup.alerts = said.alerts;
-    if (P.item) drawAlert(P.item, false);
+    // (An item shown: its boxes say the alert as it is now, unless you're typing in one.)
+    if (P.item) drawAlert(P.item, ![$("i-alert-below"), $("i-alert-above")].includes(document.activeElement));
+    alertsChanged();
   }
 });
+// The alert sound's switch or volume changed (settings → sound): the setup again.
+tauri.event.listen("sounds-changed", () => load());
+tauri.event.listen("timer-settings", () => load());
 tauri.event.listen("market-source", (e) => {
   if (!setup || setup.source === e.payload) return;
   setup.source = e.payload;

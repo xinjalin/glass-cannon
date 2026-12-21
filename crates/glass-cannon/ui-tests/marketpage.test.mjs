@@ -263,6 +263,10 @@ function setupAnswer(o) {
     pins: [...(o.pins || [])],
     pins_most: 20,
     alerts: [...(o.alerts || [])],
+    // The widget's look (its alert sound's switch and choice) and the alert sound (settings →
+    // sound), as the app's setup gives them.
+    pins_look: { server: true, world: false, median: false, cheapest: false, arrow: true, amount: false, percent: true, kina: false, flash: true, sound: false, sound_choice: "chime", rows: 10, ...(o.look || {}) },
+    sound: { on: true, volume: 100, ...(o.sound || {}) },
     prices: { enabled: o.prices, world: o.world ?? null, shown: o.shown === undefined ? 1301 : o.shown, worlds: WORLDS, per_page: 50, delay_s: 300, stale_after_s: 900, sorts: ["name", "price", "listings", "observed", "grade", "level", "rarity", "type"], dirs: ["asc", "desc"], priced: ["current", "all"], days: [1, 7, 30], link: "https://a2-tracker.com/database?page=1&limit=50&locale=en-US&sort=name&dir=asc&priced=current", chests: CHESTS },
   };
 }
@@ -354,6 +358,8 @@ async function page(o = {}) {
   const timers = new Map();
   const listeners = {};
   const calls = [];
+  // What the page put on the clipboard, in order.
+  const copied = [];
   const frames = { asked: 0 };
   const state = { setup: setupAnswer(opts) };
   const respond = (cmd, args) => {
@@ -417,7 +423,7 @@ async function page(o = {}) {
     encodeURIComponent,
     document: doc,
     window: win,
-    navigator: { clipboard: { writeText: async () => {} } },
+    navigator: { clipboard: { writeText: async (text) => void copied.push(String(text)) } },
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) },
     CSS: { escape: (s) => String(s).replace(/["\\]/g, "\\$&") },
     ResizeObserver: class {
@@ -474,6 +480,7 @@ async function page(o = {}) {
   const p = {
     ctx,
     calls,
+    copied,
     frames,
     state,
     $: doc.getElementById,
@@ -2276,11 +2283,11 @@ await check("[drops]: newest first, each once; the drop, the ask and the referen
   assert.equal(p.priceCalls().length, m, "back: nothing asked");
 });
 
-await check("[my trades]: a listing says where it went (your server's market by its name, another's by its number as a guess, the World Market; nothing when it wasn't read), and so does a sale of it; the Kina notes don't claim the 90% reading for the World Market; an unread listing's notes name its causes.", async () => {
+await check("[my trades]: a listing says where it went (your server's market by its name, another's by its number as a guess, the World Market; nothing when it wasn't read), and so does a sale of it; the Kina notes give each market's tax as the game's current rate; an unread listing's notes name its causes.", async () => {
   const at = Date.now() - 3_600_000;
   const row = (o) => ({ kind: "listed", at_ms: at, id: "A", item: 100000001, name: "Testblade", grade: null, count: 1, kina: 79, listed_ms: null, listed_fee: null, listed_on: null, sold_ms: null, market: null, fits: null, ...o });
   const rows = [
-    row({ kind: "collected", at_ms: at + 5000, id: "C", item: null, name: null, count: null, kina: 3_591, fits: { id: "A", item: 100000001, name: "Testblade", count: 1, listed_ms: at } }),
+    row({ kind: "collected", at_ms: at + 5000, id: "C", item: null, name: null, count: null, kina: 3_591, fits: { id: "A", item: 100000001, name: "Testblade", count: 1, listed_ms: at, market: { kind: "server", id: 1301 }, sold_ms: at + 4000, price: { lo: 3_990, hi: 3_991 } } }),
     row({ kind: "sold", at_ms: at + 4000, kina: null, listed_ms: at, listed_fee: 79, market: { kind: "server", id: 1301 } }),
     row({ at_ms: at + 3000, id: "D" }),
     row({ at_ms: at + 2000, id: "E", market: { kind: "server", id: 2503 } }),
@@ -2302,11 +2309,11 @@ await check("[my trades]: a listing says where it went (your server's market by 
   assert.equal(sub(3), "server 2503 (Asia) market, a guess from the game's number · not sold yet, as far as the meter saw");
   assert.equal(sub(4), "World Market · not sold yet, as far as the meter saw");
   assert.ok(sub(5).startsWith("Testworld (Europe) market · sold "), sub(5));
-  // The guess and the Kina collected: the 90% reading is the server markets' only.
+  // The guess and the Kina collected: each market's tax, as the game's current rate.
   const guess = entries[0].children[2].children[1].title;
-  assert.ok(guess.includes("all on a server's own market") && guess.includes("World Market"), guess);
+  assert.ok(guess.includes("10% on a server's own market and 20% on the World Market") && guess.includes("current tax rate") && guess.includes("may change"), guess);
   const collected = entries[0].children[3].title;
-  assert.ok(collected.includes("on a server's own market about 10% less") && collected.includes("not known for the World Market"), collected);
+  assert.ok(collected.includes("10% on a server's own market and 20% on the World Market") && collected.includes("20 December 2026") && collected.includes("21 December"), collected);
   // A listing kept unread: its tooltips name the bag change and bound Kina, not gear.
   assert.equal(sub(6), "not sold yet, as far as the meter saw");
   const name = entries[6].children[2].children[0].children[1];
@@ -2315,6 +2322,531 @@ await check("[my trades]: a listing says where it went (your server's market by 
   const fee = entries[6].children[3];
   assert.equal(fee.textContent, "Kina unknown");
   assert.ok(fee.title.includes("bound Kina") && fee.title.includes("didn't come with it"), fee.title);
+});
+
+await check("[my trades]: a collection says its market; one fitted to a listing the meter never saw sell says so, with the price worked out (one price or a range), marked a guess; the listing and a sale say it too, apart from what the game said; a collection kept without its market names its listing's; the totals are the Kina collected, never a worked-out price.", async () => {
+  const at = Date.now() - 2 * 86_400_000;
+  const day = at + 86_400_000;
+  const base = { item: null, name: null, grade: null, count: null, kina: null, listed_ms: null, listed_fee: null, listed_on: null, sold_ms: null, market: null, fits: null, collected: null };
+  const yours = { kind: "server", id: 1301 };
+  const world = { kind: "world" };
+  const blade = { item: 100000001, name: "Testblade", count: 1 };
+  // Made up in the shape of 2026-12-20 and 21: two listings, no sale message, both collected
+  // a day later; and older, a collection as v0.61.1 kept it (no market) and the sale of its
+  // listing.
+  const rows = [
+    { ...base, kind: "collected", at_ms: day + 17_000, id: "C2", kina: 3_591, market: yours, fits: { id: "L1", ...blade, listed_ms: at, market: yours, sold_ms: null, price: { lo: 3_990, hi: 3_991 } } },
+    { ...base, kind: "collected", at_ms: day, id: "C1", kina: 5_992, market: world, fits: { id: "L2", ...blade, listed_ms: at + 215_000, market: world, sold_ms: null, price: { lo: 7_490, hi: 7_490 } } },
+    { ...base, ...blade, kind: "listed", at_ms: at + 215_000, id: "L2", kina: 149, market: world, collected: { at_ms: day, id: "C1", price: { lo: 7_490, hi: 7_490 } } },
+    { ...base, ...blade, kind: "listed", at_ms: at, id: "L1", kina: 79, market: yours, collected: { at_ms: day + 17_000, id: "C2", price: { lo: 3_990, hi: 3_991 } } },
+    { ...base, kind: "collected", at_ms: at - 1000, id: "C0", kina: 532_800, fits: { id: "L3", ...blade, listed_ms: at - 9000, market: world, sold_ms: at - 2000, price: { lo: 666_000, hi: 666_001 } } },
+    { ...base, ...blade, kind: "sold", at_ms: at - 2000, id: "L3", listed_ms: at - 9000, listed_fee: 13_320, market: world, collected: { at_ms: at - 1000, id: "C0", price: { lo: 666_000, hi: 666_001 } } },
+    { ...base, kind: "collected", at_ms: at - 3000, id: "C9", kina: 1_000, market: world },
+  ];
+  const view = { rev: 3, you: "Testtemplar", kept: 2000, characters: [{ name: "Testtemplar", rows }] };
+  const p = await page({ respond: (cmd) => (cmd === "market_trades" ? JSON.parse(JSON.stringify(view)) : undefined) });
+  await p.key("6");
+  await p.flush();
+  const entries = p.$("log").children;
+  assert.equal(entries.length, 7);
+  const subOf = (k) => entries[k].children[2].children[1];
+  const sub = (k) => subOf(k).textContent;
+  const classes = (n) => String(n.className).split(" ");
+  // The collections: their market first, the listing, the price, no sale message, a guess.
+  assert.ok(sub(0).startsWith("Testworld (Europe) market · probably for Testblade ×1, listed "), sub(0));
+  assert.ok(sub(0).endsWith(" · sold for 3,990 to 3,991 Kina · sold with no sale message (one sold while you're out of the game sends none) · a guess"), sub(0));
+  assert.ok(sub(1).startsWith("World Market · probably for Testblade ×1, listed ") && sub(1).includes(" · sold for 7,490 Kina · sold with no sale message"), sub(1));
+  assert.ok(classes(subOf(0)).includes("guess") && classes(subOf(1)).includes("guess"));
+  for (const bit of ["10% on a server's own market and 20% on the World Market", "current tax rate", "may change", "with no sale message", "never saw could still be the one", "cancelled or expired", "[clear this log]", "rounding down or up alike", "rests on the same guess"]) assert.ok(subOf(0).title.includes(bit), `${bit} in ${subOf(0).title}`);
+  // The listings: what the game said, then the guess apart, in italics, with its own note.
+  assert.equal(subOf(2).childNodes[0], "World Market · no sale message came");
+  const g = subOf(2).children[0];
+  assert.ok(classes(g).includes("mk-guess") && !classes(subOf(2)).includes("guess"), subOf(2).className);
+  assert.ok(g.textContent.startsWith(" · probably sold for 7,490 Kina, collected ") && g.textContent.endsWith(" · a guess"), g.textContent);
+  assert.ok(g.title.includes("worked back from this listing's fee") && g.title.includes("20% on the World Market"), g.title);
+  assert.ok(sub(3).startsWith("Testworld (Europe) market · no sale message came · probably sold for 3,990 to 3,991 Kina, collected "), sub(3));
+  // Kept by v0.61.1: no market of its own, its listing's named; its listing's sale seen.
+  assert.ok(sub(4).startsWith("probably for Testblade ×1, listed ") && sub(4).includes(" on World Market · sold for 666,000 to 666,001 Kina · a guess") && !sub(4).includes("no sale message"), sub(4));
+  assert.ok(sub(5).startsWith("listed ") && sub(5).includes(" · World Market · fee 13,320 Kina · probably sold for 666,000 to 666,001 Kina, collected "), sub(5));
+  // One not fitted: its market, and the game's silence.
+  assert.equal(sub(6), "World Market · the game doesn't say which sale this is for");
+  assert.ok(!classes(subOf(6)).includes("guess"));
+  // The totals: the Kina that came in, 3,591 + 5,992 + 532,800 + 1,000.
+  assert.ok(p.$("totals").textContent.includes("543,383 Kina"), p.$("totals").textContent);
+  assert.ok(entries[1].children[3].title.includes("20% on the World Market"), entries[1].children[3].title);
+});
+
+// ---------------------------------------------------------------- [favourites]' price alerts
+
+// Three favourites as A2-Tracker's read gives them: 1 at 1,500 seen a minute ago, 2 with no
+// ask, 3 at 1,500 seen 20 minutes ago (stale). `fetched` gives the read's time (one read from
+// another); the app's kept answer has the same.
+const FAV3 = [100000001, 100000002, 100000003];
+const alertRows = () => [row(100000001, 1500), row(100000002, null), row(100000003, 1500, { observed_ms: NOW - 20 * 60_000 })];
+const alertRespond = (fetched, rows) => (cmd, args) => (cmd === "market_prices" && args.ask.favourites ? { ...listAnswer(args.ask, (rows || alertRows)()), pages: 1, fetched_ms: fetched ? fetched() : NOW } : undefined);
+// The page's sound player (theme.js's hearChoice), made up: what it was asked to play.
+const hear = (p) => p.run("var heard = []; var CHIMES = { price: [784, 988, 1175] }; var soundVolume = 1; function hearChoice(choice) { heard.push(choice); return Promise.resolve(true); }");
+const heardN = (p) => p.run("heard.length");
+const favRow = (p, item) => p.rows().find((li) => li.all().some((n) => n.dataset.star === String(item)));
+const listAsks = (p) => p.priceCalls().filter((c) => c.cmd === "market_prices").length;
+
+await check("[favourites]: its alerts are checked on the read the player asked for, nothing more asked; a met one marks its row, flashes it once and sounds once; a stale ask or no data never meets one; the same figures again neither flash nor sound (the app's kept answer, another order, or back to one); new figures do; nothing on a timer.", async () => {
+  const alerts = [{ item: 100000001, below: 1600, above: null }, { item: 100000002, below: 5000, above: null }, { item: 100000003, below: null, above: 1000 }];
+  let fetched = NOW;
+  let figures = alertRows;
+  const p = await page({ favourites: FAV3, alerts, look: { sound: true }, sound: { volume: 60 }, respond: alertRespond(() => fetched, () => figures()) });
+  hear(p);
+  await p.click(p.$("fav-tab"));
+  assert.equal(p.priceCalls().length, 1, "one read: the tab's own");
+  const [one, two, three] = FAV3.map((i) => favRow(p, i));
+  assert.ok(hasClass(one, "met") && hasClass(one, "flash"), one.className);
+  assert.ok(one.textContent.includes("⚑ alert met: ≤ 1,600 Kina"), one.textContent);
+  assert.ok(one.all().find((n) => hasClass(n, "mk-palert")).title.startsWith("Your alert: ≤ 1,600 Kina\n"), "its thresholds whole in its tooltip (a narrow row cuts the line)");
+  assert.ok(!hasClass(two, "met") && two.textContent.includes("⚑ alert ≤ 5,000 Kina"), "no data meets nothing");
+  assert.ok(!hasClass(three, "met") && !hasClass(three, "flash") && three.textContent.includes("⚑ alert ≥ 1,000 Kina"), "a stale ask meets nothing");
+  assert.ok(three.all().find((n) => hasClass(n, "mk-palert")).title.includes("stale"));
+  assert.deepEqual([heardN(p), p.run("heard[0]"), p.run("soundVolume")], [1, "chime", 0.6], "one sound for the read, at the alert sound's volume");
+  assert.ok(!p.$("p-alerts").hidden);
+  assert.equal(p.$("p-alerts-said").textContent, "⚑ 1 of 3 alerts met on this read");
+  // Drawn again (the alerts told again): the mark stays, the flash doesn't come back.
+  await p.emit("market-pins", { pins: [], alerts, look: { sound: true } });
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"));
+  // ↻ within 5 minutes: the app's kept answer, the same figures: no flash, no sound.
+  await p.click(p.$("p-again"));
+  assert.equal(p.priceCalls().length, 2);
+  assert.ok(!hasClass(favRow(p, 100000001), "flash"));
+  assert.equal(heardN(p), 1);
+  // Another order (a new read, the player's), then back (the app's kept answer for the first
+  // order, its own time): the same figures, so marked, but no flash and no sound.
+  fetched = NOW + 1_000;
+  await p.click(p.button("p-cols", "ask"));
+  assert.equal(p.priceCalls().length, 3);
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"));
+  fetched = NOW;
+  await p.click(p.button("p-cols", "name"));
+  assert.equal(p.priceCalls().length, 4);
+  assert.ok(!hasClass(favRow(p, 100000001), "flash"));
+  assert.equal(heardN(p), 1);
+  // A read with new figures that meet it (a lower ask, seen since): checked again, flashed,
+  // one sound more.
+  fetched = NOW + 2_000;
+  figures = () => [row(100000001, 1400, { observed_ms: NOW - 30_000 }), row(100000002, null), row(100000003, 1500, { observed_ms: NOW - 20 * 60_000 })];
+  await p.click(p.$("p-again"));
+  assert.equal(p.priceCalls().length, 5);
+  assert.equal(heardN(p), 2);
+  assert.ok(hasClass(favRow(p, 100000001), "flash"));
+  // An older kept answer shown again after it (going back to another order's): figures older
+  // than the ones already checked say nothing new, and neither do the newer ones shown once more.
+  const newer = figures;
+  figures = alertRows;
+  fetched = NOW;
+  await p.click(p.button("p-cols", "ask"));
+  assert.equal(p.priceCalls().length, 6);
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"), "older figures, already checked: marked, no flash");
+  assert.equal(heardN(p), 2);
+  figures = newer;
+  fetched = NOW + 2_000;
+  await p.click(p.button("p-cols", "name"));
+  assert.equal(p.priceCalls().length, 7);
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"));
+  assert.equal(heardN(p), 2);
+  // Nothing on a timer: a minute on, nothing asked, nothing heard.
+  await p.tick(60_000);
+  assert.deepEqual([p.priceCalls().length, heardN(p)], [7, 2]);
+  // [market]'s list (no favourites' read) has no alert parts.
+  await p.key("1");
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  assert.ok(p.$("p-alerts").hidden);
+  assert.ok(p.rows().every((li) => !li.all().some((n) => n.dataset.focus && n.dataset.focus.startsWith("alert:"))));
+});
+
+await check("[favourites]' alert sound: only with the widget's alert sound and the alert sound on, its choice; never once the window is closed, nor for a stale or no-data ask.", async () => {
+  const alerts = [{ item: 100000001, below: 1600, above: null }];
+  for (const [o, want] of [[{ look: { sound: false } }, []], [{ look: { sound: true }, sound: { on: false } }, []], [{ look: { sound: true, sound_choice: "Made-up bell.wav" } }, ["Made-up bell.wav"]]]) {
+    const p = await page({ favourites: FAV3, alerts, respond: alertRespond(), ...o });
+    hear(p);
+    await p.click(p.$("fav-tab"));
+    assert.deepEqual(JSON.parse(p.run("JSON.stringify(heard)")), want, JSON.stringify(o));
+    assert.ok(hasClass(favRow(p, 100000001), "met"), "marked either way");
+  }
+  // The read comes after the window was closed: marked, never heard.
+  let late = null;
+  const q = await page({ favourites: FAV3, alerts, look: { sound: true }, respond: (cmd, args) => (cmd === "market_prices" && args.ask.favourites ? new Promise((r) => (late = () => r({ ...listAnswer(args.ask, alertRows()), pages: 1 }))) : undefined) });
+  hear(q);
+  await q.click(q.$("fav-tab"));
+  await q.click(q.$("close"));
+  late();
+  await q.flush();
+  assert.equal(heardN(q), 0);
+  // Alerts on a stale ask and on no data only: nothing heard, flashed or marked.
+  const r = await page({ favourites: FAV3, alerts: [{ item: 100000002, below: 5000, above: null }, { item: 100000003, below: 2000, above: null }], look: { sound: true }, respond: alertRespond() });
+  hear(r);
+  await r.click(r.$("fav-tab"));
+  assert.equal(heardN(r), 0);
+  assert.ok(r.rows().every((li) => !hasClass(li, "flash") && !hasClass(li, "met")));
+  assert.equal(r.$("p-alerts-said").textContent, "none of your 2 alerts met on this read");
+  // A Kina chest's alert: in its own currency, never called Kina.
+  const chestRows = () => [row(516130001, 1710, { name: "Made-up chest", market_kind: "kina-chests" })];
+  const k = await page({ favourites: [516130001], alerts: [{ item: 516130001, below: 1800, above: null }], respond: alertRespond(null, chestRows) });
+  await k.click(k.$("fav-tab"));
+  const kr = favRow(k, 516130001);
+  assert.ok(hasClass(kr, "met") && kr.textContent.includes("⚑ alert met: ≤ 1,800 (its own currency)") && !kr.textContent.includes("1,800 Kina"), kr.textContent);
+});
+
+await check("[favourites]: a read's flash stays on its rows when a favourite A2-Tracker doesn't list has its name asked of the app (the rows drawn again as it comes); drawn again after that, no flash.", async () => {
+  const alerts = [{ item: 100000001, below: 1600, above: null }];
+  const p = await page({ favourites: [...FAV3, 100000009], alerts, look: { sound: true }, respond: alertRespond() });
+  hear(p);
+  await p.click(p.$("fav-tab"));
+  assert.equal(p.calls.filter((c) => c.cmd === "market_favourite_items").length, 1, "its name asked of the app");
+  assert.equal(p.rows().length, 4);
+  assert.equal(heardN(p), 1);
+  assert.ok(hasClass(favRow(p, 100000001), "met") && hasClass(favRow(p, 100000001), "flash"), "still flashing once the rows are drawn again");
+  await p.emit("market-pins", { pins: [], alerts, look: { sound: true } });
+  assert.ok(hasClass(favRow(p, 100000001), "met") && !hasClass(favRow(p, 100000001), "flash"));
+  assert.equal(listAsks(p), 1);
+});
+
+await check("[favourites]: a row's [⚑] sets, changes or clears its alert in place, asking nothing; the item's boxes and the widget's event stay in step; Esc closes its boxes, not the window.", async () => {
+  const p = await page({ favourites: FAV3, respond: alertRespond() });
+  await p.click(p.$("fav-tab"));
+  const n = listAsks(p);
+  assert.ok(p.$("p-alerts").hidden, "no alert: no line");
+  const flag = (item) => favRow(p, item).all().find((x) => x.dataset.focus === `alert:${item}`);
+  const box = (item, key) => favRow(p, item).all().find((x) => x.dataset.focus === `fa-${key}:${item}`);
+  const sets = () => p.calls.filter((c) => c.cmd === "set_market_alert").map((c) => c.args);
+  const typeIn = (item, key, text) => {
+    box(item, key).value = text;
+    box(item, key).fire("input");
+  };
+  assert.equal(flag(100000001).getAttribute("aria-label"), "price alert: Test item 100000001");
+  await p.click(flag(100000001));
+  assert.ok(box(100000001, "below") && box(100000001, "above"), "its boxes, under it");
+  assert.equal(p.ctx.document.activeElement, box(100000001, "below"));
+  assert.equal(flag(100000001).getAttribute("aria-expanded"), "true");
+  // Not a price, or a band upside down: said, nothing kept.
+  typeIn(100000001, "below", "lots");
+  await p.click(p.button("p-rows", "[set]"));
+  assert.ok(favRow(p, 100000001).textContent.includes("whole number of Kina"), favRow(p, 100000001).textContent);
+  typeIn(100000001, "below", "1,600");
+  typeIn(100000001, "above", "900");
+  await p.click(p.button("p-rows", "[set]"));
+  assert.ok(favRow(p, 100000001).textContent.includes("'at or below' must be under 'at or above'"));
+  assert.equal(sets().length, 0);
+  // Kept with Enter: its boxes close, the row says it, met on this read (no flash: no new read).
+  typeIn(100000001, "above", "");
+  await p.key("Enter", box(100000001, "below"));
+  assert.deepEqual(sets(), [{ item: 100000001, below: 1600, above: null }]);
+  assert.ok(!box(100000001, "below"));
+  const r1 = favRow(p, 100000001);
+  assert.ok(r1.textContent.includes("⚑ alert met: ≤ 1,600 Kina") && hasClass(r1, "met") && !hasClass(r1, "flash"), r1.textContent);
+  assert.equal(p.$("p-alerts-said").textContent, "⚑ 1 of 1 alert met on this read");
+  // The item's own boxes say the same; changed there, the row follows.
+  await p.click(p.main(0));
+  assert.equal(p.$("i-alert-below").value, "1,600");
+  assert.ok(p.$("i-alert-said").textContent.includes("[favourites]' list is read"), p.$("i-alert-said").textContent);
+  p.$("i-alert-below").value = "";
+  p.$("i-alert-above").value = "1,400";
+  await p.click(p.$("i-alert-set"));
+  await p.click(p.$("i-back"));
+  assert.ok(favRow(p, 100000001).textContent.includes("⚑ alert met: ≥ 1,400 Kina"), favRow(p, 100000001).textContent);
+  // Changed again by the row's [⚑]: the item's boxes, opened again, say it as it is now (so
+  // their [set] can't put the old one back).
+  await p.click(flag(100000001));
+  typeIn(100000001, "above", "");
+  typeIn(100000001, "below", "1,200");
+  await p.key("Enter", box(100000001, "below"));
+  await p.click(p.main(0));
+  assert.deepEqual([p.$("i-alert-below").value, p.$("i-alert-above").value], ["1,200", ""]);
+  // Changed by the widget's settings while it's open: the boxes follow (no box being typed in).
+  await p.emit("market-pins", { alerts: [{ item: 100000001, below: 1_100, above: null }] });
+  assert.equal(p.$("i-alert-below").value, "1,100");
+  await p.click(p.$("i-back"));
+  // Its boxes' note: the widget named only for a pinned item (it checks only its pins).
+  await p.click(flag(100000001));
+  assert.ok(favRow(p, 100000001).textContent.includes("checked on each read of [favourites] · 📌 pin it to have the widget check it too"), favRow(p, 100000001).textContent);
+  await p.click(favRow(p, 100000001).all().find((x) => x.localName === "button" && x.textContent === "[×]"));
+  const pinned = await page({ favourites: FAV3, pins: [100000001], respond: alertRespond() });
+  await pinned.click(pinned.$("fav-tab"));
+  const prow = () => pinned.rows().find((li) => li.all().some((x) => x.dataset.star === "100000001"));
+  await pinned.click(prow().all().find((x) => x.dataset.focus === "alert:100000001"));
+  assert.ok(prow().textContent.includes("checked on each read of [favourites], and the widget's"), prow().textContent);
+  // The widget's settings changed them (the app tells every page): the rows follow.
+  await p.emit("market-pins", { pins: [], alerts: [{ item: 100000002, below: 900, above: null }], look: {} });
+  assert.ok(!favRow(p, 100000001).textContent.includes("⚑ alert"));
+  assert.ok(favRow(p, 100000002).textContent.includes("⚑ alert ≤ 900 Kina"));
+  // Cleared in place.
+  await p.click(flag(100000002));
+  assert.equal(box(100000002, "below").value, "900");
+  await p.click(p.button("p-rows", "[clear]"));
+  assert.deepEqual(sets().at(-1), { item: 100000002, below: null, above: null });
+  assert.ok(!favRow(p, 100000002).textContent.includes("⚑ alert"));
+  // Esc in its boxes closes them, the window staying up; the focus back on its [⚑].
+  await p.click(flag(100000003));
+  await p.key("Escape", box(100000003, "below"));
+  assert.ok(!box(100000003, "below"));
+  assert.equal(p.run("up"), true, "the window isn't closed");
+  assert.equal(p.ctx.document.activeElement, flag(100000003));
+  assert.equal(listAsks(p), n, "setting, changing and clearing alerts asks nothing");
+});
+
+await check("[favourites]: [only met] shows only the rows this read meets, [met first] puts them first (kept); neither asks anything.", async () => {
+  const rows3 = () => [row(100000001, 1500), row(100000002, null), row(100000003, 900)];
+  const alerts = [{ item: 100000001, below: null, above: 2000 }, { item: 100000003, below: 1000, above: null }];
+  const order = (p) => p.rows().map((li) => Number(li.all().find((n) => n.dataset.star).dataset.star));
+  const p = await page({ favourites: FAV3, alerts, respond: alertRespond(null, rows3) });
+  await p.click(p.$("fav-tab"));
+  const n = listAsks(p);
+  assert.deepEqual(order(p), FAV3);
+  assert.equal(p.$("p-met-first").getAttribute("aria-pressed"), "false");
+  await p.click(p.$("p-met-first"));
+  assert.deepEqual(order(p), [100000003, 100000001, 100000002]);
+  assert.equal(p.run("localStorage.getItem('market-fav-met-first')"), "1");
+  await p.click(p.$("p-only-met"));
+  assert.deepEqual(order(p), [100000003]);
+  assert.equal(p.$("p-only-met").getAttribute("aria-pressed"), "true");
+  // Its alert changed so this read no longer meets it: none shown, said so, and the way back.
+  await p.emit("market-pins", { alerts: [{ item: 100000003, below: 800, above: null }] });
+  assert.equal(p.rows().length, 0);
+  assert.ok(p.$("p-empty").textContent.includes("none of your alerts met on this read"), p.$("p-empty").textContent);
+  await p.click(p.button("p-empty", "[show them all]"));
+  assert.equal(p.rows().length, 3);
+  assert.equal(listAsks(p), n, "in the page: nothing asked");
+  // Kept: met first from the start next time.
+  const q = await page({ favourites: FAV3, alerts, stored: { "market-fav-met-first": "1" }, respond: alertRespond(null, rows3) });
+  await q.click(q.$("fav-tab"));
+  assert.deepEqual(order(q), [100000003, 100000001, 100000002]);
+  assert.equal(q.$("p-met-first").getAttribute("aria-pressed"), "true");
+});
+
+// ---------------------------------------------------------------- the market's small helps
+
+await check("[copy name] beside [copy ID]: a row's [name], an item's [copy name], the board's and [drops]' rows, and with prices off; with no name known it can't be clicked.", async () => {
+  const p = await page();
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  const acts = p.rows()[0].children.at(-1);
+  assert.deepEqual(acts.children.map((b) => b.textContent), ["[↗]", "[ID]", "[name]"]);
+  assert.equal(acts.children[2].getAttribute("aria-label"), "copy the name Test item 100000001");
+  // Under 680 px a row's [name] is left out and the buttons' room is what it was without it
+  // (a favourite's [⚑] added), so the item's name keeps its room; from 680 px it's there.
+  assert.ok(hasClass(acts.children[2], "mk-name-copy"));
+  const rules = cssRules(read("market.css"));
+  const val = (w, sel, prop) =>
+    rules
+      .filter((r) => r.media.min <= w && w <= r.media.max && r.selectors.includes(sel))
+      .map((r) => (new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`).exec(r.body) || [])[1])
+      .filter(Boolean)
+      .map((v) => v.trim())
+      .at(-1) ?? null;
+  const room = (w) => [val(w, ".mk-prow .mk-name-copy", "display"), val(w, ".mk-plist", "--acts-w"), val(w, ".mk-tab.favs .mk-plist", "--acts-w"), val(w, ".mk-board", "--acts-w")];
+  for (const w of [420, 560, 679]) assert.deepEqual(room(w), ["none", "4.6em", "7.1em", "3.9em"], `${w} px`);
+  for (const w of [680, 1200]) assert.deepEqual(room(w), [null, "8.6em", "11.1em", "7.8em"], `${w} px`);
+  // The heads' gap at the rows' buttons' size (0.9em), so the heads sit over their columns;
+  // the calculator's price box wide enough for a ten-digit ask with its commas.
+  assert.deepEqual([val(560, ".mk-acts-gap", "font-size"), val(560, ".mk-acts", "font-size"), val(560, ".mk-alert-field #c-each", "width")], ["0.9em", "0.9em", "16ch"]);
+  await p.click(acts.children[2]);
+  assert.deepEqual(p.copied, ["Test item 100000001"]);
+  assert.ok(p.$("copied").textContent.includes("for the game's market search"), p.$("copied").textContent);
+  await p.click(p.main(1));
+  await p.click(p.button("i-ask", "[copy name]"));
+  assert.equal(p.copied.at(-1), "Test item 100000002");
+  // An item opened by an ID the app doesn't know: no name, so nothing to copy.
+  await p.click(p.$("i-back"));
+  await p.type("123456789");
+  await p.key("Enter", p.$("search"));
+  assert.equal(p.button("i-ask", "[copy name]").disabled, true);
+  assert.equal(p.button("i-ask", "[copy ID]").disabled, false);
+  // The World Market board's rows.
+  await p.click(p.$("i-back"));
+  await p.key("3");
+  const brow = p.$("wm-rows").children[0];
+  assert.deepEqual(brow.children.at(-1).children.map((b) => b.textContent), ["[↗]", "[ID]", "[name]"]);
+  // Prices off: the app's own items.
+  const q = await page({ prices: false, respond: (cmd) => (cmd === "market_search" ? [{ item: 100000001, name: "Testblade", grade: "Rare", kind: "gear", level: 20, slot: null }] : undefined) });
+  await q.type("testb");
+  await q.tick(200);
+  await q.click(q.button("results", "[copy name]"));
+  assert.deepEqual(q.copied, ["Testblade"]);
+});
+
+await check("An item's listing calculator: its fresh ask to start, the fee, the tax and what you'd receive on either market (the game's own figures), asking nothing; never over what was typed; not for a Kina chest.", async () => {
+  const p = await page();
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  await p.click(p.main(0));
+  const n = p.priceCalls().length;
+  assert.ok(!p.$("i-calc").hidden);
+  // The every-world answer's current ask on the world shown (after the list's row).
+  assert.equal(p.$("c-each").value, "999");
+  const figs = () => p.$("c-sums").children.map((r) => r.children[1].textContent);
+  const set = async (id, text) => {
+    p.$(id).value = text;
+    p.$(id).fire("input");
+    await p.flush();
+  };
+  assert.deepEqual(figs(), ["999 Kina", "19 Kina", "100 Kina", "899 Kina", "880 Kina"]);
+  assert.equal(p.$("c-sums").children[0].children[2].textContent, "its current ask here");
+  assert.equal(p.button("c-market", "[my server").getAttribute("aria-selected"), "true");
+  await p.click(p.button("c-market", "[World Market"));
+  assert.deepEqual(figs(), ["999 Kina", "19 Kina", "200 Kina", "799 Kina", "780 Kina"]);
+  assert.equal(p.run("localStorage.getItem('market-calc-on')"), "world");
+  // The game's own Settlement screens: 7,490 on the World Market paid 5,992 (its fee 149);
+  // 3,990 on the server's market paid 3,591 (its fee 79).
+  await set("c-each", "7,490");
+  assert.deepEqual(figs(), ["7,490 Kina", "149 Kina", "1,498 Kina", "5,992 Kina", "5,843 Kina"]);
+  await p.click(p.button("c-market", "[my server"));
+  await set("c-each", "3990");
+  assert.deepEqual(figs(), ["3,990 Kina", "79 Kina", "399 Kina", "3,591 Kina", "3,512 Kina"]);
+  // A stack: on its whole price.
+  await set("c-each", "1,250");
+  await set("c-count", "4");
+  assert.deepEqual(figs(), ["5,000 Kina", "100 Kina", "500 Kina", "4,500 Kina", "4,400 Kina"]);
+  assert.equal(p.$("c-sums").children[0].children[2].textContent, "1,250 × 4");
+  // Each note whole in its tooltip (a narrow window cuts it short).
+  assert.ok(p.$("c-sums").children.every((r) => r.children[2].title === r.children[2].textContent), "notes in their tooltips");
+  await set("c-count", "lots");
+  assert.ok(p.$("c-sums").textContent.includes("whole numbers, 1 or more"), p.$("c-sums").textContent);
+  // A decimal part is refused, never read as a price 100 times too big (or 10).
+  for (const [each, count] of [["7490.00", ""], ["3.5", ""], ["7,490.5", ""], ["999", "1.5"], ["1,5", ""], ["1.234,56", ""]]) {
+    await set("c-each", each);
+    await set("c-count", count);
+    assert.ok(p.$("c-sums").textContent.includes("no decimal part"), `${each} × ${count}: ${p.$("c-sums").textContent}`);
+  }
+  // Thousands written with dots or commas are still a price.
+  await set("c-each", "7.490");
+  assert.equal(figs()[0], "7,490 Kina");
+  await set("c-each", "1,234,567");
+  assert.equal(figs()[0], "1,234,567 Kina");
+  await set("c-each", "");
+  assert.ok(p.$("c-sums").textContent.includes("type a price each"), p.$("c-sums").textContent);
+  const note = p.$("c-note").textContent;
+  for (const bit of ["20 and 21 December 2026", "10% on your server's market", "20% on the World Market", 'calls the tax rate "current", so it can change', "rounded down (as both fees seen were)", "no sale seen shows how the game rounds it (it can be 1 Kina off)", "a guess", "asks nothing"]) assert.ok(note.includes(bit), `${bit} in ${note}`);
+  assert.equal(p.priceCalls().length, n, "arithmetic in the page: nothing asked");
+  // What was typed stays as typed when the item's figures are drawn again (another star).
+  await set("c-each", "5,000");
+  p.run("drawItem()");
+  assert.equal(p.$("c-each").value, "5,000");
+  // A stale ask: not filled in.
+  const stale = (cmd, args) => (cmd === "market_item_prices" ? { ...worldsAnswer(args.item, args.world), rows: worldsAnswer(args.item, args.world).rows.map((x) => ({ ...x, observed_ms: NOW - 20 * 60_000 })) } : cmd === "market_prices" ? listAnswer(args.ask, [row(100000001, 1200, { observed_ms: NOW - 20 * 60_000 })]) : undefined);
+  const q = await page({ respond: stale });
+  await q.click(q.button("p-empty", "[show the current asks]"));
+  await q.click(q.main(0));
+  assert.equal(q.$("c-each").value, "");
+  // A Kina chest: none.
+  const c = await page({ respond: (cmd, args) => (cmd === "market_item_prices" ? { ...worldsAnswer(args.item, args.world), rows: worldsAnswer(args.item, args.world).rows.map((x) => ({ ...x, market_kind: "kina-chests" })) } : undefined) });
+  await c.click(c.button("p-empty", "[show the current asks]"));
+  await c.click(c.main(0));
+  assert.ok(c.$("i-calc").hidden, "a Kina chest (by its every-world answer) has no calculator");
+});
+
+await check("Recent searches: kept on this PC only, the newest first; offered in an empty box with the cursor, once the player clicks, presses ↓ or empties it (never on the page's own focus), the whole list not asked meanwhile; one picked is searched as if typed and Entered (the same rules, nothing more asked); [clear] forgets them; Esc shuts them, not the window.", async () => {
+  const p = await page();
+  const s = p.$("search");
+  const kept = () => JSON.parse(p.run("localStorage.getItem('market-recent')") || "[]");
+  await p.type("blade");
+  await p.key("Enter", s);
+  await p.type("leaf");
+  s.fire("change");
+  await p.type("x");
+  await p.key("Enter", s);
+  assert.deepEqual(kept(), ["leaf", "blade"], "one letter isn't a search");
+  const asked = listAsks(p);
+  // The box emptied by the player: offered; and the whole list isn't asked after the typing
+  // pause (they're there to pick one).
+  await p.type("");
+  assert.ok(!p.$("recent").hidden);
+  await p.tick(2_000);
+  assert.equal(listAsks(p), asked, "emptied to pick one: nothing asked");
+  assert.ok(!p.$("recent").hidden);
+  const picks = () => p.$("recent").all().filter((n) => n.dataset.recent != null);
+  assert.deepEqual(picks().map((b) => b.textContent), ["leaf", "blade"]);
+  assert.equal(s.getAttribute("aria-expanded"), "true");
+  // Typing shuts them.
+  await p.type("t");
+  assert.ok(p.$("recent").hidden);
+  await p.type("");
+  assert.ok(!p.$("recent").hidden, "empty again, the cursor still there");
+  // Picked: in the box, searched as Enter would (the gate, the app's kept answers, one ask).
+  await p.click(picks()[1]);
+  assert.equal(s.value, "blade");
+  assert.ok(p.$("recent").hidden);
+  assert.equal(listAsks(p), asked + 1);
+  assert.equal(p.priceCalls().at(-1).args.ask.q, "blade");
+  assert.deepEqual(kept(), ["blade", "leaf"]);
+  // Picked again while that's what's shown: nothing more asked (as Enter would ask nothing).
+  await p.type("");
+  await p.click(picks()[0]);
+  assert.equal(listAsks(p), asked + 1);
+  // Esc shuts them, the window staying up; ↓ opens them again; [clear] forgets them.
+  await p.type("");
+  await p.key("Escape", s);
+  assert.ok(p.$("recent").hidden);
+  assert.equal(p.run("up"), true, "the window isn't closed");
+  await p.key("ArrowDown", s);
+  assert.ok(!p.$("recent").hidden, "↓ in the empty box offers them");
+  await p.key("Escape", s);
+  s.fire("click");
+  await p.flush();
+  assert.ok(!p.$("recent").hidden, "a click in the box offers them");
+  await p.click(p.button("recent", "[clear]"));
+  assert.deepEqual(kept(), []);
+  assert.ok(p.$("recent").hidden);
+  // The cursor put in the box by the page (the window shown, or come back to): not offered,
+  // so Esc closes the window as before.
+  const w = await page({ stored: { "market-recent": '["blade"]' } });
+  w.$("search").focus();
+  w.$("search").fire("focus");
+  await w.emit("market-shown");
+  assert.ok(w.$("recent").hidden, "not offered unasked");
+  await w.key("Escape", w.$("search"));
+  assert.equal(w.run("up"), false, "the first Esc closes the window");
+  // Never in what the app is sent: only the page's own storage holds them.
+  for (const c of p.calls) if (c.cmd !== "market_prices") assert.ok(!JSON.stringify(c.args || {}).includes("leaf"), `${c.cmd} carries no search`);
+  // While the window is hidden a pick asks nothing.
+  const h = await page({ showing: false, stored: { "market-recent": '["blade"]' } });
+  h.$("search").fire("click");
+  await h.flush();
+  await h.click(h.$("recent").all().find((n) => n.dataset.recent === "0"));
+  assert.deepEqual(h.priceCalls(), []);
+  // Prices off: Enter keeps it, and a pick looks it up in the app's own items.
+  const q = await page({ prices: false, stored: { "market-recent": '["testb"]' } });
+  q.$("search").fire("click");
+  await q.flush();
+  await q.click(q.$("recent").all().find((n) => n.dataset.recent === "0"));
+  assert.deepEqual(q.calls.filter((c) => c.cmd === "market_search").map((c) => c.args.query), ["testb"]);
+  assert.deepEqual(q.priceCalls(), []);
+});
+
+await check("Keys: / puts the cursor in the search box ([world market]'s on its board), never while typing; Esc leaves an item for its list, even from a box on its page; 1 to 6 aren't taken in a box.", async () => {
+  const p = await page();
+  await p.key("/");
+  assert.equal(p.ctx.document.activeElement, p.$("search"));
+  await p.type("bl");
+  await p.key("/", p.$("search"));
+  assert.equal(p.run("tab"), "market");
+  await p.key("2", p.$("search"));
+  assert.equal(p.run("tab"), "market", "a digit typed in a box is the box's");
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  await p.click(p.main(0));
+  await p.key("3", p.$("c-count"));
+  assert.equal(p.run("tab"), "market");
+  await p.key("Escape", p.$("c-each"));
+  assert.equal(p.run("P.view"), "list");
+  assert.equal(p.run("up"), true);
+  await p.key("3");
+  await p.key("/");
+  assert.equal(p.ctx.document.activeElement, p.$("wm-search"));
+});
+
+await check("An item's page answers \"what did it last sell for?\" under its ask, in the page that scrolls (not the fixed foot, which a small window needs room beside): A2-Tracker publishes no sales; the game's own listing window has its last traded price and 28-day figures.", async () => {
+  const p = await page();
+  await p.click(p.button("p-empty", "[show the current asks]"));
+  await p.click(p.main(0));
+  const said = p.$("credit-said").textContent;
+  assert.ok(said.startsWith("prices: A2-Tracker's public view · lowest asks, not sales · 5 min behind"), said);
+  assert.ok(!said.includes("28-day"), "not in the foot");
+  const note = p.$("i-sold-note");
+  assert.ok(p.$("i-box").all().includes(note), "in the item's scrolling page");
+  assert.ok(note.textContent.includes("A2-Tracker publishes no sales · the game's own listing window shows an item's last traded price and its 28-day lowest, highest and average"), note.textContent);
 });
 
 if (failed.length) {

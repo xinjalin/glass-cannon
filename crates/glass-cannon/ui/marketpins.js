@@ -112,16 +112,15 @@ function changeText(c, look) {
 // Whether a refresh's figures meet an item's alert: its ask on the world the refresh read
 // (the "server" figure: the market window's world, the one picked there or else yours)
 // current (seen within the stale time, as of when the refresh landed), at or below or at
-// or above.
+// or above (marketdata.js priceAlertMet: the market window's [favourites] checks its list
+// by the same rule).
 function alertMet(a, reading) {
   if (!a || !reading) return false;
   const f = figuresOf(reading, a.item);
-  if (!f || !isAmount(f.server)) return false;
-  if (isStale(f.server, f.observed_ms, reading.landed_ms, reading.stale_after_s)) return false;
-  return (a.below != null && f.server <= a.below) || (a.above != null && f.server >= a.above);
+  return !!f && priceAlertMet(a, f.server, f.observed_ms, reading.landed_ms, reading.stale_after_s);
 }
 const alertFor = (item) => (view && Array.isArray(view.alerts) ? view.alerts.find((a) => a.item === item) || null : null);
-const alertText = (a) => [a.below != null ? `≤ ${kinaText(a.below)}` : null, a.above != null ? `≥ ${kinaText(a.above)}` : null].filter(Boolean).join(" ");
+const alertText = priceAlertText;
 
 // ---------------------------------------------------------------- holds
 
@@ -391,7 +390,8 @@ function landed() {
       draw();
     }, FLASH_MS + 50);
   }
-  if (look.sound) window.parent.postMessage({ type: "gc-sound", choice: look.sound_choice || "chime", chime: "price" }, "*");
+  const sound = priceAlertSound(look);
+  if (sound) window.parent.postMessage({ type: "gc-sound", choice: sound, chime: "price" }, "*");
 }
 
 function take(v) {

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const src = readFileSync(new URL("../ui/marketdata.js", import.meta.url), "utf8");
-const m = new Function(`${src}\nreturn { REGIONS, MARKET_SITES, marketSite, siteHost, serverRegion, daevaosServer, urlPart, itemLink, marketLink, tradeSums, kinaSum, marketPlace };`)();
+const m = new Function(`${src}\nreturn { REGIONS, MARKET_SITES, marketSite, siteHost, serverRegion, daevaosServer, urlPart, itemLink, marketLink, tradeSums, kinaSum, marketPlace, priceSaid };`)();
 const site = (id) => m.MARKET_SITES.find((s) => s.id === id);
 
 // The sites, A2-Tracker first (the one to begin with); an unknown id gives it too.
@@ -136,6 +136,12 @@ assert.equal(m.marketPlace({ kind: "server", id: 1101 }, 2503, "Triniel"), "serv
 assert.equal(m.marketPlace({ kind: "server", id: 9999 }, null, null), "server 9999 market, a guess from the game's number");
 assert.equal(m.marketPlace({ kind: "world" }, 2503, "Triniel"), "World Market");
 for (const unsaid of [null, undefined, {}, { kind: "server" }, { kind: "server", id: "2503" }, { kind: "moon" }]) assert.equal(m.marketPlace(unsaid, 2503, "Triniel"), "");
+
+// A sale's price worked out from its fee and its collection (the app's { lo, hi }): one
+// price, or the range; nothing without one.
+assert.equal(m.priceSaid({ lo: 7_490, hi: 7_490 }), "7,490 Kina");
+assert.equal(m.priceSaid({ lo: 3_990, hi: 3_991 }), "3,990 to 3,991 Kina");
+for (const none of [null, undefined, {}, { lo: 1 }, { lo: "1", hi: "2" }]) assert.equal(m.priceSaid(none), "");
 
 console.log("ok market links, regions, trade sums and totals");
 
@@ -664,3 +670,66 @@ console.log("ok market chart read-out: room for an hour on a 12-hour clock, a st
   assert.deepEqual([900, 300, 60, 90, 100, 3600, 3690, 86_400, 0, null, -1].map(w.staleAfterWords), ["15 minutes", "5 minutes", "1 minute", "1 minute 30 seconds", "1 minute 40 seconds", "1 hour", "1 hour 1 minute 30 seconds", "24 hours", "0 seconds", "15 minutes", "15 minutes"]);
 }
 console.log("ok market World Market board, drops and the Kina chests' arithmetic");
+
+// Your price alerts: the one rule the overlay's market pins widget and [favourites] check them
+// by, on the widget's own cases (marketpins.test.mjs); the alerts' thresholds; the sound a met
+// one plays. A listing's fee, tax and payout as the game showed them. Recent searches.
+{
+  const a = new Function(`${src}\nreturn { priceAlertMet, priceAlertText, priceAlertSound, metFirst, listingSums, LISTING_FEE_PCT, MARKET_TAX_PCT, recentRead, recentWith, RECENT_MOST, kinaText };`)();
+  const now = Date.UTC(2026, 11, 21, 12, 0, 0);
+  const MIN = 60_000;
+  const met = (alert, price, seenAgoMin, after) => a.priceAlertMet(alert, price, seenAgoMin == null ? null : now - seenAgoMin * MIN, now, after === undefined ? 900 : after);
+  const below = { item: 1, below: 950, above: null };
+  const above = { item: 2, below: null, above: 550 };
+  const band = { item: 3, below: 800, above: 2000 };
+  // The widget's cases: 900 seen a minute ago meets "at or below 950"; 1,000 doesn't; 600 seen
+  // 20 minutes ago meets nothing (stale), seen a minute ago meets "at or above 550".
+  assert.deepEqual([met(below, 900, 1), met(below, 1_000, 1), met(above, 600, 20), met(above, 600, 1), met(above, 500, 1)], [true, false, false, true, false]);
+  // At the threshold is met, both ways; inside a band isn't, either side of it is.
+  assert.deepEqual([met(below, 950, 1), met(above, 550, 1), met(band, 1_500, 1), met(band, 800, 1), met(band, 2_000, 1), met(band, 799, 1), met(band, 2_001, 1)], [true, true, false, true, true, true, true]);
+  // No data never meets one (never read as 0), nor does an ask with no time it was seen.
+  assert.deepEqual([met(below, null, 1), met(below, undefined, 1), met(above, null, 1), met(below, 900, null), met(below, NaN, 1), met(below, -5, 1)], [false, false, false, false, false, false]);
+  // Stale by the answer's own stale time (as of when the read came), not a fixed one.
+  assert.deepEqual([met(below, 900, 6, 300), met(below, 900, 4, 300), met(below, 900, 14), met(below, 900, 16)], [false, true, true, false]);
+  // No alert, or one with neither threshold: nothing met.
+  assert.deepEqual([a.priceAlertMet(null, 900, now, now, 900), a.priceAlertMet({ item: 1, below: null, above: null }, 900, now, now, 900)], [false, false]);
+  // A Kina chest's alert is in its own currency: the rule only compares the chest's ask with it.
+  assert.equal(met({ item: 516130001, below: 1_800, above: null }, 1_710, 1), true);
+  // The thresholds, short (as the widget says them).
+  assert.deepEqual([a.priceAlertText(below), a.priceAlertText(above), a.priceAlertText(band), a.priceAlertText(null)], ["≤ 950", "≥ 550", "≤ 800 ≥ 2,000", ""]);
+  // The sound: the widget's choice with its alert sound on; none with it off.
+  assert.deepEqual([{ sound: true, sound_choice: "chime" }, { sound: true, sound_choice: "Made-up bell.wav" }, { sound: true }, { sound: true, sound_choice: "none" }, { sound: false, sound_choice: "chime" }, null].map(a.priceAlertSound), ["chime", "Made-up bell.wav", "chime", "chime", null, null]);
+  // Met first: those met, then the rest, each in the order it had.
+  assert.deepEqual(a.metFirst([1, 2, 3, 4, 5], (n) => n % 2 === 0), [2, 4, 1, 3, 5]);
+  assert.deepEqual(a.metFirst([1, 2], () => false), [1, 2]);
+
+  // Listing: the game's screens on 20 and 21 December 2026 (one item each): 3,990 on the
+  // server's market paid 3,591 (a 10% tax), 7,490 on the World Market 5,992 (20%), each exact;
+  // the fees were 79 and 149 (2%, rounded down).
+  assert.deepEqual([a.LISTING_FEE_PCT, a.MARKET_TAX_PCT.server, a.MARKET_TAX_PCT.world], [2, 10, 20]);
+  assert.deepEqual(a.listingSums(3_990, 1, "server"), { total: 3_990, fee: 79, tax: 399, receive: 3_591, net: 3_512 });
+  assert.deepEqual(a.listingSums(7_490, 1, "world"), { total: 7_490, fee: 149, tax: 1_498, receive: 5_992, net: 5_843 });
+  // Worked rounded down (a guess: how the game rounds a payout isn't shown): 9 pays 8 on a
+  // server's market and 7 on the World Market, its fee 0.
+  assert.deepEqual([a.listingSums(9, 1, "server").receive, a.listingSums(9, 1, "world").receive, a.listingSums(9, 1, "world").fee], [8, 7, 0]);
+  // A stack: on its whole price (each × how many).
+  assert.deepEqual(a.listingSums(1_250, 4, "server"), { total: 5_000, fee: 100, tax: 500, receive: 4_500, net: 4_400 });
+  // Not a price or a quantity, another market, or past what the page holds exactly: none.
+  for (const [each, n, m] of [[0, 1, "server"], [1.5, 1, "server"], [100, 0, "server"], [100, 1, "elsewhere"], [-1, 1, "world"], [null, 1, "world"], [Number.MAX_SAFE_INTEGER, 2, "world"]]) assert.equal(a.listingSums(each, n, m), null, `${each} × ${n} on ${m}`);
+  assert.equal(a.listingSums(Number.MAX_SAFE_INTEGER, 1, "server").fee, Math.floor(Number.MAX_SAFE_INTEGER / 50), "exact at the top");
+
+  // Recent searches: the newest first, once each whatever its case, trimmed, 8 at most.
+  assert.equal(a.RECENT_MOST, 8);
+  let r = [];
+  for (const t of ["blade", " Leaf ", "", "   ", "BLADE", "pebble"]) r = a.recentWith(r, t);
+  assert.deepEqual(r, ["pebble", "BLADE", "Leaf"]);
+  for (let i = 0; i < 12; i++) r = a.recentWith(r, `made-up ${i}`);
+  assert.equal(r.length, 8);
+  assert.equal(r[0], "made-up 11");
+  assert.deepEqual(a.recentWith(r, "x".repeat(60))[0], "x".repeat(48), "as long as the search box takes");
+  // Read leniently from what was kept: texts only, each once, 8 at most; anything else nothing.
+  assert.deepEqual(a.recentRead('["a1", 5, null, "A1", " b2 ", {"x":1}]'), ["a1", "b2"]);
+  assert.deepEqual([a.recentRead("not json"), a.recentRead('{"a":1}'), a.recentRead(null), a.recentRead(undefined)], [[], [], [], []]);
+  assert.equal(a.recentRead(JSON.stringify(Array.from({ length: 20 }, (_, i) => `t${i}`))).length, 8);
+}
+console.log("ok market price alerts' rule, a listing's fee and tax, recent searches");

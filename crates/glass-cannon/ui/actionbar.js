@@ -151,7 +151,9 @@ function applyStyle(st) {
   p.style.opacity = String(st.opacity / 100);
   p.dataset.look = st.look;
   p.classList.toggle("vertical", st.vertical);
+  // Its icons' shape: "square" (corners a little rounded, the slot's own), "sharp" or "round".
   p.classList.toggle("round", st.shape === "round");
+  p.classList.toggle("sharp", st.shape === "sharp");
   p.classList.toggle("no-track", !st.background);
 }
 

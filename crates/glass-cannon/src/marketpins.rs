@@ -38,7 +38,9 @@
 //! in the settings, on this computer only: they aren't in a shared setup. An alert is
 //! checked by the widget's page when a refresh lands, against the item's current ask on the
 //! world the refresh read (the market window's: the one picked there, else yours; never a
-//! stale ask, never "no data"), and costs no request; the widget's look (its columns, the
+//! stale ask, never "no data"), and costs no request (the market window's [favourites]
+//! checks them on its own list's read by the same rule, `ui/marketdata.js`
+//! `priceAlertMet`, and plays this widget's alert sound); the widget's look (its columns, the
 //! change, the Kina row, the flash and sound, how many rows) is shared like any widget's.
 
 use std::collections::HashSet;
