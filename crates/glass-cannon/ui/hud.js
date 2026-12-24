@@ -77,6 +77,46 @@ async function sendBatch() {
 
 // (The app's own object is sealed; the place it sits in isn't.)
 tauri.core = Object.assign({}, tauri.core, { invoke: ask });
+
+// ---- what a frame listens to stops with the frame
+//
+// The frames listen for the app's news through this page, so what they gave it to call
+// stayed on its list when they were taken away (a widget turned off) or loaded again (a
+// setup taken in, a settings panel opened): the app went on calling into pages long gone,
+// and each was kept whole in memory for it. So a listener that belongs to a frame is taken
+// off as that frame's page goes. Here rather than in the frames' own pages: this way it's
+// every one of them, however it came by the app, and this page's code still runs when the
+// frame's no longer does (a listener the app hadn't confirmed yet).
+const listenToApp = tauri.event.listen;
+// The frame whose page a function is from (each page has a Function of its own); none:
+// this page's.
+function frameOf(fn) {
+  for (let i = 0; i < window.length; i += 1) {
+    try {
+      if (fn instanceof window[i].Function) return window[i];
+    } catch {
+      // A frame that isn't ours to look into.
+    }
+  }
+  return null;
+}
+function listenFor(name, handler, options) {
+  const frame = frameOf(handler);
+  if (!frame) return listenToApp(name, handler, options);
+  let held = handler;
+  const listening = listenToApp(name, (e) => held && held(e), options);
+  frame.addEventListener("pagehide", () => {
+    if (!held) return;
+    held = null;
+    listening.then((stop) => stop()).catch(() => {});
+  });
+  return listening.then((stop) => () => {
+    held = null;
+    return stop();
+  });
+}
+tauri.event = Object.assign({}, tauri.event, { listen: listenFor });
+
 invoke("hud_batchable")
   .then((list) => {
     batchable = new Set(list);
@@ -418,9 +458,15 @@ function toggleWidgetPanel(id) {
   if (panelFor === id && !$("widget-panel").hidden) closeWidgetPanel();
   else openWidgetPanel(id);
 }
+// Closed, its page goes too, a moment later (a change made just before is saved within a few
+// tenths of a second): it was left there, for the largest of them half as much again as all
+// the widgets hold, and one of them still asking for its data.
+let panelGone = 0;
+const PANEL_GONE_MS = 2000;
 function openWidgetPanel(id) {
   const page = settingsOf(id);
   if (!page) return;
+  clearTimeout(panelGone);
   panelFor = id;
   const box = $("widget-panel");
   const frame = $("widget-panel-frame");
@@ -446,7 +492,10 @@ function openWidgetPanel(id) {
 function closeWidgetPanel() {
   panelFor = null;
   showWidgetPanel();
+  if ($("widget-panel").hidden) return;
   $("widget-panel").hidden = true;
+  clearTimeout(panelGone);
+  panelGone = setTimeout(() => ($("widget-panel-frame").src = "about:blank"), PANEL_GONE_MS);
 }
 function placeWidgetPanel() {
   const box = $("widget-panel");

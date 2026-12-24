@@ -82,7 +82,7 @@ pub fn launcher_state(app: State<'_, Arc<AppState>>) -> LauncherState {
     let (mut snap, ping_ms) = {
         let meter = app.engine.meter();
         let ping = if app.args.replay.is_none() { ping::game_ping_ms(&meter) } else { None };
-        (meter.snapshot(), ping)
+        (meter.glance().snapshot, ping)
     };
     let live = snap.encounter.as_ref().is_some_and(|e| e.active);
     if live {

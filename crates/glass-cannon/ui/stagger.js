@@ -22,6 +22,10 @@ window.addEventListener("message", (e) => {
   }
 });
 
+// How full the bar is: the fill is as wide as the bar, slid out of it to the left by what's
+// gone. (Slid, not squeezed: its rounded end and its stripes stay as they are.)
+const slide = (share) => ($("fill").style.transform = `translateX(${(share - 1) * 100}%)`);
+
 async function refresh() {
   let s = null;
   try {
@@ -49,18 +53,18 @@ async function refresh() {
   if (s.staggered) {
     // What's left of the stagger, running out.
     const left = s.stagger_left_ms ?? 0;
-    $("fill").style.width = `${s.stagger_ms ? Math.max(0, Math.min(1, left / s.stagger_ms)) * 100 : 100}%`;
+    slide(s.stagger_ms ? Math.max(0, Math.min(1, left / s.stagger_ms)) : 1);
     $("text").textContent = left > 0 ? `staggered ${(left / 1000).toFixed(1)}` : "staggered!";
     $("text").title = "Staggered: about how long is left of it (a stagger lasts about 5 seconds)";
     return;
   }
-  $("fill").style.width = `${share * 100}%`;
+  slide(share);
   const pct = `${Math.round(share * 100)}%`;
   $("text").textContent = locked ? `locked · ${pct}` : pct;
   $("text").title = `Stagger gauge: ${fmt(s.left)} / ${fmt(s.size)}` + (locked ? " · locked: nothing takes from it for now" : "");
 }
 
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();

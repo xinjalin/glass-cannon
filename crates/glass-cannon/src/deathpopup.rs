@@ -97,6 +97,11 @@ fn cards(deaths: Vec<FeedDeath>, look: &DeathPopupLook, me: Option<u64>, now_us:
             if !look.effects {
                 death.effects.clear();
             }
+            // Its timeline is for the analysis: a card doesn't draw it, and the bosses' casts
+            // of a minute, for each of a party that wiped, were a hundred kilobytes.
+            death.casts.clear();
+            death.hp.clear();
+            death.shield.clear();
             DeathCard { seq: f.seq, at_ms: f.at_us / 1000, you: Some(death.entity) == me, in_fight: f.in_fight, hp_last: f.hp_last, death }
         })
         .collect()

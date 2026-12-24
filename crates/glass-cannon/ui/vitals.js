@@ -698,6 +698,6 @@ invoke("vitals_setup")
   .catch(() => applySetup());
 applySetup();
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();

@@ -240,6 +240,6 @@ function setLook(l) {
 invoke("cooldowns_look").then(setLook).catch(() => {});
 tauri.event.listen("cooldowns-look", (e) => setLook(e.payload));
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();

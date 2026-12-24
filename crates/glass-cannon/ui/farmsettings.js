@@ -105,6 +105,6 @@ $("fs-search").addEventListener("input", () => {
 
 // What the run has gained moves on while the panel's open.
 onTick(POLL_MS, () => {
-  if (!document.hidden) load();
+  if (!document.hidden) return load();
 });
 load();
