@@ -47,7 +47,9 @@ and its controls one view, the chart keeping every wheel turn over it, [world ma
 [drops] and [kina] asking once on opening (not again within 5 minutes, and nothing when the
 board is sorted, filtered, searched or paged), the drops' rows (the reference named, the
 availability's time, the alert's time, the period as given, a chest's figures apart), the
-keys 1 to 6, and the base window with prices off.
+keys 1 to 6, and the base window with prices off; and the arrange menu's groups
+(`ui/hud.js`, in `arrange.test.mjs`): every widget in one, how many are on, all folded at
+first and then as you left them.
 They run with Node (no packages, no test runner; each exits non-zero on a failure), from
 any folder.
 `cargo test` and CI don't run them, so run them after changing those pages:

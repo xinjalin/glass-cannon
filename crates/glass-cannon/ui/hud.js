@@ -258,6 +258,34 @@ const LABELS = [
   ["death-popup", "death popup"],
   ["market-pins", "market pins"],
 ];
+// The arrange menu's groups, in its order, each widget in one. (One in none of them still
+// shows there, in a last group: menuGroups.)
+const MENU_GROUPS = [
+  { id: "fight", name: "meter and fight", widgets: ["meter", "target", "stagger", "death-popup"] },
+  { id: "character", name: "your character", widgets: ["player", "vitals", "cast-bar", "cooldowns"] },
+  { id: "combat-text", name: "combat text", widgets: ["combat-text", "combat-text-taken", "combat-text-healed", "combat-text-heals"] },
+  { id: "action-bars", name: "action bars", widgets: ["action-bar", "action-bar-2", "action-bar-3", "action-bar-4", "action-bar-5", "action-bar-6"] },
+  { id: "party", name: "party", widgets: ["party", "party-cooldowns"] },
+  { id: "bosses", name: "bosses", widgets: ["boss-warnings", "boss-timers"] },
+  { id: "world", name: "world", widgets: ["timers", "timer-pins", "cubes", "pets", "farm", "market-pins"] },
+];
+// Their names there, where the group's already says the rest.
+const SHORT_LABELS = {
+  "combat-text": "damage dealt",
+  "combat-text-taken": "damage taken",
+  "combat-text-healed": "healing received",
+  "combat-text-heals": "healing done",
+  "action-bar": "bar 1",
+  "action-bar-2": "bar 2",
+  "action-bar-3": "bar 3",
+  "action-bar-4": "bar 4",
+  "action-bar-5": "bar 5",
+  "action-bar-6": "bar 6",
+  party: "frames",
+  "party-cooldowns": "cooldowns",
+  "boss-warnings": "warnings",
+  "boss-timers": "timers",
+};
 // The grids widgets can snap to while arranging (CSS pixels; 0: none), and the default.
 const GRIDS = [0, 8, 16, 32, 64];
 const DEFAULT_GRID = 16;
@@ -387,31 +415,122 @@ function setEditing(on) {
   place();
 }
 
-// The arrange menu: per widget, its name, whether it shows, and whether it fades outside
-// combat (or always shows); then the grid sizes.
+// ---- the arrange menu
+//
+// The widgets in groups that fold, each under a header with how many of its widgets are on;
+// per widget, its name, whether it shows, and whether it fades outside combat (or always
+// shows); then the grid sizes. The groups and their rows are made once, when the menu first
+// shows, and changed in place from then on: the list stays where it's scrolled to, and a
+// button pressed with the keyboard keeps the focus.
+
+// The groups as the menu has them: MENU_GROUPS with the widgets there are, and last,
+// "other", whatever LABELS has that no group names (so a widget added there always shows).
+function menuGroups() {
+  const known = new Set(LABELS.map(([id]) => id));
+  const grouped = new Set(MENU_GROUPS.flatMap((g) => g.widgets));
+  const rest = { id: "other", name: "other", widgets: [...known].filter((id) => !grouped.has(id)) };
+  return [...MENU_GROUPS, rest].map((g) => ({ ...g, widgets: g.widgets.filter((id) => known.has(id)) })).filter((g) => g.widgets.length);
+}
+
+// Which groups are folded. At first all of them (their headers say what's on), so the menu
+// opens short; once you fold or open one it's as you left them, kept on this PC: the folded
+// ones, and all the groups there were (one that's new since starts folded too).
+const FOLDED_KEY = "arrange-folded";
+const GROUPS_KEY = "arrange-groups";
+// By group id, whether you left it folded; read when the menu's first drawn.
+let folding = null;
+
+// A kept list of group ids, or null when there's none (or it's not one).
+function keptIds(key) {
+  try {
+    const list = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(list) ? list.filter((id) => typeof id === "string") : null;
+  } catch {
+    return null;
+  }
+}
+function readFolding() {
+  const folded = keptIds(FOLDED_KEY);
+  if (!folded) return new Map();
+  return new Map([...(keptIds(GROUPS_KEY) || []).map((id) => [id, false]), ...folded.map((id) => [id, true])]);
+}
+function isFolded(id) {
+  return folding.has(id) ? folding.get(id) : true;
+}
+// These groups folded, or open. The others are kept too, as they stand.
+function setFolded(ids, folded) {
+  for (const g of menuParts) folding.set(g.id, g.folded);
+  for (const id of ids) folding.set(id, folded);
+  try {
+    localStorage.setItem(FOLDED_KEY, JSON.stringify([...folding.keys()].filter((id) => folding.get(id))));
+    localStorage.setItem(GROUPS_KEY, JSON.stringify([...folding.keys()]));
+  } catch {
+    // Not kept: it folds all the same, until the overlay's started again.
+  }
+  drawMenu();
+}
+
+// The menu's groups on the page: each one's header, list and rows.
+let menuParts = null;
+function makeMenu() {
+  const make = (tag, className, textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
+  const button = (className) => Object.assign(make("button", className), { type: "button" });
+  const labels = new Map(LABELS);
+  menuParts = menuGroups().map((g) => {
+    const head = button("menu-group");
+    const mark = make("span", "menu-mark");
+    const count = make("span", "menu-count");
+    head.append(mark, make("span", "menu-group-name", g.name), count);
+    const list = make("div", "menu-list");
+    list.id = `menu-group-${g.id}`;
+    head.setAttribute("aria-controls", list.id);
+    const rows = g.widgets.map((id) => {
+      const label = labels.get(id);
+      const name = make("span", "menu-label", SHORT_LABELS[id] || label);
+      const on = button("menu-switch");
+      const state = make("span", "state");
+      on.append(state);
+      on.title = `Show or hide the ${label}`;
+      on.addEventListener("click", () => invoke("toggle_widget", { name: id }).catch(() => {}));
+      const fade = button("menu-fade");
+      fade.addEventListener("click", () => invoke("toggle_widget_fade", { name: id }).catch(() => {}));
+      list.append(name, on, fade);
+      return { id, label, name, on, state, fade };
+    });
+    const part = { id: g.id, folded: false, head, mark, count, list, rows };
+    head.addEventListener("click", () => setFolded([g.id], !part.folded));
+    return part;
+  });
+  $("menu-widgets").replaceChildren(...menuParts.flatMap((g) => [g.head, g.list]));
+}
+$("menu-open-all").addEventListener("click", () => setFolded(menuParts.map((g) => g.id), false));
+$("menu-fold-all").addEventListener("click", () => setFolded(menuParts.map((g) => g.id), true));
+
 function drawMenu() {
   if (!editing) return;
-  $("menu-widgets").replaceChildren(
+  if (!folding) folding = readFolding();
+  if (!menuParts) makeMenu();
+  for (const g of menuParts) {
     // Action bars 2 to 6 only once added (⚙ on a bar → add a bar).
-    ...LABELS.filter(([id]) => !/^action-bar-\d$/.test(id) || shown.has(id)).flatMap(([id, label]) => {
-      const name = Object.assign(document.createElement("span"), { className: "menu-label", textContent: label });
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "menu-switch";
-      b.setAttribute("aria-pressed", String(shown.has(id)));
-      b.append(Object.assign(document.createElement("span"), { className: "state", textContent: shown.has(id) ? "[on]" : "[off]" }));
-      b.title = `Show or hide the ${label}`;
-      b.addEventListener("click", () => invoke("toggle_widget", { name: id }).catch(() => {}));
-      const f = document.createElement("button");
-      f.type = "button";
-      f.className = "menu-fade";
-      f.setAttribute("aria-pressed", String(fading.has(id)));
-      f.textContent = fading.has(id) ? "[fades]" : "[stays]";
-      f.title = fading.has(id) ? `The ${label} fades outside combat: click to keep it shown` : `The ${label} always shows: click to have it fade outside combat`;
-      f.addEventListener("click", () => invoke("toggle_widget_fade", { name: id }).catch(() => {}));
-      return [name, b, f];
-    }),
-  );
+    const listed = g.rows.filter((r) => !/^action-bar-\d$/.test(r.id) || shown.has(r.id));
+    const on = listed.filter((r) => shown.has(r.id)).length;
+    g.folded = isFolded(g.id);
+    g.head.setAttribute("aria-expanded", String(!g.folded));
+    g.mark.textContent = g.folded ? "▸" : "▾";
+    g.count.textContent = on ? `${on} of ${listed.length} on` : "none on";
+    g.count.classList.toggle("none", !on);
+    g.list.hidden = g.folded;
+    for (const r of g.rows) {
+      for (const el of [r.name, r.on, r.fade]) el.hidden = !listed.includes(r);
+      r.on.setAttribute("aria-pressed", String(shown.has(r.id)));
+      r.state.textContent = shown.has(r.id) ? "[on]" : "[off]";
+      const fades = fading.has(r.id);
+      r.fade.setAttribute("aria-pressed", String(fades));
+      r.fade.textContent = fades ? "[fades]" : "[stays]";
+      r.fade.title = fades ? `The ${r.label} fades outside combat: click to keep it shown` : `The ${r.label} always shows: click to have it fade outside combat`;
+    }
+  }
+  $("arrange-menu").classList.toggle("all-folded", menuParts.every((g) => g.folded));
   $("menu-grid").replaceChildren(
     ...GRIDS.map((g) => {
       const b = document.createElement("button");
@@ -429,7 +548,20 @@ function drawMenu() {
     }),
   );
   drawGrid();
+  keepMenuOnScreen();
 }
+
+// Moved by its title, the menu stays where it's put; one that has grown past the screen's
+// edge since (a group opened, a smaller screen) moves back in.
+function keepMenuOnScreen() {
+  const menu = $("arrange-menu");
+  if (!editing || !menu.style.top) return;
+  const r = menu.getBoundingClientRect();
+  const left = Math.max(0, Math.min(r.left, innerWidth - r.width));
+  const top = Math.max(0, Math.min(r.top, innerHeight - r.height));
+  if (left !== r.left || top !== r.top) Object.assign(menu.style, { left: `${left}px`, top: `${top}px` });
+}
+window.addEventListener("resize", keepMenuOnScreen);
 
 // The grid shows while arranging.
 function drawGrid() {
