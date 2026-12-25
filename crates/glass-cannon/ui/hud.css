@@ -234,6 +234,11 @@ body {
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
+  /* Never taller than the overlay: its list of widgets gives way (and scrolls), the title,
+     the grid's row and the buttons stay in view. */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2.6em - 2px);
   width: 22em;
   padding: 0 0.8em 0.6em;
   border: 1px solid var(--line-faint);
@@ -254,20 +259,41 @@ body {
 .menu-name { font-weight: 700; }
 .menu-hint { color: var(--faint); font-size: 0.8em; }
 .menu-title { margin: 0.5em 0 0.15em; color: var(--accent); font-size: 0.75em; letter-spacing: 0.12em; text-transform: uppercase; }
+#arrange-menu > * { flex: none; }
+/* The groups of widgets. Its scrollbar goes in the menu's own margin, with its room always
+   kept, so the columns stay under their titles with it or without. */
+#arrange-menu > #menu-widgets { flex: 0 1 auto; min-height: 0; max-height: 70vh; margin-right: -0.7em; padding-right: 0.3em; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
+#menu-widgets::-webkit-scrollbar { width: 0.4em; }
+#menu-widgets::-webkit-scrollbar-thumb { background: var(--line); border-radius: 0.2em; }
+/* A group's header: its fold mark, its name, and how many of its widgets are on. */
+#arrange-menu .menu-group { display: flex; align-items: baseline; box-sizing: border-box; width: 100%; margin-top: 0.25em; padding: 0.1em 0.15em; background: var(--line-faint); color: var(--text); text-align: left; line-height: 1.5; }
+#arrange-menu .menu-group:first-child { margin-top: 0; }
+#arrange-menu .menu-group:hover { background: var(--line); }
+#arrange-menu .menu-group:focus-visible { outline-offset: -1px; }
+.menu-mark { flex: none; width: 1.3em; color: var(--accent); }
+.menu-group-name { flex: 1; min-width: 0; font-weight: 700; }
+.menu-count { flex: none; color: var(--accent); font-size: 0.85em; }
+.menu-count.none { color: var(--faint); }
+/* Its widgets, a step in under its name. */
+#menu-widgets .menu-list { padding: 0.1em 0 0.2em 1.45em; }
 .menu-list { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0.6em; align-items: center; }
-.menu-cols { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0.6em; }
-.menu-cols span:nth-child(2) { width: 5ch; text-align: right; }
-.menu-cols span:nth-child(3) { width: 7ch; text-align: right; }
+/* Their titles, as wide as the columns (in the titles' own smaller letters). */
+.menu-cols { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0.8em; white-space: nowrap; }
+.menu-cols span:nth-child(2) { width: calc(5ch / 0.75 + 0.4em); text-align: right; }
+.menu-cols span:nth-child(3) { width: calc(7ch / 0.75 + 0.4em); text-align: right; }
+/* Every group folded, there are no columns: the headers' counts aren't under "fades". */
+.all-folded .menu-cols span:not(:first-child) { visibility: hidden; }
 .menu-label { color: var(--text); line-height: 1.6; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.menu-fade { width: 7ch; text-align: right; }
+.menu-fade { box-sizing: border-box; width: calc(7ch + 0.3em); text-align: right; }
 .menu-fade[aria-pressed="false"] { color: var(--muted) !important; }
 .menu-fade[aria-pressed="true"] { background: var(--line-faint) !important; }
 .menu-row { display: flex; flex-wrap: wrap; gap: 0.3em; }
 #arrange-menu button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 0 0.15em; border-radius: 3px; }
 #arrange-menu button:hover { background: var(--line-faint); }
-.menu-switch { width: 5ch; text-align: right; line-height: 1.6; }
+.menu-switch { box-sizing: border-box; width: calc(5ch + 0.3em); text-align: right; line-height: 1.6; }
 .menu-switch .state { color: var(--accent); }
 .menu-switch[aria-pressed="true"] .state,
 #menu-grid button[aria-pressed="true"] { background: var(--accent-fill); color: var(--ink); }
+.menu-folds { justify-content: flex-end; font-size: 0.85em; }
 .menu-actions { justify-content: space-between; margin-top: 0.6em; }
 #arrange-menu button.done { color: var(--ink); background: var(--accent-fill); }

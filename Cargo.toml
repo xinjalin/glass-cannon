@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/meter-core", "crates/packet-lab", "crates/glass-cannon", "crates/packet-lab-gui"]
 
 [workspace.package]
-version = "0.63.0"
+version = "0.64.0"
 edition = "2021"
 license = "MIT"
 authors = ["Xinjalin"]

@@ -41,7 +41,10 @@ they can be placed clear of each other; the target frame (stagger gauge included
 party cooldowns (the whole party) are always as tall as what they show (only their width
 resizes), moving up rather than off the screen. Its
 floating menu (drag it by its title) turns each widget on or off, resets the layout, and
-finishes. The widgets:
+finishes. It has them in groups (meter and fight, your character, combat text, action bars,
+party, bosses, world), each with how many of its widgets are on: click a group to fold or
+open it, or **[open all]** and **[fold all]**. The groups start folded, and stay as you leave
+them. A long list scrolls inside the menu. The widgets:
 
 - **meter**: the players, below.
 - **boss warnings**: a dangerous cast in the middle of the screen, as a card like the other

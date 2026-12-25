@@ -49,14 +49,19 @@
   </div>
 
   <!-- While arranging: a menu you can drag by its title, to show or hide each widget, pick
-       the grid widgets snap to, reset the layout, or finish. -->
+       the grid widgets snap to, reset the layout, or finish. The widgets are in groups that
+       fold (hud.js), in a list that scrolls when it's taller than there's room for. -->
   <div id="arrange-menu" hidden>
     <header id="menu-head">
       <span class="menu-name">arrange</span>
       <span class="menu-hint">drag a widget to move it, its corner to resize · outlines show the most each can take</span>
     </header>
+    <div class="menu-row menu-folds">
+      <button id="menu-open-all" type="button" title="Open every group of widgets">[open all]</button>
+      <button id="menu-fold-all" type="button" title="Fold every group of widgets">[fold all]</button>
+    </div>
     <div class="menu-title menu-cols"><span>widgets</span><span>shown</span><span title="Whether it fades outside combat (settings → fade outside combat), or always shows">fades</span></div>
-    <div id="menu-widgets" class="menu-list"></div>
+    <div id="menu-widgets"></div>
     <div class="menu-title">snap to grid</div>
     <div id="menu-grid" class="menu-row"></div>
     <div class="menu-row menu-actions">
