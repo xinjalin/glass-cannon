@@ -306,6 +306,29 @@ them. A long list scrolls inside the menu. The widgets:
   **[+ add a bar]** adds one (shown at once); **[remove this bar]** takes one away.
   An Assassin's **Insignia**, picked on a buffs bar, shows your stacks (1 to 5) and the
   time they have left, all of them running out together; at 5 it gets a ring that pulses.
+- **combat text**: numbers scrolling past as they happen, in four areas, each a widget of
+  its own: the damage you deal, the damage you take, the healing you get and the healing
+  you give. Each area's ⚙, while you arrange the overlay, sets how its numbers move (an
+  arc, a straight line, or a list that stands still), where they sit, where critical hits
+  go, what shows beside a number, what's left out, and its colours. **When busy** says what
+  happens with more numbers than there's room for one behind the other: **[column]** (the
+  default) keeps them in one line, and a number that has to wait pushes the whole line on,
+  at once and up to two and a half times as fast, until there's room for it; **[cluster]**
+  keeps their speed and puts them side by side, wherever there's room. They're about as
+  quick as each other: either way nearly every number is up within half a second of its hit,
+  most of them much sooner (longer with very large text or a low speed); what finds no room
+  by then is counted into the same skill's number (×2) or left out. When very many come at
+  once (15 a second, say), a cluster leaves out a little less with crits in line and text at
+  its usual size; with a crit column or large text, a column does. A column needs some
+  height to go faster in: in a widget under about 160 px high it leaves out a good deal more
+  than a cluster, so make it taller or pick **[cluster]**. Up to three hits a second aren't
+  busy: there, at the usual size and speed, both look much the same, each number a full row
+  behind the one before (when three land together, the third is up after about 0.7 s). With
+  more than three within a second, a column speeds up for a moment and a cluster puts some
+  aside. A list has a row for each number, so there it changes nothing. While you arrange,
+  each area runs made-up numbers with its settings as they are: a busy spell of about two
+  seconds, a few seconds of a slow fight, and again; change a setting, or the widget's size,
+  and they begin again with it.
 - **party cooldowns**: your party's long cooldowns and party buffs, ready or time left
   (yours from the start, the others' once used). Settings' **party cooldowns by** lists
   them by player, or by class: each class's skills with who has them, ready first.

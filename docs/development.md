@@ -49,7 +49,14 @@ board is sorted, filtered, searched or paged), the drops' rows (the reference na
 availability's time, the alert's time, the period as given, a chest's figures apart), the
 keys 1 to 6, and the base window with prices off; and the arrange menu's groups
 (`ui/hud.js`, in `arrange.test.mjs`): every widget in one, how many are on, all folded at
-first and then as you left them.
+first and then as you left them, and where a widget's settings panel opens beside it; and
+the combat text (`ui/combattext.js`, in `combattext.test.mjs`, on a clock of its own): how
+long a number waits in a busy fight (in a column about as long as in a cluster), how near
+each other a column's numbers get, how fast it goes and how soon it's back at its own speed
+(at once in a slow fight, a step at a time in a busy one), that every number's animation
+keeps its column's clock however late the page draws it, that nothing's left once they're
+done, that the sample numbers show every setting while arranging, and that the settings
+panel has each.
 They run with Node (no packages, no test runner; each exits non-zero on a failure), from
 any folder.
 `cargo test` and CI don't run them, so run them after changing those pages:

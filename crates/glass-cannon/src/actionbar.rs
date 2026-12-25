@@ -72,6 +72,35 @@ pub fn widget_of(bar: u8) -> String {
     }
 }
 
+/// The bars a class has, by number: those saved for it, and bar 1 while its widget shows
+/// (one of the overlay's own, there before anything's saved for it).
+fn bars_of(saved: Option<&BTreeMap<u8, BarSetup>>, widgets: &[String]) -> Vec<u8> {
+    let has = |bar: u8| saved.is_some_and(|b| b.contains_key(&bar)) || (bar == 1 && widgets.contains(&widget_of(1)));
+    (1..=BARS).filter(|bar| has(*bar)).collect()
+}
+
+/// The number a new bar gets: the first the class doesn't have (see [`bars_of`]) that isn't
+/// on the overlay either (another class's shows there too, as not set up for this one: taking
+/// its number would add nothing to see); with every other one there, the first the class
+/// doesn't have; None when it has them all.
+fn next_bar(saved: Option<&BTreeMap<u8, BarSetup>>, widgets: &[String]) -> Option<u8> {
+    let has = bars_of(saved, widgets);
+    let mut free = (1..=BARS).filter(|bar| !has.contains(bar));
+    free.clone().find(|bar| !widgets.contains(&widget_of(*bar))).or_else(|| free.next())
+}
+
+/// Adds a bar for a class (its code) and shows it; its number.
+fn add_bar(s: &mut crate::store::Settings, class: u32) -> Result<u8, String> {
+    let class = class.to_string();
+    let bar = next_bar(s.bars.get(&class), &s.widgets).ok_or(format!("a class can have {BARS} bars"))?;
+    s.bars.entry(class).or_default().insert(bar, BarSetup::default());
+    let widget = widget_of(bar);
+    if !s.widgets.contains(&widget) {
+        s.widgets.push(widget);
+    }
+    Ok(bar)
+}
+
 /// A skill's base: the specialties picked change its last four digits, not its cooldown,
 /// and a Brawler's Rampage form is its skill (one button in game, so one slot on a bar).
 fn base(skill: u32) -> u32 {
@@ -702,7 +731,7 @@ pub struct Choice {
 pub struct BarSetupView {
     pub bar: u8,
     pub class: Option<u32>,
-    /// The bars your class has, by number.
+    /// The bars your class has, by number (see [`bars_of`]).
     pub bars: Vec<u8>,
     pub exists: bool,
     pub setup: BarSetup,
@@ -724,7 +753,10 @@ pub fn action_bar_setup(app: State<'_, Arc<AppState>>, bar: u8) -> BarSetupView 
     let saved = setup_of(&app, class, bar);
     let exists = saved.is_some();
     let setup = saved.unwrap_or_default();
-    let bars: Vec<u8> = class.and_then(|c| lock(&app.settings).bars.get(&c.to_string()).map(|b| b.keys().copied().collect())).unwrap_or_default();
+    let bars = class.map_or_else(Vec::new, |c| {
+        let s = lock(&app.settings);
+        bars_of(s.bars.get(&c.to_string()), &s.widgets)
+    });
     let now = app.engine.now();
     let (learned, equipped, seen) = {
         let m = app.engine.meter();
@@ -841,18 +873,12 @@ pub fn set_action_bar_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, ba
     Ok(setup)
 }
 
-/// A new bar for your class, the first number free, shown; its number.
+/// A new bar for your class (see [`add_bar`]); its number.
 #[tauri::command]
 pub fn add_action_bar(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<u8, String> {
     let class = class(&app).ok_or("the meter doesn't know your class yet: use a skill in game first")?;
     let mut s = lock(&app.settings);
-    let bars = s.bars.entry(class.to_string()).or_default();
-    let bar = (1..=BARS).find(|b| !bars.contains_key(b)).ok_or(format!("a class can have {BARS} bars"))?;
-    bars.insert(bar, BarSetup::default());
-    let widget = widget_of(bar);
-    if !s.widgets.contains(&widget) {
-        s.widgets.push(widget);
-    }
+    let bar = add_bar(&mut s, class)?;
     s.save(&app.config_dir);
     let list = s.widgets.clone();
     drop(s);
@@ -1037,6 +1063,91 @@ mod tests {
     fn widgets_by_bar() {
         assert_eq!(widget_of(1), "action-bar");
         assert_eq!(widget_of(4), "action-bar-4");
+    }
+
+    fn saved(bars: &[u8]) -> BTreeMap<u8, BarSetup> {
+        bars.iter().map(|b| (*b, BarSetup::default())).collect()
+    }
+
+    #[test]
+    fn a_new_bar_is_one_not_there_yet() {
+        let shown = ["meter".to_string(), widget_of(1)];
+        // Bar 1 is there with nothing saved for the class: the first press adds bar 2.
+        assert_eq!(next_bar(None, &shown), Some(2));
+        assert_eq!(next_bar(Some(&saved(&[])), &shown), Some(2));
+        // Press after press, each adds the next, to as many as a class can have.
+        let mut bars = saved(&[]);
+        let mut added = Vec::new();
+        while let Some(bar) = next_bar(Some(&bars), &shown) {
+            assert!(bars.insert(bar, BarSetup::default()).is_none(), "bar {bar} was there");
+            added.push(bar);
+        }
+        assert_eq!(added, [2, 3, 4, 5, 6]);
+        assert_eq!(bars_of(Some(&bars), &shown).len(), usize::from(BARS));
+        // Only some saved: the first that isn't there, bar 1 saved or not.
+        assert_eq!(next_bar(Some(&saved(&[1])), &shown), Some(2));
+        assert_eq!(next_bar(Some(&saved(&[2])), &shown), Some(3));
+        assert_eq!(next_bar(Some(&saved(&[1, 3])), &shown), Some(2));
+        // Saved by the first of two presses, before: as it was.
+        assert_eq!(next_bar(Some(&saved(&[1, 2])), &shown), Some(3));
+        assert_eq!(next_bar(Some(&saved(&[1, 2, 3, 4, 5, 6])), &shown), None);
+    }
+
+    #[test]
+    fn bar_one_removed_can_be_added_again() {
+        // Taken away, it's neither saved nor shown: the first bar not there is bar 1.
+        let shown = [widget_of(2)];
+        assert_eq!(bars_of(Some(&saved(&[2])), &shown), [2]);
+        assert_eq!(next_bar(Some(&saved(&[2])), &shown), Some(1));
+        assert_eq!(next_bar(Some(&saved(&[2, 3, 4, 5, 6])), &shown), Some(1));
+        // Only hidden, it's still the class's.
+        assert_eq!(next_bar(Some(&saved(&[1])), &[]), Some(2));
+    }
+
+    #[test]
+    fn a_class_has_bar_one_before_its_saved() {
+        // The settings panel lists bar 1 beside a first bar 2, to go back to.
+        let shown = [widget_of(1), widget_of(2)];
+        assert_eq!(bars_of(None, &shown), [1]);
+        assert_eq!(bars_of(Some(&saved(&[2])), &shown), [1, 2]);
+        assert_eq!(bars_of(Some(&saved(&[1, 2])), &shown), [1, 2]);
+        // Another class's bar 2 on the overlay isn't this one's.
+        assert_eq!(bars_of(Some(&saved(&[1])), &shown), [1]);
+    }
+
+    #[test]
+    fn a_new_bar_isnt_another_classs_already_on_the_overlay() {
+        // Bar 2 shows there, not set up for this class: a press that took it would add nothing.
+        let shown = [widget_of(1), widget_of(2)];
+        assert_eq!(next_bar(None, &shown), Some(3));
+        assert_eq!(next_bar(Some(&saved(&[1])), &shown), Some(3));
+        // Once every other one's there, those are the ones left, up to as many as there can be.
+        let all: Vec<String> = (1..=BARS).map(widget_of).collect();
+        assert_eq!(next_bar(None, &all), Some(2));
+        assert_eq!(next_bar(Some(&saved(&[2, 3, 4, 6])), &all), Some(5));
+        assert_eq!(next_bar(Some(&saved(&[2, 3, 4, 5, 6])), &all), None);
+    }
+
+    #[test]
+    fn every_press_puts_one_more_bar_on_the_overlay() {
+        let bars = |s: &crate::store::Settings| s.widgets.iter().filter(|w| w.starts_with("action-bar")).cloned().collect::<Vec<_>>();
+        let mut s = crate::store::Settings::default();
+        s.widgets = vec!["meter".into(), widget_of(1)];
+        // The first press for a class with nothing saved: bar 2, saved and shown.
+        assert_eq!(add_bar(&mut s, 7), Ok(2));
+        assert_eq!(bars(&s), ["action-bar", "action-bar-2"]);
+        assert_eq!(s.bars["7"].keys().copied().collect::<Vec<_>>(), [2]);
+        // The next class's first: one more on the overlay, and the other's left alone.
+        assert_eq!(add_bar(&mut s, 8), Ok(3));
+        assert_eq!(bars(&s), ["action-bar", "action-bar-2", "action-bar-3"]);
+        assert_eq!((s.bars["7"].len(), s.bars["8"].keys().copied().collect::<Vec<_>>()), (1, vec![3]));
+        // To as many as a class can have, bar 1 among them; then it says so, and changes nothing.
+        for n in 2..usize::from(BARS) {
+            assert!(add_bar(&mut s, 8).is_ok(), "press {n}");
+        }
+        let full = (s.bars.clone(), s.widgets.clone());
+        assert_eq!(add_bar(&mut s, 8), Err("a class can have 6 bars".into()));
+        assert_eq!((s.bars, s.widgets), full);
     }
 }
 

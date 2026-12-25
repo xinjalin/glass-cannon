@@ -1,6 +1,6 @@
 // One combat text area's settings (combattext.rs → combat_text_setup; which area:
 // combattextid.js), beside it while the overlay's arranged. Each change is saved and shows
-// on the area at once (it runs sample numbers meanwhile).
+// on the area at once (it runs sample numbers meanwhile, and begins them again).
 
 let view = null;
 let tab = "motion";

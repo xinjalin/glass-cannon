@@ -584,10 +584,11 @@ function drawGrid() {
 }
 
 // A widget's settings beside it (⚙ while arranging): its own page in a panel, next to it
-// on whichever side has room when opened, and there until moved by its title, closed, or
-// arranging's done (it doesn't follow the widget as it grows or shrinks, which would move
-// a slider out from under the mouse). Every change shows on the widget at once. A widget's
-// ⚙ closes its panel again.
+// on whichever side has room when opened (where there's room for that, clear of what it
+// shows past its box: a combat text area's sample numbers are there to be seen as its
+// settings change), and there until moved by its title, closed, or arranging's done (it
+// doesn't follow the widget as it grows or shrinks, which would move a slider out from under
+// the mouse). Every change shows on the widget at once. A widget's ⚙ closes its panel again.
 let panelFor = null;
 // The panel waits, unseen, for its page to say how tall it is (it would show at its most
 // and then jump to that: a flicker, the worst for a short page like the hidden cubes'); not
@@ -651,7 +652,11 @@ function placeWidgetPanel() {
   const w = box.offsetWidth;
   const h = box.offsetHeight;
   const gap = 12;
-  const left = r.right + gap + w <= innerWidth ? r.right + gap : Math.max(0, r.left - gap - w);
+  const clear = gap + ((SIDE_WIDGETS[panelFor] && SIDE_WIDGETS[panelFor].bleed) || 0);
+  let left = r.right + clear;
+  if (left + w > innerWidth) left = r.left - clear - w;
+  // (No room for that on either side: right beside the box.)
+  if (left < 0) left = r.right + gap + w <= innerWidth ? r.right + gap : Math.max(0, r.left - gap - w);
   const top = Math.min(Math.max(0, r.top), Math.max(0, innerHeight - h));
   Object.assign(box.style, { left: `${left}px`, top: `${top}px` });
 }
