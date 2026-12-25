@@ -43,11 +43,14 @@ fn ipv4(src: [u8; 4], dst: [u8; 4], proto: u8, l4: &[u8]) -> Vec<u8> {
 
 /// A fresh, empty directory under the system temp folder.
 pub fn temp_dir(tag: &str) -> std::path::PathBuf {
+    // (A number of its own for each call: two tests can ask in the same tick of the clock.)
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!("meter-core-{tag}-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("meter-core-{tag}-{}-{nanos}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

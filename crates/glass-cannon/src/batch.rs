@@ -78,7 +78,8 @@ fn answer(app: &State<'_, Arc<AppState>>, call: &Call) -> Result<Value, String> 
         "party_frames" => value(crate::widgets::party_frames(app())),
         "target" => value(crate::widgets::target(app())),
         "farm_view" => value(crate::farm::farm_view(app())),
-        "pet_tracker" => value(crate::widgets::pet_tracker(app())),
+        // (The widget's share of it: the pet map, which lists every pet, asks by itself.)
+        "pet_tracker" => value(crate::widgets::pets_shown(&app())),
         "timer_pins" => value(crate::widgets::timer_pins(app())),
         "field_bosses" => value(crate::widgets::field_bosses(app())),
         "contents" => value(crate::widgets::contents(app())),
@@ -135,6 +136,7 @@ mod tests {
     #[test]
     fn only_commands_the_widgets_poll_can_be_batched() {
         // Nothing that changes anything: a batch is sent without anyone clicking.
+        assert!(!BATCHED.contains(&"perf_note"), "it writes a file");
         for name in BATCHED {
             assert!(!name.starts_with("set_") && !name.starts_with("open_") && !name.contains("reset") && !name.contains("rename"), "{name}");
         }

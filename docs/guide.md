@@ -1563,6 +1563,22 @@ starts again on the right adapter within a few seconds.
 only" ticked when it was installed, the meter (which runs without admin rights) can't
 capture. Reinstall Npcap with it unticked.
 
+## When the overlay is slow
+
+If the overlay gets slow after some hours (combat text coming late, the widgets lagging),
+the app has already kept notes on it: **overlay-perf.log**, in
+`%APPDATA%\io.github.xinjalin.glass-cannon` (paste that into Explorer's address bar). Once a
+minute while the overlay shows, it adds a line: how busy the overlay and each of its widgets
+were, how much each one holds, and how much memory the app uses, so it can be seen when it
+began and which widget it was. It holds numbers, and the names of the widgets and of the
+app's own parts: no player names, no chat, nothing about your fights. It never leaves your
+PC by itself. Past 2 MB it goes on in a new file, and the one before is kept beside it as
+`overlay-perf.old.log`.
+
+Reporting a slow overlay? Send both files along: they help a lot. Take them before you delete
+anything, and say about when it got slow. Closing the app and starting it again starts the
+overlay afresh.
+
 ## Windows
 
 The launcher, settings, history, attempts, checklist, black market, market, collection, inspect, legions, battles, map and analysis are windows, with the same lights at

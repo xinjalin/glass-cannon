@@ -91,6 +91,11 @@ pub fn now_us() -> u64 {
         .unwrap_or(0)
 }
 
+/// The local date and time, as the app's logs have it: "2026-12-24 21:05:09".
+pub fn local_time() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
 /// Selects devices by index or by case-insensitive substring of name/description.
 pub fn select_devices(all: &[Device], selectors: &[String]) -> Vec<Device> {
     all.iter()

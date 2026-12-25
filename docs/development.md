@@ -13,7 +13,10 @@ That folder also holds your settings, history and the names you typed. Each file
 written whole or not at all (to `<name>.tmp`, then renamed). One that can't be read at
 start is set aside as `<name>.bad` rather than written over, and the app starts that
 file afresh. `history.jsonl` and the other `.jsonl` logs are added to a line at a time and
-rewritten when they hold much more than is kept.
+rewritten when they hold much more than is kept. `overlay-perf.log` (and
+`overlay-perf.old.log` before it) is what the overlay measures of itself, a line a minute
+while it shows: numbers and the names of widgets and our own scripts (`ui/perf.js` says what
+each is).
 
 ## Building
 

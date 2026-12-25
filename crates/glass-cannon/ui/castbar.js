@@ -333,6 +333,6 @@ Promise.all([invoke("cast_bar_setup").catch(() => null), invoke("vitals_setup").
 });
 applySetup();
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();

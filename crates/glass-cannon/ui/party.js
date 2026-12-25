@@ -58,6 +58,19 @@ function flashAge(f) {
   return age < FLASH_MS ? age : null;
 }
 
+// Trails and cleanses of members who aren't there to show them any more (who left, or whose
+// tile has no trail: dead, their HP not known, the trail turned off) are dropped. Only a
+// drawn tile lets its trail down, so one left waiting had every tile built again four times
+// a second for as long as the overlay ran.
+function forgetGone(frames) {
+  const here = new Map(frames.map((f) => [f.name, f]));
+  for (const name of flashes.keys()) if (!here.has(name)) flashes.delete(name);
+  for (const name of trails.keys()) {
+    const f = here.get(name);
+    if (!f || !look.trail || !f.hp || !f.hp_max) trails.delete(name);
+  }
+}
+
 function effectIcon(x) {
   const label = x.name || `#${x.effect}`;
   const box = el("span", `fr-effect${x.debuff ? " debuff" : ""}${x.cleansable ? " cleansable" : ""}`);
@@ -165,6 +178,7 @@ async function refresh() {
   } catch {
     return;
   }
+  forgetGone(frames);
   // Nothing new, and no trail waiting to come down: the frames stay as they are.
   const trailing = [...trails.values()].some((t) => t.hold);
   if (unchanged("frames", [frames, look]) && !trailing) return;
@@ -184,6 +198,6 @@ tauri.event.listen("party-look", (e) => {
   refresh();
 });
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();

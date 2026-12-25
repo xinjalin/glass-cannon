@@ -517,6 +517,10 @@ pub struct GameData {
     details: DetailsFile,
     /// The official skill icons there are, by base skill ID (`skill-icons.json`).
     official_icons: BTreeMap<u32, String>,
+    /// The icons there are for whole families of skills ([`Self::family_icon`]), as the
+    /// folder had them when it was read: every name asked for looks here, thousands a second
+    /// in a long boss fight, and asking the disk each time took a tenth of a second.
+    family_icons: std::collections::HashSet<String>,
     /// Effects' own icons: the file, by effect ID.
     effect_icons: BTreeMap<u32, String>,
     /// What the game calls each buff and debuff, by effect ID.
@@ -571,6 +575,7 @@ impl GameData {
             npcs: NpcFile::default(),
             details: DetailsFile::default(),
             official_icons: BTreeMap::new(),
+            family_icons: std::collections::HashSet::new(),
             effect_icons: BTreeMap::new(),
             effect_names: BTreeMap::new(),
             effect_descriptions: BTreeMap::new(),
@@ -618,6 +623,7 @@ impl GameData {
             match read_json::<SkillFile>(&dir.join(SKILLS_FILE)) {
                 Ok(f) if !f.skills.is_empty() => {
                     self.dir = dir.clone();
+                    self.family_icons = family_icons(dir);
                     self.skills = f;
                     // Mob names and skill details are optional (older folders only have skills).
                     self.npcs = read_json::<NpcFile>(&dir.join(NPCS_FILE)).unwrap_or_default();
@@ -1330,10 +1336,11 @@ impl GameData {
     /// nothing, so that counts as no name (yours from names.json still does). For those,
     /// our own label for the move when we have one (boss-mechanics.json's `labels`).
     pub fn boss_skill_name(&self, skill: u32) -> Option<String> {
-        self.skill_meta(skill)
-            .0
-            .filter(|n| n != "Attack" || self.names.skills.contains_key(&skill))
-            .or_else(|| self.mechanics.labels.get(&skill).cloned())
+        self.resolve_skill(skill)
+            .map(|(_, e)| &e.name)
+            .filter(|n| !n.is_empty() && (*n != "Attack" || self.names.skills.contains_key(&skill)))
+            .or_else(|| self.mechanics.labels.get(&skill))
+            .cloned()
     }
 
     /// What a hit taken is called: a player's skill by its name; a mob's as its cast is
@@ -1470,10 +1477,10 @@ impl GameData {
         }
         if (1000..PLAYER_SKILL_MIN).contains(&skill) {
             let file = format!("{}.png", skill / 1000);
-            return self.dir.join(&file).is_file().then_some(file);
+            return self.family_icons.contains(&file).then_some(file);
         }
         let code = meter_core::classes::class_code_of_skill(skill)?;
-        ["webp", "png"].iter().map(|ext| format!("class_{code}.{ext}")).find(|f| self.dir.join(f).is_file())
+        ["webp", "png"].iter().map(|ext| format!("class_{code}.{ext}")).find(|f| self.family_icons.contains(f))
     }
 
     /// Which skill's icon to show for `skill`, given the entry it resolved to.
@@ -1623,16 +1630,30 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
+/// The pictures in a data folder that stand for a family of skills: a mob family's
+/// ("1604.png") and a class's ("class_18.webp"). Names in lower case, as they're asked for.
+fn family_icons(dir: &Path) -> std::collections::HashSet<String> {
+    let Ok(entries) = fs::read_dir(dir) else { return Default::default() };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+        .filter_map(|e| e.file_name().to_str().map(str::to_ascii_lowercase))
+        .filter(|f| f.starts_with("class_") || f.starts_with(|c: char| c.is_ascii_digit()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let d = std::env::temp_dir().join(format!("glass-cannon-{tag}-{}-{nanos}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("glass-cannon-{tag}-{}-{nanos}-{n}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
         d
     }
@@ -2003,6 +2024,28 @@ mod tests {
         assert!(d.skill_icon(18_030_120).is_some());
         assert_eq!(d.family_icon(18_030_120).as_deref(), Some("ICON_CH_SKILL_003.png"));
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn naming_a_skill_never_asks_the_disk() {
+        let dir = temp_dir("family-icons");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "1604380": { "name": "Attack" }, "1604390": { "name": "Surging Thorn", "icon": "1604.png" } } }"#).unwrap();
+        for f in ["1604.png", "class_18.webp", "CLASS_11.PNG"] {
+            fs::write(dir.join(f), b"png").unwrap();
+        }
+        fs::create_dir(dir.join("1605.png")).unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        // The folder gone: what was in it is still known, so nothing below looks there.
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(d.skill_meta(1_604_420), (None, Some(1_604_420)));
+        assert_eq!(d.skill_meta(1_604_390), (Some("Surging Thorn".into()), Some(1_604_390)));
+        // Class skills the data doesn't have: their class's, whatever case it's written in.
+        assert_eq!((d.family_icon(18_990_000).as_deref(), d.family_icon(11_990_000).as_deref()), (Some("class_18.webp"), Some("class_11.png")));
+        assert_eq!(d.family_icon(12_990_000), None);
+        // A family with no picture (a folder of that name isn't one).
+        assert_eq!((d.skill_meta(1_605_616), d.skill_meta(1_606_000)), ((None, None), (None, None)));
+        // Boss casts are named as ever: "Attack" says nothing, unnamed is unnamed.
+        assert_eq!([1_604_390, 1_604_380, 1_604_420].map(|s| d.boss_skill_name(s)), [Some("Surging Thorn".into()), None, None]);
     }
 
     #[test]

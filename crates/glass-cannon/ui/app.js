@@ -296,6 +296,10 @@ function update(r, key, value, apply) {
   apply(value);
 }
 
+// Who died in a fight, a player's entity for each death: beside the live one (it comes
+// without the deaths themselves, which only the analysis shows), in a saved one its deaths'.
+const fallenIn = (enc) => (mode === "live" && lastView && lastView.fallen) || (enc.deaths || []).map((d) => d.entity);
+
 function drawRows(enc) {
   const list = $("rows");
   const rows = rowsOf(enc);
@@ -303,7 +307,7 @@ function drawRows(enc) {
   const motion = rowStyles ? rowStyles.before(list, rowCache, rows, `${mode}/${fightIndex}/${rowView()}/${enc.start_us}`) : null;
   // Deaths per player, marked after their name.
   const died = new Map();
-  for (const d of enc.deaths || []) died.set(d.entity, (died.get(d.entity) || 0) + 1);
+  for (const id of fallenIn(enc)) died.set(id, (died.get(id) || 0) + 1);
   const top = rows.length ? rows[0].dps || 1 : 1;
   const ids = new Set();
   rows.forEach((p, i) => {
@@ -800,7 +804,7 @@ function drawTotals(enc) {
   const more = enc.target_count > 1 ? ` +${enc.target_count - 1}` : "";
   const name = el("span", "target-name", (enc.target || "") + more);
   target.append(name);
-  const end = !enc.active && endTag(enc.end, (enc.deaths || []).length);
+  const end = !enc.active && endTag(enc.end, fallenIn(enc).length);
   if (end) target.append(end);
   target.title = enc.target_type ? `mob type ${enc.target_type} · double-click to name it` : "";
   // An unnamed target ("Unknown") has no name to start the rename from.

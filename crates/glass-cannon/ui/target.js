@@ -135,7 +135,7 @@ async function refresh() {
 }
 
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 tauri.event.listen("target-setup", (e) => {
   if (e.payload) setup = e.payload;

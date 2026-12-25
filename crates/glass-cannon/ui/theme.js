@@ -8,17 +8,51 @@ let appliedAppearance = "";
 // for their data and redrew at moments of their own, and the whole overlay was drawn again
 // for each of them (some eighty times a second with a dozen widgets, standing still). On
 // the same ticks, what they change lands in the same frame.
+//
+// A callback that returns its promise isn't run again until that has settled: with the
+// page behind, every tick asked once more, and when the answers came each of them had the
+// widget draw itself again, all for the same moment, which put the page further behind.
+// Not waited for without end: an answer that never comes would stop the widget for good.
+const TICK_GIVE_UP_MS = 5000;
+// What the ticks cost, for the performance log: perf.js reads it from the overlay's page
+// once a minute and sets it back to nothing. How many ran, how long they took in all and
+// the longest (in milliseconds: what each did before it had to wait for an answer), how
+// late they came in all, and how many were left out with an answer still on its way.
+window.__gcPerf = { ticks: 0, ms: 0, late_ms: 0, worst_ms: 0, skipped: 0 };
 function onTick(ms, fn) {
-  const next = () => {
+  // The promise being waited for, and since when.
+  let waiting = null;
+  let since = 0;
+  const next = (now) => {
     let wait = ms - (Date.now() % ms);
     // (A timer a moment early: the tick after, not this one again.)
     if (wait < ms / 4) wait += ms;
+    const due = now + wait;
     setTimeout(() => {
-      next();
-      fn();
+      const at = performance.now();
+      next(at);
+      const perf = window.__gcPerf;
+      if (waiting && at - since < TICK_GIVE_UP_MS) {
+        perf.skipped += 1;
+        return;
+      }
+      waiting = null;
+      perf.ticks += 1;
+      perf.late_ms += Math.max(0, at - due);
+      const answer = fn();
+      const took = performance.now() - at;
+      perf.ms += took;
+      if (took > perf.worst_ms) perf.worst_ms = took;
+      if (!answer || typeof answer.finally !== "function") return;
+      waiting = answer;
+      since = at;
+      // (One given up on may still come: it doesn't end the wait for a later one.)
+      answer.finally(() => {
+        if (waiting === answer) waiting = null;
+      });
     }, wait);
   };
-  next();
+  next(performance.now());
 }
 
 // Whether `value` is what `what` was the last time: a widget then leaves its page alone

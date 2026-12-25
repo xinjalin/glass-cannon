@@ -7,21 +7,19 @@ html.widget, html.widget body { background: transparent; overflow: hidden; }
 .ct[data-area="taken"] { --ct-colour: #ff9d94; --ct-crit: #ff5d52; }
 .ct[data-area="healed"], .ct[data-area="heals"] { --ct-colour: #8fe9ad; --ct-crit: #d2ffdf; }
 
-/* A number: placed at its start by combattext.js (left/top), then moved by three layers,
-   each with one job: along its way, across for an arc's bow, and the pop and fade. */
-.ct-line { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; }
-.ct-bow { will-change: transform; }
-.ct-pop { display: flex; align-items: center; gap: 0.3em; will-change: transform, opacity; transform-origin: center;
+/* A number: one element, moved, popped and faded by one animation (combattext.js), which
+   has it a layer of its own for as long as it runs: no will-change, and no element more. */
+.ct-line { position: absolute; left: 0; top: 0; white-space: nowrap; display: flex; align-items: center; gap: 0.3em; transform-origin: center;
   font-size: calc(20px * var(--ct-size)); line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums;
   color: var(--ct-colour);
   text-shadow: 0 0 2px #000, 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 2px #000; }
 /* Where the number sits about its start: from it, centred on it, or up to it. */
-.ct[data-align="center"] .ct-pop { transform-origin: center; }
-.ct[data-align="left"] .ct-pop { transform-origin: left center; }
-.ct[data-align="right"] .ct-pop { transform-origin: right center; }
-.ct-line.crit .ct-pop { color: var(--ct-crit); font-size: calc(27px * var(--ct-size)); }
-.ct-line.tick .ct-pop { font-size: calc(15px * var(--ct-size)); font-weight: 600; }
-.ct-line.miss .ct-pop { font-size: calc(16px * var(--ct-size)); font-weight: 600; font-style: italic; color: color-mix(in srgb, var(--ct-colour) 70%, #9aa0aa); }
+.ct[data-align="center"] .ct-line { transform-origin: center; }
+.ct[data-align="left"] .ct-line { transform-origin: left center; }
+.ct[data-align="right"] .ct-line { transform-origin: right center; }
+.ct-line.crit { color: var(--ct-crit); font-size: calc(27px * var(--ct-size)); }
+.ct-line.tick { font-size: calc(15px * var(--ct-size)); font-weight: 600; }
+.ct-line.miss { font-size: calc(16px * var(--ct-size)); font-weight: 600; font-style: italic; color: color-mix(in srgb, var(--ct-colour) 70%, #9aa0aa); }
 .ct-icon { width: 1.15em; height: 1.15em; border-radius: 0.18em; object-fit: cover; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); flex: none; }
 .ct-x { font-size: 0.72em; opacity: 0.85; }
 .ct-name, .ct-who { font-size: 0.62em; font-weight: 600; opacity: 0.9; max-width: 11em; overflow: hidden; text-overflow: ellipsis; }

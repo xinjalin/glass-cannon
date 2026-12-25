@@ -3,7 +3,8 @@
 // its close button and Esc. Loaded after theme.js.
 
 // A widget's page (class "widget") is a frame in the HUD's page, which lends it the app
-// (frames don't get it themselves). The settings show and hide it.
+// (frames don't get it themselves). The settings show and hide it. What it listens to
+// through the lent app stops with it: hud.js sees to that.
 const WIDGET = document.documentElement.classList.contains("widget");
 const tauri = WIDGET ? window.parent.__TAURI__ : window.__TAURI__;
 const invoke = tauri.core.invoke;
@@ -44,12 +45,15 @@ function el(tag, className, text) {
 // A list built again for every reading (an action bar, ten times a second) then costs the
 // page only what moved: its icons stay as they are, and what's animating goes on. For
 // what's built of elements, attributes and text alone (a listener on a new node is lost).
+// An icon (iconFor) is left alone when it's the same one, and changes places with the new
+// one when it isn't: its picture is never read, compared or set again.
 function morph(parent, kids) {
   const old = [...parent.childNodes];
   kids.forEach((kid, i) => {
     const was = old[i];
     if (!was) parent.append(kid);
-    else if (was.nodeType !== kid.nodeType || was.nodeName !== kid.nodeName) was.replaceWith(kid);
+    else if (was.nodeType !== kid.nodeType || was.nodeName !== kid.nodeName || was.iconKey !== kid.iconKey) was.replaceWith(kid);
+    else if (was.iconKey !== undefined) return;
     else if (was.nodeType !== 1) {
       if (was.data !== kid.data) was.data = kid.data;
     } else {
@@ -106,6 +110,38 @@ function dayAndTime(ms) {
 
 // Skill icons by key, loaded once each.
 const icons = new Map();
+// The <img>s made of each, used again. An icon is a data URL of 10 to 25 KB, and each new
+// <img> given one has the browser take the whole of it in again: with a full overlay's
+// widgets building their lists ten times a second, some 680 a second. One is free again
+// once it's off the page (the list it was on was replaced, or morph kept the old one), but
+// not in the turn it was handed out in, where it's still on its way there. So a list has
+// two of each icon, one shown and one for the next drawing, and no more. (So an icon goes
+// on the page in the turn it's asked for, and is left as it comes.)
+const iconImages = new Map();
+const ICON_IMAGES_KEPT = 40;
+let iconTurn = 0;
+let iconTurnEnds = false;
+function iconImage(key, url) {
+  if (!iconTurnEnds) {
+    iconTurnEnds = true;
+    queueMicrotask(() => {
+      iconTurn += 1;
+      iconTurnEnds = false;
+    });
+  }
+  let made = iconImages.get(key);
+  if (!made) iconImages.set(key, (made = []));
+  let img = made.find((i) => !i.isConnected && i.iconTurn !== iconTurn);
+  if (!img) {
+    img = el("img", "icon");
+    img.src = url;
+    img.alt = "";
+    img.iconKey = key;
+    if (made.length < ICON_IMAGES_KEPT) made.push(img);
+  }
+  img.iconTurn = iconTurn;
+  return img;
+}
 function iconFor(key, label, onLoad) {
   if (key != null && !icons.has(key)) {
     icons.set(key, null);
@@ -120,12 +156,7 @@ function iconFor(key, label, onLoad) {
       .catch(() => {});
   }
   const url = key != null ? icons.get(key) : null;
-  if (url) {
-    const img = el("img", "icon");
-    img.src = url;
-    img.alt = "";
-    return img;
-  }
+  if (url) return iconImage(key, url);
   return el("span", "icon blank", label && !/^[#\d]/.test(label) ? label[0] : "");
 }
 

@@ -1035,8 +1035,20 @@ pub struct PetTracker {
     pets: Vec<PetRow>,
 }
 
+/// Every pet (the map lists them all).
 #[tauri::command]
 pub fn pet_tracker(app: State<'_, Arc<AppState>>) -> PetTracker {
+    pets_view(&app, false)
+}
+
+/// The pets the overlay's widget can show, for its question every second: the ones you
+/// track, and the ones whose mobs are in view. (All two hundred and where each is found came
+/// to 41 KB a second.)
+pub fn pets_shown(app: &AppState) -> PetTracker {
+    pets_view(app, true)
+}
+
+fn pets_view(app: &AppState, shown_only: bool) -> PetTracker {
     // Each pet's mobs in view: how many.
     let (state, mobs) = {
         let mut meter = app.engine.meter();
@@ -1061,6 +1073,7 @@ pub fn pet_tracker(app: State<'_, Arc<AppState>>) -> PetTracker {
     let tracked = character.as_ref().and_then(|c| s.tracked_pets.get(c)).cloned().unwrap_or_default();
     let pets = data
         .all_pets()
+        .filter(|p| !shown_only || tracked.contains(&p.id) || near.contains_key(&p.id))
         .map(|p| {
             let level = state.as_ref().map(|st| st.levels.get(&p.id).copied().unwrap_or(0));
             let souls = state.as_ref().map(|st| st.souls.get(&p.id).copied().unwrap_or(0));

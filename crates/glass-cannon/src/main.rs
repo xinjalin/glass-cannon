@@ -15,7 +15,6 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -26,7 +25,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use meter_core::live::{self, LiveEvent, LiveOptions};
-use meter_core::meter::{EncounterView, Meter, Scope, Snapshot, TargetView, DEFAULT_IDLE_TIMEOUT_US};
+use meter_core::meter::{CastCounts, EncounterView, Glance, Meter, Scope, Snapshot, TargetView, DEFAULT_IDLE_TIMEOUT_US};
 use meter_core::recorder::Side;
 use meter_core::session;
 
@@ -54,6 +53,7 @@ mod battles;
 mod legions;
 mod connection;
 mod pages;
+mod perflog;
 mod ranks;
 mod menus;
 mod layout;
@@ -295,7 +295,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Serialize)]
 struct View {
     status: Status,
+    /// The fight without its deaths' recaps and its boss's casts (see [`Glance`]): those are
+    /// the analysis window's, through its own command.
     meter: Snapshot,
+    /// Who died in the fight shown: a player's entity for each death, in order.
+    fallen: Vec<u64>,
     /// How many skill names are loaded (0 = no game data yet).
     skills_loaded: usize,
     /// Why none are loaded, when that's the case.
@@ -416,30 +420,24 @@ pub(crate) fn cast_marks(app: &AppState, data: &GameData) -> std::collections::B
 }
 
 /// The boss casts the meter shows: not routine (cast [`ROUTINE_CASTS`] times or more in
-/// the last fight against it, or in this one so far). Drops a routine live cast, and gives
-/// what it cast next the last time (with a cast time or landing areas: a mechanic), from
-/// where this fight is.
+/// the last fight against it, or in this one so far: `counts`). Drops a routine live cast,
+/// and gives what it cast next the last time (with a cast time or landing areas: a
+/// mechanic), from where this fight is.
 fn boss_casts_to_show(
     history: &store::History,
     data: &GameData,
     marks: &std::collections::BTreeMap<u32, bool>,
     timers: &std::collections::BTreeMap<u32, bool>,
-    enc: &mut meter_core::meter::EncounterView,
+    enc: &mut EncounterView,
+    counts: &CastCounts,
 ) -> BossAhead {
-    let kind = enc.boss_casts.iter().find_map(|c| c.boss_type).or(enc.target_type);
+    let kind = counts.boss_type.or(enc.target_type);
     let last = kind.and_then(|kind| {
         history.newest_first().find(|f| f.view.start_us != enc.start_us && f.view.boss_casts.iter().any(|c| c.boss_type == Some(kind)))
     });
     let casts = last.map_or(&[][..], |f| &f.view.boss_casts[..]);
-    let tally = |list: &[meter_core::meter::BossCastView]| {
-        let mut n: HashMap<u32, usize> = HashMap::new();
-        for c in list {
-            *n.entry(c.skill).or_default() += 1;
-        }
-        n
-    };
-    let (before, now_counts) = (tally(casts), tally(&enc.boss_casts));
-    let routine = |skill: u32| [&before, &now_counts].iter().any(|n| n.get(&skill).copied().unwrap_or(0) >= ROUTINE_CASTS);
+    let before = CastCounts::of(casts);
+    let routine = |skill: u32| [&before, counts].iter().any(|n| n.times(skill) >= ROUTINE_CASTS);
     // Its landing areas last time, for a cast that hasn't gone off yet.
     let lands_before = |skill: u32| casts.iter().filter(|c| c.skill == skill).map(|c| c.lands_ms).max().unwrap_or(0);
     if enc.boss_cast.as_ref().is_some_and(|c| routine(c.skill) && marks.get(&c.skill) != Some(&true)) {
@@ -542,24 +540,36 @@ fn pump(app: &AppState) {
     if finished.is_empty() {
         return;
     }
-    let mut data = lock(&app.data);
-    data.reload_if_empty();
-    let profile = lock(&app.profile);
-    let mut history = lock(&app.history);
-    for f in finished {
-        let mut view = f.view;
-        data.annotate_view(&mut view);
-        let self_name = f.self_name.or_else(|| profile.name.clone());
-        if let Some(name) = &self_name {
-            profile.name_self_row(&mut view, name);
-        }
+    // Named first, and the data let go again before anything is saved: writing a long fight
+    // out takes a tenth of a second and more, and the combat text needs the data for each
+    // number it sends.
+    let named: Vec<_> = {
+        let mut data = lock(&app.data);
+        data.reload_if_empty();
+        let profile = lock(&app.profile);
+        finished
+            .into_iter()
+            .map(|mut f| {
+                data.annotate_view(&mut f.view);
+                f.self_name = f.self_name.or_else(|| profile.name.clone());
+                if let Some(name) = &f.self_name {
+                    profile.name_self_row(&mut f.view, name);
+                }
+                let on_dummy = f.view.target_type.is_some_and(|t| data.is_dummy(t));
+                (f, on_dummy)
+            })
+            .collect()
+    };
+    for (f, on_dummy) in named {
+        let (view, self_name) = (f.view, f.self_name);
         // A fight saved already, corrected (a summon's owner turned up after it ended): it
         // replaces that one, under the key it was saved by. Its kill or wipe, best and boss
         // casts were counted then.
         if let Some(key_us) = f.replaces {
             let ended_ms = key_us / 1000;
             let boss = view.target_boss;
-            if history.replace(ended_ms, view) {
+            let replaced = lock(&app.history).replace(ended_ms, view);
+            if replaced {
                 if let Some(analysis) = &f.analysis {
                     app.details.replace(ended_ms, analysis, boss);
                 }
@@ -569,10 +579,14 @@ fn pump(app: &AppState) {
         let ended_ms = view.end_us / 1000;
         if let Some(analysis) = &f.analysis {
             app.details.save(ended_ms, analysis, view.target_boss);
-            let s = lock(&app.settings);
-            if s.dummy_mode && view.target_type.is_some_and(|t| data.is_dummy(t)) {
-                if let Some(mut run) = dummy::DummyRun::from_fight(analysis, s.dummy_run_s, ended_ms, self_name.clone(), &s.dummy_label) {
+            let dummy_run = {
+                let s = lock(&app.settings);
+                (on_dummy && s.dummy_mode).then(|| (s.dummy_run_s, s.dummy_label.clone()))
+            };
+            if let Some((run_s, label)) = dummy_run {
+                if let Some(mut run) = dummy::DummyRun::from_fight(analysis, run_s, ended_ms, self_name.clone(), &label) {
                     if let Some(r) = run.intervals.as_mut() {
+                        let data = lock(&app.data);
                         intervals::fill_unpressed(r, |b| intervals::data_cooldown(&data, b));
                     }
                     lock(&app.dummy).add(run);
@@ -582,7 +596,7 @@ fn pump(app: &AppState) {
         lock(&app.bests).record(&view, ended_ms, self_name.as_deref());
         lock(&app.attempts).record(&view, ended_ms, self_name.as_deref());
         lock(&app.boss_casts).record(&view, ended_ms);
-        history.push(Fight { ended_ms, self_name, view, slim: false });
+        lock(&app.history).push(Fight { ended_ms, self_name, view, slim: false });
     }
 }
 
@@ -628,7 +642,7 @@ pub fn flush(app: &AppState) {
 
 /// The current meter with names filled in. Skill lists come only for the players in
 /// `expanded` (the rows open in the overlay): the rest would only be thrown away, several
-/// times a second.
+/// times a second. Nor do the deaths' recaps and the boss's casts come (see [`Glance`]).
 #[tauri::command]
 fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
     // Finished fights reach the history before the meter is drawn.
@@ -642,7 +656,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         s.boss_hp && !s.widgets.iter().any(|w| w == "target")
     };
     let cubes_need_key = lock(&app.settings).cubes_need_key;
-    let (mut snap, ping_ms, cubes, mut souls, pvp_now, boss_mechanics, mut target) = {
+    let (glance, ping_ms, cubes, mut souls, pvp_now, boss_mechanics, mut target) = {
         let mut meter = app.engine.meter();
         let ping = if app.args.replay.is_none() { ping::game_ping_ms(&meter) } else { None };
         // With "only with a key": none announced while you're known to have no key (not
@@ -652,8 +666,9 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         let pvp_now = meter.pvp();
         let mechanics = if mechanics_on { meter.mechanics(now) } else { Vec::new() };
         let target = if target_line { meter.target() } else { None };
-        (meter.snapshot(), ping, cubes, souls, pvp_now, mechanics, target)
+        (meter.glance(), ping, cubes, souls, pvp_now, mechanics, target)
     };
+    let Glance { snapshot: mut snap, fallen, boss_casts: cast_counts } = glance;
     if let (Some(open), Some(enc)) = (&expanded, snap.encounter.as_mut()) {
         let rows = enc.players.iter_mut().chain(enc.healing.iter_mut()).chain(enc.taken.iter_mut());
         for row in rows.filter(|r| !open.contains(&r.id)) {
@@ -703,7 +718,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         for (skill, on) in data.default_cast_timers() {
             timers.entry(skill).or_insert(on);
         }
-        boss_ahead = boss_casts_to_show(&history, &data, &marks, &timers, enc);
+        boss_ahead = boss_casts_to_show(&history, &data, &marks, &timers, enc, &cast_counts);
         boss_next = boss_ahead.upcoming.first().map(|c| NextCast {
             skill: c.skill,
             skill_name: c.skill_name.clone(),
@@ -737,6 +752,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
     View {
         status: lock(&app.engine.status).clone(),
         meter: snap,
+        fallen,
         skills_loaded: data.skill_count(),
         skills_problem: data.problem().map(str::to_string),
         name_remembered,
@@ -1170,6 +1186,7 @@ fn config_dir() -> PathBuf {
 }
 
 fn main() {
+    perflog::started();
     let args = parse_args();
     let exe_dir = exe_dir();
     let config_dir = config_dir();
@@ -1525,6 +1542,7 @@ fn main() {
             corridor::set_faction_artifacts,
             checklist::set_checklist_daily,
             invasions::set_invasion_from_game,
+            perflog::perf_note,
         ])
         .setup(move |app| {
             restyle_windows(app.handle(), &lock(&state.settings).appearance.clone());

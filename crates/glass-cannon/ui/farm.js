@@ -118,7 +118,7 @@ async function refresh() {
 }
 
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 // A change in its settings panel shows at once.
 tauri.event.listen("farm-changed", refresh);

@@ -76,6 +76,6 @@ invoke("cast_bar_setup")
   })
   .catch(() => {});
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();

@@ -944,6 +944,40 @@ pub struct Snapshot {
     pub encounters_completed: u32,
 }
 
+/// The meter as the overlay and the launcher ask for it, up to ten times a second: a
+/// [`Snapshot`] whose fight comes without its two lists that grow all through it, the
+/// deaths' recaps and the bosses' casts. In a long boss fight they were 97% of the answer
+/// (316 KB of 325), named, sent and read again each time for a count and a mark.
+/// In their place, what's asked of them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Glance {
+    pub snapshot: Snapshot,
+    /// Who died in the fight shown: a player's entity for each death, in order.
+    pub fallen: Vec<u64>,
+    pub boss_casts: CastCounts,
+}
+
+/// How often a fight's bosses cast each skill, and the first type known of a boss that did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CastCounts {
+    pub boss_type: Option<u32>,
+    pub by_skill: HashMap<u32, usize>,
+}
+
+impl CastCounts {
+    pub fn of(casts: &[BossCastView]) -> Self {
+        let mut by_skill: HashMap<u32, usize> = HashMap::new();
+        for c in casts {
+            *by_skill.entry(c.skill).or_default() += 1;
+        }
+        Self { boss_type: casts.iter().find_map(|c| c.boss_type), by_skill }
+    }
+
+    pub fn times(&self, skill: u32) -> usize {
+        self.by_skill.get(&skill).copied().unwrap_or(0)
+    }
+}
+
 /// A party member as the meter shows them.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct PartyView {
@@ -2981,6 +3015,21 @@ impl Meter {
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        self.snapshot_with(true)
+    }
+
+    /// The meter without the fight's long lists (see [`Glance`]).
+    pub fn glance(&self) -> Glance {
+        let mut snapshot = self.snapshot_with(false);
+        let (mut fallen, mut boss_casts) = (Vec::new(), CastCounts::default());
+        if let (Some(view), Some(e)) = (snapshot.encounter.as_mut(), self.current.as_ref().or(self.last.as_ref())) {
+            fallen = e.deaths.iter().map(|(_, d)| d.entity).filter(|id| self.shown(e, *id)).collect();
+            boss_casts = CastCounts::of(&std::mem::take(&mut view.boss_casts));
+        }
+        Glance { snapshot, fallen, boss_casts }
+    }
+
+    fn snapshot_with(&self, recaps: bool) -> Snapshot {
         let (enc, active) = match (&self.current, &self.last) {
             (Some(e), _) => (Some(e), true),
             (None, Some(e)) => (Some(e), false),
@@ -2995,7 +3044,7 @@ impl Meter {
             target: self.target_view(),
             in_combat: self.current.is_some()
                 || self.registry.self_id().is_some_and(|me| self.combat.get(&me).is_some_and(|(c, _)| *c)),
-            encounter: enc.and_then(|e| self.view(e, active)),
+            encounter: enc.and_then(|e| self.view_capped(e, active, Some(MAX_SKILLS_PER_ROW), recaps)),
             encounters_completed: self.completed,
         }
     }
@@ -3240,7 +3289,7 @@ impl Meter {
     }
 
     fn analyse(&self, e: &Encounter, active: bool, now_us: u64) -> Option<Analysis> {
-        let view = self.view_capped(e, active, None)?;
+        let view = self.view_capped(e, active, None, true)?;
         let start = view.start_us;
         let end = if active { now_us.max(view.end_us) } else { view.end_us };
         let ms = |us: u64| (us.saturating_sub(start) / 1000).min(u64::from(u32::MAX)) as u32;
@@ -3388,7 +3437,7 @@ impl Meter {
     }
 
     fn view(&self, e: &Encounter, active: bool) -> Option<EncounterView> {
-        self.view_capped(e, active, Some(MAX_SKILLS_PER_ROW))
+        self.view_capped(e, active, Some(MAX_SKILLS_PER_ROW), true)
     }
 
     /// Whose damage counts in a fight: yours in mine scope, your party's in party scope
@@ -3438,8 +3487,9 @@ impl Meter {
         (self.target_view(), dps)
     }
 
-    /// The summary of a fight; each player's skill list is cut to `skill_cap` if given.
-    fn view_capped(&self, e: &Encounter, active: bool, skill_cap: Option<usize>) -> Option<EncounterView> {
+    /// The summary of a fight; each player's skill list is cut to `skill_cap` if given, and
+    /// the deaths are left out without `recaps`.
+    fn view_capped(&self, e: &Encounter, active: bool, skill_cap: Option<usize>, recaps: bool) -> Option<EncounterView> {
         let counted_ids = self.counted_targets(e);
         let counted: Vec<(&u64, &TargetLog)> = e.targets.iter().filter(|(id, _)| counted_ids.contains(id)).collect();
         if counted.is_empty() {
@@ -3519,7 +3569,7 @@ impl Meter {
             deaths: e
                 .deaths
                 .iter()
-                .filter(|(_, d)| shown(d.entity))
+                .filter(|(_, d)| recaps && shown(d.entity))
                 .map(|(at, d)| DeathView { t_ms: Some((at.saturating_sub(first) / 1000).min(u64::from(u32::MAX)) as u32), ..self.death_view(e, *at, d) })
                 .collect(),
             berserk_us: main_target.and_then(|t| self.enrage.berserk_us(t)),
@@ -5545,6 +5595,56 @@ mod tests {
         let got: Vec<_> = casts.iter().map(|c| (c.at_s, c.skill, c.cast_ms, c.stopped)).collect();
         assert_eq!(got, [(1.0, 1_604_380, 3000, false), (5.0, 1_604_410, 5000, true), (8.0, 1_604_100, 0, false)]);
         assert_eq!(casts[0].boss_type, Some(2_400_002));
+    }
+
+    #[test]
+    fn a_glance_stays_small_however_long_the_boss_fight() {
+        let mut m = meter_with_boss();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
+        m.set_scope(Scope::Party);
+        // Nobody down and nothing cast yet: nothing to leave out.
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        assert_eq!(m.glance(), Glance { snapshot: m.snapshot(), fallen: Vec::new(), boss_casts: CastCounts::default() });
+        // Then a cast every second, two skills in turn, and a party member who dies and is
+        // brought back every twenty.
+        let bytes = |s: &Snapshot| serde_json::to_string(s).unwrap().len();
+        let mut early = 0;
+        for i in 0..400u64 {
+            let at = (2 + i) * S;
+            m.feed(at, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, if i % 4 == 0 { 100_010 } else { 100_020 }, 15772, 900));
+            m.feed(at, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+            if i % 20 == 10 {
+                m.feed(at, OPCODE_DAMAGE, &hit(15772, BOSS, 100_015, 6000));
+                m.feed(at, hp::OPCODE_HP, &hp_update(15772, 0));
+                m.feed(at, OPCODE_DEATH, &death(15772, 100_015, BOSS));
+                m.feed(at + S / 2, state::OPCODE_REVIVED, &encode_varint(15772));
+            }
+            if i == 40 {
+                early = bytes(&m.glance().snapshot);
+            }
+        }
+        let whole = m.snapshot();
+        let glance = m.glance();
+        // What it says of the lists is what they come to.
+        let enc = whole.encounter.as_ref().unwrap();
+        assert_eq!((enc.deaths.len(), enc.boss_casts.len()), (20, 400));
+        assert_eq!(glance.fallen, enc.deaths.iter().map(|d| d.entity).collect::<Vec<_>>());
+        assert_eq!(glance.boss_casts, CastCounts::of(&enc.boss_casts));
+        assert_eq!((glance.boss_casts.boss_type, glance.boss_casts.times(100_010), glance.boss_casts.times(100_020), glance.boss_casts.times(7)), (Some(2_400_002), 100, 300, 0));
+        // All the rest is the snapshot's own, to the byte.
+        let mut rest = whole.clone();
+        let e = rest.encounter.as_mut().unwrap();
+        e.deaths.clear();
+        e.boss_casts.clear();
+        assert_eq!(glance.snapshot, rest);
+        // Its size is the players', not the fight's length's (a few digits more).
+        let late = bytes(&glance.snapshot);
+        assert!(late < early + 100, "{early} bytes after 40 s, {late} after 400 s");
+        assert!(bytes(&whole) > 20 * late, "{} bytes with the lists, {late} without", bytes(&whole));
+        // In mine scope a party member's death isn't yours to mark.
+        m.set_scope(Scope::Mine);
+        assert!(m.glance().fallen.is_empty());
     }
 
     #[test]

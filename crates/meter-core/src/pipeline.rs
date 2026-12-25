@@ -258,7 +258,8 @@ impl Pipeline {
     }
 
     /// Swaps in a fresh view of the game's sockets and releases any held packets that
-    /// now match. Also skips stale holes and flushes files; call it every ~500 ms.
+    /// now match. Also skips stale holes, flushes files and lets quiet connections' files
+    /// go; call it every ~500 ms.
     pub fn set_matcher(&mut self, matcher: Matcher, now_us: u64) -> Result<()> {
         self.matcher = matcher;
         // Release in first-seen order so flow numbers follow the order connections opened.
@@ -321,7 +322,7 @@ impl Pipeline {
                 write_events(out, &mut self.stats, now_us, side, events)?;
             }
             if let Some(f) = flow.files.as_mut() {
-                f.flush()?;
+                f.settle(now_us)?;
             }
         }
         match self.rec.as_mut() {
@@ -682,6 +683,78 @@ mod tests {
             n += 1;
         }
         assert_eq!(n, 5);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    /// How many of a session's connection files something has open: one that is can't be
+    /// opened for nobody else. (A virus scanner looks at a new file for a moment: such a
+    /// file is asked for again.)
+    fn held_open(session: &Path) -> usize {
+        use std::os::windows::fs::OpenOptionsExt;
+        let alone = |p: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(p).is_ok();
+        let files = flow_dirs(session).into_iter().flat_map(|d| ["out.bin", "in.bin", "index.jsonl"].map(|f| d.join(f)));
+        let busy: Vec<_> = files.filter(|p| !alone(p)).collect();
+        busy.iter()
+            .filter(|p| {
+                !(0..20).any(|_| {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    alone(p)
+                })
+            })
+            .count()
+    }
+
+    #[test]
+    fn many_short_connections_dont_keep_their_files_open() {
+        use tcp_flags::*;
+        const S: u64 = 1_000_000;
+        let dir = temp_dir("pipeline-handles");
+        let rec = Recorder::create(&dir, &json!({})).unwrap();
+        let local_ips = HashSet::from([IpAddr::from(ME)]);
+        let mut p = Pipeline::new(Matcher::Any { local_ips }, Some(rec));
+        // The game's main connection, open all along and talking.
+        let main = |p: &mut Pipeline, at: u64, seq: u32| p.ingest(at, &ipv4_tcp(SERVER, 7777, ME, 49_999, seq, ACK, b"m")).unwrap();
+        // One connection after another, five seconds apart: opened, a word each way, closed.
+        // Every third is never closed (it just goes quiet).
+        let mut most = 0;
+        for i in 0..100u32 {
+            let (port, at) = (50_000 + i as u16, (1 + 5 * u64::from(i)) * S);
+            main(&mut p, at, 1000 + i);
+            p.ingest(at, &ipv4_tcp(ME, port, SERVER, 443, 100, SYN, b"")).unwrap();
+            p.ingest(at + 1, &ipv4_tcp(SERVER, 443, ME, port, 500, SYN | ACK, b"")).unwrap();
+            p.ingest(at + 2, &ipv4_tcp(ME, port, SERVER, 443, 101, ACK, b"ask")).unwrap();
+            p.ingest(at + 3, &ipv4_tcp(SERVER, 443, ME, port, 501, ACK, b"answer")).unwrap();
+            if i % 3 != 0 {
+                p.ingest(at + 4, &ipv4_tcp(SERVER, 443, ME, port, 507, FIN | ACK, b"")).unwrap();
+                p.ingest(at + 5, &ipv4_tcp(ME, port, SERVER, 443, 104, FIN | ACK, b"")).unwrap();
+            }
+            p.tick(at + 3 * S).unwrap();
+            if i % 20 == 19 {
+                most = most.max(held_open(&dir));
+            }
+        }
+        // The main one, and the unclosed ones of the last half minute.
+        assert!((3..=12).contains(&most), "{most} files open at once after 100 connections");
+        // All quiet: none.
+        p.tick(600 * S).unwrap();
+        assert_eq!(held_open(&dir), 0);
+
+        // One speaks again after its files were let go: it goes on where they end.
+        p.ingest(601 * S, &ipv4_tcp(SERVER, 443, ME, 50_000, 507, ACK, b", more")).unwrap();
+        assert_eq!(held_open(&dir), 3);
+        p.finish(602 * S).unwrap();
+        assert_eq!(held_open(&dir), 0);
+        let flows = flow_dirs(&dir);
+        let (one, main) = (&flows[1], &flows[0]);
+        assert_eq!(flows.len(), 101);
+        assert_eq!(fs::read(one.join("in.bin")).unwrap(), b"answer, more");
+        assert_eq!(fs::read(one.join("out.bin")).unwrap(), b"ask");
+        let index = fs::read_to_string(one.join("index.jsonl")).unwrap();
+        let data: Vec<serde_json::Value> = index.lines().map(|l| serde_json::from_str(l).unwrap()).filter(|r: &serde_json::Value| r["kind"] == "data").collect();
+        let places: Vec<_> = data.iter().map(|r| (r["side"].as_str().unwrap(), r["pos"].as_u64().unwrap(), r["len"].as_u64().unwrap())).collect();
+        assert_eq!(places, [("out", 0, 3), ("in", 0, 6), ("in", 6, 6)]);
+        // The one that never went quiet has everything too.
+        assert_eq!(fs::read(main.join("in.bin")).unwrap().len(), 100);
         fs::remove_dir_all(dir).ok();
     }
 

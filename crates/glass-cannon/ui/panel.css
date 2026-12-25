@@ -440,7 +440,10 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .sg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .sg-text { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }
 .sg-bar { position: relative; flex: 1 1 0.6em; min-height: 0.5em; max-height: 1.4em; border-radius: 0.3em; background: rgb(0 0 0 / 0.5); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14); overflow: hidden; }
-.sg-fill { position: absolute; inset: 0 auto 0 0; background: var(--warn); border-radius: inherit; transition: width 0.15s linear; }
+/* (As wide as the bar and slid out of it to the left by what's gone: stagger.js sets the
+   transform. A width sliding for longer than the 0.1 s to the next reading had the page laid
+   out again for every frame of the screen, on and on.) */
+.sg-fill { position: absolute; inset: 0; background: var(--warn); border-radius: inherit; will-change: transform; transition: transform 0.1s steps(3); }
 /* A stagger check's gauge idling: it can't be broken yet. */
 .stagger-bar.idle .sg-fill { background: var(--muted); opacity: 0.6; }
 .stagger-bar.idle .sg-text { color: var(--muted); font-weight: 400; }
@@ -453,7 +456,7 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .stagger-bar.close .sg-text { color: var(--bad); }
 /* Broken: the boss is staggered. A glow that breathes on a layer of its own (an
    opacity animation costs the overlay nothing; see the timer pins). */
-.stagger-bar.broken .sg-fill { background: var(--accent); transition: width 0.1s linear; }
+.stagger-bar.broken .sg-fill { background: var(--accent); }
 .stagger-bar.broken .sg-text { color: var(--accent); }
 .stagger-bar.broken .sg-bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgb(255 255 255 / 0.45); will-change: opacity; animation: sg-breathe 0.7s ease-in-out infinite alternate; }
 @keyframes sg-breathe { from { opacity: 0; } to { opacity: 1; } }

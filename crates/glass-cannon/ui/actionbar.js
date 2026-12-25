@@ -222,6 +222,6 @@ async function refresh() {
 }
 
 onTick(POLL_MS, () => {
-  if (!document.hidden) refresh();
+  if (!document.hidden) return refresh();
 });
 refresh();
