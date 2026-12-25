@@ -35,6 +35,10 @@ pub const ALIGNS: [&str; 3] = ["left", "center", "right"];
 /// Where critical hits go: in line with the rest, or in a column of their own to the
 /// left or the right of them.
 pub const CRIT_PLACES: [&str; 3] = ["inline", "left", "right"];
+/// What a column does with more numbers than there's room for one behind the other: they
+/// keep to its line and it scrolls faster, or they go side by side at their own speed. (A
+/// list has a row for each either way.)
+pub const BUSY: [&str; 2] = ["column", "cluster"];
 /// The text's size and the scrolling's speed, in percent of their own; how solid it is.
 pub const SIZES: RangeInclusive<u16> = 50..=300;
 pub const SPEEDS: RangeInclusive<u16> = 50..=200;
@@ -59,8 +63,11 @@ pub struct AreaSetup {
     pub crits: String,
     /// See [`CRIT_GAPS`].
     pub crit_gap: u16,
+    /// See [`BUSY`].
+    pub busy: String,
     /// Numbers move at one speed whatever the area's height, critical hits too; off: every
-    /// number crosses its area in the same time (a taller area's go faster), a crit slower.
+    /// number crosses its area in the same time (a taller area's go faster), a crit slower
+    /// (but in a column that keeps to its line, where the next would run through it).
     pub steady: bool,
     pub size: u16,
     pub speed: u16,
@@ -110,6 +117,7 @@ impl AreaSetup {
             align: ALIGNS[1].into(),
             crits: CRIT_PLACES[0].into(),
             crit_gap: 60,
+            busy: BUSY[0].into(),
             steady: true,
             size: 100,
             speed: 100,
@@ -135,6 +143,7 @@ impl AreaSetup {
         pick(&SIDES, c.side, &mut self.side);
         pick(&ALIGNS, c.align, &mut self.align);
         pick(&CRIT_PLACES, c.crits, &mut self.crits);
+        pick(&BUSY, c.busy, &mut self.busy);
         for (range, v, now) in [(&SIZES, c.size, &mut self.size), (&SPEEDS, c.speed, &mut self.speed), (&OPACITIES, c.opacity, &mut self.opacity), (&CRIT_GAPS, c.crit_gap, &mut self.crit_gap)] {
             if let Some(v) = v {
                 *now = v.clamp(i64::from(*range.start()), i64::from(*range.end())) as u16;
@@ -176,6 +185,7 @@ impl AreaSetup {
         self.side = keep(&SIDES, self.side, fixed.side);
         self.align = keep(&ALIGNS, self.align, fixed.align);
         self.crits = keep(&CRIT_PLACES, self.crits, fixed.crits);
+        self.busy = keep(&BUSY, self.busy, fixed.busy);
         for (range, now, d) in [(&SIZES, &mut self.size, fixed.size), (&SPEEDS, &mut self.speed, fixed.speed), (&OPACITIES, &mut self.opacity, fixed.opacity), (&CRIT_GAPS, &mut self.crit_gap, fixed.crit_gap)] {
             if !range.contains(now) {
                 *now = d;
@@ -198,6 +208,7 @@ pub struct AreaChange {
     pub align: Option<String>,
     pub crits: Option<String>,
     pub crit_gap: Option<i64>,
+    pub busy: Option<String>,
     pub steady: Option<bool>,
     /// Any number: clamped.
     pub size: Option<i64>,
@@ -425,6 +436,11 @@ mod tests {
         a.update(AreaChange { crits: Some("left".into()), steady: Some(false), ..Default::default() });
         a.update(AreaChange { crits: Some("above".into()), ..Default::default() });
         assert_eq!((a.crits.as_str(), a.steady), ("left", false));
+        // In a busy fight: one line, or side by side.
+        assert_eq!(a.busy, "column");
+        a.update(AreaChange { busy: Some("cluster".into()), ..Default::default() });
+        a.update(AreaChange { busy: Some("heap".into()), ..Default::default() });
+        assert_eq!(a.busy, "cluster");
         // The two columns moved apart, by any number: clamped.
         assert_eq!(a.crit_gap, 60);
         a.update(AreaChange { crit_gap: Some(9000), ..Default::default() });
@@ -454,7 +470,28 @@ mod tests {
         assert!(!t.name && !t.ticks && t.merge);
         assert_eq!(t.crits, "inline");
         // ...which for the fields a file can't know the area of is the first area's.
-        let fine = AreaSetup { motion: "straight".into(), size: 180, colour: Some("#12abef".into()), ..AreaSetup::of("healed") };
+        let fine = AreaSetup { motion: "straight".into(), busy: "cluster".into(), size: 180, colour: Some("#12abef".into()), ..AreaSetup::of("healed") };
         assert_eq!(fine.clone().sanitized("healed"), fine);
+    }
+
+    #[test]
+    fn a_setup_from_before_the_busy_setting_keeps_one_column() {
+        // Every area at first, one saved without the field, one with a choice there isn't,
+        // and one with the other choice, there and back.
+        for area in AREAS {
+            assert_eq!(AreaSetup::of(area).busy, "column");
+        }
+        let saved = r#"{ "dealt": { "motion": "arc", "crits": "left", "crit_gap": 30 }, "taken": { "busy": "heap" }, "heals": { "busy": "cluster" } }"#;
+        let fixed = sanitized(serde_json::from_str(saved).unwrap());
+        assert_eq!((fixed["dealt"].busy.as_str(), fixed["dealt"].crits.as_str(), fixed["dealt"].crit_gap), ("column", "left", 30));
+        assert_eq!((fixed["taken"].busy.as_str(), fixed["heals"].busy.as_str()), ("column", "cluster"));
+        let again: BTreeMap<String, AreaSetup> = serde_json::from_str(&serde_json::to_string(&fixed).unwrap()).unwrap();
+        assert_eq!(sanitized(again), fixed);
+        // As the panel sends a change of it, and as the widget is given it.
+        let change: AreaChange = serde_json::from_str(r#"{ "busy": "cluster" }"#).unwrap();
+        let mut a = AreaSetup::of("dealt");
+        a.update(change);
+        let view = serde_json::to_value(AreaView { area: "dealt".into(), setup: a }).unwrap();
+        assert_eq!(view["busy"], "cluster");
     }
 }

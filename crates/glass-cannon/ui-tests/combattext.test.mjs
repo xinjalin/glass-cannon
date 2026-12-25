@@ -4,7 +4,9 @@
 //
 // What's kept here: how long a number may wait for its hit in a busy fight, what's counted
 // together, what goes unseen first, that a slow fight's numbers start as they always have,
-// and that nothing stays behind once they're done.
+// and that nothing stays behind once they're done. Both ways of a busy fight (one column
+// that goes faster, and a cluster), and the sample numbers while the overlay's arranged,
+// which are to show each setting as it is in play.
 
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -22,8 +24,13 @@ const HEIGHT = 260;
 const BLEED = 120;
 
 // A fresh page with the settings given: its functions, its clock, and what it did. `late`
-// makes every timer that much later than asked for (a busy page).
-function open(settings = {}, { late = 0, height = HEIGHT } = {}) {
+// makes every timer that much later than asked for (a busy page); `seed` is for its
+// Math.random; `answer` is the app's to a command (without it none is ever answered);
+// `frame()`: how long after an animation's made the page draws its first frame of it, and how
+// long before a change to one it drew its last (ms). A busy fight goes as `mode` says where the
+// settings don't name a way.
+let mode = "cluster";
+function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed = 1, answer = null, frame = () => 0 } = {}) {
   let now = 1000;
   let timers = [];
   let ids = 0;
@@ -46,7 +53,23 @@ function open(settings = {}, { late = 0, height = HEIGHT } = {}) {
       remove() { if (n.parent === box) n.goneAt = now; if (n.parent) n.parent.kids = n.parent.kids.filter((x) => x !== n); n.parent = null; },
       querySelector: (what) => n.kids.find((k) => k.className === what.slice(1)) || null,
       animate(frames, options) {
-        const a = { on: n, frames, options, cancelled: false, cancel() { a.cancelled = true; } };
+        // As the browser has it: its time goes by its playbackRate from its start, and it
+        // starts with the first frame that shows it, unless it's told when. Another
+        // playbackRate has it go on from where the last frame had it; another start puts it
+        // where that says.
+        let rate = 1;
+        let begun = null;
+        const first = now + frame();
+        const start = () => begun ?? (now >= first ? (begun = first) : null);
+        const a = {
+          on: n, frames, options, cancelled: false, told: [], born: now,
+          cancel() { a.stopped ??= a.time(); a.cancelled = true; },
+          get playbackRate() { return rate; },
+          set playbackRate(r) { if (start() != null) { const last = now - frame(); begun = last - ((last - begun) * rate) / r; } rate = r; a.told.push([now, r]); },
+          get startTime() { return start(); },
+          set startTime(t) { begun = t; },
+          time: () => (start() == null ? 0 : (now - begun) * rate),
+        };
         animations.push(a);
         return a;
       },
@@ -56,22 +79,26 @@ function open(settings = {}, { late = 0, height = HEIGHT } = {}) {
   const box = node("main");
   const listeners = {};
   const document = { hidden: false };
+  const ticks = [];
+  const random = Object.create(Math);
+  random.random = dice(seed);
   const page = {
     $: () => box,
-    AREA: "dealt",
+    AREA: area,
     AREA_LABELS: { dealt: "damage dealt" },
     document,
-    window: { addEventListener() {} },
+    window: { addEventListener: (name, fn) => { listeners[name] = fn; } },
+    Math: random,
     el: node,
     setText: (n, text) => { n.textContent = text; },
     fmt,
     icons: new Map(),
     iconFor() {},
     morph: (parent, kids) => { parent.kids = []; parent.append(...kids); },
-    invoke: () => new Promise(() => {}),
+    invoke: (cmd, args) => (answer ? Promise.resolve(answer(cmd, args)) : new Promise(() => {})),
     tauri: { event: { listen: (name, fn) => { listeners[name] = fn; } } },
-    onTick() {},
-    ResizeObserver: class { observe() {} },
+    onTick: (ms, fn) => ticks.push({ ms, fn }),
+    ResizeObserver: class { constructor(fn) { listeners.resize = fn; } observe() {} },
     performance: { now: () => now },
     // (The two clocks don't start together.)
     Date: { now: () => now + 7_000_013 },
@@ -83,11 +110,12 @@ function open(settings = {}, { late = 0, height = HEIGHT } = {}) {
     ...Object.keys(page),
     "started",
     `${SOURCE}
-setup = { ...setup, ...${JSON.stringify(settings)} };
+const first = setup;
+setup = { ...setup, ...${JSON.stringify({ busy: mode, ...settings })} };
 applySetup();
 const plain = start;
-start = (c, l, now, lane) => { started.push({ l, key: l.key, at: now, waited: now - l.at, lane, tall: heightOf(l), wide: l.wide, column: c === columns.crit ? "crit" : "main" }); return plain(c, l, now, lane); };
-return { take, columns };`,
+start = (c, l, now, lane) => { started.push({ l, key: l.key, at: now, waited: now - l.at, lane, tall: heightOf(l), wide: l.wide, column: c === columns.crit ? "crit" : "main", rate: c.rate, crowded: c.crowded != null }); return plain(c, l, now, lane); };
+return { take, columns, first, setup: () => setup };`,
   )(...Object.values(page), started);
   // The clock on to `t`, what's due on the way done in its turn.
   function to(t) {
@@ -106,6 +134,12 @@ return { take, columns };`,
     now: () => now,
     send: (events) => listeners["combat-text"]({ payload: { last: events.at(-1).seq, events } }),
     timers: () => timers.length,
+    ticks,
+    // The settings panel's change, and arranging the overlay or done with it.
+    set: (change) => listeners["combat-text-setup"]({ payload: { area, ...change } }),
+    arrange: (on) => listeners.message({ data: { type: "gc-editing", on } }),
+    // The widget's box another height (or told of one that's as it was).
+    resize: (h) => { box.clientHeight = h; listeners.resize(); },
     waiting: () => ct.columns.main.waiting.length + ct.columns.crit.waiting.length,
     live: () => ct.columns.main.live.length + ct.columns.crit.live.length,
   };
@@ -147,11 +181,16 @@ function nothingLeft(page) {
 }
 
 let passed = 0;
-function test(name, fn) {
-  fn();
+function test(name, fn, modes = ["cluster"]) {
+  for (const m of modes) {
+    mode = m;
+    fn();
+  }
   passed += 1;
-  console.log(`ok ${name}`);
+  console.log(`ok ${name}${modes.length > 1 ? " (both ways)" : ""}`);
 }
+// What holds whatever's chosen for a busy fight.
+const BOTH = ["cluster", "column"];
 
 test("a busy fight's numbers are up within a few tenths of a second", () => {
   for (const settings of [{}, { motion: "straight" }, { crits: "right", crit_gap: 30 }, { align: "left" }, { align: "right" }, { steady: false }, { name: true }, { motion: "static" }]) {
@@ -198,7 +237,7 @@ test("critical hits are the last to go unseen, in a column of their own too", ()
       assert.ok(missed <= most[i], `${JSON.stringify(settings)}, ${rate}/s: ${missed.toFixed(1)}% of critical hits unseen`);
     });
   }
-});
+}, BOTH);
 
 test("a few hits at once are all shown, however slowly their column makes room", () => {
   for (const late of [0, 8]) {
@@ -217,7 +256,7 @@ test("a few hits at once are all shown, however slowly their column makes room",
       }
     }
   }
-});
+}, BOTH);
 
 test("no number goes before it has faded, with more coming than there's room for", () => {
   for (const [settings, rate, height] of [[{}, 30, 700], [{ speed: 50 }, 15, 500], [{ speed: 50 }, 30, 500], [{ size: 60 }, 30, 400]]) {
@@ -341,7 +380,7 @@ test("a slow trickle starts as it always has: at once, or a row behind the one b
     assert.equal(s.lane, 0);
   });
   nothingLeft(page);
-});
+}, BOTH);
 
 test("a number's way: the arc out and back at a steady speed, the pop, the fade", () => {
   const page = open();
@@ -375,7 +414,7 @@ test("a number's way: the arc out and back at a steady speed, the pop, the fade"
   const left = open({ align: "left" });
   left.take(hit(1));
   assert.ok(left.animations[0].frames[0].transform.startsWith("translate(calc(0% + 0.00px), "));
-});
+}, BOTH);
 
 test("counted together: with one waiting whatever its age, with one on its way within 450 ms", () => {
   const page = open();
@@ -411,7 +450,7 @@ test("counted together: with one waiting whatever its age, with one on its way w
   apart.take(hit(1));
   apart.take(hit(1));
   assert.equal(apart.started.length + apart.waiting(), 2);
-});
+}, BOTH);
 
 test("without room: counted into its kind's newest that's up, or unseen; critical hits last", () => {
   // Far more at once than can wait: the oldest that aren't critical hits go.
@@ -442,7 +481,7 @@ test("without room: counted into its kind's newest that's up, or unseen; critica
   kind.columns.main.waiting.unshift(kind.columns.main.waiting.pop());
   kind.take(hit(1000));
   assert.deepEqual([up.hits, up.amount], [2, 80_000]);
-});
+}, BOTH);
 
 test("a flood, a page that's kept busy, and a hidden one: never more than can wait", () => {
   const flood = open();
@@ -467,7 +506,7 @@ test("a flood, a page that's kept busy, and a hidden one: never more than can wa
   hidden.document.hidden = true;
   hidden.send(events(50, 0));
   assert.equal(hidden.waiting() + hidden.live() + hidden.timers(), 0);
-});
+}, BOTH);
 
 test("the list: a row each, from the edge, and a taken row makes way", () => {
   const page = open({ motion: "static" });
@@ -490,6 +529,1008 @@ test("the list: a row each, from the edge, and a taken row makes way", () => {
     assert.equal(burst.started.length, count, `${count} at once in ${height} px`);
     for (const s of burst.started) assert.ok(s.l.line.goneAt - s.at >= 200 - 4, `${count} at once in ${height} px: one stood ${s.l.line.goneAt - s.at} ms`);
   }
+}, BOTH);
+
+// ---- a busy fight in one column
+
+// The ways a column can be set up; a list has none (its rows are its own).
+const WAYS = [{}, { motion: "straight" }, { crits: "right", crit_gap: 30 }, { crits: "left", crit_gap: 0 }, { align: "left" }, { align: "right", side: "left" }, { steady: false }, { name: true }, { direction: "down" }];
+
+test("one column: a busy fight's numbers are up as soon as in a cluster, all on its line", () => {
+  for (const settings of WAYS) {
+    for (const skills of [0, 14]) {
+      for (const rate of [8, 15, 30]) {
+        const page = open(settings);
+        const { n } = fight(page, rate, 60, skills);
+        page.on(2000);
+        const what = `${JSON.stringify(settings)}, ${rate}/s, ${skills || "all"} skills`;
+        // (The limits are the cluster's own, above.)
+        const waits = page.started.map((s) => s.waited);
+        const rest = page.started.filter((s) => !s.l.crit).map((s) => s.waited);
+        assert.ok(at(rest, 0.95) <= 400, `${what}: p95 ${at(rest, 0.95)} ms`);
+        assert.ok(at(waits, 0.95) <= 550, `${what}: p95 with critical hits ${at(waits, 0.95)} ms`);
+        assert.ok(at(waits, 1) <= 1000, `${what}: at most ${at(waits, 1)} ms`);
+        if (rate <= 15) assert.ok(at(waits, 0.5) <= 400, `${what}: median ${at(waits, 0.5)} ms`);
+        assert.ok(page.started.every((s) => s.lane === 0), `${what}: one beside its line`);
+        // All but none unseen at 8 a second; at 15, few with skills to count them into.
+        const least = { 8: 0.98, 15: skills ? 0.78 : 0.55 }[rate];
+        if (least) assert.ok(seen(page) >= n * least, `${what}: ${seen(page)} of ${n} seen`);
+        nothingLeft(page);
+      }
+    }
+  }
+}, ["column"]);
+
+// On, a ms at a time, until it's so.
+function until(page, so) {
+  for (let i = 0; i < 20_000; i++) {
+    if (so()) return;
+    page.on(1);
+  }
+  assert.fail("it never was");
+}
+// Where a number is by its own animation: its place across, its middle, and how far on its
+// start edge is.
+function whereIs(page, l, height) {
+  const a = page.animations.findLast((x) => x.on === l.line && x.options.duration !== 140);
+  const moves = a.frames.filter((f) => f.transform).map((f) => {
+    const [, x, y] = f.transform.match(/^translate\(calc\(-?\d+% \+ (-?[\d.]+)px\), (-?[\d.]+)px\)/).map(Number);
+    return { offset: f.offset, x, y };
+  });
+  const t = Math.min(1, a.time() / a.options.duration);
+  const i = Math.max(1, moves.findIndex((m) => m.offset >= t));
+  const [p, q] = [moves[i - 1], moves[i]];
+  const share = q.offset > p.offset ? (t - p.offset) / (q.offset - p.offset) : 1;
+  const y = p.y + (q.y - p.y) * share;
+  const { tall, column } = page.started.findLast((s) => s.l === l);
+  const up = page.setup().direction === "up";
+  // (Faded before its end, and through with that: it stands there, unseen, until it's swept.)
+  const unseen = l.hurried && a.time() >= a.options.duration - 150;
+  return { x: p.x + (q.x - p.x) * share, way: moves.map((m) => m.x), middle: y + tall / 2, on: up ? height - tall - y : y, tall, column, crit: l.crit && !l.miss, rate: a.playbackRate, unseen };
+}
+
+test("one column: none ever nearer another than the closest they may get, by their own animations", () => {
+  const ROW = 27;
+  for (const [settings, height] of [...WAYS.map((w) => [w, 260]), [{ speed: 50 }, 260], [{ speed: 200 }, 260], [{ size: 200 }, 260], [{ size: 300, speed: 50 }, 400], [{}, 160], [{}, 900], [{ speed: 50 }, 700]]) {
+    for (const rate of [3, 8, 15]) {
+      const page = open(settings, { height });
+      const what = `${JSON.stringify(settings)}, ${height} px, ${rate}/s`;
+      const row = (ROW * (settings.size || 100)) / 100;
+      const roll = dice(11);
+      const from = page.now();
+      let pairs = 0;
+      const look = () => {
+        for (const c of ["main", "crit"]) {
+          const there = page.columns[c].live.map((l) => whereIs(page, l, height));
+          // Every one of them as fast as the column.
+          assert.ok(there.every((w) => w.rate === page.columns[c].rate), `${what}: not all at one speed`);
+          there.forEach((b, i) => {
+            for (const a of there.slice(0, i)) {
+              // (One that has come to the end of its way stands there, unseen, until it's swept.)
+              if (a.unseen || a.on >= height - a.tall - 0.01) continue;
+              pairs += 1;
+              // (Half a px: a start may be 4 ms early.)
+              const apart = Math.abs(a.middle - b.middle);
+              assert.ok(apart >= 0.6 * row - 1, `${what}: middles ${apart.toFixed(1)} px apart`);
+              const closest = settings.crits === undefined && (a.crit || b.crit) ? 0.73 : 0.6;
+              assert.ok(a.on - b.on >= ((a.tall + b.tall) / 2) * closest - 1, `${what}: ${(a.on - b.on).toFixed(1)} px on`);
+            }
+          });
+        }
+      };
+      for (let i = 0; i < rate * 20; i++) {
+        page.to(from + ((i + roll()) * 1000) / rate);
+        look();
+        page.take(hit(Math.floor(roll() * 14), { crit: roll() < 0.3, tick: roll() < 0.12, miss: roll() < 0.05 ? "evaded" : null }));
+      }
+      // As it calms down, too.
+      for (let i = 0; i < 60; i++) { page.on(35); look(); }
+      assert.ok(pairs > 50, what);
+      nothingLeft(page);
+    }
+  }
+}, ["column"]);
+
+test("one column: faster only while there's more than there's room for, and then its own speed", () => {
+  // Three a second, one after another: never.
+  const calm = open();
+  for (let i = 0; i < 60; i++) { calm.take(hit(i, { crit: i % 3 === 0 })); calm.on(334); }
+  assert.ok(calm.started.every((s) => s.rate === 1 && s.waited < 70));
+  assert.ok(calm.animations.every((a) => a.told.length === 0));
+  nothingLeft(calm);
+  for (const [settings, height] of [[{}, 260], [{}, 160], [{ size: 200, speed: 150 }, 260], [{ steady: false }, 260]]) {
+    const page = open(settings, { height });
+    const what = `${JSON.stringify(settings)}, ${height} px`;
+    fight(page, 15, 20, 14);
+    const most = Math.max(...page.started.map((s) => s.rate));
+    assert.ok(most > 1.3 && most <= 2.5, `${what}: ${most} times`);
+    if (height === 260 && !settings.size) assert.equal(most, 2.5);
+    // As fast as it takes at once, back a step at a time, a tick apart at least, and no more
+    // often told than that.
+    const ways = page.animations.filter((a) => a.options.duration !== 140);
+    for (const { told, born } of ways) {
+      told.forEach(([when, r], i) => {
+        // (As it starts it's told the column's own, whatever that is.)
+        if (when === born) return;
+        const [before, was] = told[i - 1] ?? [-1000, 1];
+        assert.ok(before === born || when - before >= 24.9, `${what}: from ${was} to ${r} in ${when - before} ms`);
+        assert.ok(r > was || was / r <= 1.34, `${what}: from ${was} to ${r}`);
+      });
+    }
+    assert.ok(ways.reduce((n, a) => n + a.told.length, 0) <= 3 * page.started.length, what);
+    // No number's over its way sooner than it can be read (a critical hit's is a bit shorter).
+    for (const { l, at: from } of page.started) if (l.line.goneAt) assert.ok(l.hurried || l.line.goneAt - from >= (l.crit ? 500 : 545), `${what}: gone after ${l.line.goneAt - from} ms`);
+    // Calm again: straight back to its own speed (with large text, a step at a time), and
+    // nothing left to do then.
+    const down = [];
+    for (let i = 0; i < 200; i++) {
+      page.on(50);
+      if (i % 10 === 0) page.take(hit(5000 + i));
+      if (down.at(-1)?.[0] !== page.columns.main.rate) down.push([page.columns.main.rate, i * 50]);
+    }
+    assert.ok(down.length >= 2 && down.every(([r], i) => !i || r < down[i - 1][0]) && down.at(-1)[0] === 1, `${what}: ${down.join(" ")}`);
+    if (!settings.size) assert.ok(down.at(-1)[1] <= 1500, `${what}: its own speed after ${down.at(-1)[1]} ms`);
+    assert.equal(page.started.at(-1).waited, 0);
+    nothingLeft(page);
+  }
+  // Nothing on its way: its own speed at once.
+  const burst = open();
+  for (let i = 0; i < 20; i++) burst.take(hit(i));
+  burst.on(300);
+  assert.ok(burst.columns.main.rate > 1);
+  nothingLeft(burst);
+  assert.equal(burst.columns.main.rate, 1);
+}, ["column"]);
+
+test("one column: in a low area too it keeps up, down to the lowest there is at first", () => {
+  // The healing you get is 160 px high at first; so may any area be made.
+  for (const [rate, least] of [[8, 0.98], [15, 0.78]]) {
+    const page = open({}, { height: 160 });
+    const { n } = fight(page, rate, 60, 14);
+    nothingLeft(page);
+    assert.equal(Math.max(...page.started.map((s) => s.rate)), 2.5);
+    assert.ok(seen(page) >= n * least, `${rate}/s: ${seen(page)} of ${n} seen`);
+  }
+  // Lower still, only as much faster as leaves a number time to be read.
+  const low = open({}, { height: 90 });
+  fight(low, 15, 20, 14);
+  const most = Math.max(...low.started.map((s) => s.rate));
+  assert.ok(most > 1.1 && most < 1.3, `${most} times`);
+}, ["column"]);
+
+test("one column: as much faster as those waiting need, and soon its own speed again", () => {
+  // So many at once, then a slow fight: how fast it goes, and for how long.
+  const clump = (n) => {
+    const page = open();
+    for (let i = 0; i < n; i++) page.take(hit(i));
+    let last = 0;
+    let first = Infinity;
+    let most = 1;
+    for (let t = 10; t < 9000; t += 10) {
+      if (t % 600 === 0) page.take(hit(100 + t));
+      page.on(10);
+      const { rate } = page.columns.main;
+      if (rate > 1) { last = t; first = Math.min(first, t); }
+      most = Math.max(most, rate);
+    }
+    assert.ok(page.started.every((s) => s.waited <= 800));
+    return { most, first, last };
+  };
+  // Two come up a row apart as they are; so do three, until a fourth comes on top of them.
+  assert.equal(clump(2).most, 1);
+  const three = clump(3);
+  assert.ok(three.first >= 600 && three.last < 1100, `three at once: from ${three.first} to ${three.last} ms`);
+  for (const n of [4, 6]) {
+    const { most, last } = clump(n);
+    assert.ok(most > 1.3 && last < 1300, `${n} at once: ${most} times, for ${last} ms`);
+  }
+  // Where even three a second have no room a row apart (large text, a low speed), it keeps the
+  // speed they need: none waits longer than a slow fight's may.
+  for (const settings of [{ size: 200 }, { speed: 50 }]) {
+    const page = open(settings);
+    for (let i = 0; i < 60; i++) { page.take(hit(i, { crit: i % 3 === 0, tick: i % 8 === 1 })); page.on(340); }
+    const longest = Math.max(...page.started.map((s) => s.waited));
+    assert.ok(longest <= 800, `${JSON.stringify(settings)}: ${longest} ms`);
+    // At moments of their own, half of them are up in no time (at its own speed again after
+    // each: half a second).
+    const uneven = open(settings);
+    fight(uneven, 3, 60, 14);
+    const median = at(uneven.started.map((s) => s.waited), 0.5);
+    assert.ok(median <= 150, `${JSON.stringify(settings)}: median ${median} ms`);
+  }
+  // Two hits a second at moments of their own, some of them together: mostly at its own speed.
+  const roll = dice(5);
+  const page = open();
+  const moments = Array.from({ length: 240 }, () => roll() * 120_000).sort((a, b) => a - b);
+  const from = page.now();
+  let faster = 0;
+  let i = 0;
+  for (let t = 0; t < 120_000; t += 25) {
+    for (; moments[i] <= t; i++) { page.to(from + moments[i]); page.take(hit(i, { crit: i % 3 === 0 })); }
+    page.to(from + t);
+    if (page.columns.main.rate > 1) faster += 25;
+  }
+  assert.ok(faster < 0.25 * 120_000, `faster ${((100 * faster) / 120_000).toFixed(0)}% of the time`);
+  // While many keep coming it isn't left at what will just do: half of them are up at about
+  // a tenth of a second.
+  const eight = open();
+  fight(eight, 8, 60, 14);
+  const median = at(eight.started.map((s) => s.waited), 0.5);
+  assert.ok(median <= 130, `8 a second: median ${median} ms`);
+  // Nor does it go slower and faster again in between.
+  const busy = open();
+  fight(busy, 15, 5, 14);
+  const at15 = () => busy.columns.main.rate;
+  let turns = 0;
+  for (let k = 0, was = at15(); k < 300; k++) {
+    busy.take(hit(k % 14, { crit: k % 3 === 0 }));
+    busy.on(66);
+    if (at15() !== was) turns += 1;
+    was = at15();
+  }
+  assert.ok(turns <= 12, `${turns} changes of speed in 20 s`);
+  // At eight a second none waits half of the time, and still it doesn't slow down for each.
+  let changes = 0;
+  const steady = open();
+  const from8 = steady.now();
+  for (let was8 = 1, k = 0; k < 480; k++) {
+    steady.to(from8 + (k + roll()) * 125);
+    steady.take(hit(Math.floor(roll() * 14), { crit: roll() < 0.3 }));
+    if (steady.columns.main.rate !== was8) changes += 1;
+    was8 = steady.columns.main.rate;
+  }
+  assert.ok(changes <= 100, `${changes} changes of speed in a minute at 8 a second`);
+}, ["column"]);
+
+test("one column: a number's up as soon as in a cluster, and no more of them go unseen", () => {
+  // Hits at moments of their own, several together now and then, one hand of dice for all.
+  const run = (busy, rate, seed) => {
+    const page = open({ busy });
+    const roll = dice(seed);
+    const from = page.now();
+    const hits = Array.from({ length: rate * 60 }, () => [roll() * 60_000, hit(Math.floor(roll() * 14), { crit: roll() < 0.3, tick: roll() < 0.12 })]).sort((a, b) => a[0] - b[0]);
+    for (const [ms, h] of hits) { page.to(from + ms); page.take(h); }
+    page.on(3000);
+    return { waits: page.started.map((s) => s.waited), missed: hits.length - seen(page) };
+  };
+  for (const rate of [2, 3, 4, 5, 6, 8, 15]) {
+    const [column, cluster] = ["column", "cluster"].map((busy) => {
+      const runs = [3, 5, 8].map((seed) => run(busy, rate, seed));
+      const waits = runs.flatMap((r) => r.waits);
+      return { median: at(waits, 0.5), late: at(waits, 0.95), missed: runs.reduce((n, r) => n + r.missed, 0) / (rate * 180) };
+    });
+    const what = `${rate}/s: ${JSON.stringify([column, cluster])}`;
+    assert.ok(column.median <= cluster.median + 30 && column.late <= cluster.late + 60, what);
+    assert.ok(column.missed <= cluster.missed + (rate < 15 ? 0.01 : 0.06), what);
+  }
 });
+
+test("one column: a number that has to wait pushes it on at once, by as much as it needs, and not for long", () => {
+  // Four hits in a second make a rush; what it needs then, with the last so many ms after the
+  // one before.
+  const pushed = (apart) => {
+    const page = open();
+    for (let i = 0; i < 3; i++) { page.take(hit(i)); page.on(300); }
+    page.on(20);
+    page.take(hit(3));
+    const from = page.now();
+    page.on(apart);
+    page.take(hit(4));
+    const own = page.columns.main.rate;
+    until(page, () => page.columns.main.rate > 1 || !page.waiting());
+    const { rate } = page.columns.main;
+    const after = page.now() - from - apart;
+    until(page, () => !page.waiting());
+    const up = page.now();
+    until(page, () => page.columns.main.rate === 1);
+    return { own, rate, after, up: up - from - apart, back: page.now() - up };
+  };
+  // Just behind another: nearly all it has, at the next tick, with no climbing to it.
+  const near = pushed(40);
+  assert.ok(near.own === 1 && near.rate >= 2 && near.after <= 25, JSON.stringify(near));
+  assert.ok(near.up <= 100, JSON.stringify(near));
+  // With most of the room there: a little.
+  const far = pushed(100);
+  assert.ok(far.rate > 1 && far.rate < near.rate, JSON.stringify(far));
+  // And its own speed again soon after it's up, in one go (not at the very next tick: another
+  // may well come).
+  for (const { back } of [near, far]) assert.ok(back >= 130 && back <= 250, `${back} ms`);
+  // Just as fast as it takes: the first of its speeds that has every one waiting where there's
+  // room for it within 50 ms.
+  const RATES = [1, 1.25, 1.5, 2, 2.5];
+  const row = (0.6 * 27 * 1000) / 95;
+  const seenAt = new Set();
+  // (A tick's a fifth less tall than a row, and so as much sooner clear of the one before.)
+  for (const [extra, tick] of [[0, false], [0, true], [1, false]]) {
+    // (With two there's need after the first has its room, too: for the second.)
+    for (let apart = 20; apart <= (extra ? 320 : 160); apart += 4) {
+      const page = open();
+      for (let i = 0; i < 3; i++) { page.take(hit(i)); page.on(300); }
+      page.on(20);
+      page.take(hit(3));
+      until(page, () => !page.waiting());
+      const from = page.started.at(-1).at;
+      page.to(from + apart);
+      for (let i = 0; i <= extra; i++) page.take(hit(4 + i, { tick }));
+      until(page, () => page.columns.main.rate > 1 || page.waiting() <= extra);
+      // (With the room there by the first tick, nothing to push for.)
+      if (page.columns.main.rate === 1) continue;
+      const need = (Math.max(0, row * (tick ? 0.9 : 1) - (page.columns.main.since - from)) + extra * row) / 50;
+      const { rate } = page.columns.main;
+      assert.equal(rate, RATES.find((r) => r >= need) ?? 2.5, `${apart} ms after, ${1 + extra} waiting: needs ${need.toFixed(2)}`);
+      seenAt.add(rate);
+    }
+  }
+  assert.ok([1.25, 1.5, 2, 2.5].every((r) => seenAt.has(r)), `only ${[...seenAt]}`);
+}, ["column"]);
+
+test("one column: a busy fight's slows a step at a time, a second apart; a slow one's stops at once", () => {
+  // Hits evenly spread, and at moments of their own with several together now and then: every
+  // change of speed, looked for each ms.
+  const run = (moments, seed) => {
+    const page = open();
+    const { main } = page.columns;
+    const roll = dice(seed);
+    const from = page.now();
+    const changes = [];
+    let was = 1;
+    let i = 0;
+    for (let t = 0; t < 60_000; t++) {
+      for (; moments[i] <= t; i++) { page.to(from + moments[i]); page.take(hit(Math.floor(roll() * 14), { crit: roll() < 0.3, tick: roll() < 0.12 })); }
+      page.to(from + t);
+      if (main.rate === was) continue;
+      changes.push({ was, rate: main.rate, at: page.now(), busy: main.crowded == null ? 0 : page.now() - main.crowded });
+      was = main.rate;
+    }
+    return changes;
+  };
+  const RATES = [1, 1.25, 1.5, 2, 2.5];
+  const even = (rate, roll) => Array.from({ length: rate * 60 }, (_, k) => ((k + roll()) * 1000) / rate);
+  const uneven = (rate, roll) => Array.from({ length: rate * 60 }, () => roll() * 60_000).sort((a, b) => a - b);
+  // Several at once, and no more: busy for under a second, and back at its own speed as soon as
+  // the last of them is up and popped.
+  for (const n of [5, 6, 7]) {
+    const page = open();
+    for (let i = 0; i < n; i++) page.take(hit(i));
+    until(page, () => !page.waiting());
+    const up = page.now();
+    assert.ok(page.columns.main.rate > 1 && up - 1000 < 800, `${n} at once: up after ${up - 1000} ms`);
+    until(page, () => page.columns.main.rate === 1);
+    assert.ok(page.now() - up <= 230, `${n} at once: ${page.now() - up} ms after the last`);
+  }
+  const downs = { busy: 0, slow: 0 };
+  for (const [how, rate, most] of [[even, 8, 90], [uneven, 4, 110], [uneven, 8, 85]]) {
+    let all = 0;
+    for (const seed of [5, 9, 21]) {
+      const changes = run(how(rate, dice(seed)), seed);
+      all += changes.length;
+      changes.forEach((c, k) => {
+        if (c.rate > c.was) return;
+        const what = `${rate}/s, ${c.was} to ${c.rate} after ${c.busy.toFixed(0)} ms of a busy fight`;
+        if (c.busy >= 1001) {
+          downs.busy += 1;
+          assert.equal(RATES.indexOf(c.was) - RATES.indexOf(c.rate), 1, what);
+          // (And a second after the last change, whichever way that was.)
+          assert.ok(c.at - changes[k - 1].at >= 999, `${what}, ${c.at - changes[k - 1].at} ms after the last change`);
+        } else if (c.busy <= 999) {
+          downs.slow += 1;
+          assert.equal(c.rate, 1, what);
+        }
+      });
+    }
+    assert.ok(all / 3 <= most, `${rate}/s: ${(all / 3).toFixed(0)} changes of speed a minute`);
+  }
+  assert.ok(downs.busy > 50 && downs.slow > 50, JSON.stringify(downs));
+}, ["column"]);
+
+// The browser starts an animation with the first frame that shows it, up to this much late.
+const slowFrames = (most, seed = 3) => { const roll = dice(seed); return () => (roll() < 0.3 ? most * roll() : 16 * roll()); };
+
+test("every animation keeps its column's clock, whatever the frames and however often the speed changes", () => {
+  for (const [settings, height, rate] of [[{}, 260, 8], [{}, 260, 15], [{ busy: "cluster" }, 260, 15], [{ speed: 50 }, 700, 10], [{ busy: "cluster", speed: 50 }, 500, 15], [{ motion: "static" }, 260, 10]]) {
+    const page = open(settings, { height, late: 1.37, frame: slowFrames(160) });
+    const what = `${JSON.stringify(settings)}, ${height} px, ${rate}/s`;
+    const { main } = page.columns;
+    // The column's own clock, kept here from the speed it's at.
+    const roll = dice(13);
+    const begun = new Map();
+    let changes = 0;
+    let looks = 0;
+    let was = 1;
+    const look = () => {
+      const clock = main.clock + (page.now() - main.since) * main.rate;
+      if (main.rate !== was) changes += 1;
+      was = main.rate;
+      for (const l of main.live) {
+        const a = page.animations.findLast((x) => x.on === l.line && x.options.duration !== 140);
+        assert.equal(a.options.fill, "both", "in its place before its start too");
+        // (Its own clock's beginning, by when it was made: the clock then.)
+        if (!begun.has(a)) begun.set(a, clock - (page.now() - a.born) * main.rate);
+        assert.ok(Math.abs(a.time() - (clock - begun.get(a))) < 0.001, `${what}: its animation ${(a.time() - (clock - begun.get(a))).toFixed(2)} ms off the clock`);
+        looks += 1;
+      }
+    };
+    const every = page.now();
+    for (let i = 0, next = 0; i < 12_000; i++) {
+      // A busy spell and a slow one by turns.
+      if (page.now() - every >= next) { page.take(hit(i, { crit: roll() < 0.3 })); next = page.now() - every + ((i % 4000 < 2500 ? 1000 : 4000) / rate) * 2 * roll(); }
+      page.on(1);
+      look();
+    }
+    assert.ok(looks > 10_000, what);
+    if (page.setup().busy === "column" && settings.motion !== "static") assert.ok(changes >= 6, `${what}: ${changes} changes`);
+    else assert.equal(changes, 0);
+    nothingLeft(page);
+  }
+}, ["column"]);
+
+test("a number the page is late to draw keeps its distance: it's where its clock says by then", () => {
+  // Two numbers, the first drawn 160 ms late, the second at once.
+  for (const busy of BOTH) {
+    const lates = [160, 0];
+    const page = open({ busy }, { frame: () => lates.shift() ?? 0 });
+    page.take(hit(1));
+    page.take(hit(2));
+    until(page, () => page.live() === 2);
+    const [a, b] = page.columns.main.live.map((l) => whereIs(page, l, HEIGHT));
+    assert.ok(Math.abs(a.on - b.on - 27) < 0.5, `${busy}: ${(a.on - b.on).toFixed(1)} px on, not a row`);
+    nothingLeft(page);
+  }
+  // A whole busy fight of such frames: never nearer than the closest, at any speed.
+  for (const rate of [8, 15]) {
+    const page = open({ busy: "column" }, { frame: slowFrames(160) });
+    const roll = dice(17);
+    const from = page.now();
+    for (let i = 0; i < rate * 30; i++) {
+      page.to(from + ((i + roll()) * 1000) / rate);
+      const there = page.columns.main.live.map((l) => whereIs(page, l, HEIGHT));
+      there.slice(1).forEach((b, k) => {
+        const a = there[k];
+        if (a.unseen || a.on >= HEIGHT - a.tall - 0.01) return;
+        assert.ok(a.middle <= b.middle - 0.6 * 27 + 1, `${rate}/s: middles ${(b.middle - a.middle).toFixed(1)} px apart`);
+      });
+      page.take(hit(Math.floor(roll() * 14), { crit: roll() < 0.3 }));
+    }
+    nothingLeft(page);
+  }
+});
+
+test("one column, faster: a number's still its size within about 110 ms of its start", () => {
+  const page = open();
+  fight(page, 15, 10, 14);
+  let fast = 0;
+  for (const s of page.started.filter((x) => x.rate >= 2)) {
+    fast += 1;
+    const a = page.animations.find((x) => x.on === s.l.line && x.options.duration !== 140);
+    const settled = a.frames.filter((f) => f.transform)[1];
+    assert.ok(settled.transform.endsWith("scale(1)"));
+    // By the clock on the wall: its animation goes that much faster.
+    const ms = (settled.offset * a.options.duration) / s.rate;
+    assert.ok(Math.abs(ms - 110) < 1, `${ms.toFixed(0)} ms at ${s.rate} times its speed`);
+  }
+  assert.ok(fast > 20);
+  // And if the column changes speed meanwhile: it's soon its own size all the same.
+  for (const rate of [4, 5, 8]) {
+    const uneven = open();
+    const roll = dice(9);
+    const from = uneven.now();
+    const moments = Array.from({ length: rate * 60 }, () => roll() * 60_000).sort((a, b) => a - b);
+    const popping = new Map();
+    let changed = 0;
+    let i = 0;
+    for (let t = 0; t < 60_000; t += 2) {
+      for (; moments[i] <= t; i++) { uneven.to(from + moments[i]); uneven.take(hit(i, { crit: roll() < 0.3 })); }
+      uneven.to(from + t);
+      for (const l of uneven.columns.main.live) {
+        if (l.hurried || popping.get(l) === null) continue;
+        if (!popping.has(l)) popping.set(l, uneven.columns.main.rate);
+        const a = uneven.animations.findLast((x) => x.on === l.line && x.options.duration !== 140);
+        if (a.time() < a.frames.filter((f) => f.transform)[1].offset * a.options.duration) continue;
+        const ms = uneven.now() - l.started;
+        assert.ok(ms <= 145, `${rate}/s: big for ${ms.toFixed(0)} ms`);
+        if (popping.get(l) !== uneven.columns.main.rate) changed += 1;
+        popping.set(l, null);
+      }
+    }
+    assert.ok(changed > 0, `${rate}/s: none changed speed as it popped`);
+  }
+}, ["column"]);
+
+test("a critical hit close behind another on one line pops as the rest do; clear of it, or beside it, from bigger", () => {
+  for (const busy of BOTH) {
+    const page = open({ busy });
+    const roll = dice(19);
+    const popOf = (l) => Number(page.animations.find((a) => a.on === l.line).frames[0].transform.match(/scale\(([\d.]+)\)$/)[1]);
+    const count = { close: 0, clear: 0 };
+    for (let i = 0; i < 400; i++) { page.on(((i % 100 < 70 ? 1000 / 12 : 1000 / 2) * 2) * roll()); page.take(hit(i, { crit: roll() < 0.4 })); }
+    page.on(2000);
+    page.started.forEach((s, i) => {
+      const before = page.started[i - 1];
+      if (!s.l.crit || !before) return;
+      // How far apart they started (px), and the row they'd have in a slow fight.
+      const close = busy === "column" && ((s.l.from - before.l.from) * 95) / 1000 < (s.tall + before.tall) / 2 - 0.5;
+      count[close ? "close" : "clear"] += 1;
+      assert.equal(popOf(s.l), close ? 1.12 : s.crowded ? 1.35 : 1.75, `${busy}: ${close ? "close" : "clear"}`);
+    });
+    assert.ok(count.clear > 5 && (busy === "cluster" || count.close > 20), JSON.stringify(count));
+  }
+});
+
+test("a cluster's finished numbers go at the sweep's own ticks, every 100 ms", () => {
+  const page = open({ busy: "cluster" });
+  fight(page, 12, 30, 14);
+  nothingLeft(page);
+  const gone = page.started.filter((s) => s.l.line.goneAt).map((s) => s.l.line.goneAt + 7_000_013);
+  assert.ok(gone.length > 100 && gone.every((t) => Math.abs(t / 100 - Math.round(t / 100)) < 1e-6), `${gone.find((t) => t % 100)}`);
+});
+
+test("one column, faster: gone when its animation is through, faded where it is, counted by the clock on the wall", () => {
+  for (const [settings, height] of [[{}, 260], [{}, 900], [{ speed: 50 }, 900]]) {
+    const page = open(settings, { height });
+    fight(page, 15, 20, 0);
+    nothingLeft(page);
+    const what = `${JSON.stringify(settings)}, ${height} px`;
+    let hurried = 0;
+    for (const { l } of page.started) {
+      const own = page.animations.filter((a) => a.on === l.line && a.options.duration !== 140);
+      const last = own.at(-1);
+      // Whole, and not left standing: taken away within the moment it holds, by its own time.
+      assert.ok(last.stopped >= last.options.duration - 150 - 0.01, `${what}: stopped ${last.options.duration - last.stopped} ms before its end`);
+      assert.ok(last.stopped <= last.options.duration + 0.01, `${what}: ended by itself ${last.stopped - last.options.duration} ms before`);
+      if (own.length === 1) continue;
+      hurried += 1;
+      assert.equal(own.length, 2, what);
+      // From where it was, and as faded.
+      const [, x, y] = last.frames[0].transform.match(/\+ (-?[\d.]+)px\), (-?[\d.]+)px\)/).map(Number);
+      const far = height - (l.crit ? 37.8 : l.tick ? 21.6 : 27);
+      const t = own[0].stopped / (own[0].options.duration - 150);
+      assert.ok(Math.abs(y - far * (1 - t)) < 0.02 && Math.abs(x - 100 - 90 * 4 * t * (1 - t)) < 0.02, `${what}: it jumped`);
+      assert.ok(Math.abs(last.frames[0].opacity - Math.min(1, (1 - t) / 0.22)) < 0.001, what);
+    }
+    assert.equal(hurried > 0, height > 260, `${what}: ${hurried} had to`);
+  }
+  // Counted together within 450 ms of its start, however fast it goes.
+  const page = open({}, { height: 700 });
+  for (let i = 0; i < 24; i++) page.take(hit(i));
+  page.on(400);
+  assert.ok(page.columns.main.rate >= 2);
+  for (const [after, hits] of [[440, 2], [460, 1]]) {
+    page.on(2000);
+    for (let i = 0; i < 12; i++) page.take(hit(100 * after + i));
+    page.on(300);
+    page.take(hit(77, { crit: true }));
+    const l = page.columns.main.waiting.at(-1);
+    until(page, () => l.started);
+    assert.ok(page.columns.main.rate >= 1.5);
+    page.to(l.started + after);
+    page.take(hit(77, { crit: true }));
+    assert.equal(l.hits, hits, `${after} ms after`);
+  }
+  // One there's no room for: into its kind's while that can be read, by how far that one is.
+  for (const [share, hits] of [[0.65, 2], [0.75, 1]]) {
+    const kind = open({}, { height: 600 });
+    for (let i = 0; i < 20; i++) { kind.take(hit(i)); kind.on(60); }
+    kind.take(hit(999, { crit: true }));
+    const up = kind.columns.main.waiting.at(-1);
+    until(kind, () => up.started);
+    const own = kind.animations.find((a) => a.on === up.line);
+    let i = 1000;
+    until(kind, () => {
+      if (i % 20 === 0) kind.take(hit(i));
+      i += 1;
+      return own.time() >= share * (own.options.duration - 150);
+    });
+    assert.ok(kind.columns.main.rate > 1);
+    for (let k = 0; k < 24; k++) { kind.take(hit(i)); i += 1; }
+    assert.equal(kind.waiting(), 24);
+    kind.columns.main.waiting.unshift(kind.columns.main.waiting.pop());
+    Object.assign(kind.columns.main.waiting[0], { key: up.key });
+    kind.take(hit(i));
+    assert.equal(up.hits, hits, `at ${share} of its way`);
+  }
+}, ["column"]);
+
+test("one column costs what a cluster does: an element and an animation a number, and none left", () => {
+  for (const [settings, height, rate] of [[{ speed: 50 }, 500, 15], [{}, 900, 15], [{}, 260, 30], [{ crits: "left" }, 260, 30]]) {
+    const page = open({ merge: false, ...settings }, { height });
+    const what = `${JSON.stringify(settings)}, ${height} px, ${rate}/s`;
+    const roll = dice(7);
+    const from = page.now();
+    for (let i = 0; i < rate * 15; i++) {
+      page.to(from + ((i + roll()) * 1000) / rate);
+      page.take(hit(i, { crit: roll() < 0.3 }));
+      const live = [...page.columns.main.live, ...page.columns.crit.live];
+      for (const l of live) assert.equal(page.animations.filter((a) => a.on === l.line && !a.cancelled).length, 1, what);
+      assert.equal(page.box.kids.length, live.length, what);
+      assert.ok(page.columns.main.live.length <= 35 && page.columns.crit.live.length <= 35, what);
+      // The sweep, and each column's own timer.
+      assert.ok(page.timers() <= 3, `${what}: ${page.timers()} timers`);
+    }
+    assert.ok(page.animations.every((a) => a.frames.every((f) => Object.keys(f).every((k) => ["offset", "transform", "opacity"].includes(k)))));
+    nothingLeft(page);
+  }
+  // Finished numbers go with one that starts, where they can: one frame for both.
+  const page = open();
+  fight(page, 15, 20, 14);
+  const starts = new Set(page.started.map((s) => s.at));
+  const together = page.started.filter((s) => starts.has(s.l.line.goneAt)).length / page.started.length;
+  assert.ok(together > 0.25, `${(100 * together).toFixed(0)}% went with a start`);
+}, ["column"]);
+
+test("a list goes the same whatever's chosen for a busy fight", () => {
+  const [a, b] = BOTH.map((busy) => {
+    const page = open({ motion: "static", busy });
+    fight(page, 15, 20, 14);
+    return page.started.map((s) => [s.key, s.at, s.lane, s.rate, s.l.hits]);
+  });
+  assert.deepEqual(a, b);
+  assert.ok(a.every(([, , lane, rate]) => lane === 0 && rate === 1));
+});
+
+test("one column unless you choose: the page's own settings, before the app's come", () => {
+  assert.equal(open({ busy: "cluster" }).first.busy, "column");
+});
+
+test("the settings panel: each of the area's settings there, by its own name, and the choices", () => {
+  const html = read("combattextsettings.html");
+  const names = [...html.matchAll(/ data-(?:choice|toggle|key|colour)="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names.sort(), Object.keys(open().first).sort());
+  // A line with its choice, and what each of its buttons sets.
+  const lineOf = (name) => html.match(new RegExp(`<div class="bs-line"[^>]*>(?:(?!</div>)[\\s\\S])*data-choice="${name}"(?:(?!</div>)[\\s\\S])*</div>`))[0];
+  const busy = lineOf("busy");
+  assert.deepEqual([...busy.matchAll(/ data-v="([^"]+)"/g)].map((m) => m[1]), ["column", "cluster"]);
+  // (Greyed for a list, where it changes nothing.)
+  assert.match(busy, /^<div class="bs-line" data-not-motion="static">/);
+  // The same two as the app takes.
+  const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
+  assert.match(rust, /pub const BUSY: \[&str; 2\] = \["column", "cluster"\];/);
+});
+
+// ---- the sample numbers while the overlay's arranged
+
+// A page being arranged, `ms` in.
+function arranged(settings, ms, more) {
+  const page = open(settings, more);
+  page.arrange(true);
+  page.on(ms);
+  return page;
+}
+// A whole round of the samples, and what's in a number: its text by class, its picture.
+const ROUND = 8500;
+const part = (l, name) => l.line.kids.find((k) => k.className === name);
+const textOf = (l) => part(l, "ct-num").textContent;
+
+test("arranging: the busy spell shows a column and a cluster apart, as play does", () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const [cluster, col] = BOTH.map((busy) => arranged({ busy }, 1700, { seed }));
+    // Within about a second of its start.
+    const soon = (page) => page.started.filter((s) => s.at <= 1000 + 1200);
+    assert.ok(soon(cluster).filter((s) => s.lane !== 0).length >= 3, "a cluster goes beside");
+    assert.ok(cluster.started.every((s) => s.rate === 1));
+    assert.ok(col.started.every((s) => s.lane === 0), "a column doesn't");
+    assert.ok(Math.max(...soon(col).map((s) => s.rate)) >= 2, `it goes ${Math.max(...soon(col).map((s) => s.rate))} times as fast`);
+    for (const page of [cluster, col]) {
+      assert.ok(page.started.every((s) => s.waited <= 550));
+      // Then a slow fight's, on their own line, at their own speed; and so on, again.
+      page.on(ROUND - 1700 - 200);
+      const slow = page.started.filter((s) => s.at > 1000 + 5500);
+      assert.ok(slow.length >= 3 && slow.every((s) => s.lane === 0 && s.rate === 1 && !s.crowded), "calm");
+      const before = page.started.length;
+      page.on(2000);
+      assert.ok(page.started.length - before >= 10, "busy again");
+      if (page === cluster) assert.ok(page.started.slice(before).some((s) => s.lane !== 0));
+      else assert.ok(page.started.slice(before).some((s) => s.rate >= 2));
+    }
+  }
+});
+
+test("arranging: every setting of the area shows in the samples", () => {
+  const checks = {
+    motion: () => {
+      const across = (p) => p.animations.filter((a) => a.options.duration !== 140).map((a) => new Set(a.frames.filter((f) => f.transform).map((f) => f.transform.match(/\+ (-?[\d.]+)px/)[1])).size);
+      const down = (p) => p.animations.filter((a) => a.options.duration !== 140).map((a) => new Set(a.frames.filter((f) => f.transform).map((f) => f.transform.match(/, (-?[\d.]+)px/)[1])).size);
+      assert.ok(across(arranged({ motion: "arc" }, 1000)).every((n) => n > 5));
+      const straight = arranged({ motion: "straight" }, 1000);
+      assert.ok(across(straight).every((n) => n === 1) && down(straight).every((n) => n > 1));
+      assert.ok(down(arranged({ motion: "static" }, 1000)).every((n) => n === 1));
+    },
+    direction: () => {
+      const first = (p) => Number(p.animations[0].frames[0].transform.match(/, (-?[\d.]+)px/)[1]);
+      assert.ok(first(arranged({ direction: "up" }, 100)) > 200);
+      assert.equal(first(arranged({ direction: "down" }, 100)), 0);
+    },
+    side: () => {
+      const bow = (p) => Math.max(...p.animations[0].frames.filter((f) => f.transform).map((f) => Number(f.transform.match(/\+ (-?[\d.]+)px/)[1])));
+      assert.ok(bow(arranged({ side: "right" }, 100)) > 150 && bow(arranged({ side: "left" }, 100)) <= 100);
+    },
+    align: () => {
+      for (const [align, anchor] of [["left", "0% + 0.00px"], ["center", "-50% + 100.00px"], ["right", "-100% + 200.00px"]]) {
+        const page = arranged({ align }, 100);
+        assert.ok(page.animations[0].frames[0].transform.includes(anchor));
+        assert.equal(page.box.dataset.align, align);
+      }
+    },
+    crits: () => {
+      for (const crits of ["inline", "left", "right"]) {
+        const page = arranged({ crits, crit_gap: 60 }, 1000);
+        const of = (yes) => page.started.filter((s) => !!s.l.crit === yes);
+        assert.ok(of(true).length && of(false).length, "both within a second");
+        assert.ok(of(true).every((s) => s.column === (crits === "inline" ? "main" : "crit")) && of(false).every((s) => s.column === "main"));
+      }
+    },
+    crit_gap: () => {
+      const gap = (crit_gap) => {
+        const page = arranged({ crits: "right", crit_gap }, 1000);
+        const x = (crit) => Number(page.animations.find((a) => a.on === page.started.find((s) => !!s.l.crit === crit && s.lane === 0)?.l.line).frames[0].transform.match(/\+ (-?[\d.]+)px/)[1]);
+        return x(true) - x(false);
+      };
+      assert.deepEqual([gap(0), gap(100)], [100, 200]);
+    },
+    steady: () => {
+      // In a tall area: all at one speed, or all in the same time.
+      const took = (steady) => arranged({ steady }, 100, { height: 900 }).animations[0].options.duration;
+      assert.ok(took(true) > 9000 && took(false) < 3300);
+    },
+    speed: () => {
+      const took = (speed) => arranged({ speed }, 100).animations[0].options.duration - 150;
+      assert.ok(Math.abs(took(50) / took(100) - 2) < 0.001);
+    },
+    size: () => {
+      const page = arranged({ size: 200 }, 100);
+      assert.ok(Math.abs(page.started[0].tall - 2 * 27 * 1.4) < 0.001);
+    },
+    icon: () => {
+      const page = arranged({ icon: true }, ROUND);
+      assert.ok(page.started.every((s) => part(s.l, "ct-icon")?.src.startsWith("data:image/")), "a stand-in of its size, drawn as an icon is");
+      assert.ok(arranged({ icon: false }, ROUND).started.every((s) => !part(s.l, "ct-icon")));
+    },
+    name: () => {
+      const page = arranged({ name: true }, ROUND);
+      assert.ok(new Set(page.started.map((s) => part(s.l, "ct-name").textContent)).size >= 4, "of several skills");
+      assert.ok(arranged({ name: false }, ROUND).started.every((s) => !part(s.l, "ct-name")));
+    },
+    who: () => {
+      // Of what you hit or are hit by, and of who heals you, only some are other players.
+      for (const [area, all] of [["dealt", false], ["taken", false], ["healed", false], ["heals", true]]) {
+        const page = arranged({ who: true }, ROUND, { area });
+        const named = page.started.filter((s) => part(s.l, "ct-who")).length;
+        assert.ok(named > 0 && (named === page.started.length) === all, `${area}: ${named} of ${page.started.length}`);
+        assert.ok(arranged({ who: false }, ROUND, { area }).started.every((s) => !part(s.l, "ct-who")));
+      }
+    },
+    short: () => {
+      for (const area of ["dealt", "taken", "healed", "heals"]) {
+        assert.ok(arranged({ short: true }, 1500, { area }).started.some((s) => /K$/.test(textOf(s.l))), area);
+        assert.ok(arranged({ short: false }, 1500, { area }).started.some((s) => /\d\d,\d{3}$/.test(textOf(s.l))), area);
+      }
+    },
+    merge: () => {
+      // The three hits of one skill in the slow spell: one number, or three.
+      for (const seed of [1, 2, 3]) {
+        const slow = (merge) => arranged({ merge }, ROUND, { seed }).started.filter((s) => s.at > 1000 + 3000);
+        assert.ok(slow(true).some((s) => s.l.hits === 3 && part(s.l, "ct-x").textContent === "\u00d73"));
+        assert.ok(slow(false).every((s) => s.l.hits === 1 && !part(s.l, "ct-x")));
+        assert.equal(slow(false).length, slow(true).length + 2);
+        // A skill that hits twice at once says so either way, as in play; no heal does.
+        const twice = (area) => arranged({ merge: false }, ROUND, { seed, area }).started.filter((s) => s.l.hits > 1).map((s) => part(s.l, "ct-x").textContent);
+        for (const area of ["dealt", "taken"]) assert.deepEqual(twice(area), ["\u00d72"], area);
+        for (const area of ["healed", "heals"]) assert.deepEqual(twice(area), [], area);
+      }
+    },
+    ticks: () => {
+      assert.ok(arranged({ ticks: true }, 1700).started.some((s) => s.l.tick));
+      assert.ok(arranged({ ticks: false }, ROUND).started.every((s) => !s.l.tick));
+    },
+    misses: () => {
+      assert.ok(arranged({ misses: true }, 1700).started.some((s) => textOf(s.l) === "evaded"));
+      assert.ok(arranged({ misses: false }, ROUND).started.every((s) => !s.l.miss));
+      // No heal misses, or is a critical hit.
+      for (const area of ["healed", "heals"]) assert.ok(arranged({}, ROUND, { area }).started.every((s) => !s.l.miss && !s.l.crit));
+    },
+    crit_pop: () => {
+      const pop = (crit_pop) => {
+        const page = arranged({ crit_pop }, 100);
+        assert.ok(page.started[0].l.crit, "a critical hit first");
+        return Number(page.animations[0].frames[0].transform.match(/scale\(([\d.]+)\)/)[1]);
+      };
+      assert.deepEqual([pop(true), pop(false)], [1.75, 1.12]);
+    },
+    minimum: () => {
+      // Each step of the panel's leaves out some the one before showed.
+      const shown = [0, 100, 1000, 5000, 20000, 100000].map((minimum) => {
+        const page = arranged({ minimum, merge: false }, 6 * ROUND);
+        assert.ok(page.started.every((s) => s.l.miss || s.l.amount >= minimum));
+        return page.started.filter((s) => !s.l.miss).length;
+      });
+      assert.ok(shown.every((n, i) => n > 0 && (!i || n < shown[i - 1])), shown.join(", "));
+    },
+    busy: () => {}, // The test before this one.
+    // Nothing of the numbers' own: they're the box's style, for the samples as for the rest.
+    opacity: () => {}, colour: () => {}, crit_colour: () => {},
+  };
+  // None forgotten.
+  assert.deepEqual(Object.keys(checks).sort(), Object.keys(open().setup()).sort());
+  for (const [name, check] of Object.entries(checks)) {
+    try {
+      check();
+    } catch (e) {
+      e.message = `${name}: ${e.message}`;
+      throw e;
+    }
+  }
+}, BOTH);
+
+test("arranging: a change shows at once, with nothing left of the way it was before", () => {
+  const styles = [];
+  for (const [change, still] of [[{ busy: "cluster" }], [{ motion: "straight" }], [{ direction: "down" }], [{ side: "left" }], [{ align: "left" }], [{ crits: "right" }], [{ size: 200 }], [{ speed: 50 }], [{ steady: false }], [{ name: true }], [{ icon: false }], [{ merge: false }], [{ minimum: 5000 }], [{ opacity: 50 }, true], [{ colour: "#112233" }, true], [{ crit_colour: "#112233" }, true]]) {
+    // In the middle of the busy spell, and of the slow one.
+    for (const ms of [900, 5000]) {
+      const page = open({ busy: "column" });
+      page.box.style.setProperty = (k, v) => styles.push([k, v]);
+      page.arrange(true);
+      page.on(ms);
+      const before = page.live();
+      assert.ok(before > 0);
+      const started = page.started.length;
+      page.set(change);
+      const what = `${JSON.stringify(change)} at ${ms} ms`;
+      if (still) {
+        // Only its look: those that are up go on.
+        assert.deepEqual([page.live(), page.started.length], [before, started], what);
+        continue;
+      }
+      // The ones that were up are gone, the first of the new ones is, and within a second
+      // enough of them, a critical hit among them, for any setting to show.
+      assert.deepEqual([page.live(), page.waiting(), page.started.length], [1, 0, started + 1], what);
+      assert.equal(page.box.kids.filter((k) => k.className === "ct-line").length, 1, what);
+      page.on(1000);
+      const since = page.started.slice(started);
+      assert.ok(since.length >= 3 && since.some((s) => s.l.crit) && since.some((s) => !s.l.crit), `${what}: ${since.length}`);
+      if (change.busy) assert.ok(since.some((s) => s.lane !== 0), what);
+      page.arrange(false);
+      nothingLeft(page);
+    }
+  }
+  for (const [k, v] of [["--ct-opacity", "0.5"], ["--ct-colour", "#112233"], ["--ct-crit", "#112233"]]) assert.ok(styles.some(([a, b]) => a === k && b === v), k);
+  // Told the same again (another area's change, or none): they go on.
+  const page = arranged({}, 900);
+  const live = page.live();
+  page.set({ size: 100 });
+  page.set({ area: "taken", size: 200 });
+  assert.equal(page.live(), live);
+  // And a change while not arranging has no sample come.
+  const play = open();
+  play.take(hit(1));
+  play.set({ motion: "straight" });
+  assert.deepEqual([play.live(), play.timers()], [0, 0]);
+});
+
+test("arranging: with the widget another size, the samples begin again in it", () => {
+  for (const ms of [900, 5000]) {
+    const page = arranged({}, ms);
+    assert.ok(page.live() > 0);
+    // Dragged by its corner, another size every frame: nothing of the old way, nothing yet
+    // of the new.
+    for (let h = 250; h >= 130; h -= 10) {
+      page.resize(h);
+      assert.deepEqual([page.live(), page.waiting(), page.timers()], [0, 0, 1], `${h} px`);
+      page.on(16);
+    }
+    // Let go: from its new edge on, with the busy spell.
+    const before = page.started.length;
+    page.on(200);
+    assert.equal(page.started.length > before, true, "begun");
+    const { l, tall } = page.started[before];
+    const [, y] = page.animations.find((a) => a.on === l.line).frames[0].transform.match(/, (-?[\d.]+)px\)/);
+    assert.ok(Math.abs(Number(y) - (130 - tall)) < 0.01, `${y} px down`);
+    page.on(1000);
+    assert.ok(page.started.length >= before + 6);
+    // Told the size it has: they go on.
+    const live = page.live();
+    page.resize(130);
+    assert.equal(page.live(), live);
+    page.arrange(false);
+    nothingLeft(page);
+  }
+  // Not arranging, no sample comes of it, and the numbers there are go on.
+  const play = open();
+  play.take(hit(1));
+  play.resize(130);
+  assert.equal(play.live(), 1);
+  nothingLeft(play);
+  assert.equal(play.started.length, 1);
+}, BOTH);
+
+test("arranging: no real numbers meanwhile, and nothing of either goes on into the other", () => {
+  const page = open();
+  let seq = 0;
+  const real = (n) => page.send(Array.from({ length: n }, (_, i) => ({ ...hit(9000 + i), seq: ++seq, area: "dealt" })));
+  const areReal = (list) => list.every((s) => Number(s.key.split("|")[0]) >= 9000);
+  real(8);
+  assert.ok(page.live() + page.waiting() === 8);
+  page.arrange(true);
+  assert.equal(page.live() + page.waiting(), 1, "only the first sample");
+  const from = page.started.length;
+  for (let i = 0; i < 50; i++) { real(2); page.on(97); }
+  assert.ok(page.started.length > from + 12 && page.started.slice(from).every((s) => !areReal([s])), "samples only");
+  // (Told again as another widget loads: no second beginning.)
+  const up = page.live();
+  page.arrange(true);
+  assert.equal(page.live(), up);
+  // Done: gone at once, nothing ticking, and the next hit's number is up as ever.
+  for (const ms of [0, 1300, 3000, 5000]) {
+    page.on(ms);
+    page.arrange(false);
+    assert.deepEqual([page.live(), page.waiting(), page.timers(), page.box.kids.length], [0, 0, 0, 0]);
+    assert.deepEqual([page.columns.main.rate, page.columns.crit.rate], [1, 1]);
+    const at = page.started.length;
+    page.on(3000);
+    assert.equal(page.started.length, at);
+    real(1);
+    assert.deepEqual([page.started.length, page.started.at(-1).waited, areReal([page.started.at(-1)])], [at + 1, 0, true]);
+    page.arrange(true);
+  }
+  // Hidden meanwhile: the samples stop, with no timer left; shown again, the poll's tick has
+  // them begin.
+  const [tick, ...others] = page.ticks;
+  assert.ok(!others.length && tick.ms === 1000, "no tick of the samples' own");
+  page.document.hidden = true;
+  tick.fn();
+  page.on(20_000);
+  assert.deepEqual([page.live(), page.waiting(), page.timers()], [0, 0, 0]);
+  tick.fn();
+  assert.equal(page.timers(), 0);
+  page.document.hidden = false;
+  tick.fn();
+  assert.equal(page.live(), 1);
+  page.on(500);
+  const n = page.started.length;
+  tick.fn();
+  assert.equal(page.started.length, n, "going already");
+  page.arrange(false);
+  tick.fn();
+  assert.equal(page.live() + page.timers(), 0);
+}, BOTH);
+
+// What happened while arranging isn't played back afterwards, not by the asking either: the
+// app answers with everything since the last one the page has had.
+{
+  mode = "column";
+  const happened = [];
+  const answer = (cmd, { after }) => {
+    if (cmd !== "combat_text") return {};
+    return { last: happened.length, events: after == null ? [] : happened.filter((e) => e.seq > after) };
+  };
+  const settle = () => new Promise((ok) => setImmediate(ok));
+  const page = open({}, { answer });
+  await settle();
+  const happens = (skill, sent) => {
+    happened.push({ ...hit(skill), seq: happened.length + 1, area: "dealt" });
+    if (sent) page.send([happened.at(-1)]);
+  };
+  const ask = async () => { page.ticks[0].fn(); await settle(); };
+  page.arrange(true);
+  for (let i = 0; i < 20; i++) {
+    // Some sent as they happen, some only there to be asked for.
+    happens(9000 + i, i % 2 === 0);
+    page.on(300);
+    if (i % 3 === 0) await ask();
+  }
+  await ask();
+  page.arrange(false);
+  const from = page.started.length;
+  await ask();
+  page.on(1000);
+  assert.equal(page.started.length, from, "none of them");
+  // The next one comes, sent or asked for.
+  happens(9100, true);
+  page.on(1000);
+  happens(9101, false);
+  await ask();
+  assert.deepEqual(page.started.slice(from).map((s) => s.key.split("|")[0]), ["9100", "9101"]);
+  nothingLeft(page);
+  passed += 1;
+  console.log("ok arranging: what happened meanwhile isn't asked for afterwards");
+}
 
 console.log(`${passed} passed`);

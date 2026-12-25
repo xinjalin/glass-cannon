@@ -7,7 +7,8 @@
 // from then on what's folded is what you left folded, whatever is in the PC's storage; none
 // opens by itself; the buttons ask for the right widget; a change redraws nothing but what
 // changed, so the list stays where it's scrolled to; and nothing's made or read while not
-// arranging.
+// arranging. And where a widget's settings panel opens: clear of what the widget shows past
+// its box.
 
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -100,6 +101,8 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
   for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) byId.set(id, Object.assign(new El("div"), { id }));
   const root = new El("html");
   const made = [];
+  // What a test puts there to be found by a selector.
+  const found = {};
   const document = {
     hidden: false,
     documentElement: root,
@@ -109,11 +112,12 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
       made.push(el);
       return el;
     },
-    querySelector: () => null,
+    querySelector: (sel) => found[sel] || null,
     // The widgets there are: the side ones the script has made.
     querySelectorAll: (sel) => (/^\.widget(\[data-side\])?$/.test(sel) ? [...byId.get("widgets").children] : []),
   };
   const heard = {};
+  const said = [];
   const sent = [];
   // hooks.appearance, once a test sets it, is what a change of theme or text size does to the page.
   const hooks = {};
@@ -131,7 +135,7 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
         },
         event: { listen: async (name, fn) => (heard[name] = fn) },
       },
-      addEventListener() {},
+      addEventListener: (type, fn) => type === "message" && said.push(fn),
     },
     document,
     localStorage,
@@ -181,6 +185,9 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
     show: (names) => heard["hud-widgets"]({ payload: names }),
     fade: (names) => heard["hud-fading"]({ payload: names }),
     hear: (name, payload) => heard[name]({ payload }),
+    found,
+    // A widget's or a panel's page to the overlay's.
+    message: (data) => said.forEach((fn) => fn({ data })),
     hooks,
     press: (id) => byId.get(id).click(),
   };
@@ -491,6 +498,33 @@ await test("nothing's drawn or read while not arranging", async () => {
   p.arrange();
   assert.equal(p.group("party").count, "none on");
   assert.equal(p.localStorage.asked, asked, "read once");
+});
+
+await test("a widget's settings open clear of what it shows past its box", async () => {
+  // Where the panel (380 px wide) opens beside a widget there, on a screen 1920 px wide.
+  const opened = async (widget, rect) => {
+    const p = await overlay({ on: [widget] });
+    p.arrange();
+    const panel = p.byId.get("widget-panel");
+    Object.assign(panel, { hidden: true, offsetWidth: 380, offsetHeight: 500 });
+    p.found[`.widget[data-widget="${widget}"]`] = { getBoundingClientRect: () => ({ ...rect, right: rect.left + rect.width }) };
+    p.message({ type: "gc-panel-height", height: 400 });
+    p.message({ type: "gc-open-settings", widget });
+    await new Promise((ok) => setTimeout(ok, 200));
+    assert.equal(panel.hidden, false);
+    // (So its timer for a page that never says how tall it is doesn't outlast the test.)
+    p.message({ type: "gc-panel-height", height: 400 });
+    return parseFloat(panel.style.left);
+  };
+  const at = (left, width = 200) => ({ left, width, top: 300 });
+  // A combat text area's numbers go up to 120 px past its box: as it is at first...
+  assert.equal(await opened("combat-text", at(1075)), 1075 + 200 + 120 + 12);
+  // ...with no room for that on its right, on its left...
+  assert.equal(await opened("combat-text", at(1300)), 1300 - 120 - 12 - 380);
+  // ...and with none on either, right beside it, as beside a widget that keeps to its box.
+  assert.equal(await opened("combat-text", at(400, 1100)), 1512);
+  assert.equal(await opened("action-bar", at(1075)), 1075 + 200 + 12);
+  assert.equal(await opened("action-bar", at(1500)), 1500 - 12 - 380);
 });
 
 await test("the list scrolls inside the menu, and folding isn't animated", () => {
