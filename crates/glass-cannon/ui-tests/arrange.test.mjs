@@ -62,8 +62,9 @@ class El {
   addEventListener(type, fn) {
     (this.on[type] ||= []).push(fn);
   }
-  click() {
-    for (const fn of this.on.click || []) fn({ stopPropagation() {} });
+  // `detail` is which click of a double click this is, as the browser counts it.
+  click(detail = 1) {
+    for (const fn of this.on.click || []) fn({ detail, stopPropagation() {} });
   }
   querySelector() {
     return null;
@@ -114,6 +115,8 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
   };
   const heard = {};
   const sent = [];
+  // hooks.appearance, once a test sets it, is what a change of theme or text size does to the page.
+  const hooks = {};
   const page = {
     window: {
       __TAURI__: {
@@ -122,6 +125,7 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
             sent.push([cmd, args]);
             if (cmd === "widgets_shown") return on;
             if (cmd === "widgets_fading") return fades;
+            if (cmd === "appearance") return hooks.appearance ? {} : null;
             return null;
           },
         },
@@ -133,7 +137,7 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
     localStorage,
     innerWidth: 1920,
     innerHeight: 1080,
-    applyAppearance() {},
+    applyAppearance: (a) => hooks.appearance?.(a),
     onTick() {},
   };
   new Function(...Object.keys(page), script)(...Object.values(page));
@@ -150,6 +154,7 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
       const open = !rows.hidden;
       assert.equal(head.attrs["aria-expanded"], String(open));
       assert.equal(mark.textContent, open ? "▾" : "▸");
+      assert.equal(mark.attrs["aria-hidden"], "true", "aria-expanded says it; the mark isn't read out as well");
       const cells = rows.children.filter((c) => !c.hidden);
       assert.equal(cells.length % 3, 0, "a row's name and buttons show or hide together");
       out.push({
@@ -175,6 +180,8 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
     arrange: (yes = true) => heard["hud-edit"]({ payload: yes }),
     show: (names) => heard["hud-widgets"]({ payload: names }),
     fade: (names) => heard["hud-fading"]({ payload: names }),
+    hear: (name, payload) => heard[name]({ payload }),
+    hooks,
     press: (id) => byId.get(id).click(),
   };
 }
@@ -412,6 +419,59 @@ await test("a menu moved by its title stays on the screen as it grows", async ()
   menu.style.top = "700px";
   p.press("menu-open-all");
   assert.deepEqual([menu.style.left, menu.style.top], ["30px", "480px"]);
+});
+
+await test("larger text keeps a moved menu on the screen too", async () => {
+  const p = await overlay({ on: ["meter"] });
+  p.arrange();
+  const menu = p.byId.get("arrange-menu");
+  menu.style.top = "700px";
+  menu.rect = { left: 1700, top: 700, width: 300, height: 380 };
+  p.press("menu-fold-all");
+  assert.deepEqual([menu.style.left, menu.style.top], ["1620px", "700px"]);
+  // The text made larger in the settings window: the menu grows where it stands.
+  p.hooks.appearance = () => (menu.rect = { left: 1620, top: 700, width: 380, height: 480 });
+  await p.hear("appearance", { font_size: 18 });
+  assert.deepEqual([menu.style.left, menu.style.top], ["1540px", "600px"]);
+  // A setup taken in, with larger text still: the menu is drawn before the text changes.
+  menu.rect = { left: 1540, top: 600, width: 380, height: 480 };
+  p.hooks.appearance = () => (menu.rect = { left: 1540, top: 600, width: 400, height: 500 });
+  await p.hear("setup-imported");
+  assert.deepEqual([menu.style.left, menu.style.top], ["1520px", "580px"]);
+});
+
+await test("a double click's second click on another button does nothing", async () => {
+  // A group opened at the screen's foot moves the menu up, and another button under the pointer.
+  const p = await overlay({ on: ["meter", "party"] });
+  p.arrange();
+  p.group("party").head.click(1);
+  const row = p.group("party").rows[1];
+  p.sent.length = 0;
+  row.fade.click(2);
+  row.on.click(3);
+  assert.deepEqual(p.sent, [], "not the button that was clicked first");
+  assert.deepEqual(p.open(), ["party"]);
+  row.fade.click(1);
+  row.fade.click(2);
+  assert.deepEqual(p.sent.map(([cmd]) => cmd), ["toggle_widget_fade", "toggle_widget_fade"], "twice on one button is still twice");
+  // A header under the pointer after the move isn't folded by it either; its own double click is.
+  p.group("world").head.click(2);
+  assert.deepEqual(p.open(), ["party"]);
+  p.group("world").head.click(1);
+  p.group("world").head.click(2);
+  assert.deepEqual(p.open(), ["party"]);
+  // [open all] at the screen's foot moves the menu most of all: the button now under the
+  // pointer isn't pressed, even if it was the last one pressed before.
+  row.on.click(1);
+  p.sent.length = 0;
+  p.press("menu-open-all");
+  row.on.click(2);
+  assert.deepEqual(p.sent, []);
+  p.press("menu-fold-all");
+  p.group("party").head.click(1);
+  // The keyboard's click has no count.
+  p.group("bosses").head.click(0);
+  assert.deepEqual(p.open(), ["party", "bosses"]);
 });
 
 await test("nothing's drawn or read while not arranging", async () => {

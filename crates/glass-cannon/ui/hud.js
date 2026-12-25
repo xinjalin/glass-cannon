@@ -479,6 +479,8 @@ function makeMenu() {
   menuParts = menuGroups().map((g) => {
     const head = button("menu-group");
     const mark = make("span", "menu-mark");
+    // aria-expanded says it already; the mark is for the eye.
+    mark.setAttribute("aria-hidden", "true");
     const count = make("span", "menu-count");
     head.append(mark, make("span", "menu-group-name", g.name), count);
     const list = make("div", "menu-list");
@@ -491,20 +493,31 @@ function makeMenu() {
       const state = make("span", "state");
       on.append(state);
       on.title = `Show or hide the ${label}`;
-      on.addEventListener("click", () => invoke("toggle_widget", { name: id }).catch(() => {}));
+      on.addEventListener("click", (e) => meant(on, e) && invoke("toggle_widget", { name: id }).catch(() => {}));
       const fade = button("menu-fade");
-      fade.addEventListener("click", () => invoke("toggle_widget_fade", { name: id }).catch(() => {}));
+      fade.addEventListener("click", (e) => meant(fade, e) && invoke("toggle_widget_fade", { name: id }).catch(() => {}));
       list.append(name, on, fade);
       return { id, label, name, on, state, fade };
     });
     const part = { id: g.id, folded: false, head, mark, count, list, rows };
-    head.addEventListener("click", () => setFolded([g.id], !part.folded));
+    head.addEventListener("click", (e) => meant(head, e) && setFolded([g.id], !part.folded));
     return part;
   });
   $("menu-widgets").replaceChildren(...menuParts.flatMap((g) => [g.head, g.list]));
 }
-$("menu-open-all").addEventListener("click", () => setFolded(menuParts.map((g) => g.id), false));
-$("menu-fold-all").addEventListener("click", () => setFolded(menuParts.map((g) => g.id), true));
+// A double click's second click lands where its first did. When the menu has moved between
+// the two (a group opened at the screen's foot, and the menu moved up to fit), that's on
+// another button than the one clicked: not meant, so nothing's done.
+let lastPressed = null;
+function meant(button, e) {
+  if (e.detail > 1 && lastPressed !== button) return false;
+  lastPressed = button;
+  return true;
+}
+for (const [id, folded] of [["menu-open-all", false], ["menu-fold-all", true]]) {
+  const all = $(id);
+  all.addEventListener("click", (e) => meant(all, e) && setFolded(menuParts.map((g) => g.id), folded));
+}
 
 function drawMenu() {
   if (!editing) return;
@@ -1164,6 +1177,8 @@ function frame() {
     applyAppearance(e.payload);
     // Hide empty notes may have changed: what can be clicked and plated with it.
     reportRects();
+    // Larger text makes the arrange menu larger.
+    keepMenuOnScreen();
   });
   await loadLayout();
   fading = new Set(await invoke("widgets_fading").catch(() => []));
@@ -1198,4 +1213,5 @@ tauri.event.listen("setup-imported", async () => {
   const a = await invoke("appearance").catch(() => null);
   if (a) applyAppearance(a);
   place();
+  keepMenuOnScreen();
 });

@@ -44,7 +44,7 @@ floating menu (drag it by its title) turns each widget on or off, resets the lay
 finishes. It has them in groups (meter and fight, your character, combat text, action bars,
 party, bosses, world), each with how many of its widgets are on: click a group to fold or
 open it, or **[open all]** and **[fold all]**. The groups start folded, and stay as you leave
-them. A list taller than the screen scrolls inside the menu. The widgets:
+them. A long list scrolls inside the menu. The widgets:
 
 - **meter**: the players, below.
 - **boss warnings**: a dangerous cast in the middle of the screen, as a card like the other
