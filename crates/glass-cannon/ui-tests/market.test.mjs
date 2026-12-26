@@ -698,7 +698,7 @@ console.log("ok market World Market board, drops and the Kina chests' arithmetic
   // The thresholds, short (as the widget says them).
   assert.deepEqual([a.priceAlertText(below), a.priceAlertText(above), a.priceAlertText(band), a.priceAlertText(null)], ["≤ 950", "≥ 550", "≤ 800 ≥ 2,000", ""]);
   // The sound: the widget's choice with its alert sound on; none with it off.
-  assert.deepEqual([{ sound: true, sound_choice: "chime" }, { sound: true, sound_choice: "Made-up bell.wav" }, { sound: true }, { sound: true, sound_choice: "none" }, { sound: false, sound_choice: "chime" }, null].map(a.priceAlertSound), ["chime", "Made-up bell.wav", "chime", "chime", null, null]);
+  assert.deepEqual([{ sound: true, sound_choice: "chime" }, { sound: true, sound_choice: "Made-up bell.wav" }, { sound: true, sound_choice: "builtin:sound-02" }, { sound: true }, { sound: true, sound_choice: "none" }, { sound: false, sound_choice: "chime" }, null].map(a.priceAlertSound), ["chime", "Made-up bell.wav", "builtin:sound-02", "chime", "chime", null, null]);
   // Met first: those met, then the rest, each in the order it had.
   assert.deepEqual(a.metFirst([1, 2, 3, 4, 5], (n) => n % 2 === 0), [2, 4, 1, 3, 5]);
   assert.deepEqual(a.metFirst([1, 2], () => false), [1, 2]);

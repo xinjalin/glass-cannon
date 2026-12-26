@@ -4,6 +4,7 @@
 // Each change shows on the widget at once. Nothing here asks A2-Tracker anything.
 
 let view = null;
+let builtIn = [];
 let files = [];
 let tab = "show";
 
@@ -60,23 +61,11 @@ function pinRow(p, i, n) {
   return row;
 }
 
-function fillSounds() {
+// The sound a met alert plays: the chime, a built-in sound or one of your sound files.
+function drawSound() {
   const sel = $("mps-sound");
-  const choice = (view && view.look.sound_choice) || "chime";
-  const options = [["chime", "chime"], ...files.map((f) => [f, f])];
-  if (!options.some(([v]) => v === choice)) options.push([choice, choice]);
-  const key = JSON.stringify(options);
-  if (sel.dataset.key !== key) {
-    sel.replaceChildren(
-      ...options.map(([v, label]) => {
-        const o = el("option", "", label);
-        o.value = v;
-        return o;
-      }),
-    );
-    sel.dataset.key = key;
-  }
-  sel.value = choice;
+  // (Not under an open list: it would close.)
+  if (document.activeElement !== sel) fillSounds(sel, view.look.sound_choice || "chime", [["chime", "chime"]], builtIn, files, false);
 }
 
 function draw() {
@@ -85,7 +74,7 @@ function draw() {
   for (const s of document.querySelectorAll(".bs-tab")) s.hidden = s.dataset.tab !== tab;
   for (const t of document.querySelectorAll(".bs-toggle[data-look]")) toggle(t, view.look[t.dataset.look]);
   for (const b of $("mps-rows").children) press(b, String(view.look.rows) === b.dataset.v);
-  fillSounds();
+  drawSound();
   $("mps-sound").closest(".bs-line").classList.toggle("off", !view.look.sound);
   const pins = view.pins || [];
   $("mps-pins").replaceChildren(...(pins.length ? pins.map((p, i) => pinRow(p, i, pins.length)) : [el("span", "bs-note", "nothing pinned yet")]));
@@ -97,7 +86,11 @@ async function load() {
   try {
     const [v, snd] = await Promise.all([invoke("market_pins_view"), invoke("sounds").catch(() => null)]);
     view = v;
-    if (snd && Array.isArray(snd.files)) files = snd.files.map((f) => f.name);
+    if (snd && Array.isArray(snd.files)) {
+      builtIn = snd.built_in || [];
+      files = snd.files.map((f) => f.name);
+      soundVolume = snd.volume / 100;
+    }
   } catch {
     // Next time, then.
   }
@@ -114,7 +107,10 @@ for (const t of document.querySelectorAll(".bs-toggle[data-look]")) {
   t.addEventListener("click", () => view && setLook({ [t.dataset.look]: !view.look[t.dataset.look] }));
 }
 for (const b of $("mps-rows").children) b.addEventListener("click", () => setLook({ rows: Number(b.dataset.v) }));
-$("mps-sound").addEventListener("change", () => setLook({ sound_choice: $("mps-sound").value }));
+$("mps-sound").addEventListener("change", () => {
+  $("mps-sound").blur();
+  setLook({ sound_choice: $("mps-sound").value });
+});
 $("mps-hear").addEventListener("click", () => hearChoice((view && view.look.sound_choice) || "chime", CHIMES.price));
 $("mps-link").addEventListener("click", () => view && invoke("open_market_link", { url: view.link }).catch(() => {}));
 

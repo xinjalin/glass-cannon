@@ -225,9 +225,35 @@ pub fn set_hud_layout(app: State<'_, Arc<AppState>>, layout: Value) {
     write_layout(&app.config_dir, &layout);
 }
 
-/// A layout as kept: each widget's `x`, `y`, `w` and `h` when they're numbers, and the grid.
-/// What someone's setup (or a hand-edited file) has that isn't is dropped, so the widget
-/// takes its own place.
+/// The kinds of guide the arrange menu turns on and off (`KINDS` in `ui/lineups.js`).
+const GUIDE_KINDS: [&str; 5] = ["edges", "mirror", "spacing", "sizes", "measure"];
+/// The most guide lines of your own, each way.
+const MAX_LINES: usize = 16;
+
+/// The guides as kept: which kinds are on.
+fn clean_guides(v: &Value) -> Option<Value> {
+    let kept: serde_json::Map<String, Value> = v.as_object()?.iter().filter(|(k, on)| GUIDE_KINDS.contains(&k.as_str()) && on.is_boolean()).map(|(k, on)| (k.clone(), on.clone())).collect();
+    (!kept.is_empty()).then_some(Value::Object(kept))
+}
+
+/// Your own guide lines as kept: `x` and `y`, each a list of places as fractions of the
+/// overlay.
+fn clean_lines(v: &Value) -> Option<Value> {
+    let all = v.as_object()?;
+    let mut out = serde_json::Map::new();
+    for way in ["x", "y"] {
+        let Some(list) = all.get(way).and_then(Value::as_array) else { continue };
+        let kept: Vec<Value> = list.iter().filter(|n| n.as_f64().is_some_and(|n| (0.0..=1.0).contains(&n))).take(MAX_LINES).cloned().collect();
+        if !kept.is_empty() {
+            out.insert(way.into(), Value::Array(kept));
+        }
+    }
+    (!out.is_empty()).then_some(Value::Object(out))
+}
+
+/// A layout as kept: each widget's `x`, `y`, `w` and `h` when they're numbers, the grid, the
+/// guides and your own lines. What someone's setup (or a hand-edited file) has that isn't is
+/// dropped, so the widget takes its own place.
 pub fn clean_layout(layout: &Value) -> Value {
     let Some(all) = layout.as_object() else { return Value::Object(serde_json::Map::new()) };
     let mut out = serde_json::Map::new();
@@ -235,6 +261,12 @@ pub fn clean_layout(layout: &Value) -> Value {
         if name == "_grid" {
             if v.as_f64().is_some_and(|g| g.is_finite() && (0.0..=200.0).contains(&g)) {
                 out.insert(name.clone(), v.clone());
+            }
+            continue;
+        }
+        if name == "_guides" || name == "_lines" {
+            if let Some(kept) = if name == "_guides" { clean_guides(v) } else { clean_lines(v) } {
+                out.insert(name.clone(), kept);
             }
             continue;
         }
@@ -625,6 +657,49 @@ mod tests {
         // Not a layout at all.
         assert_eq!(clean_layout(&serde_json::json!([1, 2])), serde_json::json!({}));
         assert!(clean_layout(&serde_json::json!({ "_grid": "big" })).get("_grid").is_none());
+    }
+
+    #[test]
+    fn a_layout_keeps_its_guides_and_lines() {
+        let given = serde_json::json!({
+            "_guides": { "edges": true, "mirror": false, "spacing": "no", "sizes": 1, "other": true },
+            "_lines": { "x": [0, 0.25, "0.5", null, -0.1, 1.01, 1, [0.5]], "y": [0.5], "z": [0.5] },
+            "meter": { "x": 0.5 }
+        });
+        let kept = clean_layout(&given);
+        assert_eq!(
+            kept,
+            serde_json::json!({
+                "_guides": { "edges": true, "mirror": false },
+                "_lines": { "x": [0, 0.25, 1], "y": [0.5] },
+                "meter": { "x": 0.5 }
+            })
+        );
+        // Clean already: as it is.
+        assert_eq!(clean_layout(&kept), kept);
+        // At most so many lines each way.
+        let many: Vec<f64> = (0..100).map(|i| f64::from(i) / 100.0).collect();
+        let kept = clean_layout(&serde_json::json!({ "_lines": { "x": many, "y": many } }));
+        assert_eq!(kept["_lines"]["x"].as_array().map(Vec::len), Some(MAX_LINES));
+        assert_eq!(kept["_lines"]["y"], serde_json::json!(many[..MAX_LINES]));
+    }
+
+    #[test]
+    fn guides_and_lines_that_arent_are_dropped() {
+        // (A widget's place under their names is no such thing either.)
+        for odd in [serde_json::json!(null), serde_json::json!(8), serde_json::json!("on"), serde_json::json!([0.5]), serde_json::json!({}), serde_json::json!({ "x": 0.5, "w": 300 }), serde_json::json!({ "x": [], "y": ["a"] })] {
+            let kept = clean_layout(&serde_json::json!({ "_grid": 8, "_guides": odd.clone(), "_lines": odd.clone() }));
+            assert_eq!(kept, serde_json::json!({ "_grid": 8 }), "{odd}");
+        }
+    }
+
+    #[test]
+    fn a_shared_setup_carries_the_guides_and_lines() {
+        let mine = serde_json::json!({ "_grid": 8, "_guides": { "measure": false }, "_lines": { "x": [0.25] }, "meter": { "x": 0.5 } });
+        let (settings, parts) = (crate::store::Settings::default(), ["layout".to_string()]);
+        let file = serde_json::to_string(&crate::setup::shared(&settings, mine.clone(), &parts, None)).unwrap();
+        let (_, hud, _) = crate::setup::merged(&settings, &serde_json::from_str(&file).unwrap(), &parts, None).unwrap();
+        assert_eq!(clean_layout(&hud.unwrap()), mine);
     }
 
     #[test]

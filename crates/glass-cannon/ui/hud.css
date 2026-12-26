@@ -213,7 +213,8 @@ body {
 .editing .grip { display: block; }
 
 /* Line-ups while arranging: the screen's centre lines, faint and dashed, lit when a
-   dragged widget snaps to them; and a line where it lines up with another widget. */
+   dragged widget snaps to them; and, only during a drag, the guides of what it lines up
+   with (hud.js), with a dark edge so they're seen over the grid and the game. */
 #guides { display: none; position: absolute; inset: 0; z-index: 15; pointer-events: none; }
 .editing #guides { display: block; }
 .guide { position: absolute; }
@@ -221,11 +222,41 @@ body {
 .guide.h { left: 0; right: 0; height: 0; border-top: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent); }
 .guide.v.centre { left: 50%; }
 .guide.h.centre { top: 50%; }
-.guide.on, .guide.met { border-style: solid; border-width: 2px; }
-.guide.v.on, .guide.v.met { margin-left: -1px; }
-.guide.h.on, .guide.h.met { margin-top: -1px; }
-.guide.on { border-color: var(--warn); box-shadow: 0 0 0.5em var(--warn); }
-.guide.met { border-color: var(--accent); box-shadow: 0 0 0.4em var(--accent); }
+.guide.v.on, .guide.v.met { border-left-style: solid; border-left-width: 3px; margin-left: -1.5px; }
+.guide.h.on, .guide.h.met { border-top-style: solid; border-top-width: 3px; margin-top: -1.5px; }
+.guide.on, .guide.met.own { border-color: var(--warn); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0.5em var(--warn); }
+.guide.met:not(.own) { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0.4em var(--accent); }
+/* Each box a line-up runs along. */
+.guide-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.7); border-radius: 2px; background: var(--accent); }
+/* A distance: a line along it, a mark at each end, its length on it. Equal ones (a mirror's
+   two, equal gaps, equal sizes) in the brighter colour; how far things are, fainter. */
+.guide.v:is(.mirror, .spacing, .size) { border-left: 2px solid var(--warn); margin-left: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+.guide.h:is(.mirror, .spacing, .size) { border-top: 2px solid var(--warn); margin-top: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+.guide.mirror.reach { border-left-style: dashed; border-top-style: dashed; }
+.guide.v.far { border-left: 1px solid rgba(255, 255, 255, 0.65); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3); }
+.guide.h.far { border-top: 1px solid rgba(255, 255, 255, 0.65); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3); }
+.guide-label { position: absolute; transform: translate(-50%, -50%); padding: 0 0.35em; border-radius: 3px; background: rgba(0, 0, 0, 0.82); color: color-mix(in srgb, var(--warn) 60%, white); text-shadow: none; font-size: 0.85em; line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guide-label.mirror, .guide-label.spacing, .guide-label.size { font-weight: 700; }
+.guide-label.far { color: #fff; }
+/* Too short for its label: beside it. */
+.guide-label.over { transform: translate(-50%, calc(-100% - 8px)); }
+.guide-label.aside { transform: translate(10px, -50%); }
+.guide-label.readout { transform: none; color: #fff; font-weight: 700; }
+
+/* Your own guide lines: under the widgets (the empty space between those lets the mouse
+   through to them), wider to the mouse than they look. */
+#own-lines { display: none; position: absolute; inset: 0; pointer-events: none; }
+.editing #own-lines { display: block; }
+.editing #widgets { pointer-events: none; }
+.own-line { position: absolute; pointer-events: auto; }
+.own-line.v { top: 0; bottom: 0; width: 11px; margin-left: -5px; cursor: ew-resize; }
+.own-line.h { left: 0; right: 0; height: 11px; margin-top: -5px; cursor: ns-resize; }
+.own-line::before { content: ""; position: absolute; background: var(--warn); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.own-line.v::before { inset: 0 5px; }
+.own-line.h::before { inset: 5px 0; }
+.own-line:hover::before { box-shadow: 0 0 0 1px var(--warn); }
+/* The widget last touched: the one the arrange menu's arrows move. */
+.editing .widget.touched { outline-style: solid; }
 
 /* The arrange menu: a raised panel like the windows' title bars, moved by its title. */
 #arrange-menu {
@@ -295,5 +326,15 @@ body {
 .menu-switch[aria-pressed="true"] .state,
 #menu-grid button[aria-pressed="true"] { background: var(--accent-fill); color: var(--ink); }
 .menu-folds { justify-content: flex-end; font-size: 0.85em; }
+/* The guides' part: as a group of widgets, with a column fewer. */
+#menu-guides { margin-top: 0.5em; }
+#menu-guides .menu-guides { padding: 0.1em 0 0 1.45em; }
+#menu-guides .menu-list { grid-template-columns: minmax(0, 1fr) auto; }
+#menu-guides .menu-row { margin: 0.15em 0; }
+#arrange-menu button:disabled { background: none; color: var(--faint); cursor: default; }
+.menu-touched { margin-top: 0.35em; color: var(--text); font-weight: 700; }
+.menu-at { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.menu-step { width: 5ch; color: var(--muted); }
+#menu-guides .menu-hint { margin-top: 0.3em; }
 .menu-actions { justify-content: space-between; margin-top: 0.6em; }
 #arrange-menu button.done { color: var(--ink); background: var(--accent-fill); }

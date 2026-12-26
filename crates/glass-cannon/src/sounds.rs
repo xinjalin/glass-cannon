@@ -1,7 +1,12 @@
 //! Sounds: what each alert plays. The app has a chime of its own for each (a boss warning,
-//! the boss turning to you, a hidden cube, a world timer); any of them can play a sound
-//! file of yours in its place, or nothing. So can a boss cast's warning (the boss casts
-//! window) and an action bar (a skill ready again, an effect coming on you or ending).
+//! the boss turning to you, a hidden cube, a world timer); any of them can play one of the
+//! app's built-in sounds ([`BUILT_IN`]) or a sound file of yours in its place, or nothing.
+//! So can a boss cast's warning (the boss casts window), an action bar (a skill ready again,
+//! an effect coming on you or ending), the vitals arcs' Rage alert, the market pins widget's
+//! price alerts and the death popup.
+//!
+//! The built-in sounds are in the program itself (`data/sounds`; whose they are is in
+//! THIRD_PARTY.md): everyone has them, so a setup taken in from someone else keeps them.
 //!
 //! A sound file you pick (settings → sound) is copied to the `sounds` folder beside the
 //! settings under a cleaned-up name, and anything that sounds can use it. The files are
@@ -9,7 +14,7 @@
 //! volume; and each widget that sounds can be turned off by itself, in its own settings
 //! beside it on the overlay, where its own sounds are chosen too.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,8 +25,8 @@ use tauri::{AppHandle, Emitter, State};
 use crate::store::Settings;
 use crate::{lock, AppState};
 
-/// A sound choice that plays nothing, and one that plays the app's chime; any other is one
-/// of your sound files, by name.
+/// A sound choice that plays nothing, and one that plays the app's chime; any other is a
+/// built-in sound's ([`BUILT_IN`]) or one of your sound files, by name.
 pub const NONE: &str = "none";
 pub const CHIME: &str = "chime";
 /// The alerts with a sound to choose: a boss warning (a cast with none of its own), the
@@ -39,6 +44,66 @@ const SOUND_TYPES: [&str; 5] = ["wav", "mp3", "ogg", "flac", "m4a"];
 /// The largest sound file taken in (an alert's sound is a second or two).
 const MAX_SOUND_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SOUND_NAME: usize = 60;
+
+/// A sound the app comes with.
+pub struct BuiltIn {
+    /// Its choice, as the settings keep it: no file of yours can have it as its name (a
+    /// kept name has no colon, see [`sound_name`]).
+    pub id: &'static str,
+    /// As the lists show it.
+    pub name: &'static str,
+    /// The file (Ogg Vorbis).
+    bytes: &'static [u8],
+}
+
+macro_rules! built_in {
+    ($($file:literal $name:literal,)*) => {
+        [$(BuiltIn { id: concat!("builtin:", $file), name: $name, bytes: include_bytes!(concat!("../data/sounds/", $file, ".ogg")) },)*]
+    };
+}
+
+/// The built-in sounds, in the order the lists have them. (A file's name here is in people's
+/// settings: it stays.)
+pub static BUILT_IN: [BuiltIn; 22] = built_in![
+    "sound-01" "sound 1",
+    "sound-02" "sound 2",
+    "sound-03" "sound 3",
+    "sound-04" "sound 4",
+    "sound-05" "sound 5",
+    "sound-06" "sound 6",
+    "sound-07" "sound 7",
+    "sound-08" "sound 8",
+    "sound-09" "sound 9",
+    "sound-10" "sound 10",
+    "sound-11" "sound 11",
+    "sound-12" "sound 12",
+    "sound-13" "sound 13",
+    "sound-14" "sound 14",
+    "sound-15" "sound 15",
+    "sound-16" "sound 16",
+    "sound-17" "sound 17",
+    "sound-18" "sound 18",
+    "sound-19" "sound 19",
+    "sound-20" "sound 20",
+    "sound-21" "sound 21",
+    "sound-22" "sound 22",
+];
+
+/// The built-in sound a choice is, if it's one.
+pub fn built_in(choice: &str) -> Option<&'static BuiltIn> {
+    BUILT_IN.iter().find(|b| b.id == choice)
+}
+
+/// A built-in sound as a window's list takes it: its choice and its name.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BuiltInName {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+pub fn built_in_names() -> Vec<BuiltInName> {
+    BUILT_IN.iter().map(|b| BuiltInName { id: b.id, name: b.name }).collect()
+}
 
 fn sounds_dir(config_dir: &Path) -> PathBuf {
     config_dir.join("sounds")
@@ -60,10 +125,22 @@ fn sound_name(name: &str) -> Option<String> {
     (!stem.is_empty()).then(|| format!("{stem}.{ext}"))
 }
 
-/// Whether `choice` reads as a sound choice: nothing, the chime, or a sound file's name as
-/// kept (whether the file is there is another matter: one that's gone plays the chime).
+/// Whether `choice` reads as a sound choice: nothing, the chime, a built-in sound, or a
+/// sound file's name as kept (whether the file is there is another matter: one that's gone
+/// plays the chime).
 pub fn is_choice(choice: &str) -> bool {
-    choice == NONE || choice == CHIME || sound_name(choice).as_deref() == Some(choice)
+    choice == NONE || choice == CHIME || built_in(choice).is_some() || sound_name(choice).as_deref() == Some(choice)
+}
+
+/// Whether `choice` is a sound there is to play: a built-in one, or a kept file.
+pub fn is_sound(config_dir: &Path, choice: &str) -> bool {
+    built_in(choice).is_some() || sound_path(config_dir, choice).is_some()
+}
+
+/// Whether `choice` is a sound a boss cast can have for its own: the chime (whatever the
+/// boss warnings play), or a sound there is.
+pub fn is_cast_sound(config_dir: &Path, choice: &str) -> bool {
+    choice == CHIME || is_sound(config_dir, choice)
 }
 
 /// The sound files in the folder, by name.
@@ -115,25 +192,32 @@ pub fn sound_path(config_dir: &Path, name: &str) -> Option<PathBuf> {
     (sound_name(name).as_deref() == Some(name)).then(|| sounds_dir(config_dir).join(name)).filter(|p| p.is_file())
 }
 
-/// A choice that can be saved: nothing, the chime, or a sound file that's there.
+/// A choice that can be saved: nothing, the chime, a built-in sound, or a sound file that's
+/// there.
 fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
-    if choice == NONE || choice == CHIME || sound_path(config_dir, choice).is_some() {
+    if choice == NONE || choice == CHIME || is_sound(config_dir, choice) {
         Ok(())
     } else {
         Err("no such sound".into())
     }
 }
 
-/// Every sound choice in the settings that names a file: the alerts', the boss casts',
-/// every class's action bars', the vitals arcs' Rage alert's and the market pins widget's.
-fn file_choices(s: &Settings) -> impl Iterator<Item = &String> {
+/// Every sound choice in the settings that isn't nothing or a chime: the alerts', the boss
+/// casts', every class's action bars', the vitals arcs' Rage alert's, the market pins
+/// widget's and the death popup's.
+fn sound_choices(s: &Settings) -> impl Iterator<Item = &String> {
     let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ended]);
     s.sounds
         .values()
         .chain(s.boss_skill_sounds.values())
         .chain(bars)
-        .chain([&s.vitals.rage_sound, &s.market_pins_look.sound_choice])
+        .chain([&s.vitals.rage_sound, &s.market_pins_look.sound_choice, &s.death_popup.sound_choice])
         .filter(|c| *c != NONE && *c != CHIME)
+}
+
+/// Those that name one of your files.
+fn file_choices(s: &Settings) -> impl Iterator<Item = &String> {
+    sound_choices(s).filter(|c| built_in(c).is_none())
 }
 
 /// How many things play each sound file.
@@ -162,9 +246,12 @@ fn forget(s: &mut Settings, name: &str) -> bool {
     if s.vitals.rage_sound == name {
         s.vitals.rage_sound = NONE.into();
     }
-    // The market pins widget's alert has a switch of its own: it plays the chime again.
-    if s.market_pins_look.sound_choice == name {
-        s.market_pins_look.sound_choice = CHIME.into();
+    // The market pins widget's alert and the death popup have a switch of their own: they
+    // play the chime again.
+    for c in [&mut s.market_pins_look.sound_choice, &mut s.death_popup.sound_choice] {
+        if c == name {
+            *c = CHIME.into();
+        }
     }
     before > 0
 }
@@ -202,7 +289,7 @@ pub struct SoundSetup {
     pub casts: BTreeMap<u32, String>,
     /// The alerts whose widget's sound is off.
     pub muted: Vec<String>,
-    /// Every sound file in use, to have ready before it's needed.
+    /// Every sound in use, built-in or a file of yours, to have ready before it's needed.
     pub files: Vec<String>,
 }
 
@@ -220,7 +307,7 @@ pub fn setup(s: &Settings) -> SoundSetup {
         alerts: s.sounds.iter().filter(|(k, _)| ALERTS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
         casts: s.boss_skill_sounds.clone(),
         muted: SOUND_WIDGETS.iter().filter(|(widget, _)| s.sounds_off.contains(*widget)).flat_map(|(_, alerts)| alerts.iter().map(|a| a.to_string())).collect(),
-        files: uses(s).into_keys().collect(),
+        files: sound_choices(s).collect::<BTreeSet<_>>().into_iter().cloned().collect(),
     }
 }
 
@@ -239,6 +326,9 @@ pub struct SoundsView {
     pub alerts: BTreeMap<String, String>,
     /// The widgets whose own sounds are off.
     pub off: Vec<String>,
+    /// The sounds the app comes with, as every list offers them.
+    pub built_in: Vec<BuiltInName>,
+    /// Yours.
     pub files: Vec<SoundFile>,
 }
 
@@ -252,6 +342,7 @@ pub fn sounds(app: State<'_, Arc<AppState>>) -> SoundsView {
         volume: setup.volume,
         alerts: setup.alerts,
         off: SOUND_WIDGETS.iter().map(|(widget, _)| widget.to_string()).filter(|w| s.sounds_off.contains(w)).collect(),
+        built_in: built_in_names(),
         files: sound_files(&app.config_dir).into_iter().map(|name| SoundFile { uses: used.get(&name).copied().unwrap_or(0), name }).collect(),
     }
 }
@@ -284,14 +375,22 @@ pub fn delete_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Stri
     Ok(())
 }
 
-/// A kept sound's bytes, to play (the overlay, and a window's ▶).
-#[tauri::command]
-pub fn sound_bytes(app: State<'_, Arc<AppState>>, name: String) -> Result<tauri::ipc::Response, String> {
-    let path = sound_path(&app.config_dir, &name).ok_or("no such sound")?;
-    std::fs::read(&path).map(tauri::ipc::Response::new).map_err(|e| format!("couldn't read {}: {e}", path.display()))
+/// A sound's bytes: a built-in one's, or a kept file's.
+fn bytes_of(config_dir: &Path, choice: &str) -> Result<Vec<u8>, String> {
+    if let Some(b) = built_in(choice) {
+        return Ok(b.bytes.to_vec());
+    }
+    let path = sound_path(config_dir, choice).ok_or("no such sound")?;
+    std::fs::read(&path).map_err(|e| format!("couldn't read {}: {e}", path.display()))
 }
 
-/// Sets what an alert plays: nothing, its chime, or one of your sounds.
+/// A sound's bytes, to play (the overlay, and a window's ▶).
+#[tauri::command]
+pub fn sound_bytes(app: State<'_, Arc<AppState>>, name: String) -> Result<tauri::ipc::Response, String> {
+    bytes_of(&app.config_dir, &name).map(tauri::ipc::Response::new)
+}
+
+/// Sets what an alert plays: nothing, its chime, a built-in sound, or one of yours.
 #[tauri::command]
 pub fn set_sound_choice(handle: AppHandle, app: State<'_, Arc<AppState>>, alert: String, sound: String) -> Result<(), String> {
     if !ALERTS.contains(&alert.as_str()) {
@@ -340,12 +439,12 @@ pub fn set_sound_volume(handle: AppHandle, app: State<'_, Arc<AppState>>, volume
     let _ = handle.emit("sounds-changed", ());
 }
 
-/// Sets a boss cast's warning sound: one of your sounds, or as the boss warnings go
-/// (None).
+/// Sets a boss cast's warning sound: the chime, a built-in one, one of yours, or as the boss
+/// warnings go (None).
 #[tauri::command]
 pub fn set_boss_skill_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, skill: u32, sound: Option<String>) -> Result<(), String> {
-    if let Some(name) = &sound {
-        sound_path(&app.config_dir, name).ok_or("no such sound")?;
+    if sound.as_ref().is_some_and(|name| !is_cast_sound(&app.config_dir, name)) {
+        return Err("no such sound".into());
     }
     let mut s = lock(&app.settings);
     match sound {
@@ -463,5 +562,85 @@ mod tests {
         assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None));
         assert_eq!(s.market_pins_look.sound_choice, CHIME);
         assert!(!uses(&s).contains_key("bell.ogg"));
+        // The death popup's the same way; its switch stays as it was.
+        s.death_popup.sound = true;
+        s.death_popup.sound_choice = "bell.ogg".into();
+        assert_eq!(uses(&s)["bell.ogg"], 1);
+        assert!(setup(&s).files.contains(&"bell.ogg".to_string()));
+        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None));
+        assert_eq!((s.death_popup.sound, s.death_popup.sound_choice.as_str()), (true, CHIME));
+    }
+
+    #[test]
+    fn the_built_in_sounds_are_a_table_of_their_own() {
+        let ids: BTreeSet<_> = BUILT_IN.iter().map(|b| b.id).collect();
+        let names: BTreeSet<_> = BUILT_IN.iter().map(|b| b.name).collect();
+        assert_eq!((BUILT_IN.len(), ids.len(), names.len()), (22, 22, 22));
+        for b in &BUILT_IN {
+            assert!(is_choice(b.id), "{}", b.id);
+            // Never a file of yours: no name is kept as one of these, whatever it's made from.
+            assert_eq!(sound_name(b.id), None);
+            assert_ne!(sound_name(&format!("{}.ogg", b.id)).as_deref(), Some(b.id));
+            assert!(!b.id.contains(char::is_whitespace) && b.name == b.name.to_lowercase());
+            // An Ogg page that starts a stream, its first packet Vorbis's (two channels).
+            assert!(b.bytes.starts_with(b"OggS") && b.bytes[5] == 2 && b.bytes[28..].starts_with(b"\x01vorbis"), "{}", b.id);
+            assert_eq!(b.bytes[39], 2, "{}", b.id);
+        }
+        // All of them in the program: 400 KB at most.
+        let total: usize = BUILT_IN.iter().map(|b| b.bytes.len()).sum();
+        assert!(total <= 400 * 1024, "{total}");
+        assert!(!is_choice("builtin:") && !is_choice("builtin:no-such") && !is_choice("sound-01") && built_in("no-such").is_none());
+    }
+
+    #[test]
+    fn a_built_in_sound_goes_everywhere_and_is_never_a_file() {
+        const PING: &str = "builtin:sound-01";
+        const ERROR: &str = "builtin:sound-06";
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gc-sounds-built-in-{}-{n}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // Its bytes come from the program, with no sounds folder; nothing of it is there to
+        // delete. A file of yours of a like name is its own.
+        assert_eq!(bytes_of(&dir, PING).unwrap(), built_in(PING).unwrap().bytes);
+        assert!(bytes_of(&dir, "builtin:no-such").is_err() && bytes_of(&dir, "gone.wav").is_err());
+        assert!(check_choice(&dir, PING).is_ok() && check_choice(&dir, "builtin:no-such").is_err());
+        assert_eq!(sound_path(&dir, PING), None);
+        assert_eq!(keep_sound(&dir, "builtin:sound-06.ogg", b"mine").as_deref(), Ok("builtinsound-06.ogg"));
+        assert_eq!(bytes_of(&dir, "builtinsound-06.ogg").unwrap(), b"mine");
+        assert_eq!(sound_files(&dir), ["builtinsound-06.ogg"]);
+        // A boss cast's own: the chime too, but not "none" (its warning's switch is for that).
+        assert!([CHIME, PING, "builtinsound-06.ogg"].iter().all(|c| is_cast_sound(&dir, c)));
+        assert!(["", NONE, "builtin:no-such", "gone.wav"].iter().all(|c| !is_cast_sound(&dir, c)));
+
+        // In use everywhere: ready for the overlay, each once; counted as no file's use, and
+        // kept by a setup taken in, which still loses the files that aren't here.
+        let mut s = Settings::default();
+        s.sounds = [("boss".to_string(), PING.to_string()), ("cube".to_string(), "theirs.wav".to_string())].into();
+        s.boss_skill_sounds = [(1_803_010, ERROR.to_string()), (1_803_250, CHIME.to_string())].into();
+        let mut bar = BarSetup::default();
+        bar.sounds.ready = PING.into();
+        s.bars.entry("18".into()).or_default().insert(1, bar);
+        s.vitals.rage_sound = "builtin:sound-02".into();
+        s.market_pins_look.sound_choice = "builtin:sound-03".into();
+        s.death_popup.sound_choice = "builtin:sound-08".into();
+        assert_eq!(setup(&s).files, [PING, "builtin:sound-02", "builtin:sound-03", ERROR, "builtin:sound-08", "theirs.wav"]);
+        assert_eq!(uses(&s).into_keys().collect::<Vec<_>>(), ["theirs.wav"]);
+        assert!(drop_missing(&mut s, &dir));
+        assert!(!drop_missing(&mut s, &dir));
+        assert_eq!(s.sounds, [("boss".to_string(), PING.to_string())].into());
+        assert_eq!((s.boss_skill_sounds[&1_803_010].as_str(), s.boss_skill_sounds[&1_803_250].as_str()), (ERROR, CHIME));
+        // A cast's chime is sent to the overlay, but isn't a sound to fetch.
+        assert_eq!(setup(&s).casts[&1_803_250], CHIME);
+        assert_eq!((s.bars["18"][&1].sounds.ready.as_str(), s.vitals.rage_sound.as_str()), (PING, "builtin:sound-02"));
+        assert_eq!((s.market_pins_look.sound_choice.as_str(), s.death_popup.sound_choice.as_str()), ("builtin:sound-03", "builtin:sound-08"));
+        // One this version doesn't have (a later one's setup) goes as a missing file does.
+        s.sounds.insert("timer".into(), "builtin:from-a-later-version".into());
+        assert!(drop_missing(&mut s, &dir) && !s.sounds.contains_key("timer"));
+        // Saved and read back, they stay.
+        s.save(&dir);
+        let back = Settings::load(&dir);
+        assert_eq!(setup(&back).files, setup(&s).files);
+        fs::remove_dir_all(dir).ok();
     }
 }

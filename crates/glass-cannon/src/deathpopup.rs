@@ -36,13 +36,15 @@ pub struct DeathPopupLook {
     pub hits: u8,
     /// The effects on them as they died.
     pub effects: bool,
-    /// A sound with each card (under the alert sound's own switch).
+    /// A sound with each card (under the alert sound's own switch), and which: the chime
+    /// (a low one), a built-in sound, or a sound file of yours.
     pub sound: bool,
+    pub sound_choice: String,
 }
 
 impl Default for DeathPopupLook {
     fn default() -> Self {
-        Self { who: WHO[0].into(), seconds: 8, hits: 5, effects: true, sound: false }
+        Self { who: WHO[0].into(), seconds: 8, hits: 5, effects: true, sound: false, sound_choice: crate::sounds::CHIME.into() }
     }
 }
 
@@ -53,6 +55,10 @@ impl DeathPopupLook {
         }
         self.seconds = self.seconds.clamp(*SECONDS.start(), *SECONDS.end());
         self.hits = self.hits.clamp(*HITS.start(), *HITS.end());
+        // (Its switch is what turns it off.)
+        if self.sound_choice == crate::sounds::NONE || !crate::sounds::is_choice(&self.sound_choice) {
+            self.sound_choice = crate::sounds::CHIME.into();
+        }
         self
     }
 }
@@ -137,10 +143,15 @@ pub fn death_popup_look(app: State<'_, Arc<AppState>>) -> DeathPopupLook {
     lock(&app.settings).death_popup.clone()
 }
 
+/// The widget's look (its settings beside it); a sound file that isn't there plays the chime.
 #[tauri::command]
 pub fn set_death_popup_look(handle: AppHandle, app: State<'_, Arc<AppState>>, look: DeathPopupLook) -> DeathPopupLook {
+    let mut look = look.sanitized();
+    if !crate::sounds::is_sound(&app.config_dir, &look.sound_choice) {
+        look.sound_choice = crate::sounds::CHIME.into();
+    }
     let mut s = lock(&app.settings);
-    s.death_popup = look.sanitized();
+    s.death_popup = look;
     let out = s.death_popup.clone();
     s.save(&app.config_dir);
     drop(s);
@@ -191,8 +202,16 @@ mod tests {
         // Half a look: the rest as at first.
         let l: DeathPopupLook = serde_json::from_str(r#"{ "who": "me", "seconds": 20 }"#).unwrap();
         assert_eq!(l, DeathPopupLook { who: "me".into(), seconds: 20, ..DeathPopupLook::default() });
-        let l = DeathPopupLook { who: "everyone".into(), seconds: 300, hits: 0, effects: false, sound: true }.sanitized();
-        assert_eq!(l, DeathPopupLook { who: "party".into(), seconds: 30, hits: 3, effects: false, sound: true });
+        // Settings from before it had a sound to choose: on or off as it was, with its chime.
+        let l: DeathPopupLook = serde_json::from_str(r#"{ "who": "party", "seconds": 8, "hits": 5, "effects": true, "sound": true }"#).unwrap();
+        assert_eq!(l.clone().sanitized(), DeathPopupLook { sound: true, ..DeathPopupLook::default() });
+        assert_eq!(l.sound_choice, "chime");
+        let l = DeathPopupLook { who: "everyone".into(), seconds: 300, hits: 0, effects: false, sound: true, sound_choice: "../evil.wav".into() }.sanitized();
+        assert_eq!(l, DeathPopupLook { who: "party".into(), seconds: 30, hits: 3, effects: false, sound: true, sound_choice: "chime".into() });
+        // A built-in sound or a file of yours stays; nothing isn't one of its choices.
+        for (choice, kept) in [("builtin:sound-08", "builtin:sound-08"), ("Air Horn.wav", "Air Horn.wav"), ("none", "chime"), ("builtin:no-such", "chime")] {
+            assert_eq!(DeathPopupLook { sound_choice: choice.into(), ..DeathPopupLook::default() }.sanitized().sound_choice, kept);
+        }
         assert!(crate::widgets::WIDGETS.contains(&"death-popup"));
     }
 }

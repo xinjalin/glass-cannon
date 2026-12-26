@@ -90,7 +90,8 @@ pub struct PinsLook {
     /// The Kina chests' row: which is cheapest per million Kina as of the last refresh.
     pub kina: bool,
     /// A row whose alert is met flashes a few seconds; a sound plays once (one of the
-    /// app's: the chime, or a sound file of yours), under the alert sound's own switch.
+    /// app's: the chime or a built-in one, or a sound file of yours), under the alert
+    /// sound's own switch.
     pub flash: bool,
     pub sound: bool,
     pub sound_choice: String,
@@ -764,7 +765,7 @@ pub fn set_market_alert(handle: AppHandle, app: State<'_, Arc<AppState>>, item: 
 #[tauri::command]
 pub fn set_market_pins_look(handle: AppHandle, app: State<'_, Arc<AppState>>, look: PinsLook) -> PinsLook {
     let mut look = look.sanitized();
-    if look.sound_choice != crate::sounds::CHIME && crate::sounds::sound_path(&app.config_dir, &look.sound_choice).is_none() {
+    if !crate::sounds::is_sound(&app.config_dir, &look.sound_choice) {
         look.sound_choice = crate::sounds::CHIME.into();
     }
     {
@@ -1244,6 +1245,7 @@ mod tests {
         assert_eq!(s.market_alerts, [PriceAlert { item: 100000001, below: Some(900), above: None }]);
         assert_eq!((s.market_pins_look.rows, s.market_pins_look.sound_choice.as_str(), s.market_pins_look.world, s.market_pins_look.server), (20, "chime", true, true));
         assert_eq!(s.hide_after_s, 30);
+        assert_eq!(load(r#"{"market_pins_look":{"sound_choice":"builtin:sound-03"}}"#).market_pins_look.sound_choice, "builtin:sound-03");
         assert!(load(r#"{"market_pins":"100000001","market_alerts":{}}"#).market_pins.is_empty());
         // Saved and read back the same.
         s.save(&dir);

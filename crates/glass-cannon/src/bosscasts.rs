@@ -7,8 +7,8 @@
 //! A boss cast mapping (your names and choices) can be exported to a file and imported
 //! from one; one made the app's `gamedata/boss-cast-defaults.json` is everyone's start.
 //!
-//! A cast can have a sound of your own for its warning (one of your sound files:
-//! sounds.rs), in place of what the boss warnings play. A mapping doesn't carry it.
+//! A cast can have a sound of its own for its warning (the chime, a built-in one, or one of
+//! your sound files: sounds.rs), in place of what the boss warnings play. A mapping doesn't carry it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -46,7 +46,8 @@ pub struct CastSetup {
     pub timer: Option<bool>,
     pub auto_warn: bool,
     pub auto_timer: bool,
-    /// Your own sound for its warning (a file in the sounds folder), when you chose one.
+    /// Its warning's own sound (the chime, a built-in one, or a file in the sounds folder),
+    /// when you chose one.
     pub sound: Option<String>,
 }
 
@@ -74,12 +75,13 @@ pub struct KindSetup {
 #[derive(Debug, Serialize, PartialEq)]
 pub struct BossCastsView {
     pub kinds: Vec<KindSetup>,
-    /// The sound files you've added, by name.
+    /// The app's built-in sounds, and the sound files you've added, by name.
+    pub built_in: Vec<crate::sounds::BuiltInName>,
     pub sounds: Vec<String>,
     /// Warnings sound at all (the alert sound, and the boss warnings' own).
     pub alert_sound: bool,
     /// What a cast with no sound of its own plays (the boss warnings' sound: "chime",
-    /// "none" or one of your files), and how loud, in percent.
+    /// "none", a built-in one or one of your files), and how loud, in percent.
     pub default_sound: String,
     pub volume: u16,
 }
@@ -181,7 +183,7 @@ pub fn view(data: &GameData, book: &BossCastBook, warn: &BTreeMap<u32, bool>, ti
         .collect();
     let order = |k: &str| KINDS.iter().position(|x| *x == k).unwrap_or(KINDS.len());
     kinds.sort_by_key(|k| order(&k.kind));
-    BossCastsView { kinds, sounds: Vec::new(), alert_sound: true, default_sound: crate::sounds::CHIME.into(), volume: 100 }
+    BossCastsView { kinds, built_in: crate::sounds::built_in_names(), sounds: Vec::new(), alert_sound: true, default_sound: crate::sounds::CHIME.into(), volume: 100 }
 }
 
 /// Your boss cast mapping: your names for boss skills, and your warn and timer choices.
@@ -302,9 +304,9 @@ pub fn boss_casts_setup(app: State<'_, Arc<AppState>>) -> BossCastsView {
         let s = lock(&app.settings);
         (s.boss_skill_alerts.clone(), s.boss_skill_timers.clone(), s.boss_skill_sounds.clone(), crate::sounds::setup(&s))
     };
-    // A sound whose file is gone (deleted from the folder by hand) is the chime again.
+    // A sound whose file is gone (deleted from the folder by hand) shows as none of its own.
     let sounds = crate::sounds::sound_files(&app.config_dir);
-    sound.retain(|_, name| sounds.contains(name));
+    sound.retain(|_, choice| crate::sounds::is_cast_sound(&app.config_dir, choice));
     let default_sound = setup.alerts.get("boss").cloned().unwrap_or_else(|| crate::sounds::CHIME.into());
     BossCastsView { sounds, alert_sound: setup.sounds("boss"), default_sound, volume: setup.volume, ..view(&lock(&app.data), &lock(&app.boss_casts), &warn, &timer, &sound) }
 }

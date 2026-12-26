@@ -292,7 +292,8 @@ const DEFAULT_GRID = 16;
 // Widths up to 1 are fractions of the overlay's width (the warnings span its middle).
 const px = (w) => (w <= 1 ? w * innerWidth : w);
 
-// Widget places by name, and "_grid" (the grid they snap to).
+// Widget places by name, "_grid" (the grid they snap to), and the line-ups' "_guides" (which
+// kinds are on) and "_lines" (your own).
 let layout = {};
 let shown = new Set();
 const grid = () => (GRIDS.includes(layout._grid) ? layout._grid : DEFAULT_GRID);
@@ -304,29 +305,40 @@ const fitted = {};
 const fittedWidth = {};
 let editing = false;
 
+// Where a widget is and how big, in CSS pixels, by the layout.
+function boxOf(el) {
+  const id = el.dataset.widget;
+  const p = { ...DEFAULTS[id], ...(layout[id] || {}) };
+  // A widget that fits its content: the meter and the growing ones exactly; the other
+  // side widgets up to the height you gave them (they scroll beyond it). While arranging,
+  // those show that full height, the most they'll take, so they're placed clear of each
+  // other. A growing side widget moves up rather than run off the bottom.
+  const grows = el.dataset.grows !== undefined;
+  if (fitted[id]) p.h = el.dataset.side === undefined || grows ? fitted[id] : editing ? p.h : Math.min(fitted[id], p.h);
+  // One that fits its width (an action bar) is as wide as it shows; while arranging, never
+  // too small to grab.
+  let w = px(p.w);
+  if (el.dataset.fitWidth !== undefined && fittedWidth[id]) w = fittedWidth[id];
+  if (el.dataset.fitWidth !== undefined && editing) {
+    w = Math.max(w, 120);
+    p.h = Math.max(p.h, 36);
+  }
+  const most = mostOf(el, { w, h: p.h });
+  return { left: Math.min(Math.max(0, p.x * innerWidth), most.left), top: Math.max(0, Math.min(p.y * innerHeight, most.top)), w, h: p.h };
+}
+// The furthest right and down a widget of that size goes.
+function mostOf(el, { w, h }) {
+  return { left: innerWidth - Math.min(w, innerWidth), top: innerHeight - (el.dataset.grows !== undefined ? h : 40) };
+}
+
 function place() {
   for (const el of document.querySelectorAll(".widget")) {
-    const id = el.dataset.widget;
-    const p = { ...DEFAULTS[id], ...(layout[id] || {}) };
-    // A widget that fits its content: the meter and the growing ones exactly; the other
-    // side widgets up to the height you gave them (they scroll beyond it). While arranging,
-    // those show that full height, the most they'll take, so they're placed clear of each
-    // other. A growing side widget moves up rather than run off the bottom.
-    const grows = el.dataset.grows !== undefined;
-    if (fitted[id]) p.h = el.dataset.side === undefined || grows ? fitted[id] : editing ? p.h : Math.min(fitted[id], p.h);
-    // One that fits its width (an action bar) is as wide as it shows; while arranging, never
-    // too small to grab.
-    let w = px(p.w);
-    if (el.dataset.fitWidth !== undefined && fittedWidth[id]) w = fittedWidth[id];
-    if (el.dataset.fitWidth !== undefined && editing) {
-      w = Math.max(w, 120);
-      p.h = Math.max(p.h, 36);
-    }
-    const x = Math.min(Math.max(0, p.x * innerWidth), innerWidth - Math.min(w, innerWidth));
-    const y = Math.max(0, Math.min(p.y * innerHeight, innerHeight - (grows ? p.h : 40)));
-    Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${p.h}px` });
+    const b = boxOf(el);
+    Object.assign(el.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.w}px`, height: `${b.h}px` });
   }
   reportRects();
+  // (Only while arranging.)
+  drawNudge();
 }
 
 // The app lets the mouse through everywhere but the widgets that take it, so it needs
@@ -387,11 +399,21 @@ async function loadLayout() {
       continue;
     }
     if (!v || typeof v !== "object") continue;
+    if (name === "_guides") {
+      layout._guides = Object.fromEntries(LineUps.KINDS.filter((k) => typeof v[k] === "boolean").map((k) => [k, v[k]]));
+      continue;
+    }
+    if (name === "_lines") {
+      const kept = (list) => (Array.isArray(list) ? list.filter((n) => Number.isFinite(n) && n >= 0 && n <= 1).slice(0, MAX_LINES) : []);
+      layout._lines = { x: kept(v.x), y: kept(v.y) };
+      continue;
+    }
     const p = {};
     for (const k of ["x", "y", "w", "h"]) if (Number.isFinite(v[k])) p[k] = v[k];
     if (Object.keys(p).length) layout[name] = p;
   }
   place();
+  if (editing) drawLines();
 }
 
 function saveLayout() {
@@ -403,6 +425,8 @@ window.addEventListener("resize", place);
 // ---------------------------------------------------------------- arranging
 
 function setEditing(on) {
+  // Done in the middle of a drag (the hotkey): it ends where it is.
+  if (!on && endDrag) endDrag();
   editing = on;
   document.documentElement.classList.toggle("editing", on);
   // The widgets that show a hint while arranging (an empty action bar) are told.
@@ -412,6 +436,7 @@ function setEditing(on) {
   drawMenu();
   // On or off with arranging (drawMenu only draws while arranging).
   drawGrid();
+  drawLines();
   place();
 }
 
@@ -561,6 +586,7 @@ function drawMenu() {
     }),
   );
   drawGrid();
+  drawGuidesMenu();
   keepMenuOnScreen();
 }
 
@@ -703,65 +729,124 @@ $("menu-head").addEventListener("pointerdown", (e) => {
 
 // ---------------------------------------------------------------- line-ups
 
-// How close (CSS pixels) a widget's edge or centre comes to a line before it snaps to it.
-const ALIGN_PX = 8;
+// Where a dragged widget (or its corner, or a line of your own) goes, and what it lines up
+// with, is worked out in lineups.js; here the boxes are gathered for it, and its guides
+// drawn. They're there only during the drag.
 
-// The lines a widget at (left, top), w × h, can line up with: the screen's centre lines,
-// and every other widget's edges and centre, each way. Its own left, centre and right
-// (top, middle and bottom) snap to the nearest within ALIGN_PX, else the grid does.
-// Returns where it goes and the lines it met.
-function lineUp(el, left, top, w, h) {
-  const others = [...document.querySelectorAll(".widget:not([hidden])")].filter((o) => o !== el);
-  const xs = [{ at: innerWidth / 2, centre: true }];
-  const ys = [{ at: innerHeight / 2, centre: true }];
-  for (const o of others) {
-    const r = { l: o.offsetLeft, t: o.offsetTop, w: o.offsetWidth, h: o.offsetHeight };
-    xs.push({ at: r.l }, { at: r.l + r.w / 2 }, { at: r.l + r.w });
-    ys.push({ at: r.t }, { at: r.t + r.h / 2 }, { at: r.t + r.h });
-  }
-  // One axis: the nearest line to any of the three anchors (centre lines win a tie).
-  const best = (start, size, lines) => {
-    let found = null;
-    for (const offset of [0, size / 2, size]) {
-      for (const line of lines) {
-        const d = Math.abs(start + offset - line.at);
-        if (d > ALIGN_PX) continue;
-        if (!found || d < found.d || (d === found.d && line.centre && !found.line.centre)) found = { d, line, pos: line.at - offset };
-      }
-    }
-    return found;
-  };
-  const bx = best(left, w, xs);
-  const by = best(top, h, ys);
+// The guides you've turned off in the arrange menu (all on at first), and your own lines:
+// each way, where they are as fractions of the overlay. Both are kept with the layout.
+const guideOn = (kind) => !(layout._guides && layout._guides[kind] === false);
+const MAX_LINES = 16;
+const ownLines = (axis) => (layout._lines && layout._lines[axis]) || [];
+const screenLength = (axis) => (axis === "x" ? innerWidth : innerHeight);
+
+// What lineups.js goes by, for a widget dragged to `box` (or a line, with none).
+function lineUpWith(id, more) {
+  const others = [...document.querySelectorAll(".widget:not([hidden])")].filter((o) => o.dataset.widget !== id);
   return {
-    left: bx ? bx.pos : snap(left),
-    top: by ? by.pos : snap(top),
-    x: bx && bx.line,
-    y: by && by.line,
+    others: others.map((o) => ({ id: o.dataset.widget, ...boxOf(o) })),
+    screen: { w: innerWidth, h: innerHeight },
+    grid: grid(),
+    lines: { x: ownLines("x").map((v) => v * innerWidth), y: ownLines("y").map((v) => v * innerHeight) },
+    on: Object.fromEntries(LineUps.KINDS.map((k) => [k, guideOn(k)])),
+    ...more,
   };
 }
 
-// Lights the lines a dragged widget lines up with (none when `hit` is null).
-function showLineUps(hit) {
-  const box = $("guides");
-  for (const g of box.querySelectorAll(".guide.met")) g.remove();
-  box.querySelector(".guide.v.centre").classList.toggle("on", !!(hit && hit.x && hit.x.centre));
-  box.querySelector(".guide.h.centre").classList.toggle("on", !!(hit && hit.y && hit.y.centre));
-  if (!hit) return;
-  for (const [line, cls, prop] of [
-    [hit.x, "v", "left"],
-    [hit.y, "h", "top"],
-  ]) {
-    if (!line || line.centre) continue;
-    const g = document.createElement("div");
-    g.className = `guide ${cls} met`;
-    g.style[prop] = `${line.at}px`;
-    box.append(g);
+// A size or a place in the guides' labels: a half only where there is one.
+const inPx = (v) => String(Math.round(v * 10) / 10);
+// Half as wide, and as high, as a label is, in its own letters (hud.css).
+const halfWide = (text) => 0.3 * text.length + 0.35;
+const HALF_HIGH = 0.725;
+// A label's place, kept on the screen: `before` and `after` it, what it takes there.
+const keptIn = (at, before, after = before) => `clamp(${before}, ${at}px, calc(100% - (${after})))`;
+// The room a label takes along a line, and what a widget's own name takes over it.
+const LABEL_ROOM = 44;
+const NAME_ROOM = 26;
+
+// Draws the guides of a drag, and beside the widget where it is and how big; none (when
+// `got` is null) once it's over.
+function drawGuides(got, box) {
+  const lit = (axis) => !!got && got.guides.some((g) => g.kind === "screen" && g.centre && g.axis === axis);
+  $("centre-x").classList.toggle("on", lit("x"));
+  $("centre-y").classList.toggle("on", lit("y"));
+  const made = [];
+  const add = (className, style, textContent = "") => {
+    const el = Object.assign(document.createElement("div"), { className, textContent });
+    for (const [k, v] of Object.entries(style)) el.style[k] = typeof v === "string" ? v : `${v}px`;
+    made.push(el);
+  };
+  // A line at `at` on the x axis stands (from top to bottom); one on the y axis lies.
+  const line = (axis, className, at, from, to) => add(`guide ${axis === "x" ? "v" : "h"} ${className}`, axis === "x" ? { left: at, top: from, height: to - from } : { top: at, left: from, width: to - from });
+  const dot = (axis, className, at, along) => add(`guide-dot ${className}`, axis === "x" ? { left: at, top: along } : { left: along, top: at });
+  // A distance along an axis, with its ends marked and its length on it (beside it, when
+  // it's too short for that).
+  const distance = (axis, className, from, to, way, text) => {
+    const other = axis === "x" ? "y" : "x";
+    line(other, className, way, from, to);
+    for (const end of [from, to]) line(axis, `${className} end`, end, way - 5, way + 5);
+    const mid = (from + to) / 2;
+    const short = to - from < (axis === "x" ? LABEL_ROOM : LABEL_ROOM / 2);
+    const [wide, high] = [halfWide(text), HALF_HIGH];
+    if (axis === "x") add(`guide-label ${className}${short ? " over" : ""}`, { left: keptIn(mid, `${wide}em`), top: short ? keptIn(way, `${2 * high}em + 8px`, "0px") : keptIn(way, `${high}em`) }, text);
+    else add(`guide-label ${className}${short ? " aside" : ""}`, { left: short ? keptIn(way, "0px", `${2 * wide}em + 10px`) : keptIn(way, `${wide}em`), top: keptIn(mid, `${high}em`) }, text);
+  };
+  for (const g of got ? got.guides : []) {
+    if (g.kind === "screen" && !g.centre) line(g.axis, "met", Math.max(1, Math.min(g.at, screenLength(g.axis) - 1)), g.from, g.to);
+    else if (g.kind === "own") line(g.axis, "met own", g.at, g.from, g.to);
+    else if (g.kind === "edge") {
+      line(g.axis, "met", g.at, g.from, g.to);
+      for (const m of g.marks) dot(g.axis, "met", g.at, m.at);
+    } else if (g.kind === "mirror") {
+      for (const p of g.parts) distance(g.axis, "mirror", p.from, p.to, g.across, inPx(g.gap));
+      if (g.reach) line(g.axis, "mirror reach", g.reach.at, Math.min(g.reach.from, g.reach.to), Math.max(g.reach.from, g.reach.to));
+    } else if (g.kind === "spacing") {
+      for (const p of g.parts) distance(g.axis, "spacing", p.from, p.to, p.across, inPx(g.gap));
+    } else if (g.kind === "size") {
+      for (const p of g.parts) distance(g.axis, "size", p.from, p.to, p.across, `= ${inPx(g.size)}`);
+    }
   }
+  for (const d of (got && got.distances) || []) distance(d.axis, "far", d.from, d.to, d.across, inPx(d.px));
+  if (got && box && guideOn("measure")) {
+    // Under the widget; with no room there, or a short distance's label in the way, over its
+    // name; else in it.
+    const room = (side) => (got.distances.find((d) => d.side === side) || { px: 0 }).px;
+    const top = room("bottom") > 3 * NAME_ROOM ? box.top + box.h + 6 : room("top") > 4 * NAME_ROOM ? box.top - 2 * NAME_ROOM : box.top + box.h - NAME_ROOM;
+    const text = `left ${inPx(box.left)} · top ${inPx(box.top)} · ${inPx(box.w)} × ${inPx(box.h)}`;
+    add("guide-label readout", { left: keptIn(box.left, "0px", `${2 * halfWide(text)}em`), top }, text);
+  }
+  $("met-guides").replaceChildren(...made);
 }
 
-// A widget can be moved (and resized by its corner) while arranging, snapping to the grid,
-// or to the screen's centre and the other widgets' edges and centres when it comes close.
+// A drag from a press on `el`: `move` hears each move until it's let go, taken away or
+// arranging's done; then the guides go and the layout's saved. (Let go where the page isn't
+// told of it, over another window, it loses the pointer as soon as the mouse is back.)
+let endDrag = null;
+const DRAG_ENDS = ["pointerup", "pointercancel", "lostpointercapture"];
+function dragFrom(el, e, move) {
+  if (endDrag) endDrag();
+  el.setPointerCapture(e.pointerId);
+  const end = () => {
+    if (endDrag !== end) return;
+    endDrag = null;
+    el.removeEventListener("pointermove", move);
+    for (const type of DRAG_ENDS) el.removeEventListener(type, end);
+    drawGuides(null);
+    saveLayout();
+  };
+  endDrag = end;
+  el.addEventListener("pointermove", move);
+  for (const type of DRAG_ENDS) el.addEventListener(type, end);
+}
+
+// Ctrl held, a drag is free: nothing snaps. Shift held, it keeps to the way it has gone
+// furthest. They come with the pointer's own events, so they work whether or not the
+// overlay has the keyboard. (Not Alt: it's the game's key for its cursor, the overlay's own
+// hotkey has it, and Windows takes it for a window's menu.)
+const isFree = (m) => m.ctrlKey;
+const stillAxis = (m, dx, dy) => (m.shiftKey ? (Math.abs(dx) >= Math.abs(dy) ? "y" : "x") : null);
+
+// A widget can be moved (and resized by its corner) while arranging.
 function setUp(el) {
   const grip = document.createElement("span");
   grip.className = "grip";
@@ -783,38 +868,247 @@ function setUp(el) {
   el.addEventListener("pointerdown", (e) => {
     if (!editing || e.button !== 0) return;
     const id = el.dataset.widget;
-    const start = { x: e.clientX, y: e.clientY, left: el.offsetLeft, top: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    const start = { x: e.clientX, y: e.clientY, ...boxOf(el) };
+    const was = { ...DEFAULTS[id], ...(layout[id] || {}) };
     const resizing = e.target === grip;
-    el.setPointerCapture(e.pointerId);
-    const move = (m) => {
+    touch(id);
+    dragFrom(el, e, (m) => {
       const dx = m.clientX - start.x;
       const dy = m.clientY - start.y;
-      const p = { ...DEFAULTS[id], ...(layout[id] || {}) };
+      const still = stillAxis(m, dx, dy);
+      const p = { ...was };
+      let got;
       if (resizing) {
-        if (el.dataset.fitWidth === undefined) p.w = Math.max(160, snap(start.left + start.w + dx) - start.left);
+        const wide = el.dataset.fitWidth === undefined && still !== "x";
         // The meter's height too, when it isn't fitted to what it shows (settings).
-        if ((id !== "meter" || !fitted.meter) && el.dataset.grows === undefined) p.h = Math.max(60, snap(start.top + start.h + dy) - start.top);
+        const tall = (id !== "meter" || !fitted.meter) && el.dataset.grows === undefined && still !== "y";
+        const box = { id, left: start.left, top: start.top, w: start.w + (wide ? dx : 0), h: start.h + (tall ? dy : 0) };
+        got = LineUps.resize(lineUpWith(id, { box, change: { x: wide, y: tall }, least: { w: 160, h: 60 }, free: isFree(m) }));
+        if (wide) p.w = got.w;
+        if (tall) p.h = got.h;
       } else {
-        const at = lineUp(el, start.left + dx, start.top + dy, start.w, start.h);
-        p.x = Math.max(0, at.left) / innerWidth;
-        p.y = Math.max(0, at.top) / innerHeight;
-        showLineUps(at);
+        const box = { id, left: start.left + (still === "x" ? 0 : dx), top: start.top + (still === "y" ? 0 : dy), w: start.w, h: start.h };
+        got = LineUps.move(lineUpWith(id, { box, most: mostOf(el, start), still: { x: still === "x", y: still === "y" }, free: isFree(m) }));
+        p.x = got.left / innerWidth;
+        p.y = got.top / innerHeight;
       }
       layout[id] = p;
       place();
-    };
-    const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      showLineUps(null);
-      saveLayout();
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
+      drawGuides(got, boxOf(el));
+    });
   });
 }
 
 for (const el of document.querySelectorAll(".widget")) setUp(el);
+
+// ---- your own lines
+//
+// Put there from the arrange menu, dragged, and removed by a double click; in the page only
+// while arranging. Under the widgets, so none is ever in the way of a widget's own corner or
+// ⚙; one that's met is drawn over them like any other guide.
+function drawLines() {
+  const made = !editing
+    ? []
+    : ["x", "y"].flatMap((axis) =>
+        ownLines(axis).map((v, i) => {
+          const el = document.createElement("div");
+          el.className = `own-line ${axis === "x" ? "v" : "h"}`;
+          el.title = "Your own guide line: drag to move it, double-click to remove it";
+          el.style[axis === "x" ? "left" : "top"] = `${v * 100}%`;
+          el.addEventListener("pointerdown", (e) => e.button === 0 && dragLine(el, e, axis, i));
+          el.addEventListener("dblclick", () => {
+            setLines(axis, ownLines(axis).filter((_, n) => n !== i));
+          });
+          return el;
+        }),
+      );
+  $("own-lines").replaceChildren(...made);
+}
+function dragLine(el, e, axis, i) {
+  const start = { at: axis === "x" ? e.clientX : e.clientY, line: ownLines(axis)[i] * screenLength(axis) };
+  dragFrom(el, e, (m) => {
+    const at = start.line + (axis === "x" ? m.clientX : m.clientY) - start.at;
+    const got = LineUps.line(lineUpWith(null, { axis, at, free: isFree(m) }));
+    layout._lines = { ...layout._lines, [axis]: ownLines(axis).map((v, n) => (n === i ? got.at / screenLength(axis) : v)) };
+    el.style[axis === "x" ? "left" : "top"] = `${(100 * got.at) / screenLength(axis)}%`;
+    drawGuides(got);
+    const text = `${axis === "x" ? "left" : "top"} ${inPx(got.at)}`;
+    const label = Object.assign(document.createElement("div"), { className: "guide-label readout", textContent: text });
+    Object.assign(label.style, { left: keptIn(m.clientX + 14, "0px", `${2 * halfWide(text)}em`), top: `${Math.max(0, m.clientY - 30)}px` });
+    $("met-guides").append(label);
+  });
+}
+function setLines(axis, list) {
+  layout._lines = { ...layout._lines, [axis]: list };
+  saveLayout();
+  drawLines();
+  drawMenu();
+}
+// A new line, in the middle of the screen, or as near it as there's none already: a step of
+// the grid at a time on each side, and between those once they're all taken.
+function addLine(axis) {
+  const list = ownLines(axis);
+  if (list.length >= MAX_LINES) return;
+  for (let step = (grid() || DEFAULT_GRID) / screenLength(axis); ; step /= 2) {
+    for (let away = 0; away < 0.5; away += step) {
+      const at = [0.5 + away, 0.5 - away].find((v) => !list.some((o) => Math.abs(o - v) < step / 2));
+      if (at !== undefined) return setLines(axis, [...list, at]);
+    }
+  }
+}
+
+// ---- a pixel at a time
+//
+// The widget you last touched, moved from the arrange menu. By buttons rather than the arrow
+// keys: until you click the overlay the keyboard is still the game's, and the keys would
+// move you there.
+let touched = null;
+const touchedEl = () => [...document.querySelectorAll(".widget")].find((el) => el.dataset.widget === touched && !el.hidden);
+function touch(id) {
+  touched = id;
+  for (const el of document.querySelectorAll(".widget")) el.classList.toggle("touched", el.dataset.widget === id);
+  drawNudge();
+}
+function nudge(dx, dy) {
+  // (A button's pressed: no drag's still going, whatever the page was told.)
+  if (endDrag) endDrag();
+  const el = touchedEl();
+  if (!el) return;
+  const box = boxOf(el);
+  const most = mostOf(el, box);
+  const p = { ...DEFAULTS[touched], ...(layout[touched] || {}) };
+  if (dx) p.x = Math.max(0, Math.min(box.left + dx, most.left)) / innerWidth;
+  if (dy) p.y = Math.max(0, Math.min(box.top + dy, most.top)) / innerHeight;
+  layout[touched] = p;
+  place();
+  saveLayout();
+}
+
+// ---- the arrange menu's guides
+//
+// Under a header that folds like the groups of widgets (folded at first, then as you left
+// it): which guides show, your own lines, and the widget you last touched. Made once, when
+// the menu first shows.
+const GUIDE_ROWS = [
+  ["edges", "edges and centres", "Line up with the other widgets' edges and centres, and the screen's"],
+  ["mirror", "mirror", "Line up as far from the middle of the screen as another widget, on its other side"],
+  ["spacing", "equal spacing", "Line up with gaps as wide as those between other widgets"],
+  ["sizes", "same size", "Resized, a widget stops at another's width or height"],
+  ["measure", "measurements", "Show where a dragged widget is, how big, and how far from what's beside it"],
+];
+const NUDGES = [
+  ["←", "left", -1, 0],
+  ["→", "right", 1, 0],
+  ["↑", "up", 0, -1],
+  ["↓", "down", 0, 1],
+];
+const GUIDES_KEY = "arrange-guides";
+let guideParts = null;
+function makeGuidesMenu() {
+  const make = (tag, className, textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
+  const button = (className, textContent, title, press) => {
+    const b = Object.assign(make("button", className, textContent), { type: "button", title });
+    b.addEventListener("click", (e) => meant(b, e) && press());
+    return b;
+  };
+  let folded = true;
+  try {
+    folded = localStorage.getItem(GUIDES_KEY) !== "open";
+  } catch {
+    // Folded, then.
+  }
+  const head = button("menu-group", "", "", () => {
+    guideParts.folded = !guideParts.folded;
+    try {
+      localStorage.setItem(GUIDES_KEY, guideParts.folded ? "folded" : "open");
+    } catch {
+      // Not kept: it folds all the same.
+    }
+    drawMenu();
+  });
+  const mark = make("span", "menu-mark");
+  mark.setAttribute("aria-hidden", "true");
+  const count = make("span", "menu-count");
+  head.append(mark, make("span", "menu-group-name", "guides"), count);
+  const body = make("div", "menu-guides");
+  body.id = "menu-guides-body";
+  head.setAttribute("aria-controls", body.id);
+  const list = make("div", "menu-list");
+  const rows = GUIDE_ROWS.map(([kind, label, title]) => {
+    const name = make("span", "menu-label", label);
+    name.title = title;
+    const state = make("span", "state");
+    const on = button("menu-switch", "", title, () => {
+      layout._guides = Object.fromEntries(LineUps.KINDS.map((k) => [k, k === kind ? !guideOn(k) : guideOn(k)]));
+      saveLayout();
+      drawMenu();
+    });
+    on.append(state);
+    list.append(name, on);
+    return { kind, on, state };
+  });
+  const lines = make("div", "menu-row");
+  const add = { x: button("", "[+ vertical line]", "", () => addLine("x")), y: button("", "[+ horizontal line]", "", () => addLine("y")) };
+  const clear = button("", "[clear lines]", "Remove every guide line of your own", () => {
+    delete layout._lines;
+    saveLayout();
+    drawLines();
+    drawMenu();
+  });
+  lines.append(add.x, add.y, clear);
+  // The widget last touched: its name, where it is, and a row of arrows a step.
+  const name = make("div", "menu-touched");
+  const at = make("div", "menu-at");
+  const steps = [false, true].map((byGrid) => {
+    const row = make("div", "menu-row menu-nudge");
+    const label = make("span", "menu-step");
+    const step = () => (byGrid ? grid() : 1);
+    const arrows = NUDGES.map(([text, way, dx, dy]) => [button("", `[${text}]`, "", () => nudge(dx * step(), dy * step())), way]);
+    row.append(label, ...arrows.map(([b]) => b));
+    return { row, label, step, arrows };
+  });
+  body.append(list, lines, name, at, ...steps.map((s) => s.row), make("div", "menu-hint", "hold Ctrl to move freely, Shift to keep to one way · double-click a line to remove it"));
+  guideParts = { folded, head, mark, count, body, rows, add, clear, name, at, steps };
+  $("menu-guides").replaceChildren(head, body);
+}
+function drawGuidesMenu() {
+  if (!guideParts) makeGuidesMenu();
+  const g = guideParts;
+  g.head.setAttribute("aria-expanded", String(!g.folded));
+  g.mark.textContent = g.folded ? "▸" : "▾";
+  const on = g.rows.filter((r) => guideOn(r.kind)).length;
+  g.count.textContent = on ? `${on} of ${g.rows.length} on` : "none on";
+  g.count.classList.toggle("none", !on);
+  g.body.hidden = g.folded;
+  for (const r of g.rows) {
+    r.on.setAttribute("aria-pressed", String(guideOn(r.kind)));
+    r.state.textContent = guideOn(r.kind) ? "[on]" : "[off]";
+  }
+  for (const [axis, way] of [["x", "vertical"], ["y", "horizontal"]]) {
+    const full = ownLines(axis).length >= MAX_LINES;
+    g.add[axis].disabled = full;
+    g.add[axis].title = full ? `${MAX_LINES} ${way} lines at most` : `Put a ${way} guide line of your own in the middle of the screen: drag it where you like, double-click it to remove it`;
+  }
+  g.clear.disabled = !ownLines("x").length && !ownLines("y").length;
+  drawNudge();
+}
+function drawNudge() {
+  if (!editing || !guideParts) return;
+  const g = guideParts;
+  const el = touchedEl();
+  const label = (LABELS.find(([id]) => id === touched) || [null, touched])[1];
+  setText(g.name, el ? label : "move by a pixel");
+  const box = el && boxOf(el);
+  setText(g.at, el ? `left ${inPx(box.left)} · top ${inPx(box.top)} · ${inPx(box.w)} × ${inPx(box.h)}` : "click a widget first");
+  for (const s of g.steps) {
+    s.row.hidden = !s.step();
+    setText(s.label, `${s.step()} px`);
+    for (const [b, way] of s.arrows) {
+      b.disabled = !el;
+      b.title = el ? `Move the ${label} ${s.step()} px ${way}` : "Click a widget first";
+    }
+  }
+}
 
 // The widgets chosen in the settings: the meter and the boss widgets show or hide (the
 // meter keeps running hidden: the boss widgets go by what it sends up); the side widgets
@@ -830,7 +1124,7 @@ function showWidgets(names) {
     const w = SIDE_WIDGETS[name];
     if (!w || document.querySelector(`.widget[data-widget="${name}"]`)) continue;
     const el = document.createElement("section");
-    el.className = `widget${w.passive ? " passive" : ""}`;
+    el.className = `widget${w.passive ? " passive" : ""}${name === touched ? " touched" : ""}`;
     el.dataset.widget = name;
     el.dataset.side = "";
     if (w.grows) el.dataset.grows = "";
@@ -854,6 +1148,8 @@ function showWidgets(names) {
     $("widgets").append(el);
     setUp(el);
   }
+  // The one being dragged turned off: the drag's over.
+  if (endDrag && touched && !touchedEl()) endDrag();
   applyFading();
   drawMenu();
   place();
@@ -885,7 +1181,8 @@ tauri.event.listen("hud-keep-meter", (e) => document.documentElement.classList.t
 
 $("edit-done").addEventListener("click", () => invoke("hud_edit", { on: false }));
 $("edit-reset").addEventListener("click", () => {
-  layout = { _grid: layout._grid };
+  // The widgets' places: the grid, the guides and your own lines stay.
+  layout = { _grid: layout._grid, _guides: layout._guides, _lines: layout._lines };
   saveLayout();
   place();
 });

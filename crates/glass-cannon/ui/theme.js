@@ -71,7 +71,7 @@ function setText(el, text) {
   if (el.textContent !== text) el.textContent = text;
 }
 
-// ---- sounds: each alert's chime, and a sound file of your own in its place.
+// ---- sounds: each alert's chime, and a built-in sound or a file of your own in its place.
 let audio = null;
 // How loud everything plays (settings → sound), up to 1.
 let soundVolume = 1;
@@ -125,8 +125,8 @@ async function decodeSound(bytes) {
   }
 }
 
-// How loud a sound of your own plays at full volume, and the most of it: an alert's sound
-// is short.
+// How loud a built-in sound or one of your own plays at full volume, and the most of it: an
+// alert's sound is short.
 const OWN_SOUND_GAIN = 0.8;
 const OWN_SOUND_MAX_S = 10;
 // Plays a decoded sound; whether it could.
@@ -145,8 +145,8 @@ function playSound(sound) {
   }
 }
 
-// A sound choice played here (a window's ▶): nothing ("none"), the chime (`notes`), or
-// one of your sound files, fetched and decoded the first time. Whether it could.
+// A sound choice played here (a window's ▶): nothing ("none"), the chime (`notes`), or a
+// built-in sound or one of your files, fetched and decoded the first time. Whether it could.
 const heardSounds = new Map();
 async function hearChoice(choice, notes) {
   if (choice === "none") return true;
@@ -177,21 +177,33 @@ async function addSoundFile(file) {
 }
 
 // Fills a <select> with sound choices: `base` ([value, text] pairs: the chime, none…),
-// then your sound files, then (with `add`) a last one that picks a file. A choice of a
-// file that's gone shows as the first of `base`. (No sound's name can be a plus.)
+// then the built-in sounds (`builtIn`: { id, name }, as the app lists them: sounds.rs) and
+// your sound files, a group each, then (with `add`) a last one that picks a file. A choice
+// of a file that's gone shows as the first of `base`. (No sound's name can be a plus.)
 const SOUND_ADD = "+";
-function fillSounds(sel, current, base, files, add) {
-  const items = [...base, ...files.map((name) => [name, name])];
-  if (add) items.push([SOUND_ADD, "add a sound file…"]);
+function fillSounds(sel, current, base, builtIn, files, add) {
+  const values = new Set();
+  const option = ([value, text]) => {
+    const o = document.createElement("option");
+    o.value = value;
+    o.textContent = text;
+    values.add(value);
+    return o;
+  };
+  const group = (label, items) => {
+    if (!items.length) return [];
+    const g = document.createElement("optgroup");
+    g.label = label;
+    g.append(...items.map(option));
+    return [g];
+  };
   sel.replaceChildren(
-    ...items.map(([value, text]) => {
-      const o = document.createElement("option");
-      o.value = value;
-      o.textContent = text;
-      return o;
-    }),
+    ...base.map(option),
+    ...group("built in", (builtIn || []).map((b) => [b.id, b.name])),
+    ...group("your files", files.map((name) => [name, name])),
+    ...(add ? [option([SOUND_ADD, "add a sound file…"])] : []),
   );
-  sel.value = items.some(([value]) => value === current) ? current : base[0][0];
+  sel.value = values.has(current) ? current : base[0][0];
 }
 
 const isHexColor = (c) => /^#[0-9a-f]{6}$/i.test(c || "");

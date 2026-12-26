@@ -1,8 +1,8 @@
 // The boss casts window: every boss by content, dungeon and name, with the casts the meter
 // has seen it make. Each boss folds: its casts show under its name once it's unfolded. Each
 // cast can be renamed, set to show or not in the boss warnings and the boss timers (auto:
-// the general rule), and given a sound of your own for its warning. Names are set with
-// textContent, never innerHTML.
+// the general rule), and given a sound of its own for its warning (the chime, a built-in
+// one, or a file of yours). Names are set with textContent, never innerHTML.
 
 const POLL_MS = 5000;
 // The content types' tab names.
@@ -81,18 +81,19 @@ function hearButton(name) {
   return b;
 }
 
-// A cast's warning sound: as the boss warnings go, one of your sounds, or a file to add.
+// A cast's warning sound: as the boss warnings go, the chime (whatever they play), a
+// built-in sound, one of yours, or a file to add.
 function soundChoice(c) {
   const warns = c.warn ?? c.auto_warn;
   const box = el("span", "bc-choice bc-sound" + (warns ? "" : " idle"));
   box.title = warns
-    ? "The sound its warning plays: the boss warnings' (default), or a sound file of your own"
+    ? "The sound its warning plays: the boss warnings' (default), the chime, a built-in sound, or a sound file of your own"
     : "The sound its warning would play · it isn't warned of now: set warn [on] to hear it";
   box.append(el("span", "bc-label", "sound"));
   const sel = el("select", "sound-select");
   sel.setAttribute("aria-label", "Its warning's sound");
   const current = c.sound || "";
-  fillSounds(sel, current, [["", "default"]], data.sounds, true);
+  fillSounds(sel, current, [["", "default"], ["chime", "chime"]], data.built_in, data.sounds, true);
   sel.addEventListener("change", async () => {
     if (sel.value === SOUND_ADD) {
       sel.value = current;

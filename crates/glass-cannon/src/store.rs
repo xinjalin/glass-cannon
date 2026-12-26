@@ -193,12 +193,13 @@ pub struct Settings {
     /// shows, false never; the rest go by the warnings'.
     #[serde(default)]
     pub boss_skill_timers: BTreeMap<u32, bool>,
-    /// Your own sound for a boss cast's warning, in place of the chime: a file in the
-    /// `sounds` folder beside the settings (the boss casts window puts them there).
+    /// A boss cast's own sound for its warning, in place of the boss warnings': "chime", a
+    /// built-in one, or a file in the `sounds` folder beside the settings (the boss casts
+    /// window puts them there).
     #[serde(default)]
     pub boss_skill_sounds: BTreeMap<u32, String>,
-    /// What each alert plays (`sounds::ALERTS`): "none", or one of your sound files; one
-    /// not here plays its chime.
+    /// What each alert plays (`sounds::ALERTS`): "none", a built-in sound ("builtin:…"), or
+    /// one of your sound files; one not here plays its chime.
     #[serde(default)]
     pub sounds: BTreeMap<String, String>,
     /// How loud the alerts are, in percent.

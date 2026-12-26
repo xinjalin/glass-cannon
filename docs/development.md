@@ -26,6 +26,25 @@ Needs Rust (stable, MSVC) and [Npcap](https://npcap.com); no Npcap SDK.
 cargo build --release
 ```
 
+The built-in alert sounds are `crates/glass-cannon/data/sounds/*.ogg`, built into the
+program by the table in `sounds.rs` (kept out of `ui/`, which is built in as a whole: they'd
+be in it twice). Whose they are, and each one's original file, is in
+[THIRD_PARTY.md](../THIRD_PARTY.md). Each was made from its original with ffmpeg and a small
+script, and another should be made the same way:
+
+1. decoded to 48 kHz stereo;
+2. levelled with one gain so that its loudest 400 ms is -20 LUFS (ITU-R BS.1770
+   K-weighting, the sound padded with silence, as some are shorter than that),
+   its peak never over -2 dBFS: no limiter or compressor;
+3. trimmed: from 2 ms before the first sample over -45 dBFS (those 2 ms a fade in) to
+   40 ms after the last 10 ms over -70 dBFS, 2.5 s at most, the last 80 ms a fade out;
+4. encoded with `libvorbis -q:a 4`, no tags. Ogg Vorbis because it starts on its first
+   sample (an mp3 or AAC file has the encoder's own silence before it) and WebView2 decodes
+   it.
+
+A sound's file name is its choice in people's settings (`builtin:<name>`), so it stays once
+released.
+
 `scripts/package.ps1` builds the release zip (Windows PowerShell 5.1 or PowerShell 7).
 CI lints, tests and builds every push; pushing a `vX.Y.Z` tag (after bumping
 `Cargo.toml` and writing `docs/releases/vX.Y.Z.md`) publishes a release.
@@ -49,14 +68,18 @@ board is sorted, filtered, searched or paged), the drops' rows (the reference na
 availability's time, the alert's time, the period as given, a chest's figures apart), the
 keys 1 to 6, and the base window with prices off; and the arrange menu's groups
 (`ui/hud.js`, in `arrange.test.mjs`): every widget in one, how many are on, all folded at
-first and then as you left them, and where a widget's settings panel opens beside it; and
-the combat text (`ui/combattext.js`, in `combattext.test.mjs`, on a clock of its own): how
+first and then as you left them, where a widget's settings panel opens beside it, and its
+guides: there only during a drag, your own lines, and what's kept with the layout; and where
+a dragged or resized widget goes and what it lines up with (`ui/lineups.js`, only sums, which
+`hud.js` draws, in `lineups.test.mjs`): each kind of guide, which goes first, and a few
+thousand made-up layouts; and the combat text (`ui/combattext.js`, in `combattext.test.mjs`, on a clock of its own): how
 long a number waits in a busy fight (in a column about as long as in a cluster), how near
 each other a column's numbers get, how fast it goes and how soon it's back at its own speed
 (at once in a slow fight, a step at a time in a busy one), that every number's animation
 keeps its column's clock however late the page draws it, that nothing's left once they're
 done, that the sample numbers show every setting while arranging, and that the settings
-panel has each.
+panel has each; and the lists of sounds (`ui/theme.js`, in `sounds.test.mjs`): their groups
+and order, the choice kept or gone, and a built-in sound fetched only once it's played.
 They run with Node (no packages, no test runner; each exits non-zero on a failure), from
 any folder.
 `cargo test` and CI don't run them, so run them after changing those pages:

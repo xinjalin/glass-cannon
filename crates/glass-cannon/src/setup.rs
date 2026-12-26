@@ -326,6 +326,31 @@ mod tests {
     }
 
     #[test]
+    fn a_shared_setup_carries_the_widgets_sounds_and_not_the_alerts() {
+        // As docs/guide.md has it: the action bars', the Rage alert's, the market pins' and
+        // the death popup's sounds go along; what the alerts and the boss casts play doesn't.
+        let mut maker = Settings::default();
+        let mut b = bar(&[], 40, false);
+        b.sounds.ready = "builtin:sound-06".into();
+        maker.bars.insert("1".into(), [(1, b)].into());
+        maker.vitals.rage_sound = "builtin:sound-02".into();
+        maker.market_pins_look.sound_choice = "builtin:sound-03".into();
+        maker.death_popup.sound_choice = "builtin:sound-08".into();
+        maker.sounds.insert("boss".into(), "builtin:sound-04".into());
+        maker.boss_skill_sounds.insert(1_803_010, "builtin:sound-04".into());
+        let text = serde_json::to_string(&shared(&maker, Value::Null, &PARTS.map(String::from), Some(1))).unwrap();
+        assert!(!text.contains("builtin:sound-04"));
+        let file: SharedSetup = serde_json::from_str(&text).unwrap();
+        let mut you = Settings::default();
+        you.sounds.insert("boss".into(), "builtin:sound-10".into());
+        you.boss_skill_sounds.insert(1_803_250, "chime".into());
+        let (s, _, _) = merged(&you, &file, &["settings".into()], Some(1)).unwrap();
+        assert_eq!((s.bars["1"][&1].sounds.ready.as_str(), s.vitals.rage_sound.as_str()), ("builtin:sound-06", "builtin:sound-02"));
+        assert_eq!((s.market_pins_look.sound_choice.as_str(), s.death_popup.sound_choice.as_str()), ("builtin:sound-03", "builtin:sound-08"));
+        assert_eq!((&s.sounds, &s.boss_skill_sounds), (&you.sounds, &you.boss_skill_sounds));
+    }
+
+    #[test]
     fn bars_go_by_class_and_take_the_makers_look_on_another() {
         // The maker: on class 1 with two bars; class 9 with one.
         let mut maker = Settings::default();
