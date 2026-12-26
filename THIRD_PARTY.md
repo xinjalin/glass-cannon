@@ -102,6 +102,50 @@ stay under their projects' GPL-3.0 licence; the release adds the licence text
 `scripts/gamedata-pins.json`). Their data is published in its preferred form (JSON and
 the original images) in those projects' repositories.
 
+## The built-in alert sounds (`crates/glass-cannon/data/sounds`, built into the program)
+
+The 22 built-in sounds are not covered by Glass Cannon's MIT licence. By their files' names
+they are sound effects from [Pixabay](https://pixabay.com/sound-effects/), by the creators
+below, under Pixabay's Content License: section 5 of
+[Pixabay's terms](https://pixabay.com/service/terms/), which is what binds (its
+[summary](https://pixabay.com/service/license-summary/) says of itself that it doesn't). As
+read on 2026-12-26, it lets anyone use and change them, with no credit needed (given here
+anyway), but not sell them or pass them on "on a Standalone basis": with no creative work
+added and much as they were, which small changes such as cropping don't alter. Each sound here
+was only trimmed of its silence, brought to one loudness and encoded again, so by itself it is
+still Pixabay's sound: the files are here only as this app's alert sounds. For anything else
+take them from Pixabay, not from here.
+
+The creators' names and the numbers are as the downloaded files' names have them
+(creator-title-number, Pixabay's pattern); the sounds' own pages, with the date each was
+published, weren't checked (the terms put what was published before 9 January 2019 under CC0
+instead).
+
+| sound | file | creator | original file |
+| --- | --- | --- | --- |
+| sound 1 | `sound-01.ogg` | soundshelfstudio | `soundshelfstudio-ui-soft-glass-ping-526562.mp3` |
+| sound 2 | `sound-02.ogg` | universfield | `universfield-bright-notification-352449.mp3` |
+| sound 3 | `sound-03.ogg` | universfield | `universfield-positive-notification-351299.mp3` |
+| sound 4 | `sound-04.ogg` | lucadialessandro | `lucadialessandro-alert-sound-230091.mp3` |
+| sound 5 | `sound-05.ogg` | 47313572 | `47313572-notification-alert-269289.mp3` |
+| sound 6 | `sound-06.ogg` | universfield | `universfield-error-notification-352286.mp3` |
+| sound 7 | `sound-07.ogg` | soundreality | `soundreality-notification-error-427345.mp3` |
+| sound 8 | `sound-08.ogg` | 47313572 | `47313572-ui-sound-off-270300.mp3` |
+| sound 9 | `sound-09.ogg` | dragon-studio | `dragon-studio-new-notification-1-398650.mp3` |
+| sound 10 | `sound-10.ogg` | universfield | `universfield-new-notification-04-326127.mp3` |
+| sound 11 | `sound-11.ogg` | universfield | `universfield-new-notification-08-352461.mp3` |
+| sound 12 | `sound-12.ogg` | universfield | `universfield-new-notification-09-352705.mp3` |
+| sound 13 | `sound-13.ogg` | universfield | `universfield-new-notification-010-352755.mp3` |
+| sound 14 | `sound-14.ogg` | universfield | `universfield-new-notification-012-363675.mp3` |
+| sound 15 | `sound-15.ogg` | universfield | `universfield-new-notification-013-363676.mp3` |
+| sound 16 | `sound-16.ogg` | universfield | `universfield-new-notification-014-363678.mp3` |
+| sound 17 | `sound-17.ogg` | universfield | `universfield-new-notification-016-350210.mp3` |
+| sound 18 | `sound-18.ogg` | universfield | `universfield-new-notification-017-352293.mp3` |
+| sound 19 | `sound-19.ogg` | universfield | `universfield-new-notification-035-485894.mp3` |
+| sound 20 | `sound-20.ogg` | universfield | `universfield-new-notification-040-493469.mp3` |
+| sound 21 | `sound-21.ogg` | universfield | `universfield-new-notification-047-494238.mp3` |
+| sound 22 | `sound-22.ogg` | universfield | `universfield-new-notification-062-494544.mp3` |
+
 ## The official character index (asked while running, never bundled)
 
 The inspect window shows a character as NCSOFT's own character index

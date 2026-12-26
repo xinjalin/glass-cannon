@@ -916,7 +916,7 @@ $("alert-sound").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- sound
 
-// How loud, what each alert plays, and your sound files (sounds.rs).
+// How loud, what each alert plays, the built-in sounds and your sound files (sounds.rs).
 let soundsView = null;
 // The alert a sound file is being picked for (none: just added to your sounds), and the
 // sound about to be deleted (its [×] asks once more).
@@ -940,7 +940,7 @@ function drawSounds() {
   const off = soundsView.off || [];
   for (const sel of document.querySelectorAll("select[data-sound-alert]")) {
     // (Not under an open list: it would close.)
-    if (document.activeElement !== sel) fillSounds(sel, soundsView.alerts[sel.dataset.soundAlert] || "chime", [["chime", "chime"], ["none", "none"]], files, true);
+    if (document.activeElement !== sel) fillSounds(sel, soundsView.alerts[sel.dataset.soundAlert] || "chime", [["chime", "chime"], ["none", "none"]], soundsView.built_in, files, true);
     // An alert whose widget's own sound is off: said so.
     const widget = Object.keys(SOUND_WIDGETS).find((w) => SOUND_WIDGETS[w].includes(sel.dataset.soundAlert));
     const muted = off.includes(widget);
@@ -1000,6 +1000,7 @@ function drawSounds() {
   });
   $("sound-files").replaceChildren(...(chips.length ? chips : [el("span", "sep", "none yet")]), add);
   drawRageSound();
+  drawDeathSound();
 }
 async function refreshSounds() {
   try {
@@ -1071,6 +1072,8 @@ tauri.event.listen("sounds-changed", () =>
     })
     .catch(() => {}),
 );
+// And one the death popup played out of its look.
+tauri.event.listen("sounds-changed", () => loadDeathLook());
 refreshSounds();
 
 $("pet-souls").addEventListener("click", async () => {
@@ -1375,12 +1378,12 @@ $("vt-cast").addEventListener("click", () => vitals && setVitals({ showCast: !vi
 $("vt-rage").addEventListener("click", () => vitals && setVitals({ rageArc: vitals.rage_arc === false }));
 $("vt-rage-pulse").addEventListener("click", () => vitals && setVitals({ ragePulse: vitals.rage_pulse === false }));
 $("vt-rage-fight").addEventListener("click", () => vitals && setVitals({ rageInFight: vitals.rage_in_fight === false }));
-// The Rage alert's sound: nothing (as at first), the chime or one of your sound files
-// (added in settings → alerts → sound).
+// The Rage alert's sound: nothing (as at first), the chime, a built-in sound or one of your
+// sound files (added in settings → alerts → sound).
 function drawRageSound() {
   const sel = $("vt-rage-sound");
   if (!vitals || document.activeElement === sel) return;
-  fillSounds(sel, vitals.rage_sound || "none", [["none", "none"], ["chime", "chime"]], soundsView ? soundsView.files.map((f) => f.name) : [], false);
+  fillSounds(sel, vitals.rage_sound || "none", [["none", "none"], ["chime", "chime"]], soundsView ? soundsView.built_in : [], soundsView ? soundsView.files.map((f) => f.name) : [], false);
 }
 $("vt-rage-sound").addEventListener("change", () => {
   const sel = $("vt-rage-sound");
@@ -2220,6 +2223,18 @@ function drawDeathLook() {
   $("dp-hits-up").disabled = l.hits >= DP_HITS.max;
   setToggle("dp-effects", l.effects);
   setToggle("dp-sound", l.sound);
+  drawDeathSound();
+}
+
+// The sound its cards play: the chime (a low one of its own), a built-in sound or one of
+// your sound files.
+function drawDeathSound() {
+  const sel = $("dp-sound-choice");
+  if (!deathLook) return;
+  sel.closest(".line").classList.toggle("muted", !deathLook.sound);
+  // (Not under an open list: it would close.)
+  if (document.activeElement === sel) return;
+  fillSounds(sel, deathLook.sound_choice || "chime", [["chime", "chime"]], soundsView ? soundsView.built_in : [], soundsView ? soundsView.files.map((f) => f.name) : [], false);
 }
 
 async function setDeathLook(change) {
@@ -2239,16 +2254,27 @@ $("dp-hits-down").addEventListener("click", () => deathLook && setDeathLook({ hi
 $("dp-hits-up").addEventListener("click", () => deathLook && setDeathLook({ hits: deathLook.hits + DP_HITS.step }));
 $("dp-effects").addEventListener("click", () => deathLook && setDeathLook({ effects: !deathLook.effects }));
 $("dp-sound").addEventListener("click", () => deathLook && setDeathLook({ sound: !deathLook.sound }));
+$("dp-sound-choice").addEventListener("change", () => {
+  const sel = $("dp-sound-choice");
+  sel.blur();
+  setDeathLook({ sound_choice: sel.value });
+});
+$("dp-hear").addEventListener("click", async () => {
+  const choice = (deathLook && deathLook.sound_choice) || "chime";
+  if (!(await hearChoice(choice, CHIMES.death))) soundNote(`couldn't play ${choice}`);
+});
 tauri.event.listen("death-popup-look", (e) => {
   if (e.payload) deathLook = e.payload;
   drawDeathLook();
 });
-invoke("death_popup_look")
-  .then((l) => {
-    deathLook = l;
-    drawDeathLook();
-  })
-  .catch(() => {});
+const loadDeathLook = () =>
+  invoke("death_popup_look")
+    .then((l) => {
+      deathLook = l;
+      drawDeathLook();
+    })
+    .catch(() => {});
+loadDeathLook();
 
 // The world timers' block of your faction's Abyss artifacts.
 $("faction-artifacts").addEventListener("click", async () => {

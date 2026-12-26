@@ -291,8 +291,9 @@ impl BarStyle {
     }
 }
 
-/// What a bar sounds, each "none", "chime" or one of your sound files (settings → sound):
-/// when a skill on it is ready again, when an effect on it comes on you, and when one ends.
+/// What a bar sounds, each "none", "chime", a built-in sound or one of your sound files
+/// (settings → sound): when a skill on it is ready again, when an effect on it comes on
+/// you, and when one ends.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct BarSounds {
@@ -921,7 +922,10 @@ mod tests {
             ..BarSetup::default()
         }
         .sanitized();
-        // A sound: nothing, the chime, or a sound file's name as kept; anything else is none.
+        // A sound: nothing, the chime, a built-in one, or a sound file's name as kept; anything
+        // else is none.
+        let built_in = BarSounds { ready: "builtin:sound-01".into(), gained: "builtin:no-such".into(), ..BarSounds::default() }.sanitized();
+        assert_eq!((built_in.ready.as_str(), built_in.gained.as_str()), ("builtin:sound-01", "none"));
         assert_eq!((s.sounds.ready.as_str(), s.sounds.gained.as_str(), s.sounds.ended.as_str(), s.sounds.off), ("Air Horn.wav", "none", "chime", true));
         assert_eq!((s.tracks.as_str(), s.show.as_str()), ("cooldowns", "always"));
         // Variants share a slot; gaps and rows stay, as many as put there.

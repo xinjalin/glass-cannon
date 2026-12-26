@@ -20,7 +20,7 @@ const HITS_UP_TO = 2;
 // At most this many deaths are written out on a card; the rest are counted.
 const LINES_UP_TO = 5;
 
-let look = { who: "party", seconds: 8, hits: 5, effects: true, sound: false };
+let look = { who: "party", seconds: 8, hits: 5, effects: true, sound: false, sound_choice: "chime" };
 // The last death seen (null: not asked yet, so the first answer only says where to start).
 let seq = null;
 let editing = false;
@@ -160,7 +160,7 @@ function add(c) {
   // In from where it starts on the next frame: a transition, not a frame loop.
   requestAnimationFrame(() => requestAnimationFrame(() => card.box.classList.remove("enter")));
   keep(card);
-  if (look.sound) window.parent.postMessage({ type: "gc-sound", choice: "chime", chime: "death" }, "*");
+  if (look.sound) window.parent.postMessage({ type: "gc-sound", choice: look.sound_choice || "chime", chime: "death" }, "*");
 }
 
 function redrawAll() {

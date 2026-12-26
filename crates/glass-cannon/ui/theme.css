@@ -189,6 +189,7 @@
 }
 .sound-select:focus { border-color: var(--accent); }
 .sound-select option { color: var(--text); background: rgb(var(--tint-rgb)); }
+.sound-select optgroup { color: var(--muted); background: rgb(var(--tint-rgb)); }
 .sound-select:disabled { color: var(--faint); }
 
 /* ---------------------------------------------------------------- widgets in the overlay */

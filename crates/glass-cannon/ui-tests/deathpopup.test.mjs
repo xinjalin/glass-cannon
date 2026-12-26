@@ -57,8 +57,10 @@ const { el, fmt } = new Function("document", `${helper("el")}${helper("fmt")}; r
 const panel = node("div");
 const listeners = [];
 const answers = [];
+// What the page told the overlay.
+const posted = [];
 const page = {
-  window: { addEventListener: (type, fn) => listeners.push({ type, fn }), parent: { postMessage() {} } },
+  window: { addEventListener: (type, fn) => listeners.push({ type, fn }), parent: { postMessage: (m) => posted.push(m) } },
   document,
   el,
   fmt,
@@ -85,7 +87,7 @@ async function test(name, fn) {
   console.log(`ok ${name}`);
 }
 
-const LOOK = { who: "party", seconds: 8, hits: 5, effects: true, sound: false };
+const LOOK = { who: "party", seconds: 8, hits: 5, effects: true, sound: false, sound_choice: "chime" };
 const hit = (before_s, amount, extra = {}) => ({ before_s, skill: 100010, skill_name: "Test Jab", from: "Test Boss", amount, dot: false, ...extra });
 // A death as the app sends it, at at_ms: killed by Test Slam from 3,000 HP with a 5,000 blow.
 function death(at_ms, name = "Testchanter", over = {}) {
@@ -235,6 +237,25 @@ await test("a death with no fight on", () => {
   const scripted = card([death(1000, "Testchanter", { hp_last: null, death: nothing })]);
   assert.equal(text(one(scripted, "dp-by")), "no killing hit");
   assert.equal(all(scripted, "dp-hp").length, 0);
+});
+
+await test("its sound: once a card, as chosen; its chime at first; none with it off", async () => {
+  const sounds = async (at_ms, look) => {
+    clear();
+    posted.length = 0;
+    answers.push({ seq: 1, look: { ...LOOK, ...look }, cards: [death(at_ms), death(at_ms + 500, "Testcleric")] });
+    // (The page shown: it asks nothing while it's hidden.)
+    document.hidden = false;
+    await dp.poll();
+    document.hidden = true;
+    return posted.filter((m) => m.type === "gc-sound").map((m) => [m.choice, m.chime]);
+  };
+  assert.deepEqual(await sounds(100_000, { sound: true }), [["chime", "death"]]);
+  assert.deepEqual(await sounds(200_000, { sound: true, sound_choice: "builtin:sound-08" }), [["builtin:sound-08", "death"]]);
+  assert.deepEqual(await sounds(300_000, { sound: true, sound_choice: "Air Horn.wav" }), [["Air Horn.wav", "death"]]);
+  assert.deepEqual(await sounds(400_000, { sound: true, sound_choice: undefined }), [["chime", "death"]]);
+  assert.deepEqual(await sounds(500_000, { sound: false, sound_choice: "builtin:sound-08" }), []);
+  clear();
 });
 
 console.log(`${passed} passed`);

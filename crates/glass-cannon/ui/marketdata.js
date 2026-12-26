@@ -415,7 +415,7 @@ function priceAlertMet(a, price, observedMs, atMs, staleAfterS) {
 const priceAlertText = (a) => (a ? [isAmount(a.below) ? `≤ ${kinaText(a.below)}` : null, isAmount(a.above) ? `≥ ${kinaText(a.above)}` : null].filter(Boolean).join(" ") : "");
 
 // The sound a met alert plays, as the market pins widget's settings have it (`look`): its
-// choice (the chime, or a sound file of yours), or null when its alert sound is off. Once
+// choice (the chime, a built-in sound or a file of yours), or null when it's off. Once
 // for a read, however many alerts it meets. (The overlay plays the widget's only with the
 // alert sound on, settings → sound; the market window checks that switch itself.)
 const priceAlertSound = (look) => (look && look.sound ? (typeof look.sound_choice === "string" && look.sound_choice && look.sound_choice !== "none" ? look.sound_choice : "chime") : null);

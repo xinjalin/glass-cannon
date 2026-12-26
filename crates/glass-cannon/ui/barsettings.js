@@ -319,8 +319,9 @@ function drawStyle() {
 
 // ---------------------------------------------------------------- the rest
 
-// Your sound files and whether anything sounds (settings → sound), as last read.
-let soundsView = { on: true, volume: 100, files: [] };
+// The built-in sounds, your sound files and whether anything sounds (settings → sound), as
+// last read.
+let soundsView = { on: true, volume: 100, built_in: [], files: [] };
 // Each sound, and what the bar must track to have it.
 const BAR_SOUNDS = { ready: ["cooldowns", "both"], gained: ["buffs", "both", "debuffs"], ended: ["buffs", "both", "debuffs"] };
 
@@ -333,7 +334,7 @@ function drawPrefs() {
   for (const sel of document.querySelectorAll("select[data-sound]")) {
     const k = sel.dataset.sound;
     // (Not under an open list: it would close.)
-    if (document.activeElement !== sel) fillSounds(sel, mine[k] || "none", [["none", "none"], ["chime", "chime"]], files, false);
+    if (document.activeElement !== sel) fillSounds(sel, mine[k] || "none", [["none", "none"], ["chime", "chime"]], soundsView.built_in, files, false);
     const line = sel.closest(".bs-line");
     const why = mine.off ? "this bar's sounds are off" : BAR_SOUNDS[k].includes(view.setup.tracks) ? "" : k === "ready" ? "this bar tracks effects, not skills" : "this bar tracks skills' cooldowns, not effects";
     line.classList.toggle("off", !!why);

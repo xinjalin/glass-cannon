@@ -13,12 +13,15 @@
        meter and the world timers. Widgets show as chosen in the settings: these three are
        always here (hidden or not); the side widgets (target, cooldowns, party cooldowns,
        world timers) are made as they're chosen. -->
-  <!-- While arranging: the screen's centre lines, and the line-ups a dragged widget
-       snaps to (hud.js). -->
+  <!-- While arranging: the screen's centre lines, and the guides of a dragged widget, there
+       only during the drag (lineups.js says which, hud.js draws them). -->
   <div id="guides" aria-hidden="true">
-    <div class="guide v centre"></div>
-    <div class="guide h centre"></div>
+    <div id="centre-x" class="guide v centre"></div>
+    <div id="centre-y" class="guide h centre"></div>
+    <div id="met-guides"></div>
   </div>
+  <!-- And the guide lines of your own, under the widgets. -->
+  <div id="own-lines"></div>
   <div id="widgets">
     <section class="widget" data-widget="meter" data-label="meter" hidden>
       <iframe src="index.html" title="Meter"></iframe>
@@ -49,7 +52,7 @@
   </div>
 
   <!-- While arranging: a menu you can drag by its title, to show or hide each widget, pick
-       the grid widgets snap to, reset the layout, or finish. The widgets are in groups that
+       the grid widgets snap to and the guides, reset the layout, or finish. The widgets are in groups that
        fold (hud.js), in a list that scrolls when it's taller than there's room for. -->
   <div id="arrange-menu" hidden>
     <header id="menu-head">
@@ -64,8 +67,10 @@
     <div id="menu-widgets"></div>
     <div class="menu-title">snap to grid</div>
     <div id="menu-grid" class="menu-row"></div>
+    <!-- The guides: which show, your own lines, and the widget last touched (hud.js). -->
+    <div id="menu-guides"></div>
     <div class="menu-row menu-actions">
-      <button id="edit-reset" type="button">[ reset layout ]</button>
+      <button id="edit-reset" type="button" title="Put every widget back where it was at first, at its first size. The grid, the guides and your own lines stay (guides → [clear lines] removes those)">[ reset layout ]</button>
       <button id="setup-export" type="button" title="Save your layout, theme and settings to a file in the exports folder beside the app, to share">[ export setup ]</button>
       <button id="setup-import" type="button" title="Take in a setup file (layout, theme and settings, as it has them)">[ import setup ]</button>
       <input id="setup-file" type="file" accept=".json,application/json" hidden>
@@ -83,6 +88,7 @@
   </div>
 
   <script src="theme.js"></script>
+  <script src="lineups.js"></script>
   <script src="hud.js"></script>
   <script src="perf.js"></script>
 </body>

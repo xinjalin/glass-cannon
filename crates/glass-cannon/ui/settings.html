@@ -556,7 +556,7 @@
               <button id="vt-rage-fight" type="button" class="opt" data-keywords="brawler rage full alert fight combat" aria-pressed="true" title="The pulse and the sound only in a fight: out of one, Rage fills up by itself">
                 <span class="key">only in a fight</span><span class="state">[on]</span>
               </button>
-              <div class="line" data-keywords="brawler rage full sound chime custom file alert">
+              <div class="line" data-keywords="brawler rage full sound chime built in custom file alert">
                 <span class="key" title="Played once as your Rage becomes full (again after it drops under 90% or a Rampage), and as a fight starts with it full when kept to fights">sound when full</span>
                 <span class="choice"><select id="vt-rage-sound" class="sound-select" aria-label="The sound when your Rage is full"></select><button id="vt-rage-hear" type="button" title="Hear it">[▶]</button></span>
               </div>
@@ -799,9 +799,14 @@
             <button id="dp-effects" type="button" class="opt" data-keywords="death popup effects buffs debuffs on them" aria-pressed="true" title="The effects that were on them as they died: a mob's first, named and edged red (held, slowed, burning…), then the buffs as icons">
               <span class="key">effects on them</span><span class="state">[on]</span>
             </button>
-            <button id="dp-sound" type="button" class="opt" data-keywords="death popup sound chime alert" aria-pressed="false" title="A low chime with each card (deaths together: one)">
+            <button id="dp-sound" type="button" class="opt" data-keywords="death popup sound chime alert" aria-pressed="false" title="A sound with each card (deaths together: one), as chosen below">
               <span class="key">sound</span><span class="state">[off]</span>
             </button>
+            <div class="line" data-keywords="death popup sound chime built in custom file">
+              <span class="key" title="What a card plays, with its sound on: a low chime at first">sound to play</span>
+              <span class="choice"><select id="dp-sound-choice" class="sound-select" aria-label="The sound with each card"></select><button id="dp-hear" type="button" title="Hear it">[▶]</button></span>
+            </div>
+            <p class="hint" data-sound-note></p>
             <p class="hint warn" data-sound-master hidden>alert sound is off for everything (settings → alerts → sound): nothing sounds</p>
             <p class="hint">Hits are kept only while a fight is on: a death with none on (a mob you never hit back, a scripted kill) says so. A party member out of view may die with nothing told.</p>
           </fieldset>
@@ -834,11 +839,11 @@
             <button type="button" class="opt" data-sound-widget="boss-warnings" aria-pressed="false" title="The boss warnings' own sound, on or off: everything else that sounds stays as it is">
               <span class="key">sound</span><span class="state">[on]</span>
             </button>
-            <div class="line" data-keywords="boss warning cast mechanic sound chime custom file">
+            <div class="line" data-keywords="boss warning cast mechanic sound chime built in custom file">
               <span class="key" title="A boss warning: a cast or a mechanic. A cast can have a sound of its own in the boss casts window">boss warning</span>
               <span class="choice"><select class="sound-select" data-sound-alert="boss" aria-label="The boss warnings' sound"></select><button type="button" data-hear-alert="boss" title="Hear it">[▶]</button></span>
             </div>
-            <div class="line" data-keywords="boss on you aggro target sound chime custom file">
+            <div class="line" data-keywords="boss on you aggro target sound chime built in custom file">
               <span class="key" title="The boss you're fighting turns to attack you">boss on you</span>
               <span class="choice"><select class="sound-select" data-sound-alert="on_you" aria-label="The sound when the boss turns to you"></select><button type="button" data-hear-alert="on_you" title="Hear it">[▶]</button></span>
             </div>
@@ -852,7 +857,7 @@
             <button type="button" class="opt" data-sound-widget="cubes" aria-pressed="false" title="The hidden cubes' own sound, on or off: everything else that sounds stays as it is">
               <span class="key">sound</span><span class="state">[on]</span>
             </button>
-            <div class="line" data-keywords="hidden cube sound chime custom file">
+            <div class="line" data-keywords="hidden cube sound chime built in custom file">
               <span class="key" title="A hidden cube comes into view">hidden cube</span>
               <span class="choice"><select class="sound-select" data-sound-alert="cube" aria-label="The hidden cubes' sound"></select><button type="button" data-hear-alert="cube" title="Hear it">[▶]</button></span>
             </div>
@@ -864,7 +869,7 @@
                own part of it (above) in its panel on the overlay. -->
           <fieldset class="box">
             <legend>sound</legend>
-            <button id="alert-sound" data-keywords="audio chime volume beep mute noise sounds" type="button" class="opt" aria-pressed="false" title="Everything that sounds: each boss warning, the boss turning to you, each hidden cube that comes into view, each world timer alert (🔔), and the action bars' sounds. Each widget's own sound can be turned off by itself in its ⚙ panel on the overlay">
+            <button id="alert-sound" data-keywords="audio chime volume beep mute noise sounds" type="button" class="opt" aria-pressed="false" title="Everything that sounds: each boss warning, the boss turning to you, each hidden cube that comes into view, each world timer alert (🔔), the action bars' sounds, the Rage alert, the price alerts and the death popup. Each widget's own sound can be turned off by itself in its ⚙ panel on the overlay">
               <span class="key">alert sound</span><span class="state">[on]</span>
             </button>
             <div class="line" data-keywords="volume loud quiet louder quieter sound audio">
@@ -877,19 +882,19 @@
                 <button type="button" data-volume-choice="100" title="As loud as it goes (default)">[100%]</button>
               </span>
             </div>
-            <div class="line" data-keywords="boss warning cast mechanic sound chime custom file">
+            <div class="line" data-keywords="boss warning cast mechanic sound chime built in custom file">
               <span class="key" title="A boss warning: a cast or a mechanic. A cast can have a sound of its own in the boss casts window">boss warning</span>
               <span class="choice"><select class="sound-select" data-sound-alert="boss" aria-label="The boss warnings' sound"></select><button type="button" data-hear-alert="boss" title="Hear it">[▶]</button></span>
             </div>
-            <div class="line" data-keywords="boss on you aggro target sound chime custom file">
+            <div class="line" data-keywords="boss on you aggro target sound chime built in custom file">
               <span class="key" title="The boss you're fighting turns to attack you">boss on you</span>
               <span class="choice"><select class="sound-select" data-sound-alert="on_you" aria-label="The sound when the boss turns to you"></select><button type="button" data-hear-alert="on_you" title="Hear it">[▶]</button></span>
             </div>
-            <div class="line" data-keywords="hidden cube sound chime custom file">
+            <div class="line" data-keywords="hidden cube sound chime built in custom file">
               <span class="key" title="A hidden cube comes into view">hidden cube</span>
               <span class="choice"><select class="sound-select" data-sound-alert="cube" aria-label="The hidden cubes' sound"></select><button type="button" data-hear-alert="cube" title="Hear it">[▶]</button></span>
             </div>
-            <div class="line" data-keywords="world timer event field boss bell sound chime custom file">
+            <div class="line" data-keywords="world timer event field boss bell sound chime built in custom file">
               <span class="key" title="A world timer's alert (🔔)">world timer</span>
               <span class="choice"><select class="sound-select" data-sound-alert="timer" aria-label="The world timers' sound"></select><button type="button" data-hear-alert="timer" title="Hear it">[▶]</button></span>
             </div>
@@ -899,7 +904,7 @@
             </div>
             <input id="sound-file" type="file" accept=".wav,.mp3,.ogg,.flac,.m4a,audio/*" hidden>
             <p class="hint" id="sound-note" data-sound-note></p>
-            <p class="hint">Each widget that sounds has its own sound on or off, with its own sounds, in its ⚙ panel on the overlay. A boss cast can have a sound of its own (boss casts), and an action bar one for a skill ready or an effect coming or going (its ⚙ → preferences).</p>
+            <p class="hint">Anything that sounds can play its chime, one of the built-in sounds, or a sound file of yours. Each widget that sounds has its own sound on or off, with its own sounds, in its ⚙ panel on the overlay. A boss cast can have a sound of its own (boss casts), and an action bar one for a skill ready or an effect coming or going (its ⚙ → preferences).</p>
           </fieldset>
           <fieldset class="box" data-for="timers timer-pins">
             <legend>world timers</legend>
@@ -937,7 +942,7 @@
             <button type="button" class="opt" data-sound-widget="timers" aria-pressed="false" title="The world timers' own sound, on or off: everything else that sounds stays as it is">
               <span class="key">sound</span><span class="state">[on]</span>
             </button>
-            <div class="line" data-keywords="world timer event field boss bell sound chime custom file">
+            <div class="line" data-keywords="world timer event field boss bell sound chime built in custom file">
               <span class="key" title="A world timer's alert (🔔)">world timer</span>
               <span class="choice"><select class="sound-select" data-sound-alert="timer" aria-label="The world timers' sound"></select><button type="button" data-hear-alert="timer" title="Hear it">[▶]</button></span>
             </div>

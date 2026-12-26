@@ -32,10 +32,8 @@ from the game, and lets the mouse through except over the meter and the world ti
 moves widgets and resizes them by their
 corner, and each widget with settings has a **⚙** over it: its settings in a panel beside
 it, each change showing on it at once (the panel moves by its title, and goes when you
-close it, click the widget's **⚙** again or finish arranging; the settings window has them all too). Widgets snap to a grid (8, 16, 32 or 64 px, or none) shown while arranging. Faint
-dashed lines mark the screen's centre: a widget dragged near it snaps to it, and the line
-lights up; its edges and centre also snap to another widget's edges or centre, with a
-line showing the line-up. Widgets
+close it, click the widget's **⚙** again or finish arranging; the settings window has them all too). Widgets snap to a grid (8, 16, 32 or 64 px, or none) shown while arranging, and, within
+8 px, to what they line up with (**guides**, below). Widgets
 that grow with what they show (the cooldowns) are outlined at the most they'll take, so
 they can be placed clear of each other; the target frame (stagger gauge included) and the
 party cooldowns (the whole party) are always as tall as what they show (only their width
@@ -44,7 +42,31 @@ floating menu (drag it by its title) turns each widget on or off, resets the lay
 finishes. It has them in groups (meter and fight, your character, combat text, action bars,
 party, bosses, world), each with how many of its widgets are on: click a group to fold or
 open it, or **[open all]** and **[fold all]**. The groups start folded, and stay as you leave
-them. A long list scrolls inside the menu. The widgets:
+them. A long list scrolls inside the menu.
+
+**Guides** show what a widget lines up with as you drag it, every one that's met at once,
+and go when you let go. The arrange menu's **guides** part turns each kind on or off:
+
+- **edges and centres**: the other widgets' edges and centres, and the screen's centre
+  (marked by faint dashed lines, which light up) and edges.
+- **mirror**: as far from the middle of the screen as another widget, on its other side
+  (or above and below), with the two distances: damage taken on the left of your character
+  as damage dealt is on the right.
+- **equal spacing**: a gap as wide as another in the same row or column, or the same on both
+  sides.
+- **same size**: resized by its corner, a widget stops at another's width or height (marked
+  **=** on both), and its edges at the others' edges and centres.
+- **measurements**: where the widget is, how big, and how far it is from what's beside it.
+
+There too: **[+ vertical line]** and **[+ horizontal line]** put a guide line of your own in
+the middle of the screen (up to 16 each way): drag it where you like, and widgets snap to it
+before anything else; double-click it to remove it, or **[clear lines]** for all. Under
+that, the widget you last touched, with arrows to move it by 1 px or a step of the grid.
+Hold **Ctrl** as you drag to move freely, with no snapping, or **Shift** to keep to one way,
+across or up and down. The guides' switches and your lines are saved with the layout, and go
+with it when you share your setup; **[reset layout]** leaves them, and the grid, as they are.
+
+The widgets:
 
 - **meter**: the players, below.
 - **boss warnings**: a dangerous cast in the middle of the screen, as a card like the other
@@ -101,7 +123,8 @@ them. A long list scrolls inside the menu. The widgets:
   auto follow the warnings. **[fought]** lists the bosses with casts seen, **[all
   bosses]** every one (a boss you haven't fought with the meter running has none yet),
   **[changed]** what you've named or set. A cast's **sound** is what its warning plays:
-  **default** (what the boss warnings play: settings → sound), or one of your sound files;
+  **default** (what the boss warnings play: settings → sound), the **chime**, a built-in
+  sound, or one of your sound files;
   **add a sound file…** in a cast's list takes a new one in, and **[▶]** plays it. A
   cast's sound plays where its warning shows. **[reset to defaults]** puts
   every cast back as the app has it: your names and your warning and timer choices go (it
@@ -119,16 +142,23 @@ them. A long list scrolls inside the menu. The widgets:
   sounds it plays. A widget's sound plays with both the alert sound and its own on; the
   settings window dims an alert whose widget's sound is off.
   Each alert plays its own chime unless you choose otherwise: for a **boss warning**, the
-  **boss on you**, a **hidden cube** and a **world timer**, pick **chime**, **none**, or one
-  of **your sounds**. Your sounds are sound files of your own: **[add a sound]** (or **add a
+  **boss on you**, a **hidden cube** and a **world timer**, pick **chime**, **none**, one of
+  the 22 **built-in** sounds (**sound 1** to **sound 22**, all about as loud as each
+  other), or one of **your sounds**. The built-in sounds
+  are in every list of sounds: these alerts, a boss cast, an action bar, the vitals arcs'
+  Rage alert, the market pins widget's price alerts (and [favourites]') and the death
+  popup. They come with the app, so they can't be deleted. A setup you share carries the
+  sounds chosen for the action bars, the Rage alert, the market pins and the death popup,
+  and never what these four alerts or a boss cast play. Your sounds are sound files of your own: **[add a sound]** (or **add a
   sound file…** in any list) takes a wav, mp3, ogg, flac or m4a file of 2 MB at most and
   keeps a copy in a `sounds` folder beside your settings, for anything that sounds to
-  play: an alert, a boss cast (the boss casts window) or an action bar (its ⚙ →
-  preferences). **[▶]** plays one; **[×]** deletes it (it asks once more), and what played
-  it goes back to its chime (an action bar: to nothing). A sound of yours plays at most
+  play: an alert, a boss cast (the boss casts window), an action bar (its ⚙ →
+  preferences) or any of the others above. **[▶]** plays one; **[×]** deletes it (it asks
+  once more), and what played it goes back to its chime (an action bar and the Rage alert:
+  to nothing). A sound of yours plays at most
   its first 10 seconds. Your sounds stay on your computer: no exported mapping or setup
-  carries them, and a setup taken in from someone else plays chimes where theirs named
-  files you don't have.
+  carries them, and where a setup taken in from someone else names files you don't have,
+  it's as if they'd been deleted.
 - **hidden cubes**: an alert when a hidden cube (gold or red) comes into view, with a
   sound (settings → alert sound); opened cubes show briefly as taken. It can't say which
   way the cube is: the game never sends your own position as you move (and what your game
@@ -229,7 +259,8 @@ them. A long list scrolls inside the menu. The widgets:
   between 1,250 and 1,274 reads as full until you've been at 1,275 once. Its settings are
   the **rage** tab: the arc on or off, **pulse when full**, **only in a fight** (out of
   one, Rage fills up by itself, so a fight starting with it full counts as it filling), and a
-  **sound when full**: none at first, or the chime or one of your sound files, played
+  **sound when full**: none at first, or the chime, a built-in sound or one of your
+  sound files, played
   once as Rage becomes full and again only after it drops under 90% or you use Rampage.
   Its colour is with the other arcs' (look → colours).
 - **cast bar**: your cast on a bar of its own, with no box: the skill's icon beside it,
@@ -299,7 +330,8 @@ them. A long list scrolls inside the menu. The widgets:
   red in the last 3); grey icons on cooldown; a pulse when a skill is ready (for a moment, 5 or 10 seconds, or for as long as it stays ready); the bars' width,
   background and colours (ready, buffs, cooldown); its opacity. Its **preferences**: show
   everything, or only what's running, ready or missing (a buff not on you), and hide out
-  of combat; and its **sounds**, each nothing, a chime or one of your sound files
+  of combat; and its **sounds**, each nothing, a chime, a built-in sound or one of your
+  sound files
   (settings → sound): when **a skill is ready** again, when **an effect comes on you**, and
   when **an effect ends** (one sound at a time, and none while the bar is hidden);
   **this bar's sounds** turns them off and on as chosen.
@@ -424,7 +456,8 @@ them. A long list scrolls inside the menu. The widgets:
   game's. Set beside it while the overlay is arranged (**⚙**): **whose deaths** (party,
   or only yours), how long a **card stays** (3 to 30 s, 8 at first), how many **last
   hits** (3 to 8, 5 at first), the **effects on them**, and a **sound** with each card
-  (off at first; under alert sound's switch). While arranging, a made-up card shows.
+  (off at first; under alert sound's switch), with the **sound to play**: its low chime at
+  first, a built-in sound or one of your sound files. While arranging, a made-up card shows.
 - **market pins** (off until you turn it on; needs market prices on): the items you pin
   in the market window (**📌** beside an item's star), a row each in the order pinned (up
   to 20), with [A2-Tracker](https://a2-tracker.com)'s asks for them as of your last click
@@ -459,8 +492,8 @@ them. A long list scrolls inside the menu. The widgets:
   board when it has them and else in one more request), **rows shown at most** (3, 5, 10
   or 20; a pin past them whose alert a refresh meets is named on the **+n more** line),
   and the
-  alerts' **flash** (on at first) and **sound** (off at first, the chime or a sound of
-  yours, under alert sound's switch). **[pins]**: your pins, to move up or down or take
+  alerts' **flash** (on at first) and **sound** (off at first; the chime, a built-in sound
+  or one of yours, under alert sound's switch). **[pins]**: your pins, to move up or down or take
   off. **[prices]**: where the prices come from (A2-Tracker's asks, 5 minutes behind,
   asks not sales), and a link to its site.
 

@@ -93,8 +93,8 @@ pub struct VitalsSetup {
     pub rage_pulse: bool,
     /// ...and only in a fight: out of one Rage fills up by itself.
     pub rage_in_fight: bool,
-    /// What plays as Rage becomes full: nothing (as at first), the chime, or one of your
-    /// sound files (see [`crate::sounds`]).
+    /// What plays as Rage becomes full: nothing (as at first), the chime, a built-in sound,
+    /// or one of your sound files (see [`crate::sounds`]).
     pub rage_sound: String,
 }
 
@@ -471,6 +471,9 @@ mod tests {
         assert_eq!((v.rage_arc, v.rage_pulse, v.rage_in_fight, v.rage_sound.as_str()), (false, false, false, "chime"));
         v.update(VitalsChange { rage_sound: Some("Air Horn.wav".into()), ..Default::default() });
         assert_eq!(v.rage_sound, "Air Horn.wav");
+        // A built-in sound is one, and stays from a settings file.
+        let built_in: VitalsSetup = serde_json::from_str(r#"{ "rage_sound": "builtin:sound-02" }"#).unwrap();
+        assert_eq!(built_in.sanitized().rage_sound, "builtin:sound-02");
         // Not a sound choice: ignored as a change, put back to none from a settings file.
         v.update(VitalsChange { rage_sound: Some("../settings.json".into()), ..Default::default() });
         assert_eq!(v.rage_sound, "Air Horn.wav");
