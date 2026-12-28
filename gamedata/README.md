@@ -35,6 +35,8 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `pet_<id>.png` (pet portraits, for the pet tracker) | NCSOFT's game asset server, by the bundle's pets' icon names | NCSOFT's artwork, used without a licence |
 | `Icon_*.png` (icons for what the Black Cloud Merchant sells and for gear, under each icon's own name: a skin and the gear it looks like share one) | NCSOFT's game asset server, by the icon names `shop-items.json` and `gear.json` keep from the bundle's items | NCSOFT's artwork, used without a licence |
 | `Icon_*.png` and the other icons `items.json` names (materials', consumables' and currencies' icons for the market window, under each icon's own name: the 480 `packet-lab market-icons` made are 48 px; the rest it names are pictures already shipped, reused as they are: a pet's soul names its pet's portrait, `pet_<id>` at 64 px, and some consumables a buff icon, 64 px from `item-icons` or 96 px from `effects`) | NCSOFT's game asset server (`assets.playnccdn.com`; the 48 px ones fetched 2026-11-19, the reused ones as their own rows say), by the icon names `items.json` keeps from the bundle's items | NCSOFT's artwork, used without a licence |
+| `arcana.json` (which skills each kind of Arcana can carry, for each class; the cards' IDs, names, icon names, item levels and main stats; the sets and their effects; how many skills and enchants each grade has: for the arcana calculator) | the pools, a grade's skills and a skill's largest level: NCSOFT's [published table of Arcana option chances](https://probability.plaync.com/aion2/view?probCategoryId=6af3c608db19cde47609a939), the Korean game's, of 2026-12-23; the IDs, names, sets, slots, largest enchants, main stats and (where the file says so) item levels: NCSOFT's character index (`aion2.plaync.com`), both read 2026-12-28; see [Arcana](#arcana) | none: used without a licence |
+| `Icon_Arcana_Card_*.webp` (the 52 Arcana cards' pictures, 192 px, under each icon's own name) | NCSOFT's game asset server (`assets.playnccdn.com`, fetched 2026-12-28), by the icon names in `arcana.json` | NCSOFT's artwork, used without a licence |
 | `ICON_*_SKILL_*.png` and `skill-icons.json` (the official class skill icons, 96 px, by base skill ID: the app shows them over NOIA2's, for every variant of a skill) | NCSOFT's game asset server (`assets.playnccdn.com`), by the icon names in a scrape of [aion2.app](https://aion2.app/db/skills)'s skill database | NCSOFT's artwork, used without a licence |
 | `effects.json` and the icons it names that aren't a skill's (`ICON_Abnormal_*.png` and others, 96 px): each buff's and debuff's own picture, name and description, which the app shows over its skill's | the pictures: NCSOFT's game asset server; which effect shows which, and what it's called: the table of the game's effects packed inside [NotMeter](https://notmeter.com/) (buffs' and debuffs' IDs, icon names, English names and descriptions only) | none: used without a licence, removed on request |
 | `Icon_Item_Usable_*.png` and `item-icons.json` (icons for scroll, potion and food buffs) | NCSOFT's game asset server (`assets.playnccdn.com`), matched to skills by the bundle's item names | NCSOFT's artwork, used without a licence |
@@ -54,6 +56,55 @@ RATmeter's when `skills.json` is made. `theostones.json` and `dungeons.json`
 hold only the Theostone entries and the dungeon mobs (and `pets.json` the pets' names, `npc-names.json` the NPCs' names) of a larger scraped bundle whose
 sources aren't named; they're here on the same terms and will be removed on request.
 
+## Arcana
+
+What `arcana.json` says, and how sure it is (all of it read on 2026-12-28):
+
+- `rules`: a card has at most 4 different skills, each level 1 to 4; a skill sits on at most
+  3 kinds of card, so 12 levels is the most; and each grade's skills at +0 and largest
+  enchant.
+- `kinds`: 1 to 10, in slots 41 to 50. `pools` names the small pools a kind draws from
+  (Chalice and Scales draw from all four). Kinds 7 to 10 carry stats, not skills.
+- `classes`: by class code, each small pool's skills by base ID, in the published table's
+  order. The table has Korean names; each was matched to its ID by the index's own Korean
+  name for it, in all nine classes.
+- `families`, `sets` (one a family; `kinds` count toward it) and `cards` (one row a kind and
+  family; the grades share its name and picture).
+- `item_levels` (on a family): its cards' item level at +0, by grade, the same for every kind;
+  the run stops if it isn't. `item_levels_confirmed` says what each rests on: an index that
+  showed a card of that family and grade (all seven Unique ones, and five of the lower
+  grades), or only `text tables` (the other 16, below). The index gives the same number at
+  any enchant; that the game writes the enchants beside it, **90(+5)**, is from its own
+  tooltip of one +5 card.
+- `stats` (on a card): the Unique one's main stats at +0, for the 20 cards of the 40 with
+  skills that were read in an index (`stats_confirmed`); a Scales has two. `stat_per_enchant`:
+  what each enchant adds to each of them, by the cards read with enchants on: 1 on Vigor and
+  Magic, 2 on Punishment, Protection and Indomitability, and 1 on each stat of any Scales. A
+  card whose family wasn't read so (Frenzy and Purity, but for their Scales) has none, and the
+  app then says nothing of how its stat grows.
+- `confirmed`: `global index` was seen on the global game's characters, `Korean index` only
+  on Korea's (in its English answers). Only seen in Korea: the Frenzy and Purity families and
+  the four stat kinds. That says nothing on whether the global game has them.
+
+What rests on less:
+
+- The published table is the Korean game's. NCSOFT's global page wasn't read; the worn
+  global cards that were read all fit the Korean pools.
+- [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter)'s copy of the game's text
+  tables (`Client/assets/aion2/items/`, commit e484065) is all there is for three things: that
+  the Frenzy and Purity sets read the same in the global game as in Korea's English, the
+  icon names of 10 of the 52 cards, and the item levels marked `text tables`. The rest it
+  has agrees with the index, every item level the index showed among it.
+- That a family's cards that weren't read themselves grow as the ones that were. The app
+  checks it against the card you wear before it says so.
+- 8 cards have `icon_confirmed: false`: the picture is on the asset server under the name its
+  family's other cards point to, but no such card was seen worn.
+
+Korea differs in things the file leaves out: the Punishment, Protection and Indomitability
+sets have other effects there (the file has the global ones), and its stat Arcana have
+published lists of stats. One Korean thing is in: `stat_kinds`, the stat kinds the Korean
+index counts toward those three sets (the global index lists no stat kind in a set).
+
 ## Updating
 
 - Names and icons: `packet-lab update-data --pins scripts/gamedata-pins.json --out gamedata`
@@ -67,6 +118,16 @@ sources aren't named; they're here on the same terms and will be removed on requ
   each class skill's official icon at 96 px and writes `skill-icons.json`. Run it before
   `update-data`, which then leaves out NOIA2's icons the official ones stand in for (those
   only class skills with an official icon point at, and no mob skill falls back to).
+- Arcana: `python scripts/arcana-data.py --table <table.json> --skills <skills.json> --cards
+  <cards.json> --pictures <folder>` writes `arcana.json` and the 192 px pictures (needs
+  Python, and Pillow for the pictures). The three files were gathered from NCSOFT's published
+  table and its index (and Aion DPS Meter's copy of the text tables, for what
+  [Arcana](#arcana) says rests on it) and aren't kept here; the script's own text says what
+  each holds. It stops, and leaves `arcana.json` as it was, when they disagree or a skill's
+  name, a skill's icon or a card's picture is missing. `--check` looks at the file that's
+  here: its shape and limits, and that its skills, icons and pictures exist (not whether the
+  pools, texts and pictures are the right ones: only a build from the three files can tell).
+  Run it after `skill-icons` and `update-data`.
 - Consumable icons: `packet-lab item-icons <items.json> --fetched <date>` downloads the
   icons of consumables whose buffs are named in `skills.json` but have no icon (64 px).
 - Dungeons: `packet-lab dungeons <monsters.json> <dungeons.json> --scraped <date>` from the

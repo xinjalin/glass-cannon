@@ -52,6 +52,7 @@ const ACTIONS = {
   collection: () => invoke("open_collection").catch(() => {}),
   bossCasts: () => invoke("open_boss_casts").catch(() => {}),
   inspect: () => invoke("open_inspect", { name: null, server: null }).catch(() => {}),
+  arcana: () => invoke("open_arcana").catch(() => {}),
   legions: () => invoke("open_legions").catch(() => {}),
   battles: () => invoke("open_battles").catch(() => {}),
   market: () => invoke("open_market").catch(() => {}),
@@ -206,6 +207,7 @@ $("market").addEventListener("click", ACTIONS.market);
 $("collection").addEventListener("click", ACTIONS.collection);
 $("boss-casts").addEventListener("click", ACTIONS.bossCasts);
 $("inspect").addEventListener("click", ACTIONS.inspect);
+$("arcana").addEventListener("click", ACTIONS.arcana);
 $("legions").addEventListener("click", ACTIONS.legions);
 $("battles").addEventListener("click", ACTIONS.battles);
 

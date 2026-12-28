@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -61,6 +62,8 @@ const LINE_SHARES_FILE: &str = "line-shares.json";
 const SKILL_ICONS_FILE: &str = "skill-icons.json";
 /// Each buff's and debuff's own name and icon, by effect (`packet-lab effects`; optional).
 const EFFECTS_FILE: &str = "effects.json";
+/// What each Arcana card can be, for the arcana window (`scripts/arcana-data.py`).
+const ARCANA_FILE: &str = "arcana.json";
 /// Marks an icon key as an effect's own icon, not a skill's: the key is the effect's ID
 /// with this bit set. Effects and skills share their numbers (a mob skill's effect,
 /// 16043901, reads as an Elementalist's skill), so a key says which it means; no effect's
@@ -547,6 +550,9 @@ pub struct GameData {
     shop_items: ShopItemFile,
     wings: WingFile,
     pantheon: PantheonFile,
+    /// Arcana kinds, pools, families and sets (optional). Shared, so the arcana window's
+    /// sums don't hold the data.
+    arcana: Arc<crate::arcana::Book>,
     /// Dungeon bosses' mechanics, for the boss warnings (optional).
     mechanics: meter_core::mechanics::Book,
     cast_defaults: CastMapping,
@@ -592,6 +598,7 @@ impl GameData {
             shop_items: ShopItemFile::default(),
             wings: WingFile::default(),
             pantheon: PantheonFile::default(),
+            arcana: Arc::default(),
             mechanics: meter_core::mechanics::Book::default(),
             cast_defaults: CastMapping::default(),
             problem: None,
@@ -641,6 +648,7 @@ impl GameData {
                     self.shop_items = read_json::<ShopItemFile>(&dir.join(SHOP_ITEMS_FILE)).unwrap_or_default();
                     self.wings = read_json::<WingFile>(&dir.join(WINGS_FILE)).unwrap_or_default();
                     self.pantheon = read_json::<PantheonFile>(&dir.join(PANTHEON_FILE)).unwrap_or_default();
+                    self.arcana = Arc::new(read_json(&dir.join(ARCANA_FILE)).unwrap_or_default());
                     self.mechanics = read_json(&dir.join(MECHANICS_FILE)).unwrap_or_default();
                     self.cast_defaults = read_json(&dir.join(CAST_DEFAULTS_FILE)).unwrap_or_default();
                     self.enrage = read_json(&dir.join(crate::enrage::FILE)).unwrap_or_default();
@@ -1526,11 +1534,16 @@ impl GameData {
         self.icon_data_url(&format!("{}.png", info.icon.as_deref()?))
     }
 
-    /// An icon by its name (`<icon>.png` in the data folder), as a data URL: letters,
-    /// digits and underscores only.
+    /// What the arcana window plans with (empty without its file).
+    pub fn arcana(&self) -> Arc<crate::arcana::Book> {
+        Arc::clone(&self.arcana)
+    }
+
+    /// An icon by its name (`<icon>.png` in the data folder, or `.webp` as the Arcana cards'
+    /// are), as a data URL: letters, digits and underscores only.
     pub fn icon_named(&self, icon: &str) -> Option<String> {
         let plain = !icon.is_empty() && icon.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        plain.then(|| self.icon_data_url(&format!("{icon}.png"))).flatten()
+        plain.then(|| ["png", "webp"].iter().find_map(|ext| self.icon_data_url(&format!("{icon}.{ext}")))).flatten()
     }
 
     /// A piece of gear's icon (`<icon>.png`; packet-lab gear-icons).

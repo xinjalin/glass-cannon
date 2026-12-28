@@ -159,12 +159,12 @@ svg .solid { fill: currentColor; stroke: none; }
 /* ---------------------------------------------------------------- bottom: the buttons */
 
 #bar { grid-column: 1 / -1; background: var(--bar); border-top: 1px solid var(--track); }
-/* Sixteen buttons in the window's fixed width: each keeps its size (none squeezed), 8px
+/* Seventeen buttons in the window's fixed width: each keeps its size (none squeezed), 6px
    apart, the spacer splitting the windows' buttons from arrange and settings. */
 .controls {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   height: 54px;
   padding: 0 22px 0 24px;
 }

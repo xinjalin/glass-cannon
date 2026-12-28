@@ -295,7 +295,7 @@ pub fn reset_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>) -> App
 /// Every setting and keybind back to its default, the appearance too. Kept: what you've
 /// picked rather than set (the pets each character tracks, starred, alerted and pinned
 /// events, the market's starred and pinned items and your price alerts, each class's action
-/// bars, boss skills you marked, the dummy label), and whether
+/// bars and Arcana plan, boss skills you marked, the dummy label), and whether
 /// the overlay and the launcher's keep-on-top are on. The overlay's layout and the history
 /// aren't settings. The overlay and the settings start again with what's left. Market
 /// prices come back on (their default): the reader, the market window and the market pins
@@ -330,6 +330,7 @@ fn reset_from(old: crate::store::Settings) -> crate::store::Settings {
     s.market_favourites = old.market_favourites;
     s.market_pins = old.market_pins;
     s.market_alerts = old.market_alerts;
+    s.arcana = old.arcana;
     s.alerts = old.alerts;
     s.timer_pins = old.timer_pins;
     s.bars = old.bars;
@@ -746,7 +747,11 @@ mod tests {
         old.market_world = Some(1301);
         old.market_pins_look.rows = 3;
         old.hide_after_s = 77;
+        old.arcana = serde_json::from_value::<crate::store::Settings>(serde_json::json!({ "arcana": { "class": 18, "plans": { "18": { "targets": { "18010000": 9 } } } } })).unwrap().arcana;
+        let planned = old.arcana.clone();
         let s = super::reset_from(old);
+        assert_eq!(s.arcana, planned);
+        assert_ne!(s.arcana, crate::arcana::Saved::default());
         // Picked, so kept: the pins, the alerts, the stars.
         assert_eq!(s.market_pins, [100_000_001, 100_000_002]);
         assert_eq!(s.market_alerts, [PriceAlert { item: 100_000_001, below: Some(900), above: None }]);

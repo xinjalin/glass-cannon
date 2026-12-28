@@ -219,7 +219,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub black_market_auto: bool,
     /// Characters can be looked up in the official character index (the inspect window,
-    /// the eye on the party view's rows): one of the five things the app goes online for, and
+    /// the eye on the party view's rows, your own cards in the arcana window): one of the five things the app goes online for, and
     /// only when asked. Off, it asks nothing.
     #[serde(default = "default_true")]
     pub inspect_lookups: bool,
@@ -291,6 +291,10 @@ pub struct Settings {
     /// What the market pins widget shows (its settings beside it on the overlay).
     #[serde(default)]
     pub market_pins_look: crate::marketpins::PinsLook,
+    /// What you've planned in the arcana window, for each class: yours, so not in a shared
+    /// setup. A plan that can't be read is left out.
+    #[serde(default, deserialize_with = "crate::arcana::saved_read")]
+    pub arcana: crate::arcana::Saved,
     /// Your character's server, as a party roster or your own spawn last said it (the
     /// legions window opens on it, and the inspect window's search starts there).
     #[serde(default)]

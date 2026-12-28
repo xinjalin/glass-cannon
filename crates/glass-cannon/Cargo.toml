@@ -11,12 +11,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 meter-core = { path = "../meter-core" }
+arcana-plan = { path = "../arcana-plan" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 flate2 = "1"
 # What goes online, each only when asked and with its own switch: the official character
-# index (inspect.rs), kisk.app (legions.rs, battles.rs), aion2index.com (ranks.rs) and
+# index (inspect.rs, for the arcana window too), kisk.app (legions.rs, battles.rs), aion2index.com (ranks.rs) and
 # A2-Tracker's prices (a2tracker.rs).
 ureq = "2"
 tauri = { version = "2", features = [] }

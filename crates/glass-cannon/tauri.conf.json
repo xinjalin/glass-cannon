@@ -256,6 +256,25 @@
         "center": false
       },
       {
+        "label": "arcana",
+        "title": "Glass Cannon arcana calculator",
+        "width": 920,
+        "height": 720,
+        "minWidth": 620,
+        "minHeight": 480,
+        "url": "arcana.html",
+        "decorations": false,
+        "transparent": true,
+        "visible": false,
+        "shadow": true,
+        "resizable": true,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": false
+      },
+      {
         "label": "hud",
         "title": "Glass Cannon overlay",
         "url": "hud.html",

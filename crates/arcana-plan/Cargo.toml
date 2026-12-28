@@ -1,0 +1,16 @@
+[package]
+name = "arcana-plan"
+description = "Which Arcana levels are reachable together, and the six cards that give them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
