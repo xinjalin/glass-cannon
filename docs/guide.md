@@ -200,6 +200,26 @@ The widgets:
   say locked too. A stagger check's gauge that can't be broken yet is grey. It shows your target's gauge, else that of the boss you're fighting, so it stays
   while you target a party member or an add, and nothing between fights. (The target
   frame has the gauge too.)
+- **attack direction** (off until you turn it on): a word that says where your last hit
+  landed from: **BEHIND**, **FRONT** or **SIDE** of your target. The newest hit's word shows
+  at once, stays 2 s after it, and goes; it goes at once when you pick another target, when
+  yours dies, or when you log in again. It knows the direction only when one of your hits
+  lands: the game says it with the hit, and nothing says where you stand before, so with no
+  hits there's no word, and one that's still up tells of the last hit, not of where you've
+  walked since. Only your own direct hits of more than 1 damage on the target you've picked
+  count (with none picked that you could hit, or a party member picked to heal, whatever you
+  hit last). Left out, because the game gives no direction with them and they'd all read as
+  the side: ticks over time, misses and hits of 0 or 1 damage, what a skill you've put on
+  the ground hits by itself, and anything on a player (so it shows nothing in player
+  fights). Your summons' hits and damage you reflect are left out too: they don't say where
+  you stand. Any mob counts, training dummies too. Set beside it while the overlay is
+  arranged (**⚙**): for each direction its **word** (up to 24 characters; emptied, it's the
+  first one again), its **colour** (your theme's green, yellow, red, accent or plain text)
+  and whether it shows (a hit from one that's off clears the word); the **text size** (50 to
+  300 %; a word wider than the widget is made to fit, so make the widget wider for a large
+  one); how long a word **stays for** (1 to 5 s; after about 2 s without a hit, the next one
+  comes from somewhere else about as often as not); and **only on bosses** (off at first).
+  While arranging, the words that are on show in turn.
 - **player bars**: your HP and MP as two thin bars, and a cast bar while you hold a
   charged skill (Hellfire, Deadshot, Punishment, Bolt and the like): it fills to the top
   charge level, with a notch at each level, and reads **max** there until you let go. The
@@ -333,9 +353,17 @@ The widgets:
   everything, or only what's running, ready or missing (a buff not on you), and hide out
   of combat; and its **sounds**, each nothing, a chime, a built-in sound or one of your
   sound files
-  (settings → sound): when **a skill is ready** again, when **an effect comes on you**, and
-  when **an effect ends** (one sound at a time, and none while the bar is hidden);
-  **this bar's sounds** turns them off and on as chosen.
+  (settings → sound): when **a skill is ready** again, when **an effect comes on you**,
+  when **an effect is about to end**, and when **an effect ends** (one sound at a time,
+  "about to end" before the others, and none while the bar is hidden);
+  **this bar's sounds** turns them off and on as chosen. **About to end** plays when an
+  effect has as long left as **how long before** says (1 to 30 s, 2 at first): once, and
+  again after the effect is renewed. An effect has to have had at least a second more than
+  that left, so at 2 s one that never has 3 s left stays silent: a mantra lasts 2.4 s and
+  is renewed every second, and would sound every time. Effects with no set length, or an
+  hour or more, never sound it, and one that's taken off you early only **ends**. It plays
+  for everything the bar tracks, so to hear one buff alone, give it a bar of its own:
+  **[+ add a bar]**, **buffs**, and pick only that one.
   **[+ add a bar]** adds one (shown at once); **[remove this bar]** takes one away.
   An Assassin's **Insignia**, picked on a buffs bar, shows your stacks (1 to 5) and the
   time they have left, all of them running out together; at 5 it gets a ring that pulses.

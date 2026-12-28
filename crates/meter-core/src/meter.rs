@@ -18,6 +18,7 @@ use crate::buffs::{EffectSpan, EffectTracker};
 use crate::classes;
 use crate::combattext::{self, Kind, Miss};
 use crate::damage::{self, DamageEvent, Position};
+use crate::direction::{Directions, Landed, LandedFrom};
 use crate::dungeon::{Instance, Maps, OPCODE_MAP_ENTERED};
 use crate::entities::{name_fit, parse_death, parse_summon_owner_name, Change, Death, NameFit, OwnerByName, PartyMember, Registry, OPCODE_DEATH};
 use crate::cast::{
@@ -1274,6 +1275,8 @@ pub struct Meter {
     pending_heals: VecDeque<Hit>,
     /// The scrolling combat text's events.
     text: combattext::Feed,
+    /// Where your last hit landed from ([`Meter::direction_of`]).
+    directions: Directions,
     /// Hits between you and another player, waiting for the HP of whoever was hit to say
     /// what they were ([`Meter::settle_text`]): when, whose HP, and the event if it falls.
     pending_text: VecDeque<(u64, u64, combattext::Event)>,
@@ -1409,6 +1412,7 @@ impl Meter {
             hp: HpLog::default(),
             pending_heals: VecDeque::new(),
             text: combattext::Feed::default(),
+            directions: Directions::default(),
             pending_text: VecDeque::new(),
             completed: 0,
             maps: Maps::default(),
@@ -1727,6 +1731,11 @@ impl Meter {
     /// The scrolling combat text's events: what you deal, take and heal, as it happens.
     pub fn combat_text(&self) -> &combattext::Feed {
         &self.text
+    }
+
+    /// Where your last hit landed from, as it happens.
+    pub fn attack_direction(&self) -> &Directions {
+        &self.directions
     }
 
     /// Your skills (base ids), once the game has sent their list.
@@ -2077,6 +2086,7 @@ impl Meter {
                 state::OPCODE_NPC_REMOVED => match state::parse_npc_removed(payload) {
                     Some((entity, REMOVED_DIED)) => {
                         self.died.entry(entity).or_insert(ts_us);
+                        self.directions.forget(|t| t == entity);
                         self.check_end(ts_us);
                     }
                     // A boss of the fight gone while alive: it reset (reason 7 in all three
@@ -2107,6 +2117,10 @@ impl Meter {
                 }
                 state::OPCODE_YOUR_TARGET => {
                     if let Some(t) = state::parse_your_target(payload) {
+                        // Another target than the one last hit: that hit says nothing of it.
+                        if t != self.selected {
+                            self.directions.forget(|hit| Some(hit) != t);
+                        }
                         self.selected = t;
                     }
                 }
@@ -2275,6 +2289,7 @@ impl Meter {
                 self.lookback.clear();
                 self.pending_heals.clear();
                 self.text.clear();
+                self.directions.forget(|_| true);
                 self.pending_text.clear();
                 self.effects.clear();
                 self.hp = HpLog::default();
@@ -2385,6 +2400,7 @@ impl Meter {
             return;
         }
         self.text_of(ts_us, ev);
+        self.direction_of(ts_us, ev);
         if ev.is_avoided() {
             // A player's hit on a target of the fight that it avoided: a miss (a summon's
             // counts for its owner, as its hits do).
@@ -2585,6 +2601,37 @@ impl Meter {
         } else if on_player {
             enc.taken.push(hit);
         }
+    }
+
+    /// Where a hit of yours landed from (see [`crate::direction`]), when it's one that says:
+    /// a direct hit by you yourself with more than 1 damage, on your target, or with none
+    /// picked that you could hit, on any foe. What's left out has no position and would read
+    /// as the side (in our recordings to 2026-10-24: every tick, every hit of 0 or 1 damage,
+    /// every heal on a player, every ground object's hit), or isn't about where you stand (a
+    /// summon's, a reflect).
+    fn direction_of(&mut self, ts_us: u64, ev: &DamageEvent) {
+        if ev.is_dot || ev.is_reflected() || ev.damage.is_none_or(|d| d <= 1) || !self.registry.is_self(ev.attacker) {
+            return;
+        }
+        let Some(from) = LandedFrom::of(ev.position()) else { return };
+        let target = ev.target;
+        let corpse = self.died.get(&target).is_some_and(|d| ts_us.saturating_sub(*d) < AFTER_DEATH_US);
+        if corpse || !self.could_be_foe(target) {
+            return;
+        }
+        let picked = self.selected.filter(|p| !self.died.contains_key(p) && self.could_be_foe(*p));
+        if picked.is_some_and(|p| p != target) {
+            return;
+        }
+        let boss = self.is_boss(target);
+        self.directions.landed(Landed { ts_us, from, target, boss });
+    }
+
+    /// Not a player or anyone's summon, as far as the meter knows. (A mob whose spawn it
+    /// didn't see has no type: a training dummy that was there before the meter.)
+    fn could_be_foe(&self, id: u64) -> bool {
+        let r = &self.registry;
+        !self.is_known_player(id) && !r.in_party(id) && r.owner_of(id).is_none() && !r.mob_type(id).is_some_and(|t| self.summons.is_summon_type(t))
     }
 
     /// The scrolling combat text's events for a hit or a tick (see [`crate::combattext`]):
@@ -2836,6 +2883,7 @@ impl Meter {
         let killer = d.killer_name.clone().or_else(|| d.killer.map(|k| self.registry.label(k)));
         self.pvp.death(ts_us, d.entity, me == Some(d.entity), by_you, killer);
         self.died.insert(d.entity, ts_us);
+        self.directions.forget(|t| t == d.entity);
         // Old deaths go, but not those of the fight's own targets: its bosses can die minutes
         // apart, and it's a kill once all of them are dead.
         let current = &self.current;
@@ -2883,6 +2931,7 @@ impl Meter {
             enc.targets.keys().copied().filter(|t| self.registry.mob_type(*t) == Some(kind)).collect();
         for t in killed {
             self.died.entry(t).or_insert(ts_us);
+            self.directions.forget(|hit| hit == t);
         }
         self.check_end(ts_us);
     }
@@ -4780,6 +4829,175 @@ mod tests {
         assert!(all[5].tick && !all[0].tick);
         // A widget that has seen the first four gets the rest.
         assert_eq!(m.combat_text().since(4, 50).len(), 2);
+    }
+
+    /// Where your last counted hit landed from, and on what.
+    fn landed(m: &Meter) -> Option<(LandedFrom, u64)> {
+        m.attack_direction().last(false).map(|h| (h.from, h.target))
+    }
+
+    /// A hit of yours on `target` landing from `position` (0 side, 1 back, 2 front).
+    fn hit_from(target: u64, attacker: u64, dmg: u64, position: u8) -> Vec<u8> {
+        let mut p = encode_varint(target);
+        p.extend(0x06u16.to_le_bytes());
+        p.extend(encode_varint(attacker));
+        p.extend(18_010_340u32.to_le_bytes());
+        p.extend([1, 2, 0, 0, position]); // cast, result, then the block
+        p.extend(0u32.to_le_bytes());
+        p.extend(1u32.to_le_bytes());
+        p.extend(encode_varint(0));
+        p.extend(encode_varint(dmg));
+        p.extend(1u16.to_le_bytes());
+        p
+    }
+
+    /// You picking a target (0: none).
+    fn your_target(entity: u64) -> Vec<u8> {
+        [vec![0, 0, 0], encode_varint(entity)].concat()
+    }
+
+    #[test]
+    fn the_attack_direction_is_your_last_direct_hits() {
+        let mut m = meter_as_me();
+        assert_eq!((landed(&m), m.attack_direction().seq()), (None, 0));
+        // The newest at once, whatever was before; a multi-hit is one hit with one position.
+        for (n, (position, from)) in [(1, LandedFrom::Back), (2, LandedFrom::Front), (0, LandedFrom::Side), (1, LandedFrom::Back)].into_iter().enumerate() {
+            m.feed(S + n as u64, OPCODE_DAMAGE, &hit_from(DUMMY, ME, 1000, position));
+            assert_eq!((landed(&m), m.attack_direction().seq()), (Some((from, DUMMY)), n as u64 + 1));
+        }
+        m.feed(2 * S, OPCODE_DAMAGE, &hit_full(18_050_000, 900, 6, 2, Some((0, 2)), 3));
+        assert_eq!(landed(&m), Some((LandedFrom::Front, DUMMY)));
+        // The side is told by the block left out.
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
+        assert_eq!(landed(&m), Some((LandedFrom::Side, DUMMY)));
+        assert_eq!(m.attack_direction().last(false).map(|h| (h.ts_us, h.boss)), Some((3 * S, false)));
+        // Before the meter knows who you are, nobody's.
+        let mut m = Meter::default();
+        m.feed(S, OPCODE_DAMAGE, &hit_from(DUMMY, ME, 1000, 1));
+        assert_eq!(landed(&m), None);
+    }
+
+    #[test]
+    fn what_doesnt_say_where_you_stand_leaves_the_attack_direction_alone() {
+        const SUMMON: u64 = 52001;
+        const GROUND: u64 = 52002;
+        const OTHER: u64 = 5502;
+        const UNOWNED: u64 = 5503;
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SUMMON, 2_920_190, Some(ME as u32)));
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(GROUND, 2_920_011, Some(ME as u32)));
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(OTHER, 2_920_190, Some(15772)));
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(UNOWNED, 2_920_190, None));
+        assert_eq!(m.registry().credited(SUMMON), ME);
+        m.feed(S, OPCODE_DAMAGE, &hit_from(DUMMY, ME, 1000, 1));
+        let seq = m.attack_direction().seq();
+        let mut nothing_new = |what: &str, opcode: u16, payload: &[u8]| {
+            m.feed(2 * S, opcode, payload);
+            assert_eq!((landed(&m), m.attack_direction().seq()), (Some((LandedFrom::Back, DUMMY)), seq), "{what}");
+        };
+        let mut tick = encode_varint(DUMMY);
+        tick.push(0x0a);
+        tick.extend(encode_varint(ME));
+        tick.extend(encode_varint(1));
+        tick.extend(1_873_000_211u32.to_le_bytes());
+        tick.extend(encode_varint(250));
+        tick.extend(18_730_002u32.to_le_bytes());
+        nothing_new("a tick", OPCODE_DOT, &tick);
+        nothing_new("your summon's hit", OPCODE_DAMAGE, &hit_from(DUMMY, SUMMON, 3000, 2));
+        nothing_new("your ground object's hit", OPCODE_DAMAGE, &hit(DUMMY, GROUND, 15_280_142, 3000));
+        nothing_new("another player's hit", OPCODE_DAMAGE, &hit_from(DUMMY, 15772, 3000, 2));
+        nothing_new("a hit of 1", OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1));
+        nothing_new("a hit of 0", OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 0));
+        nothing_new("damage you reflect", OPCODE_DAMAGE, &reflected_hit(DUMMY, ME, 500));
+        nothing_new("a hit on a player", OPCODE_DAMAGE, &hit_from(15772, ME, 800, 2));
+        nothing_new("a hit on yourself", OPCODE_DAMAGE, &hit(ME, ME, 18_170_010, 800));
+        nothing_new("a hit on a summon", OPCODE_DAMAGE, &hit_from(OTHER, ME, 800, 2));
+        nothing_new("a hit on a summon, whose isn't known", OPCODE_DAMAGE, &hit_from(UNOWNED, ME, 800, 2));
+        nothing_new("a hit on you", OPCODE_DAMAGE, &hit_from(ME, DUMMY, 800, 2));
+        nothing_new("a position we don't know", OPCODE_DAMAGE, &hit_from(DUMMY, ME, 800, 3));
+        // An evaded one: no damage at all.
+        let mut evaded = encode_varint(DUMMY);
+        evaded.extend(0u16.to_le_bytes());
+        evaded.extend(encode_varint(ME));
+        evaded.extend(18_050_000u32.to_le_bytes());
+        evaded.extend([7, 1]);
+        evaded.extend([0; 9]);
+        evaded.extend(1u16.to_le_bytes());
+        nothing_new("a miss", OPCODE_DAMAGE, &evaded);
+    }
+
+    #[test]
+    fn the_attack_direction_is_on_the_target_you_picked() {
+        const ADD: u64 = 31865;
+        let mut m = meter_with_boss();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        // Hit first, picked a moment later (the game picks what you hit): it stays.
+        m.feed(S, OPCODE_DAMAGE, &hit_from(BOSS, ME, 1000, 1));
+        m.feed(S + 10, state::OPCODE_YOUR_TARGET, &your_target(BOSS));
+        assert_eq!(landed(&m), Some((LandedFrom::Back, BOSS)));
+        // The same move reaching an add says nothing of the boss.
+        m.feed(S + 20, OPCODE_DAMAGE, &hit_from(ADD, ME, 1000, 2));
+        assert_eq!(landed(&m), Some((LandedFrom::Back, BOSS)));
+        // Picked again: no change. Another picked: gone at once, and its hits count now.
+        m.feed(S + 30, state::OPCODE_YOUR_TARGET, &your_target(BOSS));
+        assert_eq!(landed(&m), Some((LandedFrom::Back, BOSS)));
+        let seq = m.attack_direction().seq();
+        m.feed(S + 40, state::OPCODE_YOUR_TARGET, &your_target(ADD));
+        assert_eq!((landed(&m), m.attack_direction().seq()), (None, seq + 1));
+        m.feed(S + 50, OPCODE_DAMAGE, &hit_from(BOSS, ME, 1000, 1));
+        assert_eq!(landed(&m), None);
+        m.feed(S + 60, OPCODE_DAMAGE, &hit_from(ADD, ME, 1000, 2));
+        assert_eq!(landed(&m), Some((LandedFrom::Front, ADD)));
+        // None picked, or a party member (to heal), or yourself: whatever you hit last.
+        for (n, picked) in [0, 15772, ME].into_iter().enumerate() {
+            let at = 2 * S + n as u64 * 100;
+            m.feed(at, state::OPCODE_YOUR_TARGET, &your_target(picked));
+            assert_eq!(landed(&m), None);
+            m.feed(at + 1, OPCODE_DAMAGE, &hit_from(BOSS, ME, 1000, 1));
+            assert_eq!(landed(&m), Some((LandedFrom::Back, BOSS)));
+            m.feed(at + 2, OPCODE_DAMAGE, &hit_from(ADD, ME, 1000, 2));
+            assert_eq!(landed(&m), Some((LandedFrom::Front, ADD)));
+            // (Only bosses: the add's hit doesn't take the boss's away.)
+            assert_eq!(m.attack_direction().last(true).map(|h| (h.from, h.target, h.boss)), Some((LandedFrom::Back, BOSS, true)));
+        }
+    }
+
+    #[test]
+    fn a_death_or_a_new_login_clears_the_attack_direction() {
+        let mut m = meter_with_boss();
+        m.feed(0, state::OPCODE_YOUR_TARGET, &your_target(BOSS));
+        m.feed(S, OPCODE_DAMAGE, &hit_from(BOSS, ME, 1000, 1));
+        // Something else's death doesn't.
+        m.feed(S + 1, OPCODE_DEATH, &death(31865, 18_010_340, ME));
+        assert_eq!(landed(&m), Some((LandedFrom::Back, BOSS)));
+        m.feed(S + 2, OPCODE_DEATH, &death(BOSS, 18_010_340, ME));
+        assert_eq!((landed(&m), m.attack_direction().last(true)), (None, None));
+        // Nor does what still lands on the corpse bring it back, and the dead one, though
+        // still picked, doesn't keep the next foe's from showing.
+        m.feed(S + 3, OPCODE_DAMAGE, &hit_from(BOSS, ME, 1000, 1));
+        assert_eq!(landed(&m), None);
+        m.feed(S + 4, OPCODE_DAMAGE, &hit_from(DUMMY, ME, 1000, 2));
+        assert_eq!(landed(&m), Some((LandedFrom::Front, DUMMY)));
+        // Gone from view as dead, with no death told.
+        let mut gone = encode_varint(DUMMY);
+        gone.extend([0, REMOVED_DIED]);
+        m.feed(S + 5, state::OPCODE_NPC_REMOVED, &gone);
+        assert_eq!(landed(&m), None);
+        // A boss that died out of view: the game's notice that its kind was killed. (Another
+        // kind's says nothing of it.)
+        let mut m = meter_with_boss();
+        m.feed(S, OPCODE_DAMAGE, &hit_from(BOSS, ME, 1000, 1));
+        m.feed(S + 1, state::OPCODE_MIDBOSS_KILLED, &2_400_003u32.to_le_bytes());
+        assert_eq!(landed(&m), Some((LandedFrom::Back, BOSS)));
+        m.feed(S + 2, state::OPCODE_MIDBOSS_KILLED, &2_400_002u32.to_le_bytes());
+        assert_eq!((landed(&m), m.attack_direction().last(true)), (None, None));
+        // A new login (your entity is another): gone, and the numbering goes on.
+        m.feed(2 * S, OPCODE_DAMAGE, &hit_from(31866, ME, 1000, 1));
+        let seq = m.attack_direction().seq();
+        assert_eq!(landed(&m), Some((LandedFrom::Back, 31866)));
+        m.feed(3 * S, OPCODE_SELF_SPAWN, &spawn(3659, "Testmainchar"));
+        assert_eq!((landed(&m), m.attack_direction().seq()), (None, seq + 1));
     }
 
     #[test]

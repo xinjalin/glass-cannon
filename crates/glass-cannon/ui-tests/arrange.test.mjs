@@ -277,7 +277,7 @@ await test("every widget is in one group, in the menu's order", async () => {
   assert.deepEqual(p.groups().map((g) => g.name), NAMES);
   const listed = p.groups().map((g) => widgetsOf(p, g.rows));
   assert.deepEqual(listed, [
-    ["meter", "target", "stagger", "death-popup"],
+    ["meter", "target", "stagger", "attack-direction", "death-popup"],
     ["player", "vitals", "cast-bar", "cooldowns"],
     ["combat-text", "combat-text-taken", "combat-text-healed", "combat-text-heals"],
     ["action-bar", "action-bar-2", "action-bar-3", "action-bar-4", "action-bar-5", "action-bar-6"],
@@ -287,7 +287,7 @@ await test("every widget is in one group, in the menu's order", async () => {
   ]);
   assert.deepEqual(listed.flat().sort(), [...ALL].sort(), "each once, and none left out");
   assert.deepEqual(p.group("combat text").rows.map((r) => r.name), ["damage dealt", "damage taken", "healing received", "healing done"]);
-  assert.deepEqual(p.group("meter and fight").rows.map((r) => r.name), ["meter", "target frame", "stagger bar", "death popup"]);
+  assert.deepEqual(p.group("meter and fight").rows.map((r) => r.name), ["meter", "target frame", "stagger bar", "attack direction", "death popup"]);
 });
 
 await test("a widget no group names still shows, in a last group", async () => {
@@ -307,10 +307,10 @@ await test("a header says how many of its widgets are on", async () => {
   const p = await overlay({ on: ["meter", "combat-text", "combat-text-taken", "action-bar-3"] });
   p.arrange();
   const counts = () => Object.fromEntries(p.groups().map((g) => [g.name, g.count]));
-  assert.deepEqual(counts(), { "meter and fight": "1 of 4 on", "your character": "none on", "combat text": "2 of 4 on", "action bars": "1 of 2 on", party: "none on", bosses: "none on", world: "none on" });
+  assert.deepEqual(counts(), { "meter and fight": "1 of 5 on", "your character": "none on", "combat text": "2 of 4 on", "action bars": "1 of 2 on", party: "none on", bosses: "none on", world: "none on" });
   assert.deepEqual(p.groups().filter((g) => g.dim).map((g) => g.name), ["your character", "party", "bosses", "world"]);
   p.show(["meter", "target", "party"]);
-  assert.equal(p.group("meter and fight").count, "2 of 4 on");
+  assert.equal(p.group("meter and fight").count, "2 of 5 on");
   assert.equal(p.group("combat text").count, "none on");
   assert.equal(p.group("party").count, "1 of 2 on");
   assert.equal(p.group("party").dim, false);

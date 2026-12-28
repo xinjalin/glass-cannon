@@ -2,8 +2,8 @@
 //! the boss turning to you, a hidden cube, a world timer); any of them can play one of the
 //! app's built-in sounds ([`BUILT_IN`]) or a sound file of yours in its place, or nothing.
 //! So can a boss cast's warning (the boss casts window), an action bar (a skill ready again,
-//! an effect coming on you or ending), the vitals arcs' Rage alert, the market pins widget's
-//! price alerts and the death popup.
+//! an effect coming on you, about to end or ending), the vitals arcs' Rage alert, the market
+//! pins widget's price alerts and the death popup.
 //!
 //! The built-in sounds are in the program itself (`data/sounds`; whose they are is in
 //! THIRD_PARTY.md): everyone has them, so a setup taken in from someone else keeps them.
@@ -206,7 +206,7 @@ fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
 /// casts', every class's action bars', the vitals arcs' Rage alert's, the market pins
 /// widget's and the death popup's.
 fn sound_choices(s: &Settings) -> impl Iterator<Item = &String> {
-    let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ended]);
+    let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ending, &b.sounds.ended]);
     s.sounds
         .values()
         .chain(s.boss_skill_sounds.values())
@@ -237,7 +237,7 @@ fn forget(s: &mut Settings, name: &str) -> bool {
     s.sounds.retain(|_, c| c != name);
     s.boss_skill_sounds.retain(|_, c| c != name);
     for bar in s.bars.values_mut().flat_map(|bars| bars.values_mut()) {
-        for c in [&mut bar.sounds.ready, &mut bar.sounds.gained, &mut bar.sounds.ended] {
+        for c in [&mut bar.sounds.ready, &mut bar.sounds.gained, &mut bar.sounds.ending, &mut bar.sounds.ended] {
             if c == name {
                 *c = NONE.into();
             }
@@ -533,6 +533,15 @@ mod tests {
         assert_eq!(s.boss_skill_sounds.keys().copied().collect::<Vec<_>>(), [1_803_250]);
         assert_eq!((s.bars["18"][&1].sounds.ready.as_str(), s.bars["18"][&1].sounds.gained.as_str()), (NONE, CHIME));
         assert!(!forget(&mut s, "horn.wav"));
+        // A bar's sound for an effect about to end: a file to have ready, and nothing once
+        // it's deleted; how long before stays.
+        let sounds = |s: &mut Settings| s.bars.get_mut("18").unwrap().get_mut(&1).unwrap().sounds.clone();
+        s.bars.get_mut("18").unwrap().get_mut(&1).unwrap().sounds.ending = "soon.ogg".into();
+        s.bars.get_mut("18").unwrap().get_mut(&1).unwrap().sounds.ending_s = 5;
+        assert!(setup(&s).files.contains(&"soon.ogg".to_string()) && uses(&s)["soon.ogg"] == 1);
+        assert!(forget(&mut s, "soon.ogg"));
+        assert_eq!((sounds(&mut s).ending.as_str(), sounds(&mut s).ending_s), (NONE, 5));
+        assert!(!setup(&s).files.contains(&"soon.ogg".to_string()));
         // The Rage alert's sound: a file in use, and nothing once it's deleted.
         s.vitals.rage_sound = "run.mp3".into();
         assert_eq!(uses(&s)["run.mp3"], 2);

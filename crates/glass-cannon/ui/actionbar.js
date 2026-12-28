@@ -29,27 +29,51 @@ const before = new Map();
 const glowing = new Map();
 
 // The bar's sounds (its ⚙ → preferences): a skill ready again, an effect coming on you,
-// an effect ending. Heard from one look to the next at everything on the bar (shown or
-// not), and played by the overlay; one sound a look, the first of those that's set. Not
-// on the first look, after a break (the overlay was hidden), when the bar became another
-// (your class, what it tracks), or while it's hidden.
+// an effect about to end, an effect ending. Heard from one look to the next at everything
+// on the bar (shown or not), and played by the overlay; one sound a look, the first of
+// those that's set ("about to end" before the rest: later it's no use). Not on the first
+// look, after a break (the overlay was hidden), when the bar became another (your class,
+// what it tracks), or while it's hidden.
 let watched = null;
 let watchedKey = "";
 let watchedAt = 0;
 const WATCH_GAP_MS = 1500;
+// The effects (by family) whose "about to end" is still to come, and how long before the
+// end that is. One is due once it has this much more left than that, and sounds once it's
+// down to it; renewed past it, it's due again. So an effect never that far from its end
+// stays silent: a mantra of 2.4 s, renewed every second, would sound every second.
+const due = new Set();
+let warnMs = 0;
+const DUE_MORE_MS = 1000;
+function aboutToEnd(watch, ms, afresh) {
+  if (afresh || ms !== warnMs) due.clear();
+  warnMs = ms;
+  let reached = false;
+  const on = new Set();
+  for (const w of watch) {
+    if (!w.on || w.left_ms == null) continue;
+    on.add(w.family);
+    if (w.left_ms >= ms + DUE_MORE_MS) due.add(w.family);
+    else if (w.left_ms <= ms && due.delete(w.family)) reached = true;
+  }
+  for (const f of due) if (!on.has(f)) due.delete(f);
+  return reached;
+}
 function hear(view, hidden) {
   const now = performance.now();
   const key = `${view.class}:${view.tracks}:${view.all_effects}`;
   const state = new Map((view.watch || []).map((w) => [w.id, w]));
   const before = watched;
-  const follows = before && key === watchedKey && now - watchedAt < WATCH_GAP_MS && !hidden;
+  const same = before && key === watchedKey && now - watchedAt < WATCH_GAP_MS;
   watched = state;
   watchedKey = key;
   watchedAt = now;
-  if (!follows || !view.sounds || view.sounds.off) return;
+  // Kept up while nothing may sound too: an end neared then isn't made up for later.
+  const ending = aboutToEnd(state.values(), view.sounds ? view.sounds.ending_s * 1000 : 0, !same);
+  if (!same || hidden || !view.sounds || view.sounds.off) return;
   // With every effect on you on the bar, one not listed isn't on you.
   const off = view.all_effects ? { cooling: false, on: false } : null;
-  const heard = new Set();
+  const heard = new Set(ending ? ["ending"] : []);
   for (const [id, w] of state) {
     const was = before.get(id) || off;
     if (!was) continue;
@@ -60,7 +84,7 @@ function hear(view, hidden) {
     const w = state.get(id) || off;
     if (w && was.on && !w.on) heard.add("ended");
   }
-  const what = ["ready", "ended", "gained"].find((k) => heard.has(k) && view.sounds[k] && view.sounds[k] !== "none");
+  const what = ["ending", "ready", "ended", "gained"].find((k) => heard.has(k) && view.sounds[k] && view.sounds[k] !== "none");
   if (what) window.parent.postMessage({ type: "gc-sound", choice: view.sounds[what], chime: what }, "*");
 }
 
@@ -180,7 +204,9 @@ async function refresh() {
   }
   const ready = (s) => s.kind === "skill" && !s.buff && !s.missing && !s.running && s.remaining_ms === 0;
   const glow = !view.style.glow ? [] : always ? view.slots.filter(ready).map((s) => s.id) : [...glowing].filter(([, until]) => until > now).map(([k]) => k);
-  const key = JSON.stringify([view, glow, editing]);
+  // (Not what the sounds go by: an effect's time left there changes at every look, also
+  // when nothing drawn does.)
+  const key = JSON.stringify([{ ...view, watch: undefined }, glow, editing]);
   if (key === lastKey) return;
   lastKey = key;
   applyStyle(view.style);

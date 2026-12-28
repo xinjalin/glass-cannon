@@ -69,6 +69,7 @@ mod style;
 mod targetframe;
 mod castbar;
 mod combattext;
+mod attackdirection;
 mod vitals;
 mod widgets;
 mod intervals;
@@ -1512,6 +1513,10 @@ fn main() {
             combattext::combat_text_setup,
             combattext::set_combat_text,
             combattext::reset_combat_text,
+            attackdirection::attack_direction,
+            attackdirection::attack_direction_setup,
+            attackdirection::set_attack_direction,
+            attackdirection::reset_attack_direction,
             targetframe::target_setup,
             targetframe::set_target_setup,
             targetframe::reset_target_setup,
@@ -1645,22 +1650,26 @@ fn appearance(app: State<'_, Arc<AppState>>) -> Appearance {
 }
 
 /// As new game messages arrive: sends the overlay the combat text's new events at once
-/// ([`combattext::push`]), and, with the update rate on "as it happens", tells the meter
+/// ([`combattext::push`]) and where your last hit landed from ([`attackdirection::push`]),
+/// and, with the update rate on "as it happens", tells the meter
 /// (at most every [`store::REALTIME`] ms), instead of it asking on a timer.
 fn notify_changes(handle: AppHandle, app: Arc<AppState>) {
     thread::Builder::new()
         .name("notify".into())
         .spawn(move || {
             let pace = Duration::from_millis(store::REALTIME.into());
-            // The combat text's last event sent, and the meter's last telling and next
-            // (a change that came sooner than the pace allows waits for its turn).
+            // The combat text's last event sent, the attack direction's, and the meter's last
+            // telling and next (a change that came sooner than the pace allows waits for its
+            // turn).
             let mut sent = 0;
+            let mut turned = 0;
             let mut told = Instant::now();
             let mut due: Option<Instant> = None;
             loop {
                 let wait = due.map_or(Duration::from_secs(1), |d| d.saturating_duration_since(Instant::now()));
                 if app.engine.wait_changed(wait) {
                     combattext::push(&handle, &app, &mut sent);
+                    attackdirection::push(&handle, &app, &mut turned);
                     if lock(&app.settings).refresh_ms == store::REALTIME {
                         due.get_or_insert((told + pace).max(Instant::now()));
                     }

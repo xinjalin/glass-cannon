@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en" class="widget">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon attack direction settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="barsettings.css">
+  <link rel="stylesheet" href="attackdirection.css">
+</head>
+<!-- The attack direction widget's settings, in a panel beside it while the overlay's
+     arranged: each direction's word, colour and whether it shows, the text's size, how long
+     a word stays and which hits count (attackdirectionsettings.js). The widget goes through
+     the words meanwhile. -->
+<body data-panel="attack-direction-settings">
+  <main id="bs">
+    <p class="bs-note">Where your last hit landed from.</p>
+    <p class="bs-head">words and colours</p>
+    <div class="ad-line" data-direction="back"><span>behind</span>
+      <input type="text" data-word="back_word" maxlength="24" autocomplete="off" spellcheck="false" aria-label="The word for a hit from behind" title="The word shown (up to 24 characters). Emptied, it's the first one again">
+      <span class="bs-swatches" data-tone-of="back_tone"></span>
+      <button type="button" class="bs-toggle" data-toggle="back" aria-label="Show hits from behind"></button>
+    </div>
+    <div class="ad-line" data-direction="front"><span>front</span>
+      <input type="text" data-word="front_word" maxlength="24" autocomplete="off" spellcheck="false" aria-label="The word for a hit from the front" title="The word shown (up to 24 characters). Emptied, it's the first one again">
+      <span class="bs-swatches" data-tone-of="front_tone"></span>
+      <button type="button" class="bs-toggle" data-toggle="front" aria-label="Show hits from the front"></button>
+    </div>
+    <div class="ad-line" data-direction="side"><span>side</span>
+      <input type="text" data-word="side_word" maxlength="24" autocomplete="off" spellcheck="false" aria-label="The word for a hit from the side" title="The word shown (up to 24 characters). Emptied, it's the first one again">
+      <span class="bs-swatches" data-tone-of="side_tone"></span>
+      <button type="button" class="bs-toggle" data-toggle="side" aria-label="Show hits from the side"></button>
+    </div>
+    <p class="bs-head">text</p>
+    <div class="bs-line"><span title="A word wider than the widget is made to fit it: make the widget wider for a long or large one">text size</span><input type="range" min="50" max="300" step="10" data-key="size" data-unit="%"><span class="bs-value" data-for="size"></span></div>
+    <div class="bs-line"><span title="How long the word stays after your last hit. After about 2 seconds without one, you may well stand somewhere else">stays for</span><input type="range" min="1" max="5" step="1" data-key="stays" data-unit=" s"><span class="bs-value" data-for="stays"></span></div>
+    <div class="bs-line"><span title="On: only hits on bosses. Off: on any mob, training dummies too">only on bosses</span><button type="button" class="bs-toggle" data-toggle="bosses"></button></div>
+    <p class="bs-note">It knows only when a hit of yours lands on your target. Ticks over time, summons, reflected damage and hits on players don't count.</p>
+    <div class="bs-actions">
+      <span class="bs-choice"><button type="button" id="ad-reset" class="bs-danger" title="Put this widget's settings back as they were at first">[reset]</button></span>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="panel.js"></script>
+  <script src="attackdirectionsettings.js"></script>
+</body>
+</html>

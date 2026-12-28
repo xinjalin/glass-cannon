@@ -1700,13 +1700,15 @@ fn render_stay(i: &meter_core::dungeon::Instance) -> String {
 }
 
 /// The combat text's events over a recording: each kind's count and total, and the last
-/// `limit` of them.
+/// `limit` of them; and how many of your hits landed from where (the attack direction).
 fn text_cmd(path: &Path, limit: usize) -> Result<()> {
     use meter_core::combattext::{Kind, TextEvent};
     let (_, m) = load_messages(path, SideArg::In)?;
     let mut meter = new_meter(15, Scope::Mine);
     let mut seen = 0;
     let mut all: Vec<TextEvent> = Vec::new();
+    // The attack direction widget's answers: how many of each, and how often it cleared.
+    let (mut turn, mut from) = (0, std::collections::BTreeMap::<String, u32>::new());
     let start = m.messages.first().map_or(0, |msg| msg.ts_us);
     for msg in &m.messages {
         meter.tick(msg.ts_us);
@@ -1715,7 +1717,14 @@ fn text_cmd(path: &Path, limit: usize) -> Result<()> {
             all.extend(meter.combat_text().since(seen, usize::MAX));
             seen = meter.combat_text().last();
         }
+        let direction = meter.attack_direction();
+        if direction.seq() != turn {
+            turn = direction.seq();
+            let what = direction.last(false).map_or("cleared".to_string(), |h| format!("{:?}{}", h.from, if h.boss { " (boss)" } else { "" }));
+            *from.entry(what).or_default() += 1;
+        }
     }
+    println!("attack direction: {from:?}");
     for kind in [Kind::Dealt, Kind::Taken, Kind::Healed, Kind::Heal] {
         let of: Vec<&TextEvent> = all.iter().filter(|e| e.kind == kind).collect();
         let misses = of.iter().filter(|e| e.miss.is_some()).count();

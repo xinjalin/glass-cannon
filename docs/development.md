@@ -95,7 +95,13 @@ each other a column's numbers get, how fast it goes and how soon it's back at it
 (at once in a slow fight, a step at a time in a busy one), that every number's animation
 keeps its column's clock however late the page draws it, that nothing's left once they're
 done, that the sample numbers show every setting while arranging, and that the settings
-panel has each; and the lists of sounds (`ui/theme.js`, in `sounds.test.mjs`): their groups
+panel has each; and the attack direction (`ui/attackdirection.js` and its settings, in
+`attackdirection.test.mjs`): each direction's word, the newest hit at once, nothing left up
+that's no longer true, no timer between hits, a word saved once it's typed, and a first
+place clear of the other widgets'; and an action bar's sounds (`ui/actionbar.js`, in
+`barsounds.test.mjs`, on a clock of its own): "about to end" once, and again after a renewal,
+never for effects too short for it or endless, nothing made up for after the bar was hidden
+or its sounds off, and which goes first; and the lists of sounds (`ui/theme.js`, in `sounds.test.mjs`): their groups
 and order, the choice kept or gone, and a built-in sound fetched only once it's played;
 and the arcana calculator's sums and words (`ui/arcanaplan.js`, in `arcana.test.mjs`):
 steppers over the gaps, a typed number, what's asked of the planner, every mark, a card's

@@ -1,0 +1,24 @@
+/* The attack direction (attackdirection.html): one word in the middle of the widget's box,
+   and its settings beside it (attackdirectionsettings.html). */
+html.widget, html.widget body { background: transparent; overflow: hidden; }
+/* The page is bigger than the box by its bleed all round, for a large word's height. */
+#ad { position: absolute; inset: var(--bleed, 0px); display: grid; grid-template: 100% / 100%; place-items: center; pointer-events: none; }
+/* No plate behind it, so a dark edge of its own, as the combat text has. */
+.ad-word { white-space: nowrap; font-size: calc(28px * var(--ad-size, 1)); line-height: 1.1; font-weight: 700; letter-spacing: 0.02em; text-shadow: 0 0 2px #000, 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 2px #000; }
+/* (The light theme's colours are dark: a light one.) */
+[data-theme="seafoam-light"] .ad-word { text-shadow: 0 0 2px #fff, 0 0 4px rgba(255, 255, 255, 0.95), 0 0 6px rgba(255, 255, 255, 0.8); }
+/* A word's colour, the theme's own; in the settings, the colour to pick. */
+[data-tone="good"] { --tone: var(--ok); }
+[data-tone="warn"] { --tone: var(--warn); }
+[data-tone="bad"] { --tone: var(--bad); }
+[data-tone="accent"] { --tone: var(--accent); }
+[data-tone="plain"] { --tone: var(--text); }
+.ad-word { color: var(--tone); }
+
+/* The settings: a line for each direction. */
+.ad-line { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) auto 3em; align-items: center; gap: 0.6em; min-height: 2.2em; }
+.ad-line input { min-width: 0; box-sizing: border-box; padding: 0.15em 0.4em; border: 1px solid var(--line); border-radius: 0.3em; background: transparent; color: var(--text); font: inherit; }
+.ad-line input:focus { outline: none; border-color: var(--accent); }
+.ad-line .bs-swatch { --swatch: var(--tone); }
+/* One that's off: its word and colour do nothing. */
+.ad-line.off input, .ad-line.off .bs-swatches { opacity: 0.38; }

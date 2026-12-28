@@ -369,6 +369,9 @@ pub struct Settings {
     /// not here is as it is at first.
     #[serde(default)]
     pub combat_text: std::collections::BTreeMap<String, crate::combattext::AreaSetup>,
+    /// The attack direction widget: its words, their colours, how long one stays.
+    #[serde(default)]
+    pub attack_direction: crate::attackdirection::DirectionSetup,
     /// The player bars widget shows your cast under your HP and MP.
     #[serde(default = "default_true")]
     pub player_cast: bool,
@@ -930,6 +933,7 @@ impl Settings {
         s.vitals = std::mem::take(&mut s.vitals).sanitized();
         s.cast_bar = std::mem::take(&mut s.cast_bar).sanitized();
         s.combat_text = crate::combattext::sanitized(std::mem::take(&mut s.combat_text));
+        s.attack_direction = std::mem::take(&mut s.attack_direction).sanitized();
         s.target = std::mem::take(&mut s.target).sanitized();
         s.action_bar_look = std::mem::take(&mut s.action_bar_look).sanitized();
         s.pins_look = std::mem::take(&mut s.pins_look).sanitized();
