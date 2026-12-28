@@ -133,6 +133,8 @@ const DEFAULTS = {
   target: { x: 0.37, y: 0.02, w: 380, h: 170 },
   // Over your character's head, where your eyes are in a fight.
   stagger: { x: 0.41, y: 0.26, w: 0.18, h: 44 },
+  // Up and to the right of your head, over the damage you deal: clear of the others.
+  "attack-direction": { x: 0.62, y: 0.22, w: 0.1, h: 44 },
   player: { x: 0.37, y: 0.8, w: 300, h: 70 },
   // Around your character, in the middle of the screen.
   vitals: { x: 0.33, y: 0.36, w: 0.34, h: 300 },
@@ -173,6 +175,9 @@ const SIDE_WIDGETS = {
   target: { page: "target.html", label: "target", passive: true, grows: true },
   // A bar and its line of text, no panel.
   stagger: { page: "stagger.html", label: "stagger bar", passive: true, bare: true },
+  // A word and no panel, a large one reaching past its box; set up beside it while
+  // arranging (⚙).
+  "attack-direction": { page: "attackdirection.html", label: "attack direction", passive: true, bare: true, bleed: 40, settings: "attackdirectionsettings.html" },
   player: { page: "player.html", label: "player bars", passive: true },
   // No panel: no frosted plate behind it either.
   vitals: { page: "vitals.html", label: "vitals arcs", passive: true, bare: true, bleed: 240 },
@@ -235,6 +240,7 @@ const LABELS = [
   ["cubes", "hidden cubes"],
   ["target", "target frame"],
   ["stagger", "stagger bar"],
+  ["attack-direction", "attack direction"],
   ["player", "player bars"],
   ["vitals", "vitals arcs"],
   ["cast-bar", "cast bar"],
@@ -261,7 +267,7 @@ const LABELS = [
 // The arrange menu's groups, in its order, each widget in one. (One in none of them still
 // shows there, in a last group: menuGroups.)
 const MENU_GROUPS = [
-  { id: "fight", name: "meter and fight", widgets: ["meter", "target", "stagger", "death-popup"] },
+  { id: "fight", name: "meter and fight", widgets: ["meter", "target", "stagger", "attack-direction", "death-popup"] },
   { id: "character", name: "your character", widgets: ["player", "vitals", "cast-bar", "cooldowns"] },
   { id: "combat-text", name: "combat text", widgets: ["combat-text", "combat-text-taken", "combat-text-healed", "combat-text-heals"] },
   { id: "action-bars", name: "action bars", widgets: ["action-bar", "action-bar-2", "action-bar-3", "action-bar-4", "action-bar-5", "action-bar-6"] },

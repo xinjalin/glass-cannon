@@ -323,7 +323,7 @@ function drawStyle() {
 // last read.
 let soundsView = { on: true, volume: 100, built_in: [], files: [] };
 // Each sound, and what the bar must track to have it.
-const BAR_SOUNDS = { ready: ["cooldowns", "both"], gained: ["buffs", "both", "debuffs"], ended: ["buffs", "both", "debuffs"] };
+const BAR_SOUNDS = { ready: ["cooldowns", "both"], gained: ["buffs", "both", "debuffs"], ending: ["buffs", "both", "debuffs"], ended: ["buffs", "both", "debuffs"] };
 
 function drawPrefs() {
   for (const b of $("bs-show").children) press(b, b.dataset.v === view.setup.show);
@@ -331,16 +331,24 @@ function drawPrefs() {
   const files = soundsView.files.map((f) => f.name);
   const mine = view.setup.sounds || {};
   toggle($("bs-sounds-on"), !mine.off);
+  // Why a sound has no effect as the bar is; "" when it has.
+  const whyNot = (k) => (mine.off ? "this bar's sounds are off" : BAR_SOUNDS[k].includes(view.setup.tracks) ? "" : k === "ready" ? "this bar tracks effects, not skills" : "this bar tracks skills' cooldowns, not effects");
+  const grey = (line, why) => {
+    line.classList.toggle("off", !!why);
+    for (const c of line.querySelectorAll("select, button, input")) c.disabled = !!why;
+    line.title = why ? `No effect: ${why}` : "";
+  };
   for (const sel of document.querySelectorAll("select[data-sound]")) {
     const k = sel.dataset.sound;
     // (Not under an open list: it would close.)
     if (document.activeElement !== sel) fillSounds(sel, mine[k] || "none", [["none", "none"], ["chime", "chime"]], soundsView.built_in, files, false);
-    const line = sel.closest(".bs-line");
-    const why = mine.off ? "this bar's sounds are off" : BAR_SOUNDS[k].includes(view.setup.tracks) ? "" : k === "ready" ? "this bar tracks effects, not skills" : "this bar tracks skills' cooldowns, not effects";
-    line.classList.toggle("off", !!why);
-    for (const c of line.querySelectorAll("select, button")) c.disabled = !!why;
-    line.title = why ? `No effect: ${why}` : "";
+    grey(sel.closest(".bs-line"), whyNot(k));
   }
+  // How long before the end "about to end" sounds.
+  const seconds = mine.ending_s ?? 2;
+  if (document.activeElement !== $("bs-ending-s")) $("bs-ending-s").value = String(seconds);
+  $("bs-ending-value").textContent = `${seconds} s`;
+  grey($("bs-ending-line"), whyNot("ending") || ((mine.ending || "none") === "none" ? "no sound is chosen for it" : ""));
   $("bs-sound-off").hidden = soundsView.on !== false;
 }
 
@@ -408,6 +416,8 @@ $("bs-sounds-on").addEventListener("click", () => view && change({ sounds: { ...
 for (const sel of document.querySelectorAll("select[data-sound]")) {
   sel.addEventListener("change", () => view && change({ sounds: { ...view.setup.sounds, [sel.dataset.sound]: sel.value } }));
 }
+// (The bar's sounds' own, not its style's: no data-key.)
+$("bs-ending-s").addEventListener("input", () => view && save({ ...view.setup, sounds: { ...view.setup.sounds, ending_s: Number($("bs-ending-s").value) } }, true));
 for (const b of document.querySelectorAll("button[data-hear]")) {
   b.addEventListener("click", async () => {
     const k = b.dataset.hear;

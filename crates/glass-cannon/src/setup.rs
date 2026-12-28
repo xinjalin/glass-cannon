@@ -80,6 +80,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "vitals",
     "cast_bar",
     "combat_text",
+    "attack_direction",
     "player_cast",
     "target",
     "alert_sound",
@@ -335,6 +336,8 @@ mod tests {
         let mut maker = Settings::default();
         let mut b = bar(&[], 40, false);
         b.sounds.ready = "builtin:sound-06".into();
+        b.sounds.ending = "builtin:sound-07".into();
+        b.sounds.ending_s = 5;
         maker.bars.insert("1".into(), [(1, b)].into());
         maker.vitals.rage_sound = "builtin:sound-02".into();
         maker.market_pins_look.sound_choice = "builtin:sound-03".into();
@@ -349,6 +352,7 @@ mod tests {
         you.boss_skill_sounds.insert(1_803_250, "chime".into());
         let (s, _, _) = merged(&you, &file, &["settings".into()], Some(1)).unwrap();
         assert_eq!((s.bars["1"][&1].sounds.ready.as_str(), s.vitals.rage_sound.as_str()), ("builtin:sound-06", "builtin:sound-02"));
+        assert_eq!((s.bars["1"][&1].sounds.ending.as_str(), s.bars["1"][&1].sounds.ending_s), ("builtin:sound-07", 5));
         assert_eq!((s.market_pins_look.sound_choice.as_str(), s.death_popup.sound_choice.as_str()), ("builtin:sound-03", "builtin:sound-08"));
         assert_eq!((&s.sounds, &s.boss_skill_sounds), (&you.sounds, &you.boss_skill_sounds));
     }

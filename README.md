@@ -23,10 +23,11 @@ you click one.
   cards that slide past each other as places change, a race timing tower, a podium, rival
   (everyone measured against you), tiles, a ladder of lights, stigma stones, a pulse chart
   of each player's last minute, a stats ledger, a terminal readout and a calm hairline.
-- **Overlay**: the meter, target frame, a stagger bar, boss warnings and timers, player bars, party
-  frames, action bars of your cooldowns, buffs and debuffs, world timers and timer pins as
-  widgets over the game, each set up beside it. Arrange them freely; they step aside for
-  the world map and full-screen menus.
+- **Overlay**: the meter, target frame, a stagger bar, a word for where your last hit landed
+  from (behind, front or side), boss warnings and timers, player bars, party frames, action
+  bars of your cooldowns, buffs and debuffs, world timers and timer pins as widgets over the
+  game, each set up beside it. Arrange them freely; they step aside for the world map and
+  full-screen menus.
 - **Vitals arcs and cast bar**: your HP, MP, stamina and flight power as arcs around your
   character, and a cast bar for the charged skills you hold, with animated effects
   (flames, frost, lightning, holy light and more) that you can tune.

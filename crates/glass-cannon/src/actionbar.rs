@@ -48,6 +48,8 @@ pub const ICON_SIZES: RangeInclusive<u16> = 20..=96;
 pub const SPACINGS: RangeInclusive<u16> = 0..=24;
 pub const BAR_WIDTHS: RangeInclusive<u16> = 120..=480;
 pub const OPACITIES: RangeInclusive<u16> = 10..=100;
+/// How long before an effect ends its "about to end" sound can play, in seconds.
+pub const ENDING_S: RangeInclusive<u16> = 1..=30;
 /// Marks among a bar's skills: a gap, and the start of a new row (no skill has these IDs).
 pub const GAP: u32 = 1;
 pub const ROW: u32 = 2;
@@ -293,13 +295,17 @@ impl BarStyle {
 
 /// What a bar sounds, each "none", "chime", a built-in sound or one of your sound files
 /// (settings → sound): when a skill on it is ready again, when an effect on it comes on
-/// you, and when one ends.
+/// you, when one is about to end, and when one ends.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct BarSounds {
     pub ready: String,
     pub gained: String,
+    /// An effect has `ending_s` left.
+    pub ending: String,
     pub ended: String,
+    /// How long before the end `ending` plays, in seconds ([`ENDING_S`]).
+    pub ending_s: u16,
     /// The bar's sounds turned off, as chosen.
     pub off: bool,
 }
@@ -307,17 +313,18 @@ pub struct BarSounds {
 impl Default for BarSounds {
     fn default() -> Self {
         let none = || crate::sounds::NONE.to_string();
-        Self { ready: none(), gained: none(), ended: none(), off: false }
+        Self { ready: none(), gained: none(), ending: none(), ended: none(), ending_s: 2, off: false }
     }
 }
 
 impl BarSounds {
     fn sanitized(mut self) -> Self {
-        for choice in [&mut self.ready, &mut self.gained, &mut self.ended] {
+        for choice in [&mut self.ready, &mut self.gained, &mut self.ending, &mut self.ended] {
             if !crate::sounds::is_choice(choice) {
                 *choice = crate::sounds::NONE.into();
             }
         }
+        self.ending_s = clamp(&ENDING_S, self.ending_s);
         self
     }
 }
@@ -517,18 +524,30 @@ pub struct BarView {
 
 /// One thing on a bar as its sounds go by it: a skill on cooldown, or an effect on you (a
 /// skill on the both bar: its buff running). The bar hears a skill stop cooling (ready),
-/// and an effect come on or go.
+/// an effect come on or go, and one get near its end.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Watch {
     pub id: u32,
+    /// What stays the same while an effect does: its [`family`] (with every effect on you
+    /// on the bar, `id` is whichever form of it was found first); a skill's own ID.
+    pub family: u32,
     pub cooling: bool,
     pub on: bool,
+    /// An effect on you: its time left. None without an end to warn of (an endless one).
+    pub left_ms: Option<u32>,
 }
 
 impl Watch {
     fn of(s: &Slot) -> Option<Self> {
         let skill = s.kind == "skill";
-        (s.kind != "gap" && s.kind != "row").then_some(Watch { id: s.id, cooling: skill && !s.buff && s.remaining_ms > 0, on: if skill { s.buff } else { s.running } })
+        let on = if skill { s.buff } else { s.running };
+        (s.kind != "gap" && s.kind != "row").then_some(Watch {
+            id: s.id,
+            family: if skill { s.id } else { family(s.id) },
+            cooling: skill && !s.buff && s.remaining_ms > 0,
+            on,
+            left_ms: (on && !s.endless && s.remaining_ms > 0).then_some(s.remaining_ms),
+        })
     }
 }
 
@@ -918,7 +937,7 @@ mod tests {
             skills: vec![18_010_340, GAP, 18_010_000, ROW, GAP, 18_020_000],
             effects: vec![5, GAP, 5, 7],
             style: BarStyle { look: "hexagons".into(), icon_size: 900, spacing: 99, opacity: 0, ready: "#A0FF10".into(), cooling: "purple-ish".into(), pulse: "forever".into(), ..BarStyle::default() },
-            sounds: BarSounds { ready: "Air Horn.wav".into(), gained: "../settings.json".into(), ended: "chime".into(), off: true },
+            sounds: BarSounds { ready: "Air Horn.wav".into(), gained: "../settings.json".into(), ending: "beep.exe".into(), ended: "chime".into(), ending_s: 0, off: true },
             ..BarSetup::default()
         }
         .sanitized();
@@ -927,6 +946,7 @@ mod tests {
         let built_in = BarSounds { ready: "builtin:sound-01".into(), gained: "builtin:no-such".into(), ..BarSounds::default() }.sanitized();
         assert_eq!((built_in.ready.as_str(), built_in.gained.as_str()), ("builtin:sound-01", "none"));
         assert_eq!((s.sounds.ready.as_str(), s.sounds.gained.as_str(), s.sounds.ended.as_str(), s.sounds.off), ("Air Horn.wav", "none", "chime", true));
+        assert_eq!((s.sounds.ending.as_str(), s.sounds.ending_s), ("none", 1));
         assert_eq!((s.tracks.as_str(), s.show.as_str()), ("cooldowns", "always"));
         // Variants share a slot; gaps and rows stay, as many as put there.
         assert_eq!(s.skills, [18_010_000, GAP, ROW, GAP, 18_020_000]);
@@ -941,6 +961,27 @@ mod tests {
         assert_eq!((before.glow, before.pulse.as_str(), before.look.as_str()), (false, "moment", "bars"));
         let old: BarSetup = serde_json::from_str("{}").unwrap();
         assert_eq!(old, BarSetup::default());
+    }
+
+    #[test]
+    fn the_sound_before_an_effect_ends_is_off_at_first_and_stays_in_its_limits() {
+        // A bar saved before there was one: nothing plays, at 2 s once chosen, and its other
+        // sounds stay.
+        let old: BarSetup = serde_json::from_str(r#"{ "sounds": { "ready": "none", "gained": "chime", "ended": "builtin:sound-01", "off": false } }"#).unwrap();
+        let old = old.sanitized().sounds;
+        assert_eq!((old.ending.as_str(), old.ending_s), ("none", 2));
+        assert_eq!((old.gained.as_str(), old.ended.as_str()), ("chime", "builtin:sound-01"));
+        // Chosen, it's kept as any other sound is; anything that isn't one is none.
+        for (choice, kept) in [("chime", "chime"), ("builtin:sound-06", "builtin:sound-06"), ("Air Horn.wav", "Air Horn.wav"), ("builtin:no-such", "none"), ("../settings.json", "none")] {
+            assert_eq!(BarSounds { ending: choice.into(), ..BarSounds::default() }.sanitized().ending, kept, "{choice}");
+        }
+        // 1 to 30 seconds.
+        for (seconds, kept) in [(0, 1), (1, 1), (5, 5), (30, 30), (31, 30), (900, 30)] {
+            assert_eq!(BarSounds { ending_s: seconds, ..BarSounds::default() }.sanitized().ending_s, kept, "{seconds}");
+        }
+        // Written and read back, it's the same.
+        let bar = BarSetup { sounds: BarSounds { ending: "chime".into(), ending_s: 7, ..BarSounds::default() }, ..BarSetup::default() };
+        assert_eq!(serde_json::from_str::<BarSetup>(&serde_json::to_string(&bar).unwrap()).unwrap(), bar);
     }
 
     #[test]
@@ -998,6 +1039,19 @@ mod tests {
         let buffed = Slot { remaining_ms: 4000, buff: true, ..slot("skill", 18_030_000, true, false) };
         assert_eq!((watch(&ready), watch(&cooling_for), watch(&buffed)), (Some((false, false)), Some((true, false)), Some((false, true))));
         assert_eq!((watch(&buff), watch(&gone), watch(&Slot::mark(GAP))), (Some((false, true)), Some((false, false)), None));
+        // And an effect's time left, to hear it near its end: none for a skill cooling, one
+        // that isn't on you, or one with no end to tell.
+        let left = |s: &Slot| Watch::of(s).unwrap().left_ms;
+        let timed = Slot { remaining_ms: 2500, duration_ms: 10_000, ..slot("buff", 700, true, false) };
+        let endless = Slot { remaining_ms: 5_000_000, endless: true, ..slot("buff", 702, true, false) };
+        assert_eq!((left(&timed), left(&buffed)), (Some(2500), Some(4000)));
+        assert_eq!((left(&ready), left(&cooling_for), left(&gone), left(&endless)), (None, None, None, None));
+        assert_eq!(left(&Slot { remaining_ms: 4000, buff: true, endless: true, ..slot("skill", 18_030_000, true, false) }), None);
+        // It goes by the effect's family: two forms of one buff are one. A skill by itself.
+        let kin = |id| Watch::of(&slot("buff", id, true, false)).unwrap().family;
+        assert_eq!(kin(184_200_101), kin(184_200_201));
+        assert_ne!(kin(184_200_101), kin(182_500_101));
+        assert_eq!(Watch::of(&buffed).map(|w| (w.id, w.family)), Some((18_030_000, 18_030_000)));
         let shown = |show: &str| [&ready, &cooling, &buff, &gone].iter().filter(|s| s.shown(show)).map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(shown("always"), [18_010_000, 18_020_000, 700, 701]);
         assert_eq!(shown("running"), [18_020_000, 700]);
@@ -1217,6 +1271,12 @@ mod stack_tests {
         // None on you: missing, with its most still said.
         let gone = effect_slot(&data, "buff", INSIGNIA, &[], now, None, Some(YOU));
         assert_eq!((gone.stacks, gone.max_stacks, gone.running, gone.missing), (0, Some(5), false, true));
+        // For the bar's sounds: the same 12 s left while they're on, none once gone.
+        assert_eq!(Watch::of(&slot).map(|w| (w.on, w.left_ms)), Some((true, Some(12_000))));
+        assert_eq!(Watch::of(&gone).map(|w| (w.on, w.left_ms)), Some((false, None)));
+        // The marker, endless, has none to tell.
+        let marker = effect_slot(&data, "buff", MARKER, &[&spans[5]], now, None, Some(YOU));
+        assert_eq!(Watch::of(&marker).map(|w| (w.on, w.left_ms)), Some((true, None)));
         // Run out: missing too.
         assert!(effect_slot(&data, "buff", INSIGNIA, &on, s + 17_000_000, None, Some(YOU)).missing);
         // Bloodlust is a buff as any other: two on, 4 s left, not the endless marker's

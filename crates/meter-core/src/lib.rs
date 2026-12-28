@@ -12,6 +12,7 @@ pub mod contents;
 pub mod cooldowns;
 pub mod cubes;
 pub mod damage;
+pub mod direction;
 pub mod dungeon;
 pub mod entities;
 pub mod fieldboss;

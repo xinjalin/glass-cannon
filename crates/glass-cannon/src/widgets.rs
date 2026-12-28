@@ -14,13 +14,14 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 28] = [
+pub const WIDGETS: [&str; 29] = [
     "meter",
     "boss-warnings",
     "boss-timers",
     "cubes",
     "target",
     "stagger",
+    "attack-direction",
     "player",
     "vitals",
     "cast-bar",
