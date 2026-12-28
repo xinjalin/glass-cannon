@@ -1,0 +1,189 @@
+{
+  "source": {
+    "pools": "NCSOFT's published table of Arcana option chances (https://probability.plaync.com/aion2/view?probCategoryId=6af3c608db19cde47609a939), the Korean game's, of 2026-12-23: which skills each kind carries, how many a grade starts with, a skill's largest level on a card, which families each kind has.",
+    "cards": "NCSOFT's character index (aion2.plaync.com): the skills' IDs, the cards' IDs and names, the sets and their effects, the largest enchants, the slots. The global index where confirmed says so; else the Korean one's English answers, which no global character seen had.",
+    "icons": "NCSOFT's game asset server (assets.playnccdn.com), by the index's icon names and, for cards no character seen wore, those in Aion DPS Meter's copy of the game's text tables. icon_confirmed false: neither checked on that card, its family's picture by the pattern of the names.",
+    "levels": "A family's item_levels are at +0, by grade: from the character index where item_levels_confirmed names one (it showed a card of that family and grade), else only from Aion DPS Meter's copy of the game's text tables, which agrees with every card the index showed. A Unique card's stats (at +0) are the index's, on the cards it showed; stat_per_enchant is what an enchant adds to each, read on that family's cards (on any Scales, for a Scales), and left out where none was read with enchants on.",
+    "global": "That the global game rolls from the same pools is not published: every worn global card read fits them.",
+    "note": "Aion 2 game data; names, texts and pictures belong to NCSOFT. Not covered by Glass Cannon's MIT licence. Made with scripts/arcana-data.py.",
+    "read": "2026-12-28"
+  },
+  "rules": {
+    "slots": 4,
+    "max_level": 4,
+    "max_target": 12,
+    "grades": {
+      "Unique": {"skills": 4, "max_enchant": 5},
+      "Legend": {"skills": 3, "max_enchant": 4},
+      "Rare": {"skills": 2, "max_enchant": 3},
+      "Common": {"skills": 1, "max_enchant": 2}
+    }
+  },
+  "kinds": [
+    {"id": 1, "name": "Chalice", "slot": 41, "carries": "skills", "pools": [2, 3, 4, 5], "confirmed": "global index"},
+    {"id": 2, "name": "Parchment", "slot": 42, "carries": "skills", "pools": [2], "confirmed": "global index"},
+    {"id": 3, "name": "Compass", "slot": 43, "carries": "skills", "pools": [3], "confirmed": "global index"},
+    {"id": 4, "name": "Bell", "slot": 44, "carries": "skills", "pools": [4], "confirmed": "global index"},
+    {"id": 5, "name": "Mirror", "slot": 45, "carries": "skills", "pools": [5], "confirmed": "global index"},
+    {"id": 6, "name": "Scales", "slot": 46, "carries": "skills", "pools": [2, 3, 4, 5], "confirmed": "global index"},
+    {"id": 7, "name": "Key", "slot": 47, "carries": "stats", "confirmed": "Korean index"},
+    {"id": 8, "name": "Hourglass", "slot": 48, "carries": "stats", "confirmed": "Korean index"},
+    {"id": 9, "name": "Dice", "slot": 49, "carries": "stats", "confirmed": "Korean index"},
+    {"id": 10, "name": "Lantern", "slot": 50, "carries": "stats", "confirmed": "Korean index"}
+  ],
+  "classes": {
+    "11": {
+      "name": "Gladiator",
+      "pools": {
+        "2": [11020000, 11190000, 11170000, 11200000, 11300000, 11100000],
+        "3": [11010000, 11290000, 11360000, 11050000, 11280000, 11260000],
+        "4": [11710000, 11730000, 11750000, 11770000, 11790000],
+        "5": [11720000, 11740000, 11760000, 11780000, 11800000]
+      }
+    },
+    "12": {
+      "name": "Templar",
+      "pools": {
+        "2": [12010000, 12130000, 12300000, 12240000, 12270000, 12090000],
+        "3": [12040000, 12100000, 12430000, 12350000, 12340000, 12260000],
+        "4": [12710000, 12730000, 12750000, 12770000, 12780000],
+        "5": [12720000, 12740000, 12760000, 12790000, 12800000]
+      }
+    },
+    "13": {
+      "name": "Assassin",
+      "pools": {
+        "2": [13010000, 13070000, 13350000, 13210000, 13220000, 13130000],
+        "3": [13060000, 13100000, 13360000, 13050000, 13340000, 13260000],
+        "4": [13710000, 13730000, 13750000, 13770000, 13790000],
+        "5": [13720000, 13740000, 13760000, 13780000, 13800000]
+      }
+    },
+    "14": {
+      "name": "Ranger",
+      "pools": {
+        "2": [14020000, 14130000, 14050000, 14080000, 14170000, 14340000],
+        "3": [14010000, 14090000, 14070000, 14110000, 14330000, 14260000],
+        "4": [14710000, 14730000, 14750000, 14770000, 14790000],
+        "5": [14720000, 14740000, 14760000, 14780000, 14800000]
+      }
+    },
+    "15": {
+      "name": "Sorcerer",
+      "pools": {
+        "2": [15210000, 15040000, 15050000, 15220000, 15310000, 15060000],
+        "3": [15090000, 15280000, 15150000, 15110000, 15010000, 15240000],
+        "4": [15710000, 15730000, 15750000, 15770000, 15790000],
+        "5": [15720000, 15740000, 15760000, 15780000, 15800000]
+      }
+    },
+    "16": {
+      "name": "Elementalist",
+      "pools": {
+        "2": [16010000, 16100000, 16140000, 16130000, 16330000, 16300000],
+        "3": [16040000, 16110000, 16070000, 16120000, 16340000, 16200000],
+        "4": [16710000, 16730000, 16750000, 16770000, 16780000],
+        "5": [16720000, 16740000, 16760000, 16800000, 16790000]
+      }
+    },
+    "17": {
+      "name": "Cleric",
+      "pools": {
+        "2": [17010000, 17080000, 17070000, 17350000, 17120000, 17060000],
+        "3": [17040000, 17150000, 17090000, 17100000, 17370000, 17240000],
+        "4": [17710000, 17730000, 17750000, 17770000, 17790000],
+        "5": [17720000, 17740000, 17760000, 17800000, 17780000]
+      }
+    },
+    "18": {
+      "name": "Chanter",
+      "pools": {
+        "2": [18010000, 18090000, 18080000, 18150000, 18100000, 18290000],
+        "3": [18040000, 18060000, 18210000, 18120000, 18300000, 18200000],
+        "4": [18710000, 18730000, 18750000, 18770000, 18790000],
+        "5": [18720000, 18740000, 18760000, 18780000, 18800000]
+      }
+    },
+    "19": {
+      "name": "Brawler",
+      "pools": {
+        "2": [19010000, 19130000, 19420000, 19170000, 19200000, 19160000],
+        "3": [19040000, 19070000, 19250000, 19090000, 19230000, 19450000],
+        "4": [19730000, 19720000, 19750000, 19780000, 19790000],
+        "5": [19710000, 19740000, 19760000, 19770000, 19800000]
+      }
+    }
+  },
+  "families": [
+    {"id": 1, "name": "Vigor", "kinds": [1, 2, 3, 4, 5], "confirmed": "global index", "item_levels": {"Unique": 80, "Legend": 60, "Rare": 40, "Common": 20}, "item_levels_confirmed": {"Unique": "global index", "Legend": "text tables", "Rare": "global index", "Common": "global index"}},
+    {"id": 2, "name": "Magic", "kinds": [1, 2, 3, 4, 5], "confirmed": "global index", "item_levels": {"Unique": 80, "Legend": 60, "Rare": 40, "Common": 20}, "item_levels_confirmed": {"Unique": "global index", "Legend": "text tables", "Rare": "global index", "Common": "global index"}},
+    {"id": 3, "name": "Frenzy", "kinds": [1, 2, 3, 4, 5, 6], "confirmed": "Korean index", "item_levels": {"Unique": 80, "Legend": 60, "Rare": 40, "Common": 20}, "item_levels_confirmed": {"Unique": "Korean index", "Legend": "text tables", "Rare": "text tables", "Common": "text tables"}},
+    {"id": 4, "name": "Purity", "kinds": [1, 2, 3, 4, 5, 6], "confirmed": "Korean index", "item_levels": {"Unique": 80, "Legend": 60, "Rare": 40, "Common": 20}, "item_levels_confirmed": {"Unique": "Korean index", "Legend": "text tables", "Rare": "text tables", "Common": "text tables"}},
+    {"id": 5, "name": "Punishment", "kinds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "confirmed": "global index", "item_levels": {"Unique": 90, "Legend": 70, "Rare": 50, "Common": 30}, "item_levels_confirmed": {"Unique": "global index", "Legend": "global index", "Rare": "text tables", "Common": "text tables"}},
+    {"id": 6, "name": "Protection", "kinds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "confirmed": "global index", "item_levels": {"Unique": 90, "Legend": 70, "Rare": 50, "Common": 30}, "item_levels_confirmed": {"Unique": "global index", "Legend": "text tables", "Rare": "text tables", "Common": "text tables"}},
+    {"id": 7, "name": "Indomitability", "kinds": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "confirmed": "global index", "item_levels": {"Unique": 90, "Legend": 70, "Rare": 50, "Common": 30}, "item_levels_confirmed": {"Unique": "global index", "Legend": "text tables", "Rare": "text tables", "Common": "text tables"}}
+  ],
+  "sets": [
+    {"family": 1, "name": "Primal Vigor", "kinds": [1, 2, 3, 4, 5], "stat_kinds": [], "effects": [{"pieces": 2, "text": "+60 PvE Attack when HP is 70% or more"}, {"pieces": 4, "text": "+150 PvE Attack when HP is 70% or more"}], "confirmed": "global index"},
+    {"family": 2, "name": "Magic Armor", "kinds": [1, 2, 3, 4, 5], "stat_kinds": [], "effects": [{"pieces": 2, "text": "Restores 1,500 MP when MP is 20% or less [Cooldown: 30s]"}, {"pieces": 4, "text": "+1,000 PvE Defense when MP is 50% or more"}], "confirmed": "global index"},
+    {"family": 3, "name": "Frenzy", "kinds": [1, 2, 3, 4, 5, 6], "stat_kinds": [], "effects": [{"pieces": 2, "text": "+50 PvE Attack"}, {"pieces": 4, "text": "+5% Boss Damage Boost, +10% Boss Damage Tolerance when HP is 70% or less"}], "confirmed": "Korean index"},
+    {"family": 4, "name": "Pure Blood", "kinds": [1, 2, 3, 4, 5, 6], "stat_kinds": [], "effects": [{"pieces": 2, "text": "+500 PvE Defense"}, {"pieces": 4, "text": "+5% Critical Damage Boost, +1,000 Defense when HP is 70% or less"}], "confirmed": "Korean index"},
+    {"family": 5, "name": "Punishing Overture", "kinds": [1, 2, 3, 4, 5, 6], "stat_kinds": [7, 8, 9, 10], "effects": [{"pieces": 2, "text": "+5% PvE Damage Tolerance"}, {"pieces": 4, "text": "+100 PvE Attack, +5% Boss Damage Boost when HP is 70% or more"}], "confirmed": "global index"},
+    {"family": 6, "name": "Protected Soul", "kinds": [1, 2, 3, 4, 5, 6], "stat_kinds": [7, 8, 9, 10], "effects": [{"pieces": 2, "text": "+5% Restoration"}, {"pieces": 4, "text": "+10% Status Effect Resist, grants a Protective Shield that blocks 10,000 damage for 5s when HP is 30% or less [Cooldown: 2min]"}], "confirmed": "global index"},
+    {"family": 7, "name": "Indomitable Dedication", "kinds": [1, 2, 3, 4, 5, 6], "stat_kinds": [7, 8, 9, 10], "effects": [{"pieces": 2, "text": "+5% PvP Damage Tolerance"}, {"pieces": 4, "text": "+50% PvP Damage Tolerance for 5s when afflicted with Stun, Knockdown, Airborne, Grab, Frost, or Fear, +1,000 Critical Hit Resist [Cooldown: 2min 30s]"}], "confirmed": "global index"}
+  ],
+  "cards": [
+    {"kind": 1, "family": 1, "name": "Chalice of Vigor", "icon": "Icon_Arcana_Card_Grail_u_PveSet2", "ids": {"Unique": 810130001, "Legend": 810140001, "Rare": 810150001, "Common": 810160001}, "stat_per_enchant": 1, "stats": [{"name": "Time [Siel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 1, "family": 2, "name": "Chalice of Magic", "icon": "Icon_Arcana_Card_Grail_u_DefenceSet2", "ids": {"Unique": 810130002, "Legend": 810140002, "Rare": 810150002, "Common": 810160002}, "stat_per_enchant": 1, "stats": [{"name": "Space [Israphel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 1, "family": 3, "name": "Chalice of Frenzy", "icon": "Icon_Arcana_Card_Grail_u_OffenseSet2", "ids": {"Unique": 810130003, "Legend": 810140003, "Rare": 810150003, "Common": 810160003}, "icon_confirmed": false},
+    {"kind": 1, "family": 4, "name": "Chalice of Purity", "icon": "Icon_Arcana_Card_Grail_u_DefenceSet1", "ids": {"Unique": 810130004, "Legend": 810140004, "Rare": 810150004, "Common": 810160004}, "icon_confirmed": false},
+    {"kind": 1, "family": 5, "name": "Chalice of Punishment", "icon": "Icon_Arcana_Card_Grail_u_PveSet1", "ids": {"Unique": 810130005, "Legend": 810140005, "Rare": 810150005, "Common": 810160005}, "stat_per_enchant": 2},
+    {"kind": 1, "family": 6, "name": "Chalice of Protection", "icon": "Icon_Arcana_Card_Grail_u_CureSet1", "ids": {"Unique": 810130006, "Legend": 810140006, "Rare": 810150006, "Common": 810160006}, "stat_per_enchant": 2, "stats": [{"name": "Time [Siel]", "base": 20}], "stats_confirmed": "Korean index"},
+    {"kind": 1, "family": 7, "name": "Chalice of Indomitability", "icon": "Icon_Arcana_Card_Grail_u_PvpSet1", "ids": {"Unique": 810130007, "Legend": 810140007, "Rare": 810150007, "Common": 810160007}, "stat_per_enchant": 2},
+    {"kind": 2, "family": 1, "name": "Parchment of Vigor", "icon": "Icon_Arcana_Card_Parchment_u_PveSet2", "ids": {"Unique": 810230001, "Legend": 810240001, "Rare": 810250001, "Common": 810260001}, "stat_per_enchant": 1, "stats": [{"name": "Life [Yustiel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 2, "family": 2, "name": "Parchment of Magic", "icon": "Icon_Arcana_Card_Parchment_u_DefenceSet2", "ids": {"Unique": 810230002, "Legend": 810240002, "Rare": 810250002, "Common": 810260002}, "stat_per_enchant": 1, "stats": [{"name": "Destiny [Marchutan]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 2, "family": 3, "name": "Parchment of Frenzy", "icon": "Icon_Arcana_Card_Parchment_u_OffenseSet2", "ids": {"Unique": 810230003, "Legend": 810240003, "Rare": 810250003, "Common": 810260003}},
+    {"kind": 2, "family": 4, "name": "Parchment of Purity", "icon": "Icon_Arcana_Card_Parchment_u_DefenceSet1", "ids": {"Unique": 810230004, "Legend": 810240004, "Rare": 810250004, "Common": 810260004}, "icon_confirmed": false},
+    {"kind": 2, "family": 5, "name": "Parchment of Punishment", "icon": "Icon_Arcana_Card_Parchment_u_PveSet1", "ids": {"Unique": 810230005, "Legend": 810240005, "Rare": 810250005, "Common": 810260005}, "stat_per_enchant": 2},
+    {"kind": 2, "family": 6, "name": "Parchment of Protection", "icon": "Icon_Arcana_Card_Parchment_u_CureSet1", "ids": {"Unique": 810230006, "Legend": 810240006, "Rare": 810250006, "Common": 810260006}, "stat_per_enchant": 2, "stats": [{"name": "Life [Yustiel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 2, "family": 7, "name": "Parchment of Indomitability", "icon": "Icon_Arcana_Card_Parchment_u_PvpSet1", "ids": {"Unique": 810230007, "Legend": 810240007, "Rare": 810250007, "Common": 810260007}, "stat_per_enchant": 2},
+    {"kind": 3, "family": 1, "name": "Compass of Vigor", "icon": "Icon_Arcana_Card_Compass_u_PveSet2", "ids": {"Unique": 810330001, "Legend": 810340001, "Rare": 810350001, "Common": 810360001}, "stat_per_enchant": 1, "stats": [{"name": "Freedom [Vaizel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 3, "family": 2, "name": "Compass of Magic", "icon": "Icon_Arcana_Card_Compass_u_DefenceSet2", "ids": {"Unique": 810330002, "Legend": 810340002, "Rare": 810350002, "Common": 810360002}, "stat_per_enchant": 1, "stats": [{"name": "Death [Triniel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 3, "family": 3, "name": "Compass of Frenzy", "icon": "Icon_Arcana_Card_Compass_u_OffenseSet2", "ids": {"Unique": 810330003, "Legend": 810340003, "Rare": 810350003, "Common": 810360003}, "icon_confirmed": false},
+    {"kind": 3, "family": 4, "name": "Compass of Purity", "icon": "Icon_Arcana_Card_Compass_u_DefenceSet1", "ids": {"Unique": 810330004, "Legend": 810340004, "Rare": 810350004, "Common": 810360004}, "icon_confirmed": false},
+    {"kind": 3, "family": 5, "name": "Compass of Punishment", "icon": "Icon_Arcana_Card_Compass_u_PveSet1", "ids": {"Unique": 810330005, "Legend": 810340005, "Rare": 810350005, "Common": 810360005}, "stat_per_enchant": 2, "stats": [{"name": "Death [Triniel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 3, "family": 6, "name": "Compass of Protection", "icon": "Icon_Arcana_Card_Compass_u_CureSet1", "ids": {"Unique": 810330006, "Legend": 810340006, "Rare": 810350006, "Common": 810360006}, "stat_per_enchant": 2},
+    {"kind": 3, "family": 7, "name": "Compass of Indomitability", "icon": "Icon_Arcana_Card_Compass_u_PvpSet1", "ids": {"Unique": 810330007, "Legend": 810340007, "Rare": 810350007, "Common": 810360007}, "stat_per_enchant": 2},
+    {"kind": 4, "family": 1, "name": "Bell of Vigor", "icon": "Icon_Arcana_Card_Bell_u_PveSet2", "ids": {"Unique": 810430001, "Legend": 810440001, "Rare": 810450001, "Common": 810460001}, "stat_per_enchant": 1, "stats": [{"name": "Justice [Nezekan]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 4, "family": 2, "name": "Bell of Magic", "icon": "Icon_Arcana_Card_Bell_u_DefenceSet2", "ids": {"Unique": 810430002, "Legend": 810440002, "Rare": 810450002, "Common": 810460002}, "stat_per_enchant": 1, "stats": [{"name": "Destruction [Zikel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 4, "family": 3, "name": "Bell of Frenzy", "icon": "Icon_Arcana_Card_Bell_u_OffenseSet2", "ids": {"Unique": 810430003, "Legend": 810440003, "Rare": 810450003, "Common": 810460003}, "icon_confirmed": false},
+    {"kind": 4, "family": 4, "name": "Bell of Purity", "icon": "Icon_Arcana_Card_Bell_u_DefenceSet1", "ids": {"Unique": 810430004, "Legend": 810440004, "Rare": 810450004, "Common": 810460004}, "icon_confirmed": false},
+    {"kind": 4, "family": 5, "name": "Bell of Punishment", "icon": "Icon_Arcana_Card_Bell_u_PveSet1", "ids": {"Unique": 810430005, "Legend": 810440005, "Rare": 810450005, "Common": 810460005}, "stat_per_enchant": 2, "stats": [{"name": "Destruction [Zikel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 4, "family": 6, "name": "Bell of Protection", "icon": "Icon_Arcana_Card_Bell_u_CureSet1", "ids": {"Unique": 810430006, "Legend": 810440006, "Rare": 810450006, "Common": 810460006}, "stat_per_enchant": 2},
+    {"kind": 4, "family": 7, "name": "Bell of Indomitability", "icon": "Icon_Arcana_Card_Bell_u_PvpSet1", "ids": {"Unique": 810430007, "Legend": 810440007, "Rare": 810450007, "Common": 810460007}, "stat_per_enchant": 2},
+    {"kind": 5, "family": 1, "name": "Mirror of Vigor", "icon": "Icon_Arcana_Card_Mirror_u_PveSet2", "ids": {"Unique": 810530001, "Legend": 810540001, "Rare": 810550001, "Common": 810560001}, "stat_per_enchant": 1, "stats": [{"name": "Illusion [Kaisinel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 5, "family": 2, "name": "Mirror of Magic", "icon": "Icon_Arcana_Card_Mirror_u_DefenceSet2", "ids": {"Unique": 810530002, "Legend": 810540002, "Rare": 810550002, "Common": 810560002}, "stat_per_enchant": 1, "stats": [{"name": "Wisdom [Lumiel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 5, "family": 3, "name": "Mirror of Frenzy", "icon": "Icon_Arcana_Card_Mirror_u_OffenseSet2", "ids": {"Unique": 810530003, "Legend": 810540003, "Rare": 810550003, "Common": 810560003}, "stats": [{"name": "Illusion [Kaisinel]", "base": 20}], "stats_confirmed": "Korean index"},
+    {"kind": 5, "family": 4, "name": "Mirror of Purity", "icon": "Icon_Arcana_Card_Mirror_u_DefenceSet1", "ids": {"Unique": 810530004, "Legend": 810540004, "Rare": 810550004, "Common": 810560004}, "icon_confirmed": false},
+    {"kind": 5, "family": 5, "name": "Mirror of Punishment", "icon": "Icon_Arcana_Card_Mirror_u_PveSet1", "ids": {"Unique": 810530005, "Legend": 810540005, "Rare": 810550005, "Common": 810560005}, "stat_per_enchant": 2},
+    {"kind": 5, "family": 6, "name": "Mirror of Protection", "icon": "Icon_Arcana_Card_Mirror_u_CureSet1", "ids": {"Unique": 810530006, "Legend": 810540006, "Rare": 810550006, "Common": 810560006}, "stat_per_enchant": 2, "stats": [{"name": "Illusion [Kaisinel]", "base": 20}], "stats_confirmed": "global index"},
+    {"kind": 5, "family": 7, "name": "Mirror of Indomitability", "icon": "Icon_Arcana_Card_Mirror_u_PvpSet1", "ids": {"Unique": 810530007, "Legend": 810540007, "Rare": 810550007, "Common": 810560007}, "stat_per_enchant": 2, "stats": [{"name": "Wisdom [Lumiel]", "base": 20}], "stats_confirmed": "Korean index"},
+    {"kind": 6, "family": 3, "name": "Scales of Frenzy", "icon": "Icon_Arcana_Card_Libra_u_OffenseSet2", "ids": {"Unique": 810630003, "Legend": 810640003, "Rare": 810650003, "Common": 810660003}, "stat_per_enchant": 1},
+    {"kind": 6, "family": 4, "name": "Scales of Purity", "icon": "Icon_Arcana_Card_Libra_u_DefenceSet1", "ids": {"Unique": 810630004, "Legend": 810640004, "Rare": 810650004, "Common": 810660004}, "stat_per_enchant": 1, "stats": [{"name": "Destruction [Zikel]", "base": 10}, {"name": "Destiny [Marchutan]", "base": 10}], "stats_confirmed": "Korean index"},
+    {"kind": 6, "family": 5, "name": "Scales of Punishment", "icon": "Icon_Arcana_Card_Libra_u_PveSet1", "ids": {"Unique": 810630005, "Legend": 810640005, "Rare": 810650005, "Common": 810660005}, "stat_per_enchant": 1, "stats": [{"name": "Destruction [Zikel]", "base": 10}, {"name": "Destiny [Marchutan]", "base": 10}], "stats_confirmed": "global index"},
+    {"kind": 6, "family": 6, "name": "Scales of Protection", "icon": "Icon_Arcana_Card_Libra_u_CureSet1", "ids": {"Unique": 810630006, "Legend": 810640006, "Rare": 810650006, "Common": 810660006}, "stat_per_enchant": 1},
+    {"kind": 6, "family": 7, "name": "Scales of Indomitability", "icon": "Icon_Arcana_Card_Libra_u_PvpSet1", "ids": {"Unique": 810630007, "Legend": 810640007, "Rare": 810650007, "Common": 810660007}, "stat_per_enchant": 1, "stats": [{"name": "Life [Yustiel]", "base": 10}, {"name": "Destruction [Zikel]", "base": 10}], "stats_confirmed": "global index"},
+    {"kind": 7, "family": 5, "name": "Key of Punishment", "icon": "Icon_Arcana_Card_Key_u_PveSet1", "ids": {"Unique": 810730005}},
+    {"kind": 7, "family": 6, "name": "Key of Protection", "icon": "Icon_Arcana_Card_Key_u_CureSet1", "ids": {"Unique": 810730006}},
+    {"kind": 7, "family": 7, "name": "Key of Indomitability", "icon": "Icon_Arcana_Card_Key_u_PvpSet1", "ids": {"Unique": 810730007}},
+    {"kind": 8, "family": 5, "name": "Hourglass of Punishment", "icon": "Icon_Arcana_Card_Hourglass_u_PveSet1", "ids": {"Unique": 810830005}},
+    {"kind": 8, "family": 6, "name": "Hourglass of Protection", "icon": "Icon_Arcana_Card_Hourglass_u_CureSet1", "ids": {"Unique": 810830006}},
+    {"kind": 8, "family": 7, "name": "Hourglass of Indomitability", "icon": "Icon_Arcana_Card_Hourglass_u_PvpSet1", "ids": {"Unique": 810830007}},
+    {"kind": 9, "family": 5, "name": "Dice of Punishment", "icon": "Icon_Arcana_Card_Dice_u_PveSet1", "ids": {"Unique": 810930005}},
+    {"kind": 9, "family": 6, "name": "Dice of Protection", "icon": "Icon_Arcana_Card_Dice_u_CureSet1", "ids": {"Unique": 810930006}},
+    {"kind": 9, "family": 7, "name": "Dice of Indomitability", "icon": "Icon_Arcana_Card_Dice_u_PvpSet1", "ids": {"Unique": 810930007}},
+    {"kind": 10, "family": 5, "name": "Lantern of Punishment", "icon": "Icon_Arcana_Card_Lantern_u_PveSet1", "ids": {"Unique": 811030005}},
+    {"kind": 10, "family": 6, "name": "Lantern of Protection", "icon": "Icon_Arcana_Card_Lantern_u_CureSet1", "ids": {"Unique": 811030006}},
+    {"kind": 10, "family": 7, "name": "Lantern of Indomitability", "icon": "Icon_Arcana_Card_Lantern_u_PvpSet1", "ids": {"Unique": 811030007}}
+  ]
+}

@@ -48,6 +48,7 @@ mod grades;
 mod hotkeys;
 mod hud;
 mod inspect;
+mod arcana;
 mod launcher;
 mod battles;
 mod legions;
@@ -97,6 +98,7 @@ const INSPECT: &str = "inspect";
 const LEGIONS: &str = "legions";
 const BATTLES: &str = "battles";
 const MARKET: &str = "market";
+const ARCANA: &str = "arcana";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -278,6 +280,7 @@ pub struct AppState {
     /// Each character's content tickets (the checklist window).
     tickets: Mutex<tickets::TicketBook>,
     market_placed: AtomicBool,
+    arcana_placed: AtomicBool,
     /// Your trades at the trade broker, per character (the market window).
     trades: Mutex<market::TradeLog>,
     /// A2-Tracker's prices, as read (the market window).
@@ -1295,6 +1298,7 @@ fn main() {
         dummy_active: AtomicBool::new(false),
         tickets: Mutex::new(tickets::TicketBook::load(&config_dir_for_pvp)),
         market_placed: AtomicBool::new(false),
+        arcana_placed: AtomicBool::new(false),
         trades: Mutex::new(market::TradeLog::load(&config_dir_for_pvp)),
         a2tracker: a2tracker::Reader::new(&config_dir_for_pvp),
         market_pins: Mutex::new(marketpins::Memory::default()),
@@ -1442,6 +1446,11 @@ fn main() {
             inspect::set_inspect_favourite,
             inspect::order_inspect_favourites,
             inspect::inspect_against,
+            arcana::open_arcana,
+            arcana::arcana_setup,
+            arcana::arcana_cards,
+            arcana::arcana_plan,
+            arcana::save_arcana_plan,
             legions::open_legions,
             legions::legions_setup,
             legions::legions_servers,
@@ -1618,7 +1627,7 @@ fn restyle_windows(handle: &AppHandle, appearance: &Appearance) {
 /// Restyles every window but `skip` (its page still gets the new appearance).
 fn restyle_windows_but(handle: &AppHandle, appearance: &Appearance, skip: Option<&str>) {
     // The launcher keeps its own look (styled once, at start).
-    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS, BATTLES, MARKET] {
+    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS, BATTLES, MARKET, ARCANA] {
         if Some(label) == skip {
             continue;
         }

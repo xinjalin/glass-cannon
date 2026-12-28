@@ -44,7 +44,7 @@ Copy-Item README.md, LICENSE, THIRD_PARTY.md $stage
 # Game data: names, icons and skill details, next to the exe where the meter looks.
 $data = Join-Path $stage 'gamedata'
 Copy-Item -Recurse (Join-Path $Root 'gamedata') $data
-foreach ($f in 'skills.json', 'npcs.json', 'skill-details.json', 'theostones.json', 'dungeons.json', 'pets.json', 'npc-names.json') {
+foreach ($f in 'skills.json', 'npcs.json', 'skill-details.json', 'theostones.json', 'dungeons.json', 'pets.json', 'npc-names.json', 'arcana.json') {
   if (-not (Test-Path (Join-Path $data $f))) { throw "game data is missing $f" }
 }
 Copy-Item (Join-Path $Root 'third_party/GPL-3.0.txt') (Join-Path $data 'LICENSE-GPL-3.0.txt')
@@ -88,6 +88,10 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   "  largest roll from the same kind of scraped item database; removed on request."
   "- pets.json (pets' names and genus) and npc-names.json (NPCs' names), from the same kind"
   "  of scraped pet and NPC databases ($($pets.source.scraped), $($npcNames.source.scraped)); removed on request."
+  '- arcana.json (which skills each Arcana can carry, the cards, the sets and their effects), from'
+  '  NCSOFT''s published Arcana option table (the Korean game''s), its character index and Aion DPS'
+  '  Meter''s copy of the game''s text tables, and Icon_Arcana_Card_*.webp, NCSOFT artwork from its'
+  "  game asset server (assets.playnccdn.com), read $((Get-Content -Raw (Join-Path $data 'arcana.json') | ConvertFrom-Json).source.read); removed on request."
   '- Icon_Item_Usable_*.png (scroll, potion and food icons), NCSOFT artwork from its game asset'
   '  server (assets.playnccdn.com), listed in item-icons.json; removed on request.' 
   '- The material, consumable and currency icons items.json names (48 px; some name a pet'
@@ -99,7 +103,7 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
 # Every Rust crate built into the meter, with its licence.
 $lines = Invoke-Cargo tree -p glass-cannon -e 'normal,build' --prefix none --locked --format '{p}  {l}  {r}' |
   ForEach-Object { $_ -replace ' \(\*\)$', '' } |
-  Where-Object { $_ -and $_ -notmatch '^(glass-cannon|meter-core) ' } |
+  Where-Object { $_ -and $_ -notmatch '^(glass-cannon|meter-core|arcana-plan) ' } |
   Sort-Object -Unique
 @(
   "Rust crates used by $Name v$version (name, version, licence, source)."

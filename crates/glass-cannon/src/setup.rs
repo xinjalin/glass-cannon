@@ -4,7 +4,7 @@
 //!
 //! What's yours alone never goes in a file: the pets you track (by character), hotkeys,
 //! recording, the dummy's label, how the launcher and the app start and stop, and the
-//! market window's world, favourites, pins and price alerts. Nor do
+//! market window's world, favourites, pins and price alerts, and your Arcana plans. Nor do
 //! the files kept by character (tickets, checklist, your trades at the broker): they
 //! aren't settings.
 //!
@@ -275,6 +275,7 @@ mod tests {
         mine.market_prices = false;
         mine.market_world = Some(2503);
         mine.market_favourites = vec![610511014];
+        mine.arcana = serde_json::from_value::<Settings>(serde_json::json!({ "arcana": { "class": 18, "plans": { "18": { "targets": { "18010000": 9 } } } } })).unwrap().arcana;
         let file = shared(&mine, serde_json::json!({ "meter": { "x": 0.5 } }), &PARTS.map(String::from), None);
         let text = serde_json::to_string(&file).unwrap();
         // Never the characters' pets, nor the world your prices are for, nor the items you
@@ -282,6 +283,8 @@ mod tests {
         assert!(!text.contains("Testmainchar"));
         assert!(!text.contains("market_world"));
         assert!(!text.contains("market_favourites") && !text.contains("610511014"));
+        // Nor what you planned in the arcana window.
+        assert!(!text.contains("arcana") && !text.contains("18010000"));
         assert_eq!(file.layout.as_ref().unwrap()["hud"]["meter"]["x"], 0.5);
         // Taken in by someone else, the parts picked only.
         let back: SharedSetup = serde_json::from_str(&text).unwrap();

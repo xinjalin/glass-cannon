@@ -15,8 +15,9 @@ colours whatever the theme:
   party's, and the history;
 - **the bar**: buttons for the analysis, the overlay's start/stop, the history, the pet
   map, the black market (the shop), the market (the price tag), the boss casts (the
-  warning sign), inspect (the eye), legions (the two people), battles (the crossed
-  swords), arranging the overlay (again to save and finish) and the settings;
+  warning sign), inspect (the eye), the arcana calculator (the card with a diamond),
+  legions (the two people), battles (the crossed swords), arranging the overlay (again
+  to save and finish) and the settings;
 - **the lights** at the top right: minimise, keep on top, and close (which closes the
   app).
 
@@ -523,7 +524,8 @@ game gets it as well: Alt shows its cursor.
 closes. **Reset settings & keybinds** (settings → general, click twice) puts every setting,
 keybind and the appearance back to the defaults; the pets you track, starred, alerted and
 pinned events, the items starred and pinned in the market window and your price alerts,
-each class's action bars, boss skills you marked, the overlay's layout and the history stay.
+each class's action bars and Arcana plan, boss skills you marked, the overlay's layout
+and the history stay.
 
 **Hide for game menus** (settings, on by default): the overlay steps aside while a
 full-screen game menu is open, the world map among them. Menus send the server nothing, the game keeps its keys from
@@ -688,8 +690,8 @@ background, Windows lightly blurs the game behind each widget.
   class than the one it was exported on, your bars take its bars' look (size, spacing,
   countdown, hiding out of combat, what each tracks) with your own skills. What's yours
   alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label,
-  the market window's world, its starred and pinned items and your price alerts, and
-  what's kept by character (tickets,
+  the market window's world, its starred and pinned items and your price alerts, your
+  Arcana plans, and what's kept by character (tickets,
   the checklist, your trades at the broker).
   The search over the tabs (**Ctrl+F** or **/**) is forgiving: letters in order find a
   setting ("alrt snd": alert sound), a slip is fine ("soudn"), and common words find
@@ -1404,6 +1406,8 @@ character search, battles and market prices are the others). A lookup asks the o
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in the settings
 (general → **character lookups (online)**): the eyes go, and nothing is asked at all.
+The arcana calculator (below) reads your own cards the same way, when its window is
+shown, and the same switch turns that off.
 
 The window shows who you clicked at once: their name, and whatever the list you clicked
 them in said of them (class, level, gear score, combat power, legion), over the outline
@@ -1416,6 +1420,122 @@ and what they wear, never each piece's detail, one such lookup at a time. Turn t
 with **look characters up ahead of the click (online)** (settings → general), and
 nothing is asked until the click. A character looked at earlier in the session also
 comes quicker the next time, as the search for them is skipped.
+
+**Arcana calculator** (the card with a diamond on the launcher): set the Arcana levels you
+want for your skills, and it says which can be had together and shows the six cards that
+give exactly those, beside the ones you wear. It opens on the class you're playing, or on
+the last one you planned for while the meter doesn't know yours; the tabs at the top are
+the nine classes, yours underlined.
+
+- **Targets.** Each of the class's 22 Arcana skills has a box for the levels it's to get
+  from your six cards together: exactly that many, not at least. **-** is no wish, and
+  such a skill can still be on a planned card, to fill it. The skills are listed under the
+  card that carries them (Parchment and Compass the actives, Bell and Mirror the
+  passives); the Chalice and the Scales can carry any of the 22. So a skill sits on three
+  cards at most, at level 4 at most on each: 12. The line over the lists counts the levels
+  you've asked for, of the 54 six cards can hold. **now** is what the cards you wear give,
+  and **✓ met** says they already give the target. **[use my levels]** takes what your
+  cards give as the targets, and **[clear]** takes every target off.
+- **max** is the most a skill can have with your other targets as they are, so it moves
+  as you set those. The buttons (and the up and down keys in the box) go only to levels
+  that can be reached, and a typed number goes to the nearest of them. Hover **max** for
+  all of them: there can be a gap. With no cards worn (or [new card] on all six), ask
+  every other skill for 1, and the last one can have 3 to 12, but not 1 or 2: six cards
+  have 24 places, the other 21 skills take one each, and it has to take the three that
+  are left.
+- **Targets that can't work** (a card you keep already gives a skill more, more is asked
+  than fits, or the cards you wear hold more levels than your targets leave room for) are
+  said with the reason, and with what would help: another level, taking [keep] off, or a
+  new card. **try** beside a skill gives the levels that would put it right by changing
+  that one alone (when no single change would, it says to take some targets off, or to let
+  a kept card go).
+- **The cards**, in three views: **[current]** is what you wear, **[planned]** the six
+  cards that give your targets, and **[changes]** what to do to each card to get there:
+  **kept**, **no change**, **enchant +2**, **move levels** (the same skills, but one has to
+  go down), **change 1 skill** (on the same card), **new card** (and why) or **add a card**,
+  with each skill's level before and after. Each card is laid out as the game's own tooltip
+  of it: its enchant and name on a band in its grade's colour, its grade and kind, its item
+  level, a diamond for each enchant it can take, and its picture; then its main stat, and
+  its skills with the levels they give. In **[changes]** what goes up is green with a ▲ and
+  what goes down red with a ▼ (**Lv +2→3 ▲**); a skill that goes is struck out in red, over
+  the one that takes its place, in green and marked **new**. The title says **+3 → +5** when
+  the card is to be enchanted, and the diamonds are filled for the enchants it has, green
+  with a dot for those the plan adds, and empty for those still open. A new card is shown as
+  it should end up. A skill in italics has no target: it only fills its card. Of all the
+  ways to give your targets, the plan is the one that changes the fewest skills on the cards
+  you go on wearing, then moves the fewest levels on them, then needs the fewest enchants. A
+  new card starts from nothing, so it's enchanted only as
+  far as your targets need, whatever the one it replaces had.
+- **Item level and main stat.** The item level is the card's at +0, with its enchants beside
+  it as the game's tooltip has them: **90 (+5)**. The main stat of a card you wear is the
+  character index's: **Death [Triniel] 20 (+10)**. For a card the plan enchants it's worked
+  out, where we know what an enchant adds (1, or 2 on Punishment, Protection and
+  Indomitability cards other than Scales; Scales have two stats, 1 on each). Where we don't,
+  or the card you wear shows something else, the stat it gives today stays, marked **now**. A
+  new card shows its stat only if a card like it was read; not every one was.
+- **[keep]** under a card you wear leaves it exactly as it is, whatever its grade, and
+  the others are planned round it. **[new card]** plans another in its place. With
+  neither, a Unique card with four skills its kind can carry is worked on: its skills can
+  be changed and its levels moved, but it never ends with fewer levels than it has now, as
+  enchants can't be undone. The list beside them picks the planned card's **family**
+  (Vigor, Magic…); another than the worn card's means a new card.
+- **Skill levels**: your character's own level of each of the 22 skills, as the character
+  index shows it, and what it becomes with the six cards as planned: **16 → 18 ▲ +2** in
+  green, **16 → 14 ▼ −2** in red, or just the level when it stays. The index's number has everything in
+  it already (what you trained, gear, Daevanion boards and the cards you wear), so the new
+  one is that, less what the cards you wear give, plus what the planned ones do; the rest
+  is taken to stay as it is. Every skill on the planned cards counts, so one you set no
+  target for can change too, when it fills a card or its place on one is taken: those are
+  in italics. The levels are as old as the reading of your cards, and the index can be
+  behind the game. We know of no largest level, so none is set: a sum above anything seen
+  in the game yet (26, of the global characters we read) is only a sum. Until you ask for
+  something, or when your targets can't work, only the levels now are shown; and with
+  another class's tab open, or your character not read, a line says why there are none.
+- **Set effects**: for each family with a card in it now or in the plan, how many you
+  wear and how many the plan has, and whether its 2 and 4 card effects are active now, in
+  the plan, or lost by it. The effects are the global game's. The four Arcana that carry
+  stats and not skills (Key, Hourglass, Dice, Lantern) were seen only on Korean characters
+  so far: if you wear one it's shown as it is, never planned. The Frenzy and Purity
+  families too were seen only there so far; they can be picked, and the list says so.
+
+**The plan is where your cards should end up, not what a click in the game will give**:
+which skill an enchant raises is random, and so is how levels fall when they're dealt out
+again. So is the skill that takes a changed one's place: NCSOFT's published table describes
+refining for the Korean game, which rerolls one skill you choose, and we haven't checked
+that the global game has it. It plans Unique cards only (four skills, five enchants at
+most). A worn card of a lower grade counts in **now**, and the plan replaces it unless you
+[keep] it. With such cards worn, six Unique ones can't always give exactly the levels you
+have now: [keep] the lower grades if so.
+
+Where the limits come from: which skills each card can carry, and how high, is NCSOFT's
+published table of Arcana chances for the Korean game, dated 2026-12-23 and read on
+2026-12-28; it ships with the app and isn't fetched. The global game is assumed to use the
+same lists: we haven't read a table of its own, but every worn card we read, on global and
+Korean characters, fitted them. The most enchants a card takes (five on a Unique one) is
+from the character index, not from the table.
+
+Another well-known calculator shows a lower **max** in one case. With one Parchment skill
+at 12 and one Compass skill at 5, it gives any other Compass skill 9 at most; this window
+gives 10, because it tries every way of placing the levels. The 12 is 4 on the Chalice, the
+Scales and the Parchment; the 5 is 1, 1 and 3 on the Chalice, the Scales and the Compass;
+and the other Compass skill gets 3, 3 and 4 on the same three. No card there has more than
+four skills, a skill over 4 or more than five enchants, and nothing in the published table
+forbids them. (Put the 5 on as 4 on the Compass and 1 on the Chalice or the Scales
+instead, and 9 is all that's left.)
+
+Your cards come from the official character index, the way Inspect reads a character: the
+window looks your own character up (by name and server, which the meter learns when you log
+in or load into a map with it running) each time it's shown, on **[reload my cards]**, when
+you come back to it (a click on it) on another character, and if you turn lookups on while
+it's up; never while it's hidden, and what was read in the last 5 minutes isn't asked for
+again, except by [reload my cards]. The index can be a few minutes behind the game. The
+switch is Inspect's: with **character lookups (online)** off (settings → general), or when
+your cards can't be read, the window says so and plans from nothing. So it does on another
+class's tab, as the cards you wear aren't that class's. Everything but your cards works
+without going online.
+
+Each class's plan (targets, [keep] and [new card], the families picked) is remembered on
+this computer, and isn't part of an exported setup. **Esc** closes the window.
 
 **Legions** (the two people on the launcher): a server's legions and who's in each, as
 [kisk.app](https://kisk.app/census)'s census lists them. The window opens on your own
@@ -1640,7 +1760,7 @@ overlay afresh.
 
 ## Windows
 
-The launcher, settings, history, attempts, checklist, black market, market, collection, inspect, legions, battles, map and analysis are windows, with the same lights at
+The launcher, settings, history, attempts, checklist, black market, market, collection, inspect, arcana calculator, legions, battles, map and analysis are windows, with the same lights at
 the top right of their title bars (keep on top, and close; each with a small mark). The
 launcher also has minimise; the other windows don't, since they have no taskbar button to
 come back from: close one, and its button brings it back. Each opens where you last left it

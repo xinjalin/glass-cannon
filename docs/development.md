@@ -5,8 +5,25 @@ For developers: building Glass Cannon, the game data, and packet-lab. For instal
 ## Game data
 
 The `gamedata` folder holds skill, mob, NPC and class names, icons, skill details,
-Theostone effects, dungeon mobs and pets. It isn't under the MIT licence: see
+Theostone effects, dungeon mobs, pets and Arcana. It isn't under the MIT licence: see
 [gamedata/README.md](../gamedata/README.md) for sources and how to update it.
+
+`arcana.json` is what the arcana calculator plans with: which skills each kind of card can
+carry for each class, the cards with their item levels and main stats, the sets, and each
+grade's limits. No number of the game's
+is written in the planner. `scripts/arcana-data.py` (Python 3; Pillow for the pictures)
+makes it, and the 52 card pictures, from three files gathered by hand from NCSOFT's published
+table and its character index, which aren't in the repository; the script's own text says
+what each holds. It writes nothing to `arcana.json` when they disagree. `--check` looks at
+the file that's there and needs neither them nor Pillow: its shape and limits, and that its
+skills, icons and pictures exist. Whether the pools, texts and pictures are the right ones
+only a build from the three can tell. (CI doesn't run it; a Rust test checks the shipped
+file much the same way.)
+
+```bash
+python scripts/arcana-data.py --table <table.json> --skills <skills.json> --cards <cards.json> --pictures <folder>
+python scripts/arcana-data.py --check
+```
 
 If skills show as numbers, check `meter.log` in `%APPDATA%\io.github.xinjalin.glass-cannon`.
 That folder also holds your settings, history and the names you typed. Each file is
@@ -79,7 +96,16 @@ each other a column's numbers get, how fast it goes and how soon it's back at it
 keeps its column's clock however late the page draws it, that nothing's left once they're
 done, that the sample numbers show every setting while arranging, and that the settings
 panel has each; and the lists of sounds (`ui/theme.js`, in `sounds.test.mjs`): their groups
-and order, the choice kept or gone, and a built-in sound fetched only once it's played.
+and order, the choice kept or gone, and a built-in sound fetched only once it's played;
+and the arcana calculator's sums and words (`ui/arcanaplan.js`, in `arcana.test.mjs`):
+steppers over the gaps, a typed number, what's asked of the planner, every mark, a card's
+face (its enchants, item level and main stat, and what's left unsaid), a skill's own level
+with the planned cards; and its page (`ui/arcana.js`, in `arcanapage.test.mjs`,
+on `arcana.html`'s elements and a made-up app): nothing looked up while hidden or with
+lookups off, cards of another class not planned from, one plan asked at a time and the
+last change's shown, a stepper never off the reachable levels, the cards' three views with
+up and down told apart, the skill levels only your
+own character's, and what's saved when.
 They run with Node (no packages, no test runner; each exits non-zero on a failure), from
 any folder.
 `cargo test` and CI don't run them, so run them after changing those pages:
@@ -87,6 +113,41 @@ any folder.
 ```bash
 for t in crates/glass-cannon/ui-tests/*.test.mjs; do node "$t" || break; done
 ```
+
+## The arcana planner
+
+`crates/arcana-plan` works out the arcana calculator's answers: arithmetic only, with no
+files, network or names in it. `crates/glass-cannon/src/arcana.rs` is between it and the
+window: it turns skill IDs into the planner's numbers and back, reads your cards and your
+character's skill levels through `Inspect::arcana` (inspect's own requests, memory and
+switch), counts the sets and keeps the plans in the settings.
+
+The model: a planned card has four different skills of its kind's pool, each at level 1 to
+4, their levels adding up to 4 plus its enchants (0 to 5). A target is met when a skill's
+levels over all six cards add up to exactly it; 0 is no wish. A worn card is *kept* (as it
+is, any grade), *stays* (a Unique one with four skills of its pool: any of them can be
+changed and the levels dealt out again, but their sum can't go down), or the place is
+*fresh* (any card). Of the layouts that meet the targets it takes the one with the fewest
+skills changed on the cards that stay, then the fewest levels moved on them, then the fewest
+enchants to do on any card, then the fillers first in the caller's order. A fresh place is
+priced as an empty one, whatever is worn there: a new card's levels are all enchants to do.
+For each skill it also gives every target that works with the others as they are, a set that
+can have gaps. Skills without a target only fill places, so all that matters of a card is
+how many wanted skills it has and their levels above 1: 30 states. `shape.rs` picks the
+cards to hold aside (with none kept, the Chalice and the Scales) so that the rest fall into
+parts that share no skill; `solve.rs` works out each part with them and puts the parts
+together. Every placement is covered: nothing is sampled or cut short.
+
+```bash
+cargo test -p arcana-plan            # the planner
+cargo test -p glass-cannon arcana    # the window's side, and the shipped arcana.json
+# How long a click takes (prints only)
+cargo test -p arcana-plan --release -- --ignored --nocapture
+```
+
+The planner's tests hold it to a walk over every layout of small made-up games, and to
+`testdata/vectors.json`: 224 requests with answers made outside the crate, which it must
+match card for card (ties included, so a change of tie rule means making them anew).
 
 ## packet-lab
 

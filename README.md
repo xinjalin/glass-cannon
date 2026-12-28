@@ -5,13 +5,14 @@ A DPS meter and overlay for **Aion 2** on Windows.
 Glass Cannon reads the game's network traffic passively through [Npcap](https://npcap.com).
 It never reads or writes the game's memory and needs no admin rights. It goes online for
 five things only, and only when you ask: looking a character up in the official character
-index (**Inspect**), listing a server's legions from kisk.app's census (**Legions**),
-reading a siege or another big fight from kisk.app's battle reports (**Battles**),
-listing a server's characters by combat power from aion2index.com's rankings (Inspect's
-**[find]**), and showing a world's market prices from A2-Tracker's public data
-(**Market**). Settings can turn each off. (A character is looked up as your pointer rests
-on their eye, a moment ahead of the click; that has a switch of its own.) The market
-window's links open market sites in your own browser, when you click one.
+index (**Inspect**, and your own cards for the **Arcana calculator**), listing a server's
+legions from kisk.app's census (**Legions**), reading a siege or another big fight from
+kisk.app's battle reports (**Battles**), listing a server's characters by combat power
+from aion2index.com's rankings (Inspect's **[find]**), and showing a world's market prices
+from A2-Tracker's public data (**Market**). Settings can turn each off. (A character is
+looked up as your pointer rests on their eye, a moment ahead of the click; that has a
+switch of its own.) The market window's links open market sites in your own browser, when
+you click one.
 
 ![The overlay in a boss fight: world timers, the target frame, the cast bar charging Hellfire in thin holy light, two action bars (buffs, and cooldowns with a gap), party cooldowns, the meter, party frames with their buffs and debuffs, and timer pins](docs/screenshots/overlay.png)
 
@@ -91,6 +92,9 @@ window's links open market sites in your own browser, when you click one.
   A **daevanion** tab shows their boards node by node, and what they give together.
   Grades can be kisk.app's way (against the best piece of the slot) or aion2index.com's
   (against the best lines the piece can hold).
+- **Arcana calculator**: set the Arcana levels you want for your class's skills and see
+  which can be had together, the six Unique cards that give exactly those, what to
+  change on the ones you wear, and what your skill levels become.
 - **Boss casts**: every boss by content, with the casts the meter has seen it make: rename
   them, and choose which show in the boss warnings and timers.
 - **Weekly checklist**: each character's Odyle energy and its weekly sources.
@@ -208,6 +212,12 @@ Both hotkeys can be changed in the settings. The full guide is in
   your price alerts as an item ID and your own thresholds; the widget's figures are kept in
   memory only). Off,
   nothing is asked of A2-Tracker.
+- **Your Arcana**: with character lookups on (settings → general), the arcana calculator
+  asks the official character index about your own character, by name and server, when
+  its window is shown (an answer is kept for 5 minutes), on **[reload my cards]**, when you
+  come back to it on another character, and if lookups are turned on while it's up; never
+  while it's hidden. The cards and your skill levels are kept in memory only; the plan you
+  make is saved on your PC.
 - **Links**: the market window opens a market site's page in your own browser only when
   you click one of its buttons. An address is made from an item's ID and English name and
   a server's number, never your character's name.

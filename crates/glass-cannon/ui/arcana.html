@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon arcana calculator</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="arcana.css">
+  <link rel="stylesheet" href="window.css">
+</head>
+<!-- Which Arcana levels your skills can reach together, and the six cards that give exactly
+     those, beside the ones you wear. Your cards are looked up in the official character
+     index when this window is up (settings → general → character lookups), never by itself. -->
+<body data-panel="arcana">
+  <main id="panel">
+    <header id="bar" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>arcana calculator</span>
+      <span class="lights">
+        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
+      </span>
+    </header>
+    <nav id="classes" class="tabs ar-classes" role="tablist" aria-label="Class"></nav>
+    <!-- Whose cards these are, or why there are none. -->
+    <div class="ar-mine">
+      <span id="mine" class="ar-said" role="status"></span>
+      <button id="reload" type="button" class="ar-link" title="Read your cards from the character index again (they're kept for 5 minutes)">[reload my cards]</button>
+    </div>
+    <p id="empty" class="empty" hidden></p>
+    <div class="scroll" id="view" hidden>
+      <div class="ar-inner">
+        <section aria-label="Levels asked">
+          <div class="ar-head">
+            <h2>skills</h2>
+            <span id="asked" class="ar-said"></span>
+            <button id="use-mine" type="button" class="ar-link" title="Sets every target to what the cards you wear give">[use my levels]</button>
+            <button id="clear" type="button" class="ar-link" title="Takes every target off (your keep and new card marks stay)">[clear]</button>
+          </div>
+          <p class="note ar-note">set the levels each skill should get from your six cards together; - is no wish · Chalice and Scales can carry any of these skills, the other four only their own list</p>
+          <div id="reasons" class="ar-reasons" role="status" hidden></div>
+          <div id="skills" class="ar-groups"></div>
+        </section>
+        <section aria-label="Cards">
+          <div class="ar-head">
+            <h2>cards</h2>
+            <nav id="views" class="tabs ar-views" role="tablist" aria-label="Cards shown"></nav>
+            <span id="todo" class="ar-said"></span>
+          </div>
+          <ol id="cards" class="ar-cards"></ol>
+          <p id="cards-note" class="note ar-note"></p>
+        </section>
+        <section id="levels" aria-label="Skill levels">
+          <div class="ar-head">
+            <h2>skill levels</h2>
+            <span id="levels-said" class="ar-said"></span>
+          </div>
+          <p id="levels-why" class="note ar-note"></p>
+          <div id="level-list" class="ar-levels"></div>
+          <p id="levels-note" class="note ar-note"></p>
+        </section>
+        <section id="stats" aria-label="Stat Arcana" hidden>
+          <div class="ar-head"><h2>stat Arcana</h2><span class="ar-said">as you wear them: they aren't planned</span></div>
+          <ol id="stat-cards" class="ar-stats"></ol>
+        </section>
+        <section id="sets" aria-label="Set effects" hidden>
+          <div class="ar-head"><h2>set effects</h2></div>
+          <ol id="set-list" class="ar-sets"></ol>
+        </section>
+      </div>
+    </div>
+    <div class="history-foot">
+      <p class="note" id="credit"></p>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="window.js"></script>
+  <script src="panel.js"></script>
+  <script src="arcanaplan.js"></script>
+  <script src="arcana.js"></script>
+</body>
+</html>

@@ -88,8 +88,23 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   and the icons of the materials, consumables and currencies `items.json` names for the
   market window: 480 more files (`Icon_*.png` and others, 48 px, fetched 2026-11-19), and,
   reused as they are, some of the pet portraits and consumable and buff icons above (64 and
-  96 px).
+  96 px);
+  and the 52 Arcana cards' pictures (`Icon_Arcana_Card_*.webp`, 192 px, fetched 2026-12-28)
+  for the arcana calculator.
   NCSOFT's artwork, like the rest of the game data; removed on request.
+- NCSOFT's own pages, **no licence**: `arcana.json`, for the arcana calculator. Which skills
+  each kind of Arcana can carry, for each class, how many a grade starts with and a skill's
+  largest level are from its
+  [published table of Arcana option chances](https://probability.plaync.com/aion2/view?probCategoryId=6af3c608db19cde47609a939)
+  (the Korean game's, of 2026-12-23); the skills' and cards' IDs, the names, the sets with
+  their effects, the slots, the largest enchants, the main stats and part of the item levels
+  are from its character index, the global one and the Korean one. Both were read on 2026-12-28. The names and texts are NCSOFT's;
+  removed on request.
+- [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter)'s copy of the game's text tables
+  (`Client/assets/aion2/items/`, commit e484065; the text is NCSOFT's, not under that project's
+  MIT licence): a second source for `arcana.json`, and the only one for the icon names of
+  10 of its 52 cards, for the item levels it marks `text tables` and for two sets' effects (Frenzy, Purity) being worded in the global game
+  as they are in Korea's English.
 - [aion2data.com](https://aion2data.com/dungeons/guides)'s dungeon guides (game version
   2026.11.11, read from the game's client), **no licence**: the enrage limit of one of
   the bosses in `boss-enrage.json` (Eternal Ludra's 10:00), marked there as a guide's.
@@ -151,10 +166,19 @@ instead).
 The inspect window shows a character as NCSOFT's own character index
 (aion2.plaync.com) shows them to anyone: it asks the index's public pages' own JSON for
 one character at a time, when you look someone up, and shows the answer (with icons
-loaded from NCSOFT's image hosts). Nothing of it is stored or shipped. The index has no
+loaded from NCSOFT's image hosts). Nothing of what it looks up is stored or shipped (the
+index was also read by hand on 2026-12-28 for `gamedata/arcana.json`: skills, cards and
+sets, nothing about any character). The index has no
 published terms for programs; lookups are made a few requests at a time (three at most),
 on a click, or as the pointer rests on or presses what the click would be on (one such
 lookup at a time; a setting turns that off), and can be turned off in the settings.
+
+The arcana calculator reads your own character's Arcana cards from the index the same way:
+a lookup of that one character and of each Arcana worn, when its window is shown, on its
+[reload my cards], when you come back to it on another character, or when lookups are turned
+on while it's up; never while it's hidden.
+The same setting turns it off, and answers are kept in memory for 5 minutes. The cards
+aren't stored; the plan you make from them is, on your PC.
 
 The list of servers and their IDs built into the program (`crates/glass-cannon/data/servers.json`)
 is the index's own list.

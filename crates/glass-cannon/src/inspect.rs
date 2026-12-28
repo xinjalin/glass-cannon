@@ -9,6 +9,9 @@
 //! looked up, and nothing is kept but in memory, for a few minutes, so a second look
 //! doesn't ask again. Turned off (settings → general), no request is made at all.
 //!
+//! The arcana window reads your own cards through here too ([`Inspect::arcana`]), when it's
+//! up: the same requests, memory and switch.
+//!
 //! Three kinds of request, all plain GETs answered in JSON:
 //! - the search, for the character ID a name has on a server;
 //! - a Daevanion board's nodes, when the window's Daevanion tab shows it (one request a
@@ -31,7 +34,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -57,6 +60,8 @@ const KEEP: Duration = Duration::from_secs(300);
 /// How many characters' IDs are remembered for the session (a look at one of them skips
 /// the search for it); past this the list starts again.
 const KEYS_MOST: usize = 2000;
+/// How many Arcana cards of a character are asked about at most (there are ten places).
+const ARCANA_MOST: usize = 12;
 /// How many characters are kept at most (the oldest goes first).
 const KEPT_MOST: usize = 40;
 /// No answer is anywhere near this long (a character's gear is about 16 KB).
@@ -132,6 +137,10 @@ pub struct Character {
     pet: Option<Pet>,
     wings: Option<Wings>,
     skills: Vec<Skill>,
+    /// The skills the index lists as not learned (they aren't shown, but it's not the same
+    /// as one it doesn't list).
+    #[serde(skip)]
+    unlearned: Vec<u64>,
     /// When the index was asked (Unix milliseconds).
     fetched_ms: u64,
 }
@@ -609,7 +618,9 @@ fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Ch
     let petwing = &equipment["petwing"];
     let pet = &petwing["pet"];
     let wing = &petwing["wing"];
-    let skills = list(&equipment["skill"], "skillList")
+    let skill_list = list(&equipment["skill"], "skillList");
+    let unlearned = skill_list.iter().filter(|s| s["acquired"].is_number() && number(s, "acquired") == 0).map(|s| number(s, "id")).collect();
+    let skills = skill_list
         .iter()
         .filter(|s| number(s, "acquired") == 1 && number(s, "skillLevel") > 0)
         .map(|s| Skill {
@@ -649,6 +660,7 @@ fn character_from(info: &Value, equipment: &Value, fetched_ms: u64) -> Option<Ch
         pet: Some(Pet { name: text(pet, "name"), level: number(pet, "level"), icon: icon(pet, "icon") }).filter(|p| !p.name.is_empty()),
         wings: Some(Wings { name: text(wing, "name"), grade: text(wing, "grade"), enchant: number(wing, "enchantLevel"), icon: icon(wing, "icon") }).filter(|w| !w.name.is_empty()),
         skills,
+        unlearned,
         fetched_ms,
     })
 }
@@ -1145,6 +1157,59 @@ impl Inspect {
             k.pieces.insert(slot, detail.clone());
         }
         Ok((class, detail))
+    }
+
+    /// A character's Arcana with what's on each, for the arcana window: a lookup as any,
+    /// then the Arcana pieces only, a few at a time. All of them, or why one couldn't be
+    /// read: those that could are kept, so asking again (not `fresh`) asks only for the
+    /// rest. `still`: whether they're still wanted, or why not; asked before every piece,
+    /// so that nothing more goes out once lookups are turned off or the window is closed.
+    pub(crate) fn arcana(&self, who: &Target, fresh: bool, still: &(dyn Fn() -> Result<(), String> + Sync)) -> Result<crate::arcana::Worn, String> {
+        use crate::arcana::{class_of, Bonus, Card, CardSet, CardSkill, CardStat, Worn};
+        let c = self.lookup(&who.name, who.server, fresh)?;
+        let pieces: Vec<&Piece> = c.gear.iter().filter(|p| p.group == "arcana").take(ARCANA_MOST).collect();
+        // No more threads than the gate lets through: a piece waiting its turn there would go
+        // out whatever `still` says by then.
+        let next = AtomicUsize::new(0);
+        let read_on = || {
+            let mut read = Vec::new();
+            while let Some(p) = pieces.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let detail = still().and_then(|()| self.piece(&c.key, c.server, p.slot));
+                read.push((p.slot, detail.map(|(_, d)| d)));
+            }
+            read
+        };
+        let mut details: HashMap<u64, Result<PieceDetail, String>> = std::thread::scope(|s| {
+            let asked: Vec<_> = (0..AT_ONCE).map(|_| s.spawn(read_on)).collect();
+            asked.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
+        });
+        still()?;
+        let mut cards = Vec::with_capacity(pieces.len());
+        for p in pieces {
+            let detail = details.remove(&p.slot).unwrap_or_else(|| Err("couldn't read the character index's answer".into()));
+            let d = detail.map_err(|why| format!("couldn't read your {}: {why}", p.name))?;
+            let lines = d.lines.into_iter().map(|l| CardStat { name: l.name, value: l.value, extra: String::new() });
+            cards.push(Card {
+                slot: p.slot,
+                id: p.id,
+                name: p.name.clone(),
+                grade: p.grade.clone(),
+                enchant: p.enchant,
+                max_enchant: d.max_enchant,
+                picture: p.icon.clone(),
+                skills: d.skills.into_iter().map(|s| CardSkill { id: u32::try_from(s.id).unwrap_or(0), name: s.name, level: u8::try_from(s.level).unwrap_or(u8::MAX) }).collect(),
+                stats: d.main.into_iter().map(|m| CardStat { name: m.name, value: m.value, extra: m.extra }).chain(lines).collect(),
+                set: d.set.map(|s| CardSet { name: s.name, worn: s.worn, bonuses: s.bonuses.into_iter().map(|b| Bonus { pieces: b.pieces, text: b.text }).collect() }),
+                ..Card::default()
+            });
+        }
+        // (In the slots' order: one the list above doesn't know by number comes after gear.)
+        cards.sort_by_key(|card| card.slot);
+        let on_cards = cards.iter().flat_map(|card| &card.skills).map(|s| u64::from(s.id));
+        let class = class_of(c.skills.iter().map(|s| s.id).chain(on_cards), &c.class);
+        // (A number that can't be one is left out: not known.)
+        let levels = c.skills.iter().map(|s| (s.id, s.level)).chain(c.unlearned.iter().map(|id| (*id, 0))).filter_map(|(id, level)| Some((u32::try_from(id).ok()?, u16::try_from(level).ok()?))).collect();
+        Ok(Worn { name: c.name.clone(), server_name: c.server_name.clone(), class, fetched_ms: c.fetched_ms, cards, levels })
     }
 
     /// One of the Daevanion boards of a character looked up, node by node (only a board
@@ -1702,6 +1767,41 @@ mod tests {
         // A rune has none of it, and says `null` or nothing.
         let bare = piece_from(&json!({ "level": 40, "subStats": null }), 23);
         assert!(bare.lines.is_empty() && bare.set.is_none() && bare.soul_bind.is_empty());
+    }
+
+    /// The arcana window's cards: the character and their Arcana pieces as last looked up,
+    /// asking nothing again; the gear isn't among them.
+    #[test]
+    fn the_arcana_windows_cards_come_from_whats_kept() {
+        let (info, equipment) = answers();
+        let character = character_from(&info, &equipment, 7).unwrap();
+        let piece = |slot: u64, skill: u64| {
+            let answer = json!({
+                "maxEnchantLevel": 5, "mainStats": [{ "name": "Time [Siel]", "value": "20", "extra": "5" }], "subStats": [{ "id": "Block", "name": "Block", "value": "26" }],
+                "subSkills": [{ "id": skill, "level": 3, "name": "Onslaught" }, { "id": u64::MAX, "level": 900, "name": "Odd" }],
+                "set": { "name": "Primal Vigor", "equippedCount": 2, "bonuses": [{ "degree": 2, "descriptions": ["a", "b"] }] }
+            });
+            (slot, piece_from(&answer, slot))
+        };
+        let inspect = Inspect::default();
+        let pieces = HashMap::from([piece(41, 18_010_000), piece(46, 18_010_000), piece(90, 18_010_000)]);
+        lock(&inspect.kept).push(Kept { at: Instant::now(), character, pieces, boards: HashMap::new() });
+        let you = Target { name: "testchanter".into(), server: 2503 };
+        let worn = inspect.arcana(&you, false, &|| Ok(())).unwrap();
+        assert_eq!((worn.name.as_str(), worn.server_name.as_str(), worn.class, worn.fetched_ms), ("Testchanter", "Triniel", Some(18), 7));
+        assert_eq!(worn.cards.iter().map(|c| (c.slot, c.id, c.grade.as_str(), c.enchant, c.max_enchant)).collect::<Vec<_>>(), [(41, 810_130_001, "Unique", 5, 5), (46, 810_630_005, "Unique", 5, 5), (90, 810_730_005, "Unique", 0, 5)]);
+        let first = &worn.cards[0];
+        assert_eq!(first.stats.iter().map(|s| (s.name.as_str(), s.value.as_str(), s.extra.as_str())).collect::<Vec<_>>(), [("Time [Siel]", "20", "5"), ("Block", "26", "")]);
+        // A number that couldn't be one is kept as a skill nobody knows, not dropped.
+        assert_eq!(first.skills.iter().map(|s| (s.id, s.level)).collect::<Vec<_>>(), [(18_010_000, 3), (0, 255)]);
+        // The character's own levels, 0 for the one not learned (the window leaves the ones no
+        // card carries).
+        assert_eq!(worn.levels, std::collections::BTreeMap::from([(18_010_000, 16), (18_420_000, 15), (18_440_000, 0), (18_730_000, 12)]));
+        assert_eq!(first.set.as_ref().map(|s| (s.worn, s.bonuses[0].pieces, s.bonuses[0].text.as_str())), Some((2, 2, "a · b")));
+        // No longer wanted: that is the answer, and no piece still missing is asked for.
+        lock(&inspect.kept)[0].pieces.clear();
+        assert_eq!(inspect.arcana(&you, false, &|| Err("closed".into())).err().as_deref(), Some("closed"));
+        assert!(lock(&inspect.kept)[0].pieces.is_empty());
     }
 
     #[test]
