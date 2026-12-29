@@ -99,7 +99,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "arcana-plan"
-version = "0.68.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1196,7 +1196,7 @@ dependencies = [
 
 [[package]]
 name = "glass-cannon"
-version = "0.68.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "arcana-plan",
@@ -1954,7 +1954,7 @@ dependencies = [
 
 [[package]]
 name = "meter-core"
-version = "0.68.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2333,7 +2333,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "packet-lab"
-version = "0.68.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2347,7 +2347,7 @@ dependencies = [
 
 [[package]]
 name = "packet-lab-gui"
-version = "0.68.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "meter-core",
