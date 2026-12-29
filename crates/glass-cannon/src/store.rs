@@ -4,6 +4,7 @@
 //! - `profile.json`   your character's last-seen name and class
 //! - `history.jsonl`  finished fights, one per line (newest last)
 //! - `players.json`   names of players seen this login, for when the meter restarts
+//! - `updates.json`   whether GitHub is asked for newer releases (update.rs)
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -53,7 +54,7 @@ fn beyond_limit<T>(items: &[T], limit: usize, boss: impl Fn(&T) -> bool) -> Vec<
 }
 
 /// `path` with `.suffix` after its whole name (`bests.json` -> `bests.json.bad`).
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".");
     name.push(suffix);
@@ -71,6 +72,23 @@ pub(crate) fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) {
     if fs::write(&tmp, bytes).is_ok() {
         let _ = fs::rename(&tmp, path);
     }
+}
+
+/// Whether this is an address [`open_in_browser`] takes: https, and nothing in it that could
+/// be read as more than one argument.
+fn web_address(url: &str) -> bool {
+    url.strip_prefix("https://").is_some_and(|rest| !rest.is_empty())
+        && url.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
+}
+
+/// Opens a web address in your browser: one the app made or checked itself. Not through
+/// `explorer`, which opens a folder window when the address has a query (`?server=1301`);
+/// Windows' own handler for addresses takes the whole of it.
+pub(crate) fn open_in_browser(url: &str) -> Result<(), String> {
+    if !web_address(url) {
+        return Err("that isn't a web address".into());
+    }
+    std::process::Command::new("rundll32").arg("url.dll,FileProtocolHandler").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Reads a JSON file. One that's there but can't be read (damaged, or from a version this
@@ -219,7 +237,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub black_market_auto: bool,
     /// Characters can be looked up in the official character index (the inspect window,
-    /// the eye on the party view's rows, your own cards in the arcana window): one of the five things the app goes online for, and
+    /// the eye on the party view's rows, your own cards in the arcana window): one of the six things the app goes online for, and
     /// only when asked. Off, it asks nothing.
     #[serde(default = "default_true")]
     pub inspect_lookups: bool,
@@ -259,16 +277,21 @@ pub struct Settings {
     #[serde(default = "default_legion_members")]
     pub legion_members: String,
     /// The site the market window opens items and the market on, in your browser: one of
-    /// `ui/marketdata.js`'s (see `market::sites`). Opening a page is your browser's doing; of
-    /// these sites the app itself asks only A2-Tracker, for its prices, with their own
-    /// switch (`market_prices`, `a2tracker`).
+    /// `ui/marketdata.js`'s (see `market::sites`). Opening a page is your browser's doing: a
+    /// site picked here is never asked anything by the app for it. Whose prices are shown,
+    /// and so whom the app may ask, is `market_price_source`.
     #[serde(default = "default_market_source")]
     pub market_source: String,
-    /// The market window shows A2-Tracker's prices (see `a2tracker`): one more thing the app
-    /// goes online for, and only when you search, page, sort, filter or open an item there.
-    /// Off, it asks nothing.
+    /// The market window shows prices: those of `market_price_source`. One more thing the
+    /// app goes online for (when that one is a site), and only when you search, page, sort,
+    /// filter or open an item there. Off, it asks nobody, whichever is picked.
     #[serde(default = "default_true")]
     pub market_prices: bool,
+    /// Whose prices those are: one of `prices::SOURCES`, "a2-tracker" (the one to begin
+    /// with) or "yours", which asks nobody. Only your pick changes it: it isn't in a shared
+    /// setup. One this version doesn't know is read as "yours", never as a site to ask.
+    #[serde(default = "default_market_price_source", deserialize_with = "price_source_read")]
+    pub market_price_source: String,
     /// The world the market window's prices are for (a server ID); none: your own.
     #[serde(default)]
     pub market_world: Option<u16>,
@@ -388,9 +411,21 @@ pub struct Settings {
     /// not while you're known to have none.
     #[serde(default)]
     pub cubes_need_key: bool,
-    /// The launcher kept on top of other windows (its green light).
+    /// The launcher kept on top of other windows (its pin).
     #[serde(default)]
     pub launcher_on_top: bool,
+    /// The launcher's look: its scene, how it's drawn and moves, the colours you've changed.
+    #[serde(default, deserialize_with = "crate::launcherlook::look_read")]
+    pub launcher_look: crate::launcherlook::LauncherLook,
+    /// The page it was last on, to start on next time (but for one that goes online).
+    #[serde(default, deserialize_with = "crate::shell::page_read")]
+    pub launcher_page: crate::shell::Page,
+    /// Its menu is folded to the icons.
+    #[serde(default)]
+    pub launcher_menu_shut: bool,
+    /// What closing it does while the overlay is on: one of [`crate::shell::CLOSES`].
+    #[serde(default = "default_launcher_close")]
+    pub launcher_close: String,
     /// Dummy mode: hitting a training dummy times a run of `dummy_run_s` seconds.
     #[serde(default = "default_true")]
     pub dummy_mode: bool,
@@ -469,6 +504,10 @@ fn default_party_sort() -> String {
     PARTY_SORTS[0].into()
 }
 
+fn default_launcher_close() -> String {
+    crate::shell::CLOSES[0].into()
+}
+
 /// The widgets that fade outside combat unless chosen otherwise: those of the fight.
 fn default_fading() -> Vec<String> {
     ["meter", "boss-timers", "target", "cooldowns", "party-cooldowns"].map(String::from).to_vec()
@@ -522,6 +561,15 @@ fn default_legion_members() -> String {
 }
 fn default_market_source() -> String {
     crate::market::source_first()
+}
+fn default_market_price_source() -> String {
+    crate::prices::source_first().into()
+}
+/// The price source as the settings file has it; whatever isn't one is the source that asks
+/// nobody (and loses no other setting).
+fn price_source_read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let said = serde_json::Value::deserialize(d)?;
+    Ok(said.as_str().filter(|id| crate::prices::is_source(id)).unwrap_or(crate::prices::NOBODY).to_string())
 }
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()
@@ -700,7 +748,7 @@ fn valid_palette(p: BTreeMap<String, String>) -> BTreeMap<String, String> {
 }
 
 /// A colour picked by hand: `#` and six hex digits.
-fn is_hex_color(s: &str) -> bool {
+pub(crate) fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
@@ -930,6 +978,10 @@ impl Settings {
     pub fn load(dir: &Path) -> Self {
         let mut s: Settings = load(&dir.join("settings.json"));
         s.appearance = s.appearance.sanitized();
+        s.launcher_look = std::mem::take(&mut s.launcher_look).sanitized();
+        if !crate::shell::CLOSES.contains(&s.launcher_close.as_str()) {
+            s.launcher_close = default_launcher_close();
+        }
         s.vitals = std::mem::take(&mut s.vitals).sanitized();
         s.cast_bar = std::mem::take(&mut s.cast_bar).sanitized();
         s.combat_text = crate::combattext::sanitized(std::mem::take(&mut s.combat_text));
@@ -2187,6 +2239,17 @@ impl History {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_a_whole_https_address_is_opened() {
+        // With a query too: the reason it isn't handed to `explorer`.
+        assert!(web_address("https://a2-tracker.com/item/100000001?server=1301&tab=history"));
+        assert!(web_address("https://daevaos.com/market?server=GLOBAL_EU%3A1301&q=Wrathful%20Will"));
+        for no in ["", "https://", "http://a2-tracker.com/", "C:\\Windows", "file:///C:/x", "https://a.example/ b", "https://a.example/\"x", "https://a.example/\n"] {
+            assert!(!web_address(no), "{no:?}");
+            assert!(open_in_browser(no).is_err(), "{no:?}");
+        }
+    }
+
     fn temp_dir(tag: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2286,6 +2349,28 @@ mod tests {
         fs::write(dir.join("settings.json"), r#"{ "dummy_run_s": 120, "alert_lead_min": 10, "hide_after_s": 30 }"#).unwrap();
         let s = Settings::load(&dir);
         assert_eq!((s.dummy_run_s, s.alert_lead_min, s.hide_after_s, s.meter_hide_after_s), (120, 10, 30, None));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_launchers_settings_load_whatever_is_in_the_file() {
+        let dir = temp_dir("launcher");
+        // From before the launcher had any: its first look, home, and closing asks.
+        fs::write(dir.join("settings.json"), r#"{ "launcher_on_top": true, "hide_after_s": 30 }"#).unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!((s.launcher_page, s.launcher_close.as_str(), s.launcher_menu_shut), (crate::shell::Page::Home, "ask", false));
+        assert_eq!(s.launcher_look, crate::launcherlook::LauncherLook::default());
+        // Junk (or a later version's words) in them costs nothing else in the file.
+        fs::write(dir.join("settings.json"), r#"{ "launcher_look": [1], "launcher_page": "garden", "launcher_close": "explode", "hide_after_s": 30 }"#).unwrap();
+        let s = Settings::load(&dir);
+        assert_eq!((s.launcher_page, s.launcher_close.as_str(), s.hide_after_s), (crate::shell::Page::Home, "ask", 30));
+        assert!(!dir.join("settings.json.bad").exists());
+        // Saved and read again.
+        let mut s = Settings { launcher_page: crate::shell::Page::BossCasts, launcher_close: "minimise".into(), ..Settings::default() };
+        s.launcher_look.motion = "still".into();
+        s.save(&dir);
+        let again = Settings::load(&dir);
+        assert_eq!((again.launcher_page, again.launcher_close.as_str(), again.launcher_look.motion.as_str()), (crate::shell::Page::BossCasts, "minimise", "still"));
         fs::remove_dir_all(dir).ok();
     }
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,33 +7,39 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="blackmarket.css">
+  <script src="inshell.js"></script>
 </head>
 <body data-panel="blackmarket">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>black market</span>
-      <span id="count" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
-    </header>
-    <!-- One tab per character, then which offers. -->
-    <nav id="characters" class="tabs" role="tablist" aria-label="Character"></nav>
-    <nav id="show" class="tabs" role="tablist" aria-label="Show">
-      <button type="button" role="tab" data-show="all">[all]</button>
-      <button type="button" role="tab" data-show="worth" title="Pets, skins and wings you don't have yet, and items you've seen on offer only once or twice">[worth a look]</button>
-      <button id="hide-maxed" type="button" class="bm-toggle" aria-pressed="false" title="Leave out what there's nothing more to get from: pets your characters have at their highest level, and skins, outfits and wings one of them has">[hide what you have]</button>
-    </nav>
-    <div class="scroll" id="pages"></div>
-    <p id="empty" class="empty" hidden></p>
-    <div class="history-foot">
-      <p id="hint" class="note">open the Black Cloud Merchant in the shop (H) with the meter open · offers change every hour, and differ per character</p>
-    </div>
+  <main id="panel" class="gk-page">
+    <!-- One line in the launcher: its name, who, what, and when the offers change. In the small
+         window #bar is its title bar, and the choices stand under it. -->
+    <section class="gk-panel bm-top">
+      <header id="bar" data-tauri-drag-region>
+        <h1 class="brand gk-title" title="Black market" data-tauri-drag-region>Black market</h1>
+        <span id="count" class="bm-when" data-tauri-drag-region></span>
+        <span class="lights">
+          <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+          <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
+        </span>
+      </header>
+      <!-- One tab per character (with a second one), then which offers. -->
+      <div id="characters" class="gk-tabs" role="tablist" aria-label="Character" hidden></div>
+      <div id="show" class="gk-seg" role="tablist" aria-label="Show">
+        <button type="button" role="tab" data-show="all">All</button>
+        <button type="button" role="tab" data-show="worth" title="Pets, skins and wings you don't have yet, and items you've seen on offer only once or twice">Worth a look <span id="worth-count" class="gk-count"></span></button>
+      </div>
+      <button id="hide-maxed" type="button" class="gk-switched" aria-pressed="false" title="Leave out what there's nothing more to get from: pets your characters have at their highest level, and skins, outfits and wings one of them has"><span class="gk-switch"></span><span>Hide what you have</span></button>
+    </section>
+    <!-- The merchant's pages, each as it was last opened. -->
+    <div class="gk-cols gk-scroll bm-shelves" id="pages"></div>
+    <section id="empty" class="gk-panel gk-empty bm-empty" hidden></section>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="blackmarket.js"></script>
 </body>
 </html>

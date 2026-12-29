@@ -1,62 +1,113 @@
-/* An action bar's settings panel (barsettings.html), beside the bar on the overlay. */
-#bs { height: 100%; overflow-y: auto; overflow-x: hidden; padding: 0.4em 0.7em 0.8em; box-sizing: border-box; font-size: 0.95em; text-shadow: none; }
-#bs::-webkit-scrollbar { width: 6px; }
-#bs::-webkit-scrollbar-thumb { background: var(--line-faint, rgba(255, 255, 255, 0.15)); border-radius: 3px; }
-.bs-note { color: var(--muted); margin: 0.6em 0; }
-.bs-bars { display: flex; flex-wrap: wrap; gap: 0.2em; margin-bottom: 0.3em; }
-.bs-bars button[aria-pressed="true"], .bs-tabs [aria-selected="true"], .bs-choice [aria-pressed="true"] { background: var(--accent-fill); color: var(--ink); }
-.bs-tabs { display: flex; gap: 0.3em; margin: 0.2em 0 0.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line-faint, rgba(255, 255, 255, 0.1)); }
-.bs-tabs button, .bs-choice button, .bs-bars button, .bs-actions button { color: var(--accent); }
-.bs-line { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; min-height: 1.9em; }
-.bs-line > span:first-child { color: var(--text); }
-.bs-line input[type="range"] { flex: 1; max-width: 9.5em; accent-color: var(--accent); }
-.bs-value { min-width: 3.4em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.bs-choice { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.1em; }
-.bs-toggle { min-width: 3em; text-align: right; color: var(--muted); }
-.bs-toggle[aria-pressed="true"] { color: var(--accent); }
-.bs-head { margin: 0.55em 0 0.25em; color: var(--muted); font-size: 0.85em; }
-.bs-picks { display: flex; flex-wrap: wrap; gap: 0.25em; padding: 0.3em; border-radius: 0.35em; background: rgba(0, 0, 0, 0.22); min-height: 2.3em; }
-.bs-pick { position: relative; width: 2.1em; height: 2.1em; padding: 0; border: 1px solid var(--line-faint, rgba(255, 255, 255, 0.12)); border-radius: 0.25em; overflow: hidden; background: rgba(0, 0, 0, 0.3); cursor: pointer; }
-.bs-pick .icon { width: 100%; height: 100%; display: block; object-fit: cover; }
-.bs-pick .icon.blank { display: grid; place-items: center; color: var(--muted); font-size: 0.8em; }
-.bs-pick.chosen { opacity: 0.3; }
-.bs-pick.unlearned { opacity: 0.5; filter: grayscale(0.7); }
-.bs-pick:hover { opacity: 1; border-color: var(--accent); filter: none; }
-.bs-on .bs-pick { cursor: grab; border-color: var(--accent); }
-.bs-on .bs-pick.dragging { opacity: 0.3; }
-.bs-on .bs-pick.drop-before { box-shadow: -3px 0 0 var(--accent); }
-.bs-on .bs-pick.drop-after { box-shadow: 3px 0 0 var(--accent); }
-.bs-on .bs-pick { touch-action: none; }
-.bs-mark { display: grid; place-items: center; color: var(--muted); background: transparent; border-style: dashed; }
-.bs-mark.row { width: 1.4em; }
-.bs-add-mark { color: var(--accent); align-self: center; }
-.bs-swatches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.2em; }
-.bs-swatch { position: relative; width: 1.15em; height: 1.15em; padding: 0; border-radius: 0.2em; background: var(--swatch, #888); border: 1px solid rgba(0, 0, 0, 0.4); }
-.bs-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--text); }
-.bs-swatch.custom { background: conic-gradient(#f87070, #f1c073, #79dcaa, #6aa8f0, #c8b4f7, #f87070); }
-.bs-swatch.custom.picked { background: var(--swatch); }
-.bs-swatch input { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
-.bs-actions { display: flex; justify-content: space-between; margin-top: 0.9em; padding-top: 0.5em; border-top: 1px solid var(--line-faint, rgba(255, 255, 255, 0.1)); }
-.bs-danger { color: var(--bad, #f87070) !important; }
-[hidden] { display: none !important; }
-/* A setting with no effect as the bar is: greyed, and it takes no clicks. */
-.bs-line.off { opacity: 0.38; }
-.bs-sound { display: flex; align-items: center; gap: 0.3em; }
-.bs-sound button { color: var(--accent); }
-.bs-line.off button, .bs-line.off input { cursor: default; pointer-events: none; }
-/* The timer pins' settings: events and field bosses to pin. */
-.tp-list { display: flex; flex-direction: column; gap: 2px; }
-.tp-item { display: flex; align-items: center; gap: 0.5em; width: 100%; padding: 0.2em 0.35em; border-radius: 0.3em; text-align: left; opacity: 0.75; }
-.tp-item:hover { background: rgba(255, 255, 255, 0.06); opacity: 1; }
-.tp-item.on { opacity: 1; background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.tp-icon { display: grid; place-items: center; flex: none; width: 1.6em; height: 1.6em; border-radius: 50%; background: rgba(0, 0, 0, 0.35); }
-.tp-icon .timer-icon { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tp-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.tp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tp-meta { color: var(--muted); font-size: 0.82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tp-state { flex: none; }
-.tp-row { display: flex; align-items: center; gap: 2px; }
-.tp-row .tp-item { flex: 1; min-width: 0; }
-.tp-bell { flex: none; padding: 0.2em 0.35em; border-radius: 0.3em; opacity: 0.3; filter: grayscale(1); }
-.tp-bell:hover { opacity: 0.8; background: rgba(255, 255, 255, 0.06); }
-.tp-bell.on { opacity: 1; filter: none; }
+/* The widgets' own settings: barsettings, partysettings, farmsettings, combattextsettings,
+   attackdirectionsettings, marketpinssettings and timerpinsettings. One column, shown in two
+   places: the launcher's Widgets page (about 480 px) and a panel beside the widget while the
+   overlay's arranged (380 px), in the launcher's look in both.
+
+   Tabs, choices, switches, sliders, buttons and rows are pagekit.css's: here is only what
+   these pages have of their own, for all of them. (A sheet more has only the attack direction,
+   for its words' colours.) pagekit.css comes after this sheet, so what's said otherwise than
+   there begins html.kit #bs. The scripts ask for the bs- names (.bs-line, .bs-choice,
+   .bs-toggle, .bs-value, .bs-tab, .bs-pick): they stay beside the kit's. */
+
+/* The scroller. How tall the panel on the overlay is, panel.js tells from its children. */
+html.kit #bs { box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; height: 100%; padding: 10px 4px 16px 12px; overflow: hidden auto; scrollbar-gutter: stable; text-shadow: none; }
+/* On the overlay it brings the theme's ground with it: a light theme's words are dark. (As
+   the panel it's in should, which has one dark ground for all.) */
+html.kit:not(.in-shell) #bs { background: rgb(var(--win-rgb, var(--tint-rgb))); }
+html.kit.in-shell #bs { padding: 0 6px 16px 0; }
+/* (Right at the frame's edge, which would cut the keyboard's ring. A colour's picked by a ring
+   round it, and stays so.) */
+html.kit.in-shell #bs :is(button, summary, [tabindex]):not(.gk-swatch):focus-visible { outline-offset: -2px; }
+html.kit #bs > *, html.kit #bs-body > *, html.kit .bs-tab > * { flex: none; }
+/* Groups (gk-part, each under its gk-label), one under another. */
+html.kit #bs-body, html.kit .bs-tab, html.kit .bs-group { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+html.kit #bs-body { gap: 14px; }
+html.kit #bs .gk-label { padding-top: 2px; }
+/* A label's note goes on to a second line where there's no room (large text, 380 px). */
+html.kit #bs .gk-part-head > .gk-note { flex: 0 1 auto; white-space: normal; }
+html.kit #bs .gk-note { margin: 0; color: var(--t3); font-size: var(--f-note); line-height: 1.45; }
+
+/* ---------------------------------------------------------------- a row */
+
+/* What stands at a row's end goes under the name, at the left, where the two have no room
+   beside each other. The name breaks before that. */
+html.kit #bs .bs-line:has(> :is(.bs-choice, .bs-sound, .bs-swatches)) { flex-wrap: wrap; gap: 4px 12px; }
+html.kit #bs .bs-line:has(> :is(.bs-choice, .bs-sound, .bs-swatches)) > .name { flex: 1 1 calc(96 * var(--u)); }
+/* Why it does nothing as things are (small.why, by the script), instead of what it does. */
+html.kit #bs .bs-line.off > .name > small:not(.why) { display: none; }
+html.kit #bs .bs-line:has(> .bs-swatches) > .name { flex-basis: calc(70 * var(--u)); }
+/* A list of sounds, and to hear the one picked: as wide on every row. */
+html.kit .bs-sound { display: flex; flex: none; align-items: center; gap: 6px; }
+html.kit #bs .bs-sound > select { width: calc(150 * var(--u)); max-width: none; }
+@media (min-width: 440px) { html.kit #bs .bs-sound > select { width: calc(200 * var(--u)); } }
+/* Colours, with "Theme" or "Own" before them as a gk-chip. */
+html.kit #bs .bs-swatches { flex: none; gap: 6px; max-width: 100%; }
+html.kit #bs .bs-swatches > .gk-chip { min-height: calc(24 * var(--u)); margin-right: 2px; }
+
+/* A name, a field to type in and a switch, with colours under the field (.bs-entry: name,
+   .gk-field, .bs-swatches, .bs-toggle). Off, it stands back, but its own switch still turns
+   it on, and its word and colour can be set before that. */
+html.kit #bs .bs-line.bs-entry { display: grid; grid-template-columns: calc(60 * var(--u)) minmax(0, 1fr) auto; gap: 8px 12px; padding: 8px 0; }
+html.kit #bs .bs-entry > .bs-swatches { grid-row: 2; grid-column: 2 / -1; }
+html.kit #bs .bs-entry > .bs-toggle { grid-row: 1; grid-column: 3; }
+html.kit #bs .bs-entry.off > .bs-toggle { opacity: 1; }
+html.kit #bs .bs-entry.off button { cursor: pointer; pointer-events: auto; }
+html.kit #bs .bs-entry.off input { cursor: text; pointer-events: auto; }
+
+/* A line said across the page: an error, a bar that isn't set up. */
+html.kit #bs .gk-said { padding: 6px 10px; border: 0; border-radius: 4px; background: var(--wash); }
+html.kit #bs .gk-said:has(> .warn) { background: color-mix(in srgb, var(--warn) 9%, transparent); }
+html.kit #bs .gk-said:has(> .bad) { background: color-mix(in srgb, var(--bad) 11%, transparent); }
+
+/* What's done with all of it, at the end: added at the left, taken away at the right. */
+html.kit #bs .bs-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 14px 0 0; border-top: 1px solid var(--edge); }
+html.kit .bs-actions > .end { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+/* ---------------------------------------------------------------- icons to pick, and the bar */
+
+html.kit .bs-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: calc(34 * var(--u)); }
+html.kit .bs-pick { position: relative; flex: none; width: calc(34 * var(--u)); height: calc(34 * var(--u)); padding: 0; overflow: hidden; border: 1px solid var(--edge-low); border-radius: 4px; background: var(--wash); cursor: pointer; }
+html.kit .bs-pick .icon { display: block; width: 100%; height: 100%; object-fit: cover; }
+html.kit .bs-pick .icon.blank { display: grid; place-items: center; color: var(--t2); font: 600 var(--f-text)/1 var(--sans); }
+/* On the bar already; one that isn't in your skill list. */
+html.kit .bs-pick.chosen { opacity: 0.32; cursor: default; }
+html.kit .bs-pick.unlearned { opacity: 0.55; filter: grayscale(0.8); }
+html.kit .bs-pick:not(.chosen):is(:hover, :focus-visible) { border-color: var(--mark); opacity: 1; filter: none; }
+/* The bar being built: the one with an edge. */
+html.kit #bs .bs-on { box-sizing: border-box; min-height: calc(34 * var(--u) + 18px); padding: 8px; border: 1px solid var(--mark); border-radius: 4px; background: var(--well); }
+html.kit .bs-on .bs-pick { cursor: grab; touch-action: none; }
+html.kit .bs-on .bs-pick.dragging { opacity: 0.3; }
+html.kit .bs-on .bs-pick.drop-before { box-shadow: -4px 0 0 var(--mark); }
+html.kit .bs-on .bs-pick.drop-after { box-shadow: 4px 0 0 var(--mark); }
+/* A gap and a new row among them, and the two buttons that add one, which stay together. */
+html.kit .bs-add-marks { display: flex; flex: none; }
+html.kit .bs-mark { display: grid; place-items: center; border: 1px dashed var(--edge-btn); background: none; color: var(--t2); font: 500 max(9px, calc(10.5 * var(--u)))/1 var(--sans); text-shadow: none; }
+
+/* ---------------------------------------------------------------- things to list or pin */
+
+/* A line of a .tp-list: what it is (.tp-item, a button with a gk-check in it that goes by the
+   button's own state, or a plain div), and square buttons after it. */
+html.kit .tp-list { display: flex; flex-direction: column; min-width: 0; }
+/* (Nothing in it yet, as before a search: no room taken for it.) */
+html.kit .tp-list:empty { display: none; }
+html.kit .tp-list > * { border-bottom: 1px solid var(--rule); }
+html.kit .tp-list > :last-child { border-bottom: 0; }
+html.kit .tp-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+html.kit .tp-item { display: flex; flex: 1; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: calc(38 * var(--u)); padding: 4px 6px 4px 2px; border-radius: 4px; color: var(--t1); font: 400 var(--f-name)/1.3 var(--sans); text-align: left; text-shadow: none; }
+/* (With no check before it, the name begins where the notes and labels do.) */
+html.kit div.tp-item { padding-left: 0; }
+html.kit button.tp-item:hover { background: var(--over); }
+html.kit .tp-icon { display: grid; flex: none; place-items: center; width: calc(24 * var(--u)); height: calc(24 * var(--u)); border-radius: 50%; background: var(--wash); color: var(--t2); }
+html.kit .tp-icon .timer-icon { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+html.kit .tp-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+html.kit .tp-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+html.kit .tp-meta { overflow: hidden; color: var(--t3); font-size: var(--f-note); text-overflow: ellipsis; white-space: nowrap; }
+/* (One that has to be read whole: a price alert.) */
+html.kit .tp-meta.whole { overflow: visible; white-space: normal; }
+/* A name in its grade's colour, with enough of the text's in it to be read on every ground:
+   over the brightest scene, and on a light theme. (Measured: at least 4.5 to 1.) */
+html.kit #bs .fs-grade { color: color-mix(in srgb, var(--grade) 40%, var(--t0)); }
+/* A figure at the row's end, a small line under it. */
+html.kit .fs-gain { display: flex; flex: none; flex-direction: column; align-items: flex-end; }
+
+html.kit #bs .tp-bell[aria-pressed="false"] { color: var(--t3); }

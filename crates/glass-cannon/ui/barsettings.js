@@ -1,29 +1,45 @@
 // An action bar's settings (barsettings.html?bar=N), beside the bar while the overlay's
-// arranged (actionbar.rs). Each change is saved and shows on the bar at once.
+// arranged, and in the launcher's Widgets page (actionbar.rs). Each change is saved and shows
+// on the bar at once.
 
 const BAR = Math.min(6, Math.max(1, Math.round(Number(new URLSearchParams(location.search).get("bar"))) || 1));
-const WIDGET_NAME = BAR === 1 ? "action-bar" : `action-bar-${BAR}`;
+const widgetOf = (n) => (n === 1 ? "action-bar" : `action-bar-${n}`);
+const WIDGET_NAME = widgetOf(BAR);
 // The marks among a bar's skills: a gap, and a new row.
 const GAP = 1;
 const ROW = 2;
 // Each colour, and the bars it shows on (by what they track).
 const COLOURS = [
-  ["ready", "ready", "A skill that's ready", ["cooldowns", "both"]],
-  ["running", "buffs", "A buff that's running", ["buffs", "both"]],
-  ["cooling", "cooldown", "A skill on cooldown (and a debuff)", ["cooldowns", "both", "debuffs"]],
+  ["ready", "Ready", "A skill that's ready", ["cooldowns", "both"]],
+  ["running", "Buffs", "A buff that's running", ["buffs", "both"]],
+  ["cooling", "Cooldown", "A skill on cooldown (and a debuff)", ["cooldowns", "both", "debuffs"]],
 ];
 
 // The bar as last read (its setup, what can go on it), and whether its widget shows.
 let view = null;
 let shown = false;
+// The bars on the overlay.
+let onOverlay = [];
 let tab = "skills";
 
-function press(b, on) {
+// A switch, and one of a choice (pagekit.css draws them by these).
+function toggle(b, on) {
   b.setAttribute("aria-pressed", String(!!on));
 }
-function toggle(b, on) {
-  press(b, on);
-  b.textContent = on ? "[on]" : "[off]";
+function pickOne(b, on) {
+  b.setAttribute("aria-checked", String(!!on));
+}
+// A setting with no effect as things are: greyed and still, with why in a few words under its
+// name (left out where the switch right over it says so), and in a sentence under the pointer.
+function grey(line, why, few = "") {
+  line.classList.toggle("off", !!why);
+  for (const c of line.querySelectorAll("button, input, select")) c.disabled = !!why;
+  const name = line.querySelector(".name");
+  let said = name.querySelector(".why");
+  if (!said) name.append((said = el("small", "why")));
+  setText(said, few);
+  said.hidden = !few;
+  line.title = why ? `No effect: ${why}` : "";
 }
 
 // ---------------------------------------------------------------- saving
@@ -55,8 +71,9 @@ async function save(setup, soon = false) {
 const change = (patch) => save({ ...view.setup, ...patch });
 const changeStyle = (patch, soon) => save({ ...view.setup, style: { ...view.setup.style, ...patch } }, soon);
 
-function note(text) {
-  $("bs-note").textContent = text;
+// A line at the top: something gone wrong ("bad"), or how the bar stands ("now").
+function note(text, kind = "bad") {
+  $("bs-note").replaceChildren(...(text ? [el("span", `gk-state ${kind}`, text)] : []));
   $("bs-note").hidden = !text;
 }
 
@@ -66,7 +83,8 @@ function note(text) {
 function pick(choice, extra) {
   const b = el("button", `bs-pick${extra ? ` ${extra}` : ""}`);
   b.type = "button";
-  b.append(iconFor(choice.icon_key, choice.name || "?", draw));
+  b.dataset.key = String(choice.id);
+  b.append(iconFor(choice.icon_key, choice.name || "?", redraw));
   // An effect says where it comes from, to tell apart ones that look alike, and, on a
   // line of its own, what it does (the game's words), when that's known.
   b.title = (choice.name || `#${choice.id}`) + (choice.source ? ` · ${choice.source}` : "");
@@ -75,10 +93,6 @@ function pick(choice, extra) {
   return b;
 }
 
-// The list on the bar, drawn to drag about: `ids` in order, `meta` by ID; `key` is the
-// setup's list ("skills" or "effects"). Dragged with the pointer (the app's window takes
-// the page's own drag and drop for files): a click takes one off, a drag puts it before or
-// after the one it's dropped on.
 // A pick's tooltip with what it does under it: put on again after the tooltip's first line
 // is changed ("· click to add"), so the description stays last.
 function describe(b) {
@@ -86,13 +100,18 @@ function describe(b) {
   b.title = b.dataset.desc ? `${head}\n${b.dataset.desc}` : head;
 }
 
+// The list on the bar, drawn to drag about: `ids` in order, `meta` by ID; `key` is the
+// setup's list ("skills" or "effects"). Dragged with the pointer (the app's window takes
+// the page's own drag and drop for files): a click takes one off, a drag puts it before or
+// after the one it's dropped on.
 let dragging = false;
 function onBar(ids, meta, key, marks) {
   const out = ids.map((id, i) => {
     const mark = id === GAP || id === ROW;
-    const b = mark ? el("button", `bs-pick bs-mark ${id === ROW ? "row" : "gap"}`, id === ROW ? "↵" : "␣") : pick(meta.get(id) || { id, name: null, icon_key: null });
+    const b = mark ? el("button", `bs-pick bs-mark ${id === ROW ? "row" : "gap"}`, id === ROW ? "Row" : "Gap") : pick(meta.get(id) || { id, name: null, icon_key: null });
     b.type = "button";
-    const what = mark ? (id === ROW ? "a new row" : "a gap") : b.title.split("\n")[0];
+    b.dataset.key = `${id}-${ids.slice(0, i).filter((other) => other === id).length}`;
+    const what = mark ? (id === ROW ? "A new row" : "A gap") : b.title.split("\n")[0];
     b.title = `${what} · drag to move it · click to take it off`;
     if (!mark) describe(b);
     const takeOff = () => change({ [key]: ids.filter((_, j) => j !== i) });
@@ -164,31 +183,42 @@ function onBar(ids, meta, key, marks) {
     return b;
   });
   if (marks) {
+    const more = el("span", "bs-add-marks");
     for (const [id, text, title] of [
-      [GAP, "[+ gap]", "A gap, as between your hotbar's groups (drag it where you want it)"],
-      [ROW, "[+ row]", "Start a new row (drag it where you want it)"],
+      [GAP, "Gap", "A gap, as between your hotbar's groups (drag it where you want it)"],
+      [ROW, "Row", "Start a new row (drag it where you want it)"],
     ]) {
-      const b = el("button", "bs-add-mark", text);
+      const b = el("button", "bs-add-mark gk-btn small quiet");
       b.type = "button";
+      b.dataset.key = `add-${text}`;
+      b.append(GCKit.icon("plus", "small"), el("span", "", text));
       b.title = title;
       b.addEventListener("click", () => change({ [key]: [...ids, id] }));
-      out.push(b);
+      more.append(b);
     }
+    out.push(more);
   }
-  if (!ids.length && !marks) out.push(el("span", "bs-note", "nothing yet: click one below"));
+  if (!ids.length) out.unshift(el("span", "gk-note", "Nothing yet: click one below."));
   return out;
 }
+
+// A list drawn anew, the keyboard's place in it kept.
+const fill = (id, kids) => GCKit.keep($(id), () => $(id).replaceChildren(...kids));
 
 function drawSkills() {
   const s = view.setup;
   const effects = s.tracks === "buffs" || s.tracks === "debuffs";
   $("bs-skills").hidden = effects;
   $("bs-effects").hidden = !effects;
-  for (const b of $("bs-tracks").children) press(b, b.dataset.v === s.tracks);
+  $("bs-on").hidden = effects;
+  $("bs-effects-on").hidden = !effects;
+  $("bs-all-line").hidden = !effects;
+  setText($("bs-on-hint"), effects && s.all_effects ? "" : "Drag to move, click to take off");
+  for (const b of $("bs-tracks").children) pickOne(b, b.dataset.v === s.tracks);
   toggle($("bs-shown"), shown);
   if (!effects) {
     const meta = new Map([...view.active, ...view.stigma].map((c) => [c.id, c]));
-    $("bs-on").replaceChildren(...onBar(s.skills, meta, "skills", true));
+    fill("bs-on", onBar(s.skills, meta, "skills", true));
     const choices = (list) =>
       list.length
         ? list.map((c) => {
@@ -197,28 +227,30 @@ function drawSkills() {
             b.addEventListener("click", () => !s.skills.includes(c.id) && change({ skills: [...s.skills, c.id] }));
             return b;
           })
-        : [el("span", "bs-note", view.class == null ? "use a skill in game first" : "none known")];
-    $("bs-active").replaceChildren(...choices(view.active));
+        : [el("span", "gk-note", "None known.")];
+    fill("bs-active", choices(view.active));
     // Hide unequipped stigmas: only those you have equipped to pick from too (once known).
     const hiding = s.hide_unequipped && view.stigmas_known;
     const stigmas = hiding ? view.stigma.filter((c) => c.learned) : view.stigma;
-    $("bs-stigma").replaceChildren(...choices(stigmas));
+    fill("bs-stigma", choices(stigmas));
     const left = view.stigma.length - stigmas.length;
-    $("bs-stigma-head").textContent = hiding ? `stigma · equipped · click to add${left ? ` (${left} not equipped, hidden)` : ""}` : "stigma · click to add";
+    setText($("bs-stigma-head"), hiding && left ? `Click to add. ${left} not equipped ${left === 1 ? "is" : "are"} hidden` : "Click to add");
     toggle($("bs-unequipped"), s.hide_unequipped);
     $("bs-stigmas-unknown").hidden = !s.hide_unequipped || view.stigmas_known;
   } else {
     const debuffs = s.tracks === "debuffs";
     const seen = debuffs ? view.debuffs : view.buffs;
-    $("bs-all-label").textContent = debuffs ? "every debuff on you" : "every buff on you";
+    setText($("bs-all-label"), debuffs ? "Every debuff on you" : "Every buff on you");
     toggle($("bs-all"), s.all_effects);
-    $("bs-picked-effects").hidden = s.all_effects;
-    $("bs-effects-head").textContent = `${debuffs ? "debuffs" : "buffs"} on you in the last hour · click to add`;
+    // (With every one there's nothing to pick.)
+    $("bs-effects").hidden = s.all_effects;
+    setText($("bs-effects-head"), `${debuffs ? "Debuffs" : "Buffs"} on you in the last hour`);
     const meta = new Map(seen.map((c) => [c.id, c]));
-    $("bs-effects-on").replaceChildren(...onBar(s.effects, meta, "effects", false));
+    fill("bs-effects-on", s.all_effects ? [el("span", "gk-note", `Every ${debuffs ? "debuff" : "buff"} on you, as it comes.`)] : onBar(s.effects, meta, "effects", false));
     const left = seen.filter((c) => !s.effects.includes(c.id));
-    $("bs-effects-seen").replaceChildren(
-      ...(left.length
+    fill(
+      "bs-effects-seen",
+      left.length
         ? left.map((c) => {
             const b = pick(c);
             b.title = `${b.title.split("\n")[0]} · click to add`;
@@ -226,7 +258,7 @@ function drawSkills() {
             b.addEventListener("click", () => change({ effects: [...s.effects, c.id] }));
             return b;
           })
-        : [el("span", "bs-note", `none on you in the last hour yet (only named ones show)`)]),
+        : [el("span", "gk-note", seen.length ? "All of them are on the bar." : "None yet. Only those with a name show.")],
     );
   }
   $("bs-add").hidden = view.bars.length >= 6;
@@ -242,33 +274,42 @@ function drawColours(st) {
   // Drawn again only when they change (it would close a picker that's open).
   if (key === coloursDrawn) return;
   coloursDrawn = key;
-  $("bs-colours").replaceChildren(
-    ...COLOURS.map(([field, label, what, on]) => {
-      const line = el("div", "bs-line");
+  fill(
+    "bs-colours",
+    COLOURS.map(([field, label, what, on]) => {
+      const line = el("div", "bs-line gk-row");
       line.dataset.tracks = on.join(" ");
-      line.append(el("span", "", `${label} colour`));
-      const sw = el("span", "bs-swatches");
-      const theme = el("button", "", "[theme]");
-      theme.type = "button";
-      theme.title = "The bar colour (appearance)";
-      press(theme, st[field] === "theme");
+      const said = el("span", "name");
+      said.title = what;
+      said.append(el("span", "", label));
+      line.append(said);
+      // (The arrows only go from one to the next: the last opens a picker as it's picked.)
+      const sw = el("span", "bs-swatches gk-swatches");
+      sw.dataset.arrows = "go";
+      sw.setAttribute("role", "radiogroup");
+      sw.setAttribute("aria-label", `${label}: its colour`);
+      const one = (cls, name, title, now, text) => {
+        const b = el("button", cls, text);
+        b.type = "button";
+        b.dataset.key = `${field}-${name}`;
+        b.setAttribute("role", "radio");
+        b.title = title;
+        b.setAttribute("aria-label", title);
+        pickOne(b, now);
+        return b;
+      };
+      const theme = one("gk-chip", "theme", "The overlay's bar colour (in the meter's own settings, on the Widgets page)", st[field] === "theme", "Theme");
       theme.addEventListener("click", () => changeStyle({ [field]: "theme" }));
       sw.append(theme);
       for (const [name, hex] of Object.entries(NAMED)) {
-        const b = el("button", "bs-swatch");
-        b.type = "button";
-        b.title = `${what}: ${name}`;
+        const b = one("bs-swatch gk-swatch", name, `${what}: ${name}`, st[field] === name);
         b.style.setProperty("--swatch", hex);
-        press(b, st[field] === name);
         b.addEventListener("click", () => changeStyle({ [field]: name }));
         sw.append(b);
       }
       const picked = /^#[0-9a-f]{6}$/i.test(st[field]);
-      const custom = el("button", `bs-swatch custom${picked ? " picked" : ""}`);
-      custom.type = "button";
+      const custom = one("bs-swatch gk-swatch own", "own", picked ? `${st[field]} · click to pick another` : "Pick any colour", picked);
       if (picked) custom.style.setProperty("--swatch", st[field]);
-      custom.title = picked ? `${st[field]} · click to pick another` : "Pick any colour";
-      press(custom, picked);
       const input = el("input");
       input.type = "color";
       input.tabIndex = -1;
@@ -291,29 +332,27 @@ function drawColours(st) {
 
 function drawStyle() {
   const st = view.setup.style;
-  for (const c of document.querySelectorAll(".bs-tab[data-tab='style'] .bs-choice[data-key]")) for (const b of c.children) press(b, st[c.dataset.key] === b.dataset.v);
+  for (const c of document.querySelectorAll(".bs-tab[data-tab='style'] .bs-choice[data-key]")) for (const b of c.children) pickOne(b, st[c.dataset.key] === b.dataset.v);
   for (const t of document.querySelectorAll(".bs-tab[data-tab='style'] .bs-toggle[data-key]")) toggle(t, st[t.dataset.key]);
   for (const r of document.querySelectorAll("input[type='range'][data-key]")) {
     if (document.activeElement !== r) r.value = String(st[r.dataset.key]);
   }
   for (const v of document.querySelectorAll(".bs-value[data-for]")) {
     const k = v.dataset.for;
-    v.textContent = k === "opacity" ? `${st[k]}%` : `${st[k]}px`;
+    setText(v, k === "opacity" ? `${st[k]}%` : `${st[k]} px`);
   }
   drawColours(st);
   // A setting with no effect as the bar is (another look's, the countdown's with it off, a
-  // skill's on an effects bar): greyed and still, saying why.
+  // skill's on an effects bar): greyed.
   const skills = view.setup.tracks === "cooldowns" || view.setup.tracks === "both";
   for (const line of document.querySelectorAll(".bs-tab[data-tab='style'] .bs-line")) {
-    let why = "";
-    if (line.dataset.only && line.dataset.only !== st.look) why = `not with the ${st.look} look`;
-    else if (line.dataset.needs === "countdown" && !st.countdown) why = "the countdown is off";
-    else if (line.dataset.needs === "glow" && !st.glow) why = "the pulse is off";
-    else if (line.dataset.skills !== undefined && !skills) why = "only for skills, and this bar tracks effects";
-    else if (line.dataset.tracks && !line.dataset.tracks.split(" ").includes(view.setup.tracks)) why = `nothing on a ${view.setup.tracks} bar takes it`;
-    line.classList.toggle("off", !!why);
-    for (const c of line.querySelectorAll("button, input")) c.disabled = !!why;
-    line.title = why ? `No effect: ${why}` : "";
+    let [why, few] = ["", ""];
+    if (line.dataset.only && line.dataset.only !== st.look) [why, few] = [`not with the ${st.look === "bars" ? "Bars" : "Icons"} look`, `${st.look === "bars" ? "Icons" : "Bars"} look only`];
+    else if (line.dataset.needs === "countdown" && !st.countdown) [why, few] = ["the time left isn't shown", "Needs the time left shown"];
+    else if (line.dataset.needs === "glow" && !st.glow) [why, few] = ["the pulse is off", "Needs the pulse on"];
+    else if (line.dataset.skills !== undefined && !skills) [why, few] = ["only for skills, and this bar tracks effects", "For skills only"];
+    else if (line.dataset.tracks && !line.dataset.tracks.split(" ").includes(view.setup.tracks)) [why, few] = [`nothing on a bar of ${view.setup.tracks} takes it`, "Not on this bar"];
+    grey(line, why, few);
   }
 }
 
@@ -326,49 +365,52 @@ let soundsView = { on: true, volume: 100, built_in: [], files: [] };
 const BAR_SOUNDS = { ready: ["cooldowns", "both"], gained: ["buffs", "both", "debuffs"], ending: ["buffs", "both", "debuffs"], ended: ["buffs", "both", "debuffs"] };
 
 function drawPrefs() {
-  for (const b of $("bs-show").children) press(b, b.dataset.v === view.setup.show);
+  for (const b of $("bs-show").children) pickOne(b, b.dataset.v === view.setup.show);
   toggle($("bs-idle"), view.setup.hide_idle);
   const files = soundsView.files.map((f) => f.name);
   const mine = view.setup.sounds || {};
   toggle($("bs-sounds-on"), !mine.off);
   // Why a sound has no effect as the bar is; "" when it has.
-  const whyNot = (k) => (mine.off ? "this bar's sounds are off" : BAR_SOUNDS[k].includes(view.setup.tracks) ? "" : k === "ready" ? "this bar tracks effects, not skills" : "this bar tracks skills' cooldowns, not effects");
-  const grey = (line, why) => {
-    line.classList.toggle("off", !!why);
-    for (const c of line.querySelectorAll("select, button, input")) c.disabled = !!why;
-    line.title = why ? `No effect: ${why}` : "";
-  };
+  const whyNot = (k) => (mine.off ? ["this bar's sounds are off"] : BAR_SOUNDS[k].includes(view.setup.tracks) ? [""] : k === "ready" ? ["this bar tracks effects, not skills", "For skills only"] : ["this bar tracks skills' cooldowns, not effects", "For effects only"]);
   for (const sel of document.querySelectorAll("select[data-sound]")) {
     const k = sel.dataset.sound;
     // (Not under an open list: it would close.)
-    if (document.activeElement !== sel) fillSounds(sel, mine[k] || "none", [["none", "none"], ["chime", "chime"]], soundsView.built_in, files, false);
-    grey(sel.closest(".bs-line"), whyNot(k));
+    if (document.activeElement !== sel) fillSounds(sel, mine[k] || "none", [["none", "None"], ["chime", "Chime"]], soundsView.built_in, files, false);
+    // (A long name is cut in it.)
+    sel.title = sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "";
+    grey(sel.closest(".bs-line"), ...whyNot(k));
   }
   // How long before the end "about to end" sounds.
   const seconds = mine.ending_s ?? 2;
   if (document.activeElement !== $("bs-ending-s")) $("bs-ending-s").value = String(seconds);
   $("bs-ending-value").textContent = `${seconds} s`;
-  grey($("bs-ending-line"), whyNot("ending") || ((mine.ending || "none") === "none" ? "no sound is chosen for it" : ""));
+  const still = whyNot("ending");
+  grey($("bs-ending-line"), ...(still[0] || (mine.ending || "none") !== "none" ? still : ["no sound is chosen for it", "Needs a sound"]));
   $("bs-sound-off").hidden = soundsView.on !== false;
 }
 
 function draw() {
   if (!view) return;
-  if (view.class == null) {
-    note("use a skill in game first: each class has its own bars");
-    $("bs-body").hidden = true;
-    return;
-  }
-  $("bs-body").hidden = false;
-  note(view.exists ? "" : `bar ${BAR} isn't set up for this class yet: pick what it shows to start it`);
-  // Your class's bars, to go between.
+  $("bs-empty").hidden = view.class != null;
+  $("bs-body").hidden = view.class == null;
+  if (view.class == null) return note("");
+  note(view.exists ? "" : `Bar ${BAR} isn't set up for this class yet: pick what it shows to start it.`, "now");
+  // Your class's bars, to go between. (The launcher's list has them beside this page, but for
+  // one that's not on the overlay: without these there'd be no way to that. Beside a bar on the
+  // overlay, where it's `popped`, nothing lists them.)
   const nums = [...new Set([...view.bars, BAR])].sort();
-  $("bs-bars").replaceChildren(
-    ...nums.map((n) => {
-      const b = el("button", "", `[bar ${n}]`);
+  const at = document.documentElement.classList;
+  const listed = at.contains("in-shell") && !at.contains("popped") && nums.every((n) => n === BAR || onOverlay.includes(widgetOf(n)));
+  $("bs-bars").hidden = nums.length < 2 || listed;
+  fill(
+    "bs-bars",
+    nums.map((n) => {
+      const b = el("button", "gk-chip", `Bar ${n}`);
       b.type = "button";
-      press(b, n === BAR);
-      b.addEventListener("click", () => n !== BAR && window.parent.postMessage({ type: "gc-open-settings", widget: n === 1 ? "action-bar" : `action-bar-${n}` }, "*"));
+      b.dataset.key = `bar-${n}`;
+      // (Each opens another bar's settings: a button by itself, not one of a choice here.)
+      toggle(b, n === BAR);
+      b.addEventListener("click", () => n !== BAR && window.parent.postMessage({ type: "gc-open-settings", widget: widgetOf(n) }, "*"));
       return b;
     }),
   );
@@ -378,11 +420,17 @@ function draw() {
   drawStyle();
   drawPrefs();
 }
+// What's drawn by itself (an icon come, what's on you read again): not while something's being
+// pressed or dragged, or the press would be lost with it.
+const redraw = () => GCKit.redraw(draw);
 
 async function load() {
   try {
     const [v, widgets, snd] = await Promise.all([invoke("action_bar_setup", { bar: BAR }), invoke("widgets_shown"), invoke("sounds").catch(() => null)]);
-    shown = (widgets || []).includes(WIDGET_NAME);
+    onOverlay = (widgets || []).filter((w) => w.startsWith("action-bar"));
+    shown = onOverlay.includes(WIDGET_NAME);
+    // (Its switch at once: the rest waits a moment after a change.)
+    if (view) toggle($("bs-shown"), shown);
     if (snd && JSON.stringify(snd) !== JSON.stringify(soundsView)) {
       soundsView = snd;
       soundVolume = snd.volume / 100;
@@ -390,12 +438,15 @@ async function load() {
     }
     // Not while a list's being dragged, or just after a change.
     if (dragging || Date.now() - changedAt < 1500) return;
-    const key = JSON.stringify([v, shown]);
+    const key = JSON.stringify([v, onOverlay]);
     if (key === lastLoaded) return;
     lastLoaded = key;
     view = v;
-    draw();
+    redraw();
   } catch (e) {
+    // (Nothing to set until it's been read; and what's read next is drawn, and this is gone.)
+    if (!view) $("bs-body").hidden = true;
+    lastLoaded = "";
     note(String(e));
   }
 }
@@ -422,7 +473,7 @@ for (const b of document.querySelectorAll("button[data-hear]")) {
   b.addEventListener("click", async () => {
     const k = b.dataset.hear;
     const choice = (view && view.setup.sounds && view.setup.sounds[k]) || "none";
-    if (!(await hearChoice(choice, CHIMES[k]))) note(`couldn't play ${choice}`);
+    if (!(await hearChoice(choice, CHIMES[k]))) note(`Couldn't play ${choice}.`, "warn");
   });
 }
 $("bs-unequipped").addEventListener("click", () => view && change({ hide_unequipped: !view.setup.hide_unequipped }));
@@ -447,24 +498,27 @@ for (const r of document.querySelectorAll("input[type='range'][data-key]")) {
 $("bs-add").addEventListener("click", async () => {
   try {
     const n = await invoke("add_action_bar");
-    window.parent.postMessage({ type: "gc-open-settings", widget: n === 1 ? "action-bar" : `action-bar-${n}` }, "*");
+    window.parent.postMessage({ type: "gc-open-settings", widget: widgetOf(n) }, "*");
   } catch (e) {
     note(String(e));
   }
 });
-// Removing takes a second click.
+// Removing takes a second click, within a few seconds; "Keep" stands beside it meanwhile.
 let removeArmed = null;
-$("bs-remove").addEventListener("click", async () => {
-  if (!removeArmed) {
-    $("bs-remove").textContent = "[click again to remove it]";
-    removeArmed = setTimeout(() => {
-      removeArmed = null;
-      $("bs-remove").textContent = "[remove this bar]";
-    }, 3000);
-    return;
-  }
+function armRemove(on) {
   clearTimeout(removeArmed);
-  removeArmed = null;
+  removeArmed = on ? setTimeout(() => armRemove(false), 3000) : null;
+  $("bs-remove").classList.toggle("sure", on);
+  setText($("bs-remove"), on ? "Remove it for good" : "Remove this bar");
+  $("bs-keep").hidden = !on;
+}
+$("bs-keep").addEventListener("click", () => {
+  armRemove(false);
+  $("bs-remove").focus();
+});
+$("bs-remove").addEventListener("click", async () => {
+  if (!removeArmed) return armRemove(true);
+  armRemove(false);
   await invoke("remove_action_bar", { bar: BAR }).catch((e) => note(String(e)));
   window.parent.postMessage({ type: "gc-close-settings" }, "*");
 });

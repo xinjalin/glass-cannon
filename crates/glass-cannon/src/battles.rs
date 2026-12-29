@@ -26,16 +26,16 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
+use crate::connection::Still;
 use crate::inspect::{region, servers};
-use crate::legions::{between, name_of, place, unescape, Known};
+use crate::legions::{between, name_of, place, server_at, unescape, Known};
 use crate::pages::Miss;
-use crate::{lock, AppState, BATTLES};
+use crate::shell::{self, Page};
+use crate::{lock, AppState};
 
 const SITE: &str = "https://kisk.app";
-/// The battles window's smallest size.
-const MIN_BATTLES: (f64, f64) = (760.0, 520.0);
 
 /// The most of each thing a battle is read with. More, and the page isn't what it was.
 const MOST_DEATHS: usize = 200_000;
@@ -48,6 +48,9 @@ const MOST_STOOD: usize = 200_000;
 /// A battle in a server's list.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BattleRow {
+    /// The server its address is under at kisk (one of its two sides, not always the server
+    /// whose list it's in): the battle is read from there.
+    server: u16,
     /// Its day and its name in kisk's addresses: "2026-12-10" and "siege".
     date: String,
     key: String,
@@ -231,21 +234,25 @@ fn stamp(text: &str) -> Option<String> {
     (text.len() >= 10 && text.len() <= 32 && text.bytes().all(|b| b.is_ascii_digit() || b"-:.TZ+".contains(&b))).then(|| text.to_string())
 }
 
-/// A server's battles, from its battles page. `place` is the server's part of the
-/// address ("as/triniel"): a row for anywhere else isn't one of its.
-fn battles_from(page: &str, place: &str) -> Vec<BattleRow> {
-    let prefix = format!("/battles/{place}/");
+/// A server's battles, from its battles page: every battle its players were in. A battle's
+/// address is under ONE of its two servers (the first side's), which for half of them isn't
+/// the page's own: each row says whose (`server`), and the battle is asked for there. A row
+/// at a server we don't know isn't read.
+fn battles_from(page: &str) -> Vec<BattleRow> {
     page.split("<a class=\"row battle\"")
         .skip(1)
         .filter_map(|chunk| {
             let row = chunk.split("</a>").next()?;
-            let (date, key) = between(row, "href=\"", "\"")?.strip_prefix(&prefix)?.split_once('/')?;
-            if !date_ok(date) || !key_ok(key) {
+            let mut path = between(row, "href=\"", "\"")?.strip_prefix("/battles/")?.split('/');
+            let (code, name, date, key) = (path.next()?, path.next()?, path.next()?, path.next()?);
+            if path.next().is_some() || !date_ok(date) || !key_ok(key) {
                 return None;
             }
+            let server = server_at(code, name)?;
             let side = |which: &str| between(row, &format!("<span class=\"facet {which}\">"), "</span>").and_then(name_of).unwrap_or_default();
             let kills = |which: &str| between(row, &format!("<b class=\"{which}\">"), "</b>").and_then(number_in).unwrap_or(0);
             Some(BattleRow {
+                server,
                 date: date.to_string(),
                 key: key.to_string(),
                 kind: between(row, "<b>", "<time").and_then(kind_of)?,
@@ -558,24 +565,28 @@ fn address(server: u16, battle: Option<(&str, &str)>, part: &str) -> Option<Stri
 }
 
 fn changed() -> String {
-    "kisk.app's page isn't laid out as it was: this window needs an update to read it".into()
+    "kisk.app's page isn't laid out as it was: the app needs an update to read it".into()
 }
 
 // ---------------------------------------------------------------- asking kisk
 
 /// A page of kisk's, through the legions window's reader: one request at a time to
 /// kisk.app for the whole app, and a page kept for a while.
-fn page(app: &AppState, url: &str, fresh: bool, missing: &str) -> Result<Arc<str>, String> {
-    app.legions.pages.page(url, fresh).map_err(|miss| match miss {
-        Miss::Missing => missing.to_string(),
-        Miss::Other(why) => why,
-    })
+fn page(app: &AppState, url: &str, fresh: bool, still: Still) -> Result<Arc<str>, Miss> {
+    app.legions.pages.page(url, fresh, still)
 }
 
-fn list(app: &AppState, server: u16, fresh: bool) -> Result<Vec<BattleRow>, String> {
-    let place = place(server).ok_or("pick a server")?;
-    let page = page(app, &address(server, None, "").ok_or("pick a server")?, fresh, "kisk.app has no battles for this server")?;
-    let rows = battles_from(&page, &place);
+/// Why a page couldn't be read, in words: `missing` where the site has no such page.
+fn said(miss: Miss, missing: &str) -> String {
+    match miss {
+        Miss::Missing => missing.to_string(),
+        Miss::Held(why) | Miss::Other(why) => why,
+    }
+}
+
+fn list(app: &AppState, server: u16, fresh: bool, still: Still) -> Result<Vec<BattleRow>, String> {
+    let page = page(app, &address(server, None, "").ok_or("pick a server")?, fresh, still).map_err(|miss| said(miss, "kisk.app has no battles for this server"))?;
+    let rows = battles_from(&page);
     // A server with no battles lately has a page with no rows: that's none, not a change.
     if rows.is_empty() && page.contains("<a class=\"row battle\"") {
         return Err(changed());
@@ -583,11 +594,16 @@ fn list(app: &AppState, server: u16, fresh: bool) -> Result<Vec<BattleRow>, Stri
     Ok(rows)
 }
 
-fn read(app: &AppState, server: u16, date: &str, key: &str, fresh: bool) -> Result<Battle, String> {
+fn read(app: &AppState, server: u16, date: &str, key: &str, fresh: bool, still: Still) -> Result<Battle, String> {
     let at = Some((date, key));
-    let coverage = page(app, &address(server, at, "/coverage").ok_or("no such battle")?, fresh, "kisk.app has nothing on this battle yet (none of its users' addons has sent it in, or it's still being counted)")?;
-    // Each player's damage and assists: the battle shows without them.
-    let people = address(server, at, "/people").and_then(|url| page(app, &url, fresh, "").ok());
+    let nothing = "kisk.app has nothing on this battle yet (none of its users' addons has sent it in, or it's still being counted)";
+    let coverage = page(app, &address(server, at, "/coverage").ok_or("no such battle")?, fresh, still).map_err(|miss| said(miss, nothing))?;
+    // Each player's damage and assists: the battle shows without them. (Not one that was left
+    // before they were asked for, though: it's asked for again, whole, once it's looked at.)
+    let people = match address(server, at, "/people").map(|url| page(app, &url, fresh, still)) {
+        Some(Err(Miss::Held(why))) => return Err(why),
+        read => read.and_then(Result::ok),
+    };
     battle_from(&coverage, people.as_deref(), date, key)
 }
 
@@ -611,10 +627,9 @@ pub struct Setup {
 }
 
 #[tauri::command]
-pub fn battles_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup {
+pub fn battles_setup(app: State<'_, Arc<AppState>>) -> Setup {
     let your_server = crate::inspect::your_server(&app);
-    // Asked of the window before the settings are locked, not while.
-    let showing = handle.get_webview_window(BATTLES).is_some_and(|w| crate::settings::showing(&w));
+    let showing = app.shown.page_showing(Page::Battles);
     let (enabled, inspect, legions) = {
         let s = lock(&app.settings);
         (s.battle_lookups, s.inspect_lookups, s.legion_lookups)
@@ -622,13 +637,10 @@ pub fn battles_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup 
     Setup { enabled, showing, inspect, legions, your_server, servers: crate::legions::known() }
 }
 
-/// Shows the battles window, or hides it if it's showing (as the history).
+/// Shows the battles page.
 #[tauri::command]
-pub fn open_battles(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    crate::settings::toggle_window(&handle, &app, BATTLES, &app.battles_placed, MIN_BATTLES)?;
-    // The page reads its first list now, if this is the first time it's up.
-    let _ = handle.emit_to(BATTLES, "battles-shown", ());
-    Ok(())
+pub fn open_battles(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Battles, None, true)
 }
 
 fn allowed(app: &AppState) -> Result<(), String> {
@@ -639,24 +651,30 @@ fn allowed(app: &AppState) -> Result<(), String> {
     }
 }
 
+/// Whether kisk.app may be asked: battles on, and their page there to be seen.
+fn may_ask(app: &AppState) -> Result<(), String> {
+    allowed(app)?;
+    app.shown.must_show(Page::Battles)
+}
+
 /// A server's battles, the latest first.
 #[tauri::command]
 pub async fn battles_list(app: State<'_, Arc<AppState>>, server: u16, fresh: bool) -> Result<Vec<BattleRow>, String> {
     let app = Arc::clone(&app);
-    allowed(&app)?;
-    tauri::async_runtime::spawn_blocking(move || list(&app, server, fresh)).await.map_err(|e| e.to_string())?
+    may_ask(&app)?;
+    tauri::async_runtime::spawn_blocking(move || list(&app, server, fresh, &|| may_ask(&app))).await.map_err(|e| e.to_string())?
 }
 
 /// One battle.
 #[tauri::command]
 pub async fn battle_read(app: State<'_, Arc<AppState>>, server: u16, date: String, key: String, fresh: bool) -> Result<Battle, String> {
     let app = Arc::clone(&app);
-    allowed(&app)?;
+    may_ask(&app)?;
     if !date_ok(&date) || !key_ok(&key) {
         return Err("no such battle".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let mut battle = read(&app, server, &date, &key, fresh)?;
+        let mut battle = read(&app, server, &date, &key, fresh, &|| may_ask(&app))?;
         // (The game data is read once the battle is, never while anything else is held.)
         let maps = lock(&app.data).pet_map();
         battle.picture = maps.and_then(|m| picture_of(&m, &battle.place));
@@ -675,7 +693,7 @@ pub fn open_kisk_battle(server: u16, date: Option<String>, key: Option<String>) 
         _ => address(server, None, ""),
     }
     .ok_or("no such page")?;
-    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::store::open_in_browser(&url)
 }
 
 /// Whether battles can be asked for at all.
@@ -705,21 +723,45 @@ mod tests {
 
     #[test]
     fn a_servers_battles_are_read_from_its_page() {
-        let rows = battles_from(LIST_PAGE, "as/triniel");
-        assert_eq!(rows.len(), 3, "another server's row isn't one of its");
+        let rows = battles_from(LIST_PAGE);
+        // A battle's address is under its first side's server: one under another server than
+        // the page's is in the list all the same, and says where it's read from.
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.iter().map(|r| r.server).collect::<Vec<_>>(), [2503, 2503, 2504, 2503]);
+        assert_eq!((rows[2].kind.as_str(), rows[2].date.as_str(), rows[2].key.as_str()), ("Artifact Siege", "2026-12-10", "siege"));
         // Still being counted: no players or kills yet.
         assert_eq!(
             rows[0],
-            BattleRow { date: "2026-12-11".into(), key: "kaira-1600".into(), kind: "Watcher Kaira".into(), at: "2026-12-11T07:00:00.000Z".into(), sides: ["Triniel".into(), "Ereshkigal".into()], place: "Chaotic Lower Reshanta".into(), minutes: 25, killmails: 87, players: 0, kills: [0, 0], counting: true }
+            BattleRow { server: 2503, date: "2026-12-11".into(), key: "kaira-1600".into(), kind: "Watcher Kaira".into(), at: "2026-12-11T07:00:00.000Z".into(), sides: ["Triniel".into(), "Ereshkigal".into()], place: "Chaotic Lower Reshanta".into(), minutes: 25, killmails: 87, players: 0, kills: [0, 0], counting: true }
         );
         // Figures written short have the exact number beside them; the side is the first
         // of its colour in the row, not the legion that did most damage for it.
         assert_eq!((rows[1].kind.as_str(), rows[1].key.as_str(), rows[1].minutes, rows[1].killmails, rows[1].players, rows[1].kills, rows[1].counting), ("Artifact Siege", "siege", 120, 3104, 1807, [1831, 1272], false));
         assert_eq!(rows[1].sides, ["Triniel".to_string(), "Ereshkigal".to_string()]);
         // Written out, with a comma.
-        assert_eq!((rows[2].kind.as_str(), rows[2].players, rows[2].kills, rows[2].place.as_str()), ("Nahma", 1305, [268, 173], "Nahma"));
-        assert!(battles_from("<main>something else entirely</main>", "as/triniel").is_empty());
-        assert!(battles_from(LIST_PAGE, "eu/triniel").is_empty());
+        assert_eq!((rows[3].kind.as_str(), rows[3].players, rows[3].kills, rows[3].place.as_str()), ("Nahma", 1305, [268, 173], "Nahma"));
+        assert!(battles_from("<main>something else entirely</main>").is_empty());
+        // A row at a server we don't know, in a region there isn't, or with more to its
+        // address than a day and a name, isn't read.
+        assert_eq!(battles_from(&LIST_PAGE.replace("/battles/as/lumiel/", "/battles/as/nowhere/")).len(), 3);
+        assert_eq!(battles_from(&LIST_PAGE.replace("/battles/as/lumiel/", "/battles/xx/lumiel/")).len(), 3);
+        assert_eq!(battles_from(&LIST_PAGE.replace("/battles/as/lumiel/2026-12-10/siege", "/battles/as/lumiel/2026-12-10/siege/coverage")).len(), 3);
+        // The same server in another region is another server.
+        assert!(battles_from(&LIST_PAGE.replace("/battles/as/", "/battles/eu/")).iter().all(|r| r.server / 100 % 10 == 3));
+    }
+
+    /// The list of a server that's the second side of all its battles: every address is under
+    /// the other server. (As kisk.app's pages were on 2026-12-29, when this read as "the page
+    /// isn't laid out as it was" and no battle could be opened.)
+    #[test]
+    fn a_list_whose_battles_are_all_under_the_other_server_is_read() {
+        let page = LIST_PAGE.replace("/battles/as/triniel/", "/battles/as/zikel/").replace("/battles/as/lumiel/", "/battles/as/zikel/");
+        let rows = battles_from(&page);
+        assert_eq!(rows.len(), 4);
+        assert!(rows.iter().all(|r| r.server == 2502));
+        assert_eq!(address(rows[1].server, Some((&rows[1].date, &rows[1].key)), "/coverage").as_deref(), Some("https://kisk.app/battles/as/zikel/2026-12-10/siege/coverage"));
+        assert_eq!(server_at("as", "triniel"), Some(2503));
+        assert_eq!((server_at("as", "nowhere"), server_at("xx", "triniel"), server_at("", "")), (None, None, None));
     }
 
     #[test]

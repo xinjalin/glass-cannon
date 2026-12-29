@@ -1,256 +1,332 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Glass Cannon analysis</title>
   <link rel="stylesheet" href="theme.css">
-  <link rel="stylesheet" href="analysis.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="analysis.css">
+  <script src="inshell.js"></script>
 </head>
-<body>
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>analysis</span>
-      <span id="fight-label" class="fight-label" data-tauri-drag-region></span>
-      <span id="live" class="live" hidden>● live</span>
-      <span class="grow" data-tauri-drag-region></span>
-      <span id="copied" class="copied" role="status"></span>
-      <button id="copy-text" type="button" class="copy" title="Copy a summary for Discord (a text table)">[copy text]</button>
-      <button id="copy-image" type="button" class="copy" title="Copy a summary card as an image">[copy image]</button>
-      <button id="max" type="button" class="win-button" title="Maximise">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></svg>
-      </button>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
+<body data-panel="analysis">
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="max" type="button" title="Maximise">Maximise</button>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
+    </div>
+
+    <header class="gk-panel an-top">
+      <div class="an-head">
+        <h2 id="no-fight" class="gk-title">Analysis</h2>
+        <!-- Its name, what became of it, where and when, and its three figures. -->
+        <div id="fight-label" class="an-fight"></div>
+        <span id="live" class="gk-state now an-live" hidden>Live</span>
+        <button id="to-live" type="button" class="gk-btn small an-live" title="Back to the fight going on (or the last one)" hidden>Live fight</button>
+        <div id="copying" class="an-copy">
+          <button id="copy-text" type="button" class="gk-btn quiet" title="Copy a summary for Discord (a text table)" aria-label="Copy text"><span class="gk-i i-copy" aria-hidden="true"></span><span class="an-word">Copy text</span></button>
+          <button id="copy-image" type="button" class="gk-btn quiet" title="Copy a summary card as an image" aria-label="Copy image"><span class="gk-i i-image" aria-hidden="true"></span><span class="an-word">Copy image</span></button>
+        </div>
+      </div>
+      <span id="copied" class="gk-pop an-copied" role="status"></span>
+      <div id="toolbar">
+        <div id="players" class="gk-cells gk-thin an-players" role="radiogroup" aria-label="Player"></div>
+      </div>
     </header>
 
-    <div id="toolbar">
-      <div id="players" class="chips" role="radiogroup" aria-label="Player"></div>
-      <div class="target-pick">
-        <span class="key">target</span>
-        <div id="targets" class="chips" role="radiogroup" aria-label="Target"></div>
+    <section class="gk-panel an-view">
+      <div id="views" class="gk-tabbar ruled">
+        <nav id="tabs" class="gk-tabs" role="tablist" aria-label="Views">
+          <button type="button" role="tab" data-tab="overview">Overview</button>
+          <button type="button" role="tab" data-tab="skills">Skills</button>
+          <button type="button" role="tab" data-tab="crits">Crits</button>
+          <button type="button" role="tab" data-tab="rotation">Rotation</button>
+          <button type="button" role="tab" data-tab="buffs">Buffs</button>
+          <button type="button" role="tab" data-tab="healing">Healing</button>
+          <button type="button" role="tab" data-tab="taken">Taken</button>
+          <button type="button" role="tab" data-tab="deaths" id="deaths-tab">Deaths</button>
+          <button type="button" role="tab" data-tab="boss" id="boss-tab" hidden>Boss</button>
+        </nav>
+        <div class="end">
+          <select id="targets" class="gk-select an-target" aria-label="Target" title="Count only what was done to one target" hidden></select>
+        </div>
       </div>
-    </div>
+      <!-- A fight on show that couldn't be read again. -->
+      <div id="said" class="gk-said bad" role="status" hidden>
+        <span id="said-what" class="gk-state bad"></span>
+        <span class="end"><button id="said-again" type="button" class="gk-btn small">Try again</button></span>
+      </div>
 
-    <nav id="tabs" role="tablist" aria-label="Views">
-      <button type="button" role="tab" data-tab="overview">[overview]</button>
-      <button type="button" role="tab" data-tab="skills">[skills]</button>
-      <button type="button" role="tab" data-tab="crits">[crits]</button>
-      <button type="button" role="tab" data-tab="rotation">[rotation]</button>
-      <button type="button" role="tab" data-tab="buffs">[buffs]</button>
-      <button type="button" role="tab" data-tab="healing">[healing]</button>
-      <button type="button" role="tab" data-tab="taken">[taken]</button>
-      <button type="button" role="tab" data-tab="deaths" id="deaths-tab">[deaths]</button>
-      <button type="button" role="tab" data-tab="boss" id="boss-tab" hidden>[boss]</button>
-    </nav>
+      <div id="scroll" class="gk-thin an-scroll">
+        <div id="empty" class="gk-empty"><b>Reading the fight</b></div>
 
-    <div id="scroll">
-      <p id="empty" class="empty">no fight to analyse yet</p>
-
-      <section id="tab-overview" class="tab" hidden>
-        <div id="tiles" class="tiles"></div>
-        <fieldset class="box">
-          <legend>dps over time <span class="note">· 5 s average · top 5 players · strip below: target hp</span></legend>
-          <div id="dps-chart" class="chart">
-            <canvas></canvas>
-            <div class="tooltip" hidden></div>
-          </div>
-          <div id="dps-legend" class="legend"></div>
-        </fieldset>
-        <fieldset class="box">
-          <legend>players <span class="note">· click to analyse</span></legend>
-          <table id="players-table" class="grid"></table>
-        </fieldset>
-      </section>
-
-      <section id="tab-skills" class="tab" hidden>
-        <fieldset class="box">
-          <legend id="skills-legend">skills</legend>
-          <div id="skills-summary" class="summary"></div>
-          <table id="skills-table" class="grid sortable"></table>
-        </fieldset>
-      </section>
-
-      <section id="tab-crits" class="tab" hidden>
-        <fieldset class="box">
-          <legend>crits <span class="note">· direct hits only: ticks and reflected damage never crit, so they aren't counted · click to analyse</span></legend>
-          <table id="crits-players" class="grid"></table>
-        </fieldset>
-        <fieldset class="box">
-          <legend id="crits-legend">crits</legend>
-          <div id="crits-summary" class="summary"></div>
-          <table id="crits-skills" class="grid sortable"></table>
-        </fieldset>
-        <p class="note flow-note">Only direct hits count here: damage over time and reflected damage never crit, so the crit rates on this tab can be higher than on the others, which count every hit. Beside each rate, the range it's likely in: the fewer the hits, the wider. Hits close together (one cast, one buff) tend to crit together, so the range counts them as fewer rolls than hits and is wider than a plain coin-toss range would be; it's a guide to luck, not a promise. Crit rate depends on the target, so pick one above. The multiplier compares a skill's crits with its plain hits of the same hit count (double strikes, hits that did only 1 damage, and skills whose plain hits average under 200 damage, left out: on those a crit looks several times bigger than it is); it differs from player to player. A dash: too few of either to tell (5 each of one skill and hit count for a player's, 10 for a skill's). "From crits" and "from doubles" are the damage they added over plain hits, measured with that multiplier.</p>
-      </section>
-
-      <section id="tab-rotation" class="tab" hidden>
-        <fieldset class="box">
-          <legend>opener <span class="note">· first 24 casts</span></legend>
-          <div id="opener" class="opener"></div>
-        </fieldset>
-        <fieldset class="box">
-          <legend>skill rotation <span class="note">· scroll to zoom · drag to pan · zoomed to the end, it follows the fight</span></legend>
-          <div class="chart-tools">
-            <button type="button" data-zoom="rotation" data-step="0.5">[+]</button>
-            <button type="button" data-zoom="rotation" data-step="2">[−]</button>
-            <button type="button" data-zoom="rotation" data-step="0">[fit]</button>
-            <button type="button" data-now="rotation" title="Jump to the newest hits and follow them while the fight goes on">[now]</button>
-            <span class="following" data-follow-state="rotation" hidden>● following</span>
-            <span class="note">ring = crit · dot = back attack · shading = target hp · band = your skill cooling</span>
-          </div>
-          <div id="rotation" class="chart timeline">
-            <canvas></canvas>
-            <div class="tooltip" hidden></div>
-          </div>
-        </fieldset>
-        <fieldset class="box">
-          <legend><span id="intervals-legend">skill intervals</span> <span class="note">· every press in the fight, whatever its target</span></legend>
-          <table id="intervals-table" class="grid"></table>
-          <p id="intervals-note" class="note"></p>
-        </fieldset>
-      </section>
-
-      <section id="tab-buffs" class="tab" hidden>
-        <fieldset class="box" id="party-uptime-box" hidden>
-          <legend>party buffs · uptime <span class="note">· share of each player's time alive · hover a cell for more · click a player to see their buffs</span></legend>
-          <table id="party-uptime" class="grid"></table>
-        </fieldset>
-        <fieldset class="box" id="debuff-uptime-box" hidden>
-          <legend><span id="debuff-uptime-legend">debuffs on the target</span> <span class="note">· share of the fight · pick another target above</span></legend>
-          <table id="debuff-uptime" class="grid"></table>
-        </fieldset>
-        <fieldset class="box">
-          <legend>buff timeline</legend>
-          <div class="chart-tools">
-            <button type="button" data-zoom="buffs" data-step="0.5">[+]</button>
-            <button type="button" data-zoom="buffs" data-step="2">[−]</button>
-            <button type="button" data-zoom="buffs" data-step="0">[fit]</button>
-            <button type="button" data-now="buffs" title="Jump to the newest effects and follow them while the fight goes on">[now]</button>
-            <button type="button" id="all-effects"></button>
-            <span class="following" data-follow-state="buffs" hidden>● following</span>
-            <span class="legend inline">
-              <span class="swatch-mark buff"></span><span id="buffs-on-label">on the player</span>
-              <span class="swatch-mark debuff"></span><span id="debuffs-on-label">on the target</span>
-            </span>
-          </div>
-          <div id="buff-timeline" class="chart timeline">
-            <canvas></canvas>
-            <div class="tooltip" hidden></div>
-          </div>
-        </fieldset>
-        <fieldset class="box">
-          <legend>buffs per skill <span class="note">· share of each skill's casts that landed with the effect up</span></legend>
-          <div id="buffs-per-skill" class="cards"></div>
-        </fieldset>
-      </section>
-
-      <section id="tab-healing" class="tab" hidden>
-        <div id="healing-tiles" class="tiles"></div>
-        <fieldset class="box">
-          <legend>healing over time <span class="note">· 5 s average · top 5</span></legend>
-          <div id="healing-chart" class="chart">
-            <canvas></canvas>
-            <div class="tooltip" hidden></div>
-          </div>
-          <div id="healing-legend" class="legend"></div>
-        </fieldset>
-        <div class="pair">
-          <fieldset class="box">
-            <legend>healers <span class="note">· click for details</span></legend>
-            <table id="healing-table" class="grid"></table>
-          </fieldset>
-          <fieldset class="box">
-            <legend id="healing-detail-legend"></legend>
-            <table id="healing-skills" class="grid"></table>
-            <table id="healing-others" class="grid others"></table>
-          </fieldset>
-        </div>
-        <p class="note flow-note">Heals over time (credited to whoever applied the effect) and heals players cast on themselves, counted by the HP they restored. Direct heals on other players haven't been seen yet.</p>
-      </section>
-
-      <section id="tab-taken" class="tab" hidden>
-        <div id="taken-tiles" class="tiles"></div>
-        <fieldset class="box">
-          <legend>damage taken over time <span class="note">· 5 s average · top 5</span></legend>
-          <div id="taken-chart" class="chart">
-            <canvas></canvas>
-            <div class="tooltip" hidden></div>
-          </div>
-          <div id="taken-legend" class="legend"></div>
-        </fieldset>
-        <div class="pair">
-          <fieldset class="box">
-            <legend>players hit <span class="note">· click for details</span></legend>
-            <table id="taken-table" class="grid"></table>
-          </fieldset>
-          <fieldset class="box">
-            <legend id="taken-detail-legend"></legend>
-            <table id="taken-skills" class="grid"></table>
-            <table id="taken-others" class="grid others"></table>
-          </fieldset>
-        </div>
-        <p class="note flow-note">Damage players took from mobs. Training dummies don't hit back.</p>
-      </section>
-
-      <section id="tab-deaths" class="tab" hidden>
-        <fieldset id="deaths-strip-box" class="box">
-          <legend>the fight <span class="note">· each death, over the boss's HP · along the top, the casts with a cast time or marked ground · click a death</span></legend>
-          <div id="deaths-strip" class="chart">
-            <canvas></canvas>
-            <div class="tooltip" hidden></div>
-          </div>
-        </fieldset>
-        <div class="pair deaths-pair">
-          <div class="stack">
-            <fieldset class="box">
-              <legend>deaths <span class="note">· click one for what led to it</span></legend>
-              <table id="deaths-table" class="grid"></table>
-            </fieldset>
-            <fieldset id="killers-box" class="box">
-              <legend id="killers-legend">what killed</legend>
-              <table id="killers-table" class="grid"></table>
-            </fieldset>
-          </div>
-          <fieldset class="box">
-            <legend id="recap-legend">recap</legend>
-            <div id="recap-tiles" class="tiles"></div>
-            <div id="recap-facts" class="facts"></div>
-            <div id="death-chart" class="chart">
-              <canvas></canvas>
-              <div class="tooltip" hidden></div>
+        <section id="tab-overview" class="tab an-overview" role="tabpanel" aria-label="Overview" hidden>
+          <div id="tiles" class="gk-figs an-figs"></div>
+          <div class="gk-part an-chart">
+            <div class="gk-part-head">
+              <h3 class="gk-label">DPS over time</h3>
+              <span id="dps-note" class="gk-note"></span>
+              <div id="dps-legend" class="gk-legend end"></div>
             </div>
-            <p id="death-chart-note" class="note" hidden>No timeline: this fight was saved before timelines were kept, or their HP wasn't seen.</p>
-            <table id="recap-hits" class="grid"></table>
-            <p id="recap-heal" class="note"></p>
-          </fieldset>
-        </div>
-        <p class="note flow-note">The timeline runs from the last time they were at full HP (15 s at least, a minute at most) to the death: their HP in red with any shield over it, hits from the top (the biggest named), heals from the floor, then the boss's casts (red: the one that killed; amber: ones the overlay warns of) and what mobs had put on them. "The same move" counts the other players it reached within 2 s.</p>
-      </section>
+            <div id="dps-chart" class="gk-chart gk-well an-plot"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+          </div>
+          <div class="gk-thin an-side">
+            <div class="gk-part-head an-inset an-roomy"><h3 class="gk-label">Players</h3></div>
+            <table id="players-table" class="gk-table an-t-players"></table>
+            <!-- (Where there's room for it: maximised.) -->
+            <div id="best-box" class="gk-part an-roomy">
+              <div class="gk-part-head an-inset"><h3 class="gk-label">Best skills</h3><span id="best-whose" class="gk-note gk-cut"></span></div>
+              <table id="best-skills" class="gk-table an-t-best"></table>
+            </div>
+          </div>
+        </section>
 
-      <section id="tab-boss" class="tab" hidden>
-        <fieldset class="box">
-          <legend>boss casts <span class="note">· from the pull</span>
-            <button id="boss-frequent" type="button" class="chip" title="Its plain attacks and routine skills (cast 8 or more times)">[frequent]</button>
-          </legend>
-          <table id="boss-table" class="grid"></table>
-        </fieldset>
-        <fieldset id="held-up-box" class="box" hidden>
-          <legend>how the boss held up against you <span class="note">· each player's own hits · click a player to analyse</span></legend>
-          <table id="held-up-table" class="grid"></table>
-          <p class="note">Parried: of their hits from the front or side outside its staggers, the ones it parried (a parried hit does about half damage; hits from behind are never parried). Crit: outside its staggers, where nearly every hit crits. CC resisted: stuns, knockdowns and the like of theirs it shook off, which the accuracy column counts as misses. These are counts between each player and the boss, not the boss's stats: two players on the same boss can be far apart. After each rate come the hits it rests on and where the rate likely lies; grey means too few hits to tell much.</p>
-          <p id="held-up-left-out" class="note"></p>
-        </fieldset>
-        <p class="note flow-note">Times run from the boss's pull (its going into combat), so they line up from one fight to the next. "Lands" is how long after the cast the areas the game marked on the ground hit.</p>
-      </section>
-    </div>
-    <div id="skill-tip" class="skill-tip" hidden></div>
+        <section id="tab-skills" class="tab an-fits" role="tabpanel" aria-label="Skills" hidden>
+          <div class="an-line">
+            <b id="skills-legend" class="an-whose"></b>
+            <div id="skills-summary" class="gk-facts"></div>
+            <div id="skill-columns" class="gk-seg end" role="radiogroup" aria-label="Columns">
+              <button type="button" role="radio" data-value="main" title="What a skill did, and how often">Main</button>
+              <button type="button" role="radio" data-value="hits" title="What its hits were">Hits</button>
+              <button type="button" role="radio" data-value="all" title="Every column">All</button>
+            </div>
+          </div>
+          <div class="gk-thin an-wide"><table id="skills-table" class="gk-table"></table></div>
+        </section>
+
+        <section id="tab-crits" class="tab an-crits" role="tabpanel" aria-label="Crits" hidden>
+          <div class="gk-part">
+            <div class="gk-part-head tools an-inset">
+              <h3 id="crits-legend" class="gk-label">Crits</h3><span id="crits-whose" class="gk-note gk-cut"></span>
+              <div id="crit-columns" class="gk-seg end" role="radiogroup" aria-label="Columns">
+                <button type="button" role="radio" data-value="main" title="The rate, and what a crit adds">Main</button>
+                <button type="button" role="radio" data-value="all" title="Every column">All</button>
+              </div>
+            </div>
+            <div id="crits-summary" class="gk-figs an-figs"></div>
+            <div class="gk-thin an-wide an-over"><table id="crits-skills" class="gk-table an-t-crits"></table></div>
+          </div>
+          <div class="gk-part">
+            <div class="gk-part-head tools an-inset"><h3 class="gk-label">The party's crits</h3></div>
+            <div class="gk-thin an-wide an-over"><table id="crits-players" class="gk-table an-t-critters"></table></div>
+          </div>
+          <div class="an-inset an-notes">
+            <p class="gk-note">Direct hits only: damage over time and reflected damage never crit, so they aren't counted here.</p>
+            <details class="gk-more">
+              <summary><span class="gk-i i-right small turns" aria-hidden="true"></span>How this is counted</summary>
+              <p>As ticks and reflected damage are left out, the crit rates here can be higher than on the other tabs, which count every hit. The thin bar beside a rate is the range it's likely in: the fewer the hits, the wider. Hits close together (one cast, one buff) tend to crit together, so the range counts them as fewer rolls than hits and is wider than a plain coin-toss range would be; it's a guide to luck, not a promise. Crit rate depends on the target, so pick one above.</p>
+              <p>The multiplier compares a skill's crits with its plain hits of the same hit count (double strikes, hits that did only 1 damage, and skills whose plain hits average under 200 damage, left out: on those a crit looks several times bigger than it is); it differs from player to player. A dash: too few of either to tell (5 each of one skill and hit count for a player's, 10 for a skill's). "From crits" and "doubles add" are the damage they added over plain hits, measured with that multiplier.</p>
+            </details>
+          </div>
+        </section>
+
+        <section id="tab-rotation" class="tab" role="tabpanel" aria-label="Rotation" hidden>
+          <div class="an-first an-inset">
+            <div class="gk-part">
+              <div class="gk-part-head"><h3 class="gk-label">Opener</h3><span class="gk-note">The first 24 casts</span></div>
+              <div id="opener" class="an-opener"></div>
+            </div>
+            <div id="intervals-figs" class="gk-figs few"></div>
+          </div>
+          <div class="gk-part an-inset">
+            <div class="gk-part-head tools">
+              <h3 class="gk-label" title="Ctrl and the wheel zoom, a drag moves it. Zoomed to the end, it follows the fight.">Rotation</h3>
+              <div class="gk-legend an-marks">
+                <span><i class="crit"></i>Crit</span>
+                <span><i class="back"></i>Back attack</span>
+                <span id="cooling-key"><i class="cooling"></i>Cooling down</span>
+                <span><i class="hp"></i>Target's HP</span>
+              </div>
+              <div class="end an-zoom">
+                <span class="gk-state now" data-follow-state="rotation" hidden>Following</span>
+                <button type="button" class="gk-btn small square" data-zoom="rotation" data-step="2" title="Zoom out" aria-label="Zoom out"><span class="gk-i i-minus" aria-hidden="true"></span></button>
+                <button type="button" class="gk-btn small square" data-zoom="rotation" data-step="0.5" title="Zoom in (or Ctrl and the wheel on it; drag to move)" aria-label="Zoom in"><span class="gk-i i-plus" aria-hidden="true"></span></button>
+                <button type="button" class="gk-btn small square" data-zoom="rotation" data-step="0" title="The whole fight" aria-label="The whole fight"><span class="gk-i i-whole" aria-hidden="true"></span></button>
+                <button type="button" class="gk-btn small" data-now="rotation" title="Jump to the newest hits and follow them while the fight goes on">Now</button>
+              </div>
+            </div>
+            <div id="rotation" class="gk-chart gk-well an-timeline"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+          </div>
+          <div class="gk-part">
+            <div class="gk-part-head an-inset"><h3 id="intervals-legend" class="gk-label">Presses</h3><span class="gk-note">Every press in the fight, whatever its target</span></div>
+            <div class="gk-thin an-over an-capped"><table id="intervals-table" class="gk-table an-t-presses"></table></div>
+            <p id="intervals-note" class="gk-note an-inset"></p>
+          </div>
+        </section>
+
+        <section id="tab-buffs" class="tab" role="tabpanel" aria-label="Buffs" hidden>
+          <div class="an-line">
+            <div id="buff-views" class="gk-seg" role="radiogroup" aria-label="Show">
+              <button type="button" role="radio" data-value="party" title="What was on whom, and for how much of the fight">Party</button>
+              <button type="button" role="radio" data-value="timeline" title="When each was up on the player picked, and on the target">Timeline</button>
+              <button type="button" role="radio" data-value="skills" title="What was up as each skill of the player picked landed">By skill</button>
+            </div>
+            <div id="buff-key" class="gk-legend" hidden>
+              <span><i class="buff"></i><span id="buffs-on-label">On the player</span></span>
+              <span><i class="debuff"></i><span id="debuffs-on-label">On the target</span></span>
+            </div>
+            <button id="all-effects" type="button" class="gk-switched end" role="switch" aria-checked="false"><span class="gk-switch"></span><span>All effects</span><span id="all-effects-more" class="gk-count"></span></button>
+          </div>
+          <div id="buffs-party" class="an-uptimes" hidden>
+            <div id="party-uptime-box" class="gk-part" hidden>
+              <div class="gk-part-head an-inset"><h3 class="gk-label">On the party</h3><span class="gk-note">Share of each player's time alive. More in a cell's tooltip</span></div>
+              <div class="gk-thin an-wide an-over"><table id="party-uptime" class="gk-table an-t-party"></table></div>
+            </div>
+            <div id="debuff-uptime-box" class="gk-part" hidden>
+              <div class="gk-part-head an-inset"><h3 id="debuff-uptime-legend" class="gk-label">On the target</h3><span id="debuff-uptime-whose" class="gk-note gk-cut"></span><span class="gk-note">Share of the fight</span></div>
+              <table id="debuff-uptime" class="gk-table an-t-debuffs"></table>
+            </div>
+            <div id="party-none" class="gk-empty" hidden><b>No buffs of the party's in this fight</b><p>Nor debuffs of theirs on this target.</p></div>
+          </div>
+          <div id="buffs-timeline" class="gk-part an-inset" hidden>
+            <div class="gk-part-head tools">
+              <span class="gk-note an-hint">Double-click a name to change it</span>
+              <div class="end an-zoom">
+                <span class="gk-state now" data-follow-state="buffs" hidden>Following</span>
+                <button type="button" class="gk-btn small square" data-zoom="buffs" data-step="2" title="Zoom out" aria-label="Zoom out"><span class="gk-i i-minus" aria-hidden="true"></span></button>
+                <button type="button" class="gk-btn small square" data-zoom="buffs" data-step="0.5" title="Zoom in (or Ctrl and the wheel on it; drag to move)" aria-label="Zoom in"><span class="gk-i i-plus" aria-hidden="true"></span></button>
+                <button type="button" class="gk-btn small square" data-zoom="buffs" data-step="0" title="The whole fight" aria-label="The whole fight"><span class="gk-i i-whole" aria-hidden="true"></span></button>
+                <button type="button" class="gk-btn small" data-now="buffs" title="Jump to the newest effects and follow them while the fight goes on">Now</button>
+              </div>
+            </div>
+            <div id="buff-timeline" class="gk-chart gk-well an-timeline"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+          </div>
+          <div id="buffs-skills" class="gk-part an-inset" hidden>
+            <p class="gk-note">Share of each skill's casts that landed with the effect up.</p>
+            <div id="buffs-per-skill" class="an-cards"></div>
+          </div>
+        </section>
+
+        <section id="tab-healing" class="tab an-flow" role="tabpanel" aria-label="Healing" hidden>
+          <p id="healing-instead" class="gk-note an-inset an-instead" hidden></p>
+          <div id="healing-tiles" class="gk-figs an-figs an-four"></div>
+          <div id="healing-none" class="gk-empty" hidden><b>No healing in this fight</b><p>Heals over time, heals players cast on themselves or each other, and HP their hits drain back show here.</p></div>
+          <div id="healing-box" class="gk-part an-chart">
+            <div class="gk-part-head">
+              <h3 class="gk-label">Healing over time</h3>
+              <span id="healing-note" class="gk-note"></span>
+              <div id="healing-legend" class="gk-legend end"></div>
+            </div>
+            <div id="healing-chart" class="gk-chart gk-well an-plot"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+          </div>
+          <div id="healing-who" class="gk-part gk-thin an-side">
+            <div class="gk-part-head an-inset"><h3 class="gk-label">Healers</h3></div>
+            <table id="healing-table" class="gk-table an-t-flow"></table>
+          </div>
+          <div id="healing-detail" class="gk-part an-detail">
+            <div class="gk-part-head an-inset"><h3 id="healing-detail-legend" class="gk-label">By heal</h3><span id="healing-detail-whose" class="gk-note gk-cut"></span></div>
+            <table id="healing-skills" class="gk-table an-t-parts"></table>
+            <table id="healing-others" class="gk-table an-t-parts"></table>
+          </div>
+          <p class="gk-note an-inset an-notes">Heals over time (credited to whoever applied the effect), heals players cast on themselves or each other, by the HP they restored, and HP a player's hits drain back.</p>
+        </section>
+
+        <section id="tab-taken" class="tab an-flow" role="tabpanel" aria-label="Taken" hidden>
+          <p id="taken-instead" class="gk-note an-inset an-instead" hidden></p>
+          <div id="taken-tiles" class="gk-figs an-figs an-four"></div>
+          <div id="taken-none" class="gk-empty" hidden><b>No damage taken in this fight</b><p>What mobs do to players shows here. Training dummies don't hit back.</p></div>
+          <div id="taken-box" class="gk-part an-chart">
+            <div class="gk-part-head">
+              <h3 class="gk-label">Damage taken over time</h3>
+              <span id="taken-note" class="gk-note"></span>
+              <div id="taken-legend" class="gk-legend end"></div>
+            </div>
+            <div id="taken-chart" class="gk-chart gk-well an-plot"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+          </div>
+          <div id="taken-who" class="gk-part gk-thin an-side">
+            <div class="gk-part-head an-inset"><h3 class="gk-label">Players hit</h3></div>
+            <table id="taken-table" class="gk-table an-t-flow"></table>
+          </div>
+          <div id="taken-detail" class="gk-part an-detail">
+            <div class="gk-part-head an-inset"><h3 id="taken-detail-legend" class="gk-label">By skill</h3><span id="taken-detail-whose" class="gk-note gk-cut"></span></div>
+            <table id="taken-skills" class="gk-table an-t-parts"></table>
+            <table id="taken-others" class="gk-table an-t-parts"></table>
+          </div>
+        </section>
+
+        <section id="tab-deaths" class="tab an-fits an-deaths" role="tabpanel" aria-label="Deaths" hidden>
+          <div id="deaths-none" class="gk-empty" hidden><b>Nobody died in this fight</b></div>
+          <div id="deaths-strip-box" class="gk-part an-inset an-strip">
+            <div class="gk-part-head"><h3 class="gk-label" title="The boss's HP, with each death on it. Along the top, the casts with a cast time or marked ground.">The fight</h3><span class="gk-note">The boss's HP, the deaths, and its casts along the top</span></div>
+            <div id="deaths-strip" class="gk-chart gk-well"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+          </div>
+          <div id="deaths-box" class="an-two">
+            <div class="gk-thin an-column an-dead">
+              <div id="deaths-table" class="gk-list" role="group" aria-label="Deaths"></div>
+              <div id="killers-box" class="gk-part">
+                <h3 id="killers-legend" class="gk-label">What killed</h3>
+                <table id="killers-table" class="gk-table an-t-killers"></table>
+              </div>
+            </div>
+            <div class="gk-thin an-column an-recap">
+              <div class="an-recap-head">
+                <p id="recap-instead" class="gk-note an-instead" hidden></p>
+                <h3 id="recap-legend" class="gk-title"></h3>
+                <p id="recap-said" class="gk-text"></p>
+              </div>
+              <div class="gk-part">
+                <div id="death-chart" class="gk-chart gk-well"><canvas></canvas><div class="tooltip gk-pop gk-tip" hidden></div></div>
+                <p id="death-chart-note" class="gk-note" hidden>No timeline: this fight was saved before timelines were kept, or their HP wasn't seen.</p>
+              </div>
+              <div id="recap-tiles" class="gk-figs an-recap-figs"></div>
+              <dl id="recap-facts" class="an-facts"></dl>
+              <div class="gk-part an-hits">
+                <div class="gk-part-head"><h3 class="gk-label">The last hits</h3><span id="recap-from" class="gk-note"></span></div>
+                <table id="recap-hits" class="gk-table an-t-hits"></table>
+                <p id="recap-heal" class="gk-note"></p>
+              </div>
+              <details class="gk-more">
+                <summary><span class="gk-i i-right small turns" aria-hidden="true"></span>How to read the timeline</summary>
+                <p>It runs from the last time they were at full HP (15 s at least, a minute at most) to the death: their HP in red with any shield over it, hits from the top (the biggest named), heals from the floor, then the boss's casts (red: the one that killed; amber: ones the overlay warns of) and what mobs had put on them. "The same move" counts the other players it reached within 2 s.</p>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-boss" class="tab an-fits an-boss" role="tabpanel" aria-label="Boss" hidden>
+          <!-- (One of the two; maximised, both stand beside each other.) -->
+          <div id="boss-line" class="an-line" hidden>
+            <div id="boss-views" class="gk-seg" role="radiogroup" aria-label="Show">
+              <button type="button" role="radio" data-value="casts" title="What it cast, and which of its moves the overlay warns of">Casts and warnings</button>
+              <button type="button" role="radio" data-value="held" title="Your hits it parried, your crits on it, and what it resisted">How it held up against you</button>
+            </div>
+          </div>
+          <div id="boss-box" class="an-two">
+            <div class="gk-part">
+              <div class="gk-part-head tools an-inset">
+                <h3 class="gk-label" title="Times run from the boss's pull (its going into combat), so they line up from one fight to the next.">Its casts</h3>
+                <span class="gk-note">From the pull</span>
+                <button id="boss-frequent" type="button" class="gk-switched end" role="switch" aria-checked="false" title="Its plain attacks and routine skills (cast 8 or more times)"><span class="gk-switch"></span><span>Routine casts</span><span id="boss-frequent-more" class="gk-count"></span></button>
+              </div>
+              <div class="gk-thin an-column"><table id="boss-table" class="gk-table an-t-casts"></table></div>
+            </div>
+            <div class="gk-part an-moves">
+              <div class="gk-part-head tools"><h3 class="gk-label">Its moves</h3><span class="gk-note">Whether the overlay warns of each</span></div>
+              <ul id="boss-moves" class="gk-rows gk-thin an-column"></ul>
+            </div>
+          </div>
+          <div id="held-up-box" class="gk-part gk-thin an-held" hidden>
+            <div class="gk-part-head tools an-inset"><h3 class="gk-label">How it held up against you</h3><span class="gk-note">Each player's own hits. Grey: too few to tell much</span></div>
+            <div id="held-none" class="gk-empty" hidden><b>Not recorded</b><p>This fight was saved before parries and staggers were kept.</p></div>
+            <table id="held-up-table" class="gk-table an-t-held"></table>
+            <p id="held-up-left-out" class="gk-note an-inset"></p>
+            <details class="gk-more an-inset an-notes">
+              <summary><span class="gk-i i-right small turns" aria-hidden="true"></span>How this is counted</summary>
+              <p>Parried: of their hits from the front or side outside its staggers, the ones it parried (a parried hit does about half damage; hits from behind are never parried). Crit: outside its staggers, where nearly every hit crits. Resisted: stuns, knockdowns and the like of theirs it shook off, which the accuracy column counts as misses. These are counts between each player and the boss, not the boss's stats: two players on the same boss can be far apart. Under each rate are the hits it rests on; the thin bar beside it is where the rate likely lies.</p>
+            </details>
+          </div>
+        </section>
+      </div>
+    </section>
+    <!-- (Fixed: outside the panels, whose glass would hold it to themselves.) -->
+    <div id="skill-tip" class="skill-tip gk-pop" hidden></div>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
+  <script src="pagekit.js"></script>
   <script src="holdup.js"></script>
   <script src="crits.js"></script>
   <script src="analysis.js"></script>

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,48 +7,83 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="checklist.css">
+  <script src="inshell.js"></script>
 </head>
 <body data-panel="checklist">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>checklist</span>
-      <span id="count" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
+  <main id="panel" class="gk-page cq-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
+    </div>
+
+    <!-- How long there is, and every character with where they stand. -->
+    <header class="gk-panel cq-top">
+      <div class="cq-head">
+        <div class="cq-whose">
+          <h2 class="gk-title">Checklist</h2>
+          <p id="who" class="gk-note gk-cut"></p>
+        </div>
+        <div class="gk-figs few cq-left">
+          <div id="day-left" class="gk-fig" title="The game's daily reset: 07:00 UTC (16:00 in Korea)" hidden><b id="day"></b><span id="day-until"></span></div>
+          <div id="week-left" class="gk-fig" title="The game's weekly reset: Wednesday, 07:00 UTC (16:00 in Korea)" hidden><b id="week"></b><span id="week-until"></span></div>
+        </div>
+      </div>
+      <!-- (Heads for the characters where they stand as a table: a wide window.) -->
+      <div class="gk-rhead cq-heads" aria-hidden="true"><span>Character</span><span class="gk-num">Basic</span><span class="gk-num">Charged</span><span class="gk-num cq-day">Day</span><span class="gk-num">Week</span></div>
+      <nav id="characters" class="gk-cells gk-thin cq-characters" role="tablist" aria-label="Character" hidden></nav>
     </header>
-    <!-- One tab per character. -->
-    <nav id="characters" class="tabs" role="tablist" aria-label="Character"></nav>
-    <div class="scroll">
-      <section class="ck-box">
-        <h2 class="ck-head">Odyle energy</h2>
-        <div id="energy" class="ck-energy"></div>
+
+    <div id="boxes" class="gk-cols ends gk-thin cq-cols" hidden>
+      <section class="gk-panel gk-thin cq-todo">
+        <div class="gk-part">
+          <div class="gk-part-head cq-inset"><h3 class="gk-label">Odyle energy</h3></div>
+          <div id="energy" class="cq-energy cq-inset"></div>
+        </div>
+        <div id="today-box" class="gk-part">
+          <div class="gk-part-head cq-inset"><h3 class="gk-label">Today</h3></div>
+          <ul id="today" class="gk-rows"></ul>
+          <p id="duty-board" class="gk-note cq-inset"></p>
+        </div>
+        <div class="gk-part">
+          <div class="gk-part-head cq-inset"><h3 class="gk-label">This week</h3><span id="count" class="gk-note end" title="Weekly sources of Odyle energy done this week"></span></div>
+          <ul id="sources" class="gk-rows"></ul>
+        </div>
       </section>
-      <section id="today-box" class="ck-box">
-        <h2 class="ck-head">today <span id="day" class="note"></span></h2>
-        <ul id="today" class="ck-list"></ul>
-        <p id="duty-board" class="note ck-note"></p>
+
+      <section class="gk-panel cq-tickets">
+        <div class="gk-part-head cq-tickets-head"><h3 class="gk-label">Tickets</h3><span id="tickets-when" class="gk-note end" title="When the game last sent the whole list"></span></div>
+        <div class="gk-scroll cq-tickets-list">
+          <table id="tickets-table" class="gk-table" hidden>
+            <thead><tr>
+              <th scope="col" class="left">Ticket</th>
+              <th scope="col">Left</th>
+              <th scope="col" title="Charged ones, over what's left">Extra</th>
+              <th scope="col" title="The most of it you have been seen with">Most</th>
+              <th scope="col" class="cq-last">Last used</th>
+            </tr></thead>
+            <tbody id="tickets"></tbody>
+          </table>
+          <div id="tickets-none" class="gk-empty" hidden><b id="tickets-none-head"></b><p id="tickets-none-what"></p></div>
+          <div id="tickets-wait" class="cq-inset"><span class="gk-wait w2"></span><span class="gk-wait w1"></span><span class="gk-wait w3"></span></div>
+        </div>
+        <div id="tickets-foot" class="gk-foot" hidden><button id="unnamed-tickets" type="button" class="gk-btn small"></button></div>
       </section>
-      <section class="ck-box">
-        <h2 class="ck-head">weekly sources <span id="week" class="note"></span></h2>
-        <ul id="sources" class="ck-list"></ul>
-      </section>
-      <section class="ck-box">
-        <h2 class="ck-head">tickets <span id="tickets-when" class="note"></span></h2>
-        <ul id="tickets" class="ck-list"></ul>
-        <p id="tickets-none" class="note" hidden></p>
-        <button id="unnamed-tickets" type="button" class="link" hidden></button>
-      </section>
-      <p id="empty" class="empty" hidden></p>
     </div>
-    <div class="history-foot">
-      <p id="hint" class="note">from the game: log in, or open a shop, with the meter open · the rest: tick it by hand</p>
-    </div>
+
+    <section id="empty" class="gk-panel" hidden>
+      <div class="gk-empty">
+        <b>No character yet</b>
+        <p>Log in with the meter open: your Odyle energy, today's Duty Missions, the week's sources and your tickets show here.</p>
+      </div>
+    </section>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="checklist.js"></script>
 </body>
 </html>

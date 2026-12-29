@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,37 +7,61 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="collection.css">
+  <script src="inshell.js"></script>
 </head>
 <body data-panel="collection">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>collection</span>
-      <span id="count" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
-    </header>
-    <!-- What kind, then which slot, then had or missing and a search. -->
-    <nav id="kinds" class="tabs" role="tablist" aria-label="Kind"></nav>
-    <nav id="slots" class="tabs col-slots" role="tablist" aria-label="Slot"></nav>
-    <div class="col-filters">
-      <nav id="show" class="tabs" role="tablist" aria-label="Show">
-        <button type="button" role="tab" data-show="all">[all]</button>
-        <button type="button" role="tab" data-show="have" title="What one of your characters has">[have]</button>
-        <button type="button" role="tab" data-show="missing" title="What none of your characters has yet">[missing]</button>
-      </nav>
-      <input id="search" class="side-search" type="search" placeholder="search a name" title="By name, or the gear that looks like it" autocomplete="off" spellcheck="false">
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
     </div>
-    <div class="scroll" id="list"></div>
-    <p id="empty" class="empty" hidden></p>
-    <div class="history-foot">
-      <p id="hint" class="note">the game sends your skins, wings and Pantheon when you log in: log in (or change character) with the meter open · your characters' collections count together</p>
+
+    <!-- How far along each kind is; picking one shows it below. -->
+    <header class="gk-panel cl-top">
+      <div class="cl-head">
+        <div class="cl-all">
+          <h2 class="gk-title">Collection</h2>
+          <span id="count" class="gk-note"></span>
+          <span id="who" class="gk-note"></span>
+        </div>
+        <div id="kinds" class="gk-cells cl-kinds" role="tablist" aria-label="Kind"></div>
+      </div>
+    </header>
+
+    <div class="gk-cols ends cl-cols">
+      <!-- Its slots, each with how far along it is (the wings' factions; outfits have none). -->
+      <section id="side" class="gk-panel cl-side" hidden>
+        <h3 id="slots-label" class="gk-label"></h3>
+        <div id="slots" class="gk-list gk-scroll" role="group" aria-labelledby="slots-label"></div>
+      </section>
+
+      <section class="gk-panel cl-shelf">
+        <div class="gk-tabbar ruled">
+          <div id="show" class="gk-seg" role="radiogroup" aria-label="Show">
+            <button type="button" role="radio" data-show="all" disabled>All</button>
+            <button type="button" role="radio" data-show="have" title="What one of your characters has" disabled>Have</button>
+            <button type="button" role="radio" data-show="missing" title="What none of your characters has yet" disabled>Missing</button>
+          </div>
+          <div class="gk-search cl-search">
+            <span class="gk-i i-search" aria-hidden="true"></span>
+            <input id="search" type="search" placeholder="Search a name or a look" title="By name, or the gear that looks like it" aria-label="Search by name, or the gear that looks like it" autocomplete="off" spellcheck="false">
+            <button id="clear" type="button" class="gk-btn quiet square row cl-clear" title="Clear the search" aria-label="Clear the search"><span class="gk-i small i-cross" aria-hidden="true"></span></button>
+          </div>
+          <div class="end"><span id="shown" class="gk-count" role="status"></span></div>
+        </div>
+        <p id="hint" class="gk-said" title="The game sends your skins, wings and Pantheon as you log in. Your characters' collections count together." hidden><span class="gk-state">Log in, or change character, with the meter open, and what you have is marked here.</span></p>
+        <div id="list" class="gk-scroll cl-list"><div class="cl-wait"><i class="gk-wait w3"></i><i class="gk-wait w1"></i><i class="gk-wait w2"></i></div></div>
+        <div id="empty" class="gk-empty" hidden></div>
+      </section>
     </div>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="collection.js"></script>
 </body>
 </html>

@@ -1,50 +1,82 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Glass Cannon legions</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
-  <link rel="stylesheet" href="legions.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="legions.css">
+  <script src="inshell.js"></script>
 </head>
 <!-- A server's legions and who's in each, as kisk.app's census lists them, with the
-     inspect window's eye beside every member. It opens on your character's server; [all
-     servers] goes back to the census. The lists are read from kisk.app's pages by the
-     app when this window shows one, never by itself. -->
+     inspect page's eye beside every member. It opens on your character's server; All
+     servers goes back to the census. The lists are read from kisk.app's pages by the
+     app when this page shows one, never by itself. -->
 <body data-panel="legions">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>legions</span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
+    </div>
+
+    <!-- Where you are, every server or one of them, and whose lists these are. -->
+    <header class="gk-panel lg-top">
+      <div class="gk-head">
+        <nav id="crumbs" class="lg-crumbs" aria-label="Where"><h2 class="gk-title">Legions</h2></nav>
+        <div class="end">
+          <button id="site" type="button" class="gk-btn quiet"><span class="gk-i i-out" aria-hidden="true"></span><span>Open on kisk.app</span></button>
+          <button id="again" type="button" class="gk-btn square quiet" title="Refresh: kisk.app is asked for this list (a list is kept for 15 minutes)" aria-label="Refresh"><span class="gk-i i-again" aria-hidden="true"></span></button>
+        </div>
+      </div>
+      <details class="gk-more">
+        <summary><span class="gk-i i-right small turns" aria-hidden="true"></span><span id="credit">Legions and members from kisk.app, seen in the last 30 days.</span></summary>
+        <p id="about"></p>
+      </details>
     </header>
-    <!-- Where you are: every server, or one of them. -->
-    <nav id="crumbs" class="lg-crumbs" aria-label="Where"></nav>
-    <div class="lg-tools">
-      <input id="filter" class="lg-filter" type="search" placeholder="filter" autocomplete="off" spellcheck="false" maxlength="48">
-      <span id="count" class="note"></span>
-      <!-- Where a legion's members are read from. -->
-      <nav id="source" class="tabs lg-source" role="tablist" aria-label="Members from"></nav>
-      <button id="again" type="button" class="lg-again" title="Ask kisk.app for this list again (a list is kept for 15 minutes)">↻</button>
-    </div>
-    <div id="cols" class="lg-cols" hidden></div>
-    <div class="scroll" id="view" hidden>
-      <ol id="list" class="list"></ol>
-    </div>
-    <p id="empty" class="empty"></p>
-    <div class="history-foot">
-      <!-- Which site each list is from (legions.js: it follows the members' source). -->
-      <p class="note" id="credit">from kisk.app's census: the characters its users' addons saw in the last 30 days, so not every legion or member · read from its pages when this window shows a list</p>
-      <span class="foot-buttons"><button id="site" type="button" title="Open kisk.app's own page for this list in your browser">[open on kisk.app]</button></span>
+
+    <div id="body" class="gk-cols lg-body">
+      <!-- The legions of a server; or, over the whole width, the servers by region. -->
+      <section class="gk-panel lg-left" aria-label="Lists">
+        <div id="tools" class="gk-tabbar ruled lg-tools" hidden>
+          <label class="gk-search lg-search"><span class="gk-i i-search small" aria-hidden="true"></span><input id="filter" type="search" autocomplete="off" spellcheck="false" maxlength="48"></label>
+          <span id="count" class="gk-note"></span>
+        </div>
+        <!-- A list on show that couldn't be read again. -->
+        <div id="old" class="gk-said bad" role="status" hidden><span id="old-why" class="gk-state bad"></span></div>
+        <div id="view" class="gk-scroll lg-view" hidden>
+          <div id="cols" class="gk-rhead lg-line" hidden></div>
+          <ol id="list" class="gk-rows"></ol>
+        </div>
+        <div id="empty" class="gk-empty" hidden></div>
+      </section>
+
+      <!-- The legion picked; or, with none picked, the server at a glance. -->
+      <section id="pane" class="gk-panel gk-thin lg-pane" aria-label="Members" hidden>
+        <header class="lg-head">
+          <div id="legion" class="lg-legion-head"></div>
+          <!-- Where a legion's members are read from. (The arrows go there, Enter picks: it asks
+               the other site.) -->
+          <div class="lg-from">
+            <span class="gk-label">Members from</span>
+            <div id="source" class="gk-seg" role="radiogroup" aria-label="Members from" data-arrows="go"></div>
+          </div>
+        </header>
+        <div id="classes" class="gk-chips lg-chips" role="group" aria-label="Classes to show" hidden></div>
+        <div id="members" class="gk-scroll"></div>
+      </section>
+
+      <!-- What the legion is made of, from the members read. (Where there's room: maximised.) -->
+      <section id="makeup" class="gk-panel gk-thin lg-makeup" aria-label="Class make-up" hidden></section>
     </div>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="eager.js"></script>
   <script src="legions.js"></script>
 </body>

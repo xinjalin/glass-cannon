@@ -1,26 +1,38 @@
 // One combat text area's settings (combattext.rs → combat_text_setup; which area:
-// combattextid.js), beside it while the overlay's arranged. Each change is saved and shows
-// on the area at once (it runs sample numbers meanwhile, and begins them again).
+// combattextid.js), beside it while the overlay's arranged and in the launcher's Widgets
+// page. Each change is saved and shows on the area at once (while it's arranged it runs
+// sample numbers, and begins them again).
 
 let view = null;
 let tab = "motion";
 
-// What the area shows, in a line under the tabs.
+// What the area shows, over what's left out of it.
 const WHAT = {
   dealt: "The damage you and your summons deal.",
   taken: "The damage you take.",
-  healed: "The healing you get, your own and other players'.",
-  heals: "The healing you give other players.",
+  healed: "The healing you get, your own and other players'. A heal counts what it restored: at full HP it shows nothing.",
+  heals: "The healing you give other players. A heal counts what it restored: healing someone at full HP shows nothing.",
 };
+// Whose name goes beside its number. (Only a player's: a mob has none.)
+const WHO = { dealt: "Who you hit", taken: "Who hit you", healed: "Who healed you", heals: "Who you healed" };
 // The colours to pick from, beside the area's own and one of your choosing.
-const NAMED = { white: "#f4f4f4", gold: "#ffd76a", amber: "#f1c073", red: "#ff7a70", rose: "#f2a8a4", green: "#8fe9ad", blue: "#8cc4ff", lavender: "#c8b4f7" };
+const NAMED = { White: "#f4f4f4", Gold: "#ffd76a", Amber: "#f1c073", Red: "#ff7a70", Rose: "#f2a8a4", Green: "#8fe9ad", Blue: "#8cc4ff", Lavender: "#c8b4f7" };
 
-function press(b, on) {
-  b.setAttribute("aria-pressed", String(!!on));
-}
-function toggle(b, on) {
-  press(b, on);
-  b.textContent = on ? "[on]" : "[off]";
+const press = (b, on) => b.setAttribute("aria-pressed", String(!!on));
+// One of a choice.
+const pick = (b, on) => b.setAttribute("aria-checked", String(!!on));
+
+// A setting with no effect as things are: greyed and still, with why in a few words under its
+// name, and in a sentence under the pointer.
+function grey(line, why, few = "") {
+  line.classList.toggle("off", !!why);
+  for (const c of line.querySelectorAll("button, input, select")) c.disabled = !!why;
+  const name = line.querySelector(".name");
+  let said = name.querySelector(".why");
+  if (!said) name.append((said = el("small", "why")));
+  setText(said, few);
+  said.hidden = !few;
+  line.title = why ? `No effect: ${why}` : "";
 }
 
 // A setting's name as the app takes a change of it (crit_pop → critPop).
@@ -45,27 +57,28 @@ function drawColours() {
   for (const sw of document.querySelectorAll(".bs-swatches[data-colour]")) {
     const field = sw.dataset.colour;
     const now = view[field];
-    const own = el("button", "", "[own]");
-    own.type = "button";
-    own.title = "The area's own colour";
-    press(own, !now);
+    const one = (cls, name, title, on, text) => {
+      const b = el("button", cls, text);
+      b.type = "button";
+      b.dataset.key = name;
+      b.setAttribute("role", "radio");
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      pick(b, on);
+      return b;
+    };
+    const own = one("gk-chip", "area", "The area's own colour", !now, "Own");
     own.addEventListener("click", () => change({ [field]: "" }));
     const kids = [own];
     for (const [name, hex] of Object.entries(NAMED)) {
-      const b = el("button", "bs-swatch");
-      b.type = "button";
-      b.title = name;
+      const b = one("bs-swatch gk-swatch", name, name, now === hex);
       b.style.setProperty("--swatch", hex);
-      press(b, now === hex);
       b.addEventListener("click", () => change({ [field]: hex }));
       kids.push(b);
     }
     const picked = !!now && !Object.values(NAMED).includes(now);
-    const custom = el("button", `bs-swatch custom${picked ? " picked" : ""}`);
-    custom.type = "button";
+    const custom = one("bs-swatch gk-swatch own", "custom", picked ? `${now} · click to pick another` : "Pick any colour", picked);
     if (picked) custom.style.setProperty("--swatch", now);
-    custom.title = picked ? `${now} · click to pick another` : "Pick any colour";
-    press(custom, picked);
     const input = el("input");
     input.type = "color";
     input.tabIndex = -1;
@@ -80,19 +93,21 @@ function drawColours() {
       }
     });
     kids.push(custom);
-    sw.replaceChildren(...kids);
+    GCKit.keep(sw, () => sw.replaceChildren(...kids));
   }
 }
 
-function draw() {
+function drawTabs() {
   for (const b of document.querySelectorAll(".bs-tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   for (const s of document.querySelectorAll(".bs-tab")) s.hidden = s.dataset.tab !== tab;
-  setText($("cs-what"), WHAT[AREA]);
+}
+
+function draw() {
   if (!view) return;
   for (const c of document.querySelectorAll(".bs-choice[data-choice]")) {
-    for (const b of c.children) press(b, String(view[c.dataset.choice]) === b.dataset.v);
+    for (const b of c.children) pick(b, String(view[c.dataset.choice]) === b.dataset.v);
   }
-  for (const t of document.querySelectorAll(".bs-toggle[data-toggle]")) toggle(t, view[t.dataset.toggle]);
+  for (const t of document.querySelectorAll(".bs-toggle[data-toggle]")) press(t, view[t.dataset.toggle]);
   for (const r of document.querySelectorAll("input[type='range'][data-key]")) {
     // (Not while it's being dragged: the answer to an earlier step would pull it back.)
     if (document.activeElement !== r) r.value = view[r.dataset.key];
@@ -100,19 +115,24 @@ function draw() {
   }
   // A setting with no effect as the area is: greyed.
   // (The arc's side: with crits in a column of their own, each column bows away from the other.)
-  for (const line of document.querySelectorAll(".bs-line[data-only]")) line.classList.toggle("off", view.motion !== line.dataset.only || view.crits !== "inline");
-  for (const line of document.querySelectorAll(".bs-line[data-split]")) line.classList.toggle("off", view.crits === "inline");
-  for (const line of document.querySelectorAll(".bs-line[data-not-motion]")) line.classList.toggle("off", view.motion === line.dataset.notMotion);
-  for (const line of document.querySelectorAll(".bs-line[data-not]")) line.hidden = line.dataset.not.split(" ").includes(AREA);
-  setText($("cs-who-label"), AREA === "heals" ? "who you healed" : AREA === "healed" ? "who healed you" : AREA === "taken" ? "who hit you (a player)" : "who you hit (a player)");
-  setText($("cs-note"), AREA === "healed" || AREA === "heals" ? "A heal counts what it restored: healing someone at full HP shows nothing." : "");
+  const list = view.motion === "static";
+  const bows = view.motion !== "arc" ? [`the numbers ${list ? "stand in a list" : "go straight"}`, "With an arc only"] : view.crits !== "inline" ? ["with crits in a column of their own, each column bows away from the other", "Away from the crit column"] : [""];
+  for (const line of document.querySelectorAll(".bs-line[data-only]")) grey(line, ...bows);
+  for (const line of document.querySelectorAll(".bs-line[data-split]")) grey(line, ...(view.crits === "inline" ? ["crits go in line with the other numbers", "Needs a crit column"] : [""]));
+  for (const line of document.querySelectorAll(".bs-line[data-not-motion]")) grey(line, ...(view.motion === line.dataset.notMotion ? ["a list's numbers stand still, each in a row of its own", "Not for a list"] : [""]));
   drawColours();
 }
+
+// What goes by the area alone, and never changes.
+setText($("cs-what"), WHAT[AREA]);
+setText($("cs-who-label"), WHO[AREA]);
+$("cs-who-note").hidden = AREA === "heals" || AREA === "healed";
+for (const line of document.querySelectorAll(".bs-line[data-not]")) line.hidden = line.dataset.not.split(" ").includes(AREA);
 
 for (const b of document.querySelectorAll(".bs-tabs [data-tab]")) {
   b.addEventListener("click", () => {
     tab = b.dataset.tab;
-    draw();
+    drawTabs();
   });
 }
 for (const c of document.querySelectorAll(".bs-choice[data-choice]")) {
@@ -137,7 +157,7 @@ $("cs-reset").addEventListener("click", async () => {
 tauri.event.listen("combat-text-setup", (e) => {
   if (!e.payload || e.payload.area !== AREA) return;
   view = e.payload;
-  draw();
+  GCKit.redraw(draw);
 });
 invoke("combat_text_setup", { area: AREA })
   .then((v) => {
@@ -145,4 +165,3 @@ invoke("combat_text_setup", { area: AREA })
     draw();
   })
   .catch(() => {});
-draw();

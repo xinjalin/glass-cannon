@@ -54,35 +54,48 @@
   <!-- While arranging: a menu you can drag by its title, to show or hide each widget, pick
        the grid widgets snap to and the guides, reset the layout, or finish. The widgets are in groups that
        fold (hud.js), in a list that scrolls when it's taller than there's room for. -->
-  <div id="arrange-menu" hidden>
-    <header id="menu-head">
-      <span class="menu-name">arrange</span>
-      <span class="menu-hint">drag a widget to move it, its corner to resize · outlines show the most each can take</span>
+  <div id="arrange-menu" class="ar" role="group" aria-label="Arrange" hidden>
+    <header id="menu-head" class="ar-strip">
+      <span class="menu-name">Arrange</span>
+      <button id="menu-small" class="ar-sign" type="button" aria-expanded="true" aria-controls="menu-body" aria-label="This menu's list" title="Fold this menu to its title, or open it"><span class="ar-i i-down" aria-hidden="true"></span></button>
+      <button id="edit-done" class="ar-btn primary" type="button">Done</button>
     </header>
-    <div class="menu-row menu-folds">
-      <button id="menu-open-all" type="button" title="Open every group of widgets">[open all]</button>
-      <button id="menu-fold-all" type="button" title="Fold every group of widgets">[fold all]</button>
-    </div>
-    <div class="menu-title menu-cols"><span>widgets</span><span>shown</span><span title="Whether it fades outside combat (settings → fade outside combat), or always shows">fades</span></div>
-    <div id="menu-widgets"></div>
-    <div class="menu-title">snap to grid</div>
-    <div id="menu-grid" class="menu-row"></div>
-    <!-- The guides: which show, your own lines, and the widget last touched (hud.js). -->
-    <div id="menu-guides"></div>
-    <div class="menu-row menu-actions">
-      <button id="edit-reset" type="button" title="Put every widget back where it was at first, at its first size. The grid, the guides and your own lines stay (guides → [clear lines] removes those)">[ reset layout ]</button>
-      <button id="setup-export" type="button" title="Save your layout, theme and settings to a file in the exports folder beside the app, to share">[ export setup ]</button>
-      <button id="setup-import" type="button" title="Take in a setup file (layout, theme and settings, as it has them)">[ import setup ]</button>
-      <input id="setup-file" type="file" accept=".json,application/json" hidden>
-      <button id="edit-done" type="button" class="done">[ done ]</button>
+    <div id="menu-body">
+      <p class="ar-note">Drag a widget to move it, its corner to resize. Outlines show the most each can take.</p>
+      <div class="menu-folds">
+        <span class="ar-label">Widgets</span>
+        <button id="menu-open-all" class="ar-btn quiet" type="button" title="Open every group of widgets">Open all</button>
+        <button id="menu-fold-all" class="ar-btn quiet" type="button" title="Fold every group of widgets">Fold all</button>
+      </div>
+      <div id="menu-widgets"></div>
+      <div class="menu-snap"><span>Snap to grid</span><div id="menu-grid" class="ar-seg" role="group" aria-label="Snap to grid"></div></div>
+      <!-- The guides: which show, your own lines, and the widget last touched (hud.js). -->
+      <div id="menu-guides"></div>
+      <div class="menu-actions">
+        <button id="edit-reset" class="ar-btn danger" type="button" title="Put every widget back where it was at first, at its first size. The grid, the guides and your own lines stay (Guides, Clear removes those)">Reset layout</button>
+        <button id="setup-export" class="ar-btn" type="button" title="Save your layout, theme and settings to a file in the exports folder beside the app, to share">Export setup</button>
+        <button id="setup-import" class="ar-btn" type="button" title="Take in a setup file (layout, theme and settings, as it has them)">Import setup</button>
+        <input id="setup-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p id="menu-said" class="ar-note menu-said" role="status" hidden></p>
+      <!-- Reset layout asks first (hud.js), over the menu's foot. -->
+      <div id="menu-ask" class="menu-ask" role="alertdialog" aria-labelledby="menu-ask-what" aria-describedby="menu-ask-stays" hidden>
+        <p id="menu-ask-what" class="menu-ask-what">Reset the layout?</p>
+        <p id="menu-ask-stays" class="ar-note">Every widget goes back to where it was at first, at its first size. The grid, the guides and your own lines stay.</p>
+        <div class="menu-ask-row">
+          <button id="edit-reset-no" class="ar-btn" type="button">Keep my layout</button>
+          <button id="edit-reset-yes" class="ar-btn danger sure" type="button">Reset layout</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- While arranging: a widget's settings beside it (⚙ on an action bar), its own page. -->
-  <div id="widget-panel" hidden>
-    <header id="widget-panel-head">
+  <!-- While arranging: a widget's settings beside it, its own page. -->
+  <div id="widget-panel" class="ar" hidden>
+    <header id="widget-panel-head" class="ar-strip">
       <span id="widget-panel-title" class="menu-name"></span>
-      <button id="widget-panel-close" type="button" title="Close (or finish arranging)">✕</button>
+      <span id="widget-panel-off" class="ar-note" title="Turn it on in the arrange menu to see it over the game" hidden>Off</span>
+      <button id="widget-panel-close" class="ar-sign" type="button" title="Close" aria-label="Close"><span class="ar-i i-cross" aria-hidden="true"></span></button>
     </header>
     <iframe id="widget-panel-frame" title="Widget settings"></iframe>
   </div>

@@ -133,7 +133,7 @@ function draw() {
   const now = Date.now();
   const list = items(now);
   if (!list.length) {
-    p.replaceChildren(...(editing ? [el("div", "bar-hint", "timer pins · ⚙ to pin events and field bosses")] : []));
+    p.replaceChildren(...(editing ? [el("div", "bar-hint", "timer pins: open its settings to pin events and field bosses")] : []));
     return;
   }
   p.replaceChildren(

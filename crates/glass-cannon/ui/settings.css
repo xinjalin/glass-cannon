@@ -1,492 +1,280 @@
-/* Glass Cannon settings: the launcher's flat style in the theme's colours (window.css has
-   the title bar). Colours live in theme.css; sizes are in em so the font-size setting
-   scales it. */
+/* The settings: a page of the launcher, and, in a frame, one widget's own settings (in the
+   launcher's Widgets page, and beside the widget on the overlay, in the launcher's look). The
+   look is pagekit.css's. Here is how the parts stand, what this page alone has (the overlay's
+   preview, the themes, colours with names, keycaps, sound files), and what every page needs
+   under the kit, as it doesn't load panel.css.
 
-* {
-  box-sizing: border-box;
-}
+   What the script and its search go by: a setting is a .line, .opt or .check with its name in
+   .key, in a .box under its legend, in a .tab-panel; a .hint belongs to the row before it. */
 
-[hidden] {
-  display: none !important;
-}
+* { box-sizing: border-box; }
+html { font-size: var(--fs); }
+html, body { height: 100%; margin: 0; overflow: hidden; user-select: none; }
 
-html {
-  font-size: var(--fs);
-}
+/* ---------------------------------------------------------------- groups and rows */
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-  background: transparent;
-  color: var(--text);
-  font-family: var(--mono);
-  line-height: 1.4;
-  text-shadow: var(--shadow);
-  overflow: hidden;
-  user-select: none;
-}
+/* A group: its label, a note beside that, and its rows under both. (The legend floats, so that
+   it's laid out with the rest.) */
+html.kit .box { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-content: start; gap: 0 12px; }
+html.kit .box > * { grid-column: 1 / -1; min-width: 0; }
+html.kit .box > legend { float: left; align-self: baseline; margin: 0 0 4px; padding: 0; color: var(--lab); font: 400 var(--f-label)/1.4 var(--code); letter-spacing: 0.12em; text-transform: uppercase; }
+html.kit .box:has(> .st-beside) > legend { grid-column: 1; }
+html.kit .box > .st-beside { grid-column: 2; align-self: baseline; }
 
-#panel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 0 0.8em 0.6em;
-  /* Like the analysis window: frosted or clear as chosen, but always tinted enough to read. */
-  background: rgb(var(--win-rgb));
-}
-
-#bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.6em;
-  height: 2.4em;
-  cursor: grab;
-}
-.brand { color: var(--muted); letter-spacing: 0.12em; font-size: 0.9em; }
-.version { flex: 1; color: var(--faint); font-size: 0.9em; }
-
-/* The window is sized to fit the tallest tab (settings.js asks for it); this only scrolls
-   when the screen is too small for that, or for a long list of search results. */
-#scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding-right: 0.15em;
-}
-
-/* ---------------------------------------------------------------- search and tabs */
-
-/* A search over every tab's settings, under the title bar. */
-#search-row {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.45em;
-  margin: 0.15em 0 0.35em;
-  padding: 0 0.3em 0.25em;
-  border-bottom: 1px dashed var(--line);
-  color: var(--faint);
-}
-#search-row:focus-within { border-bottom-color: var(--accent); color: var(--accent); }
-#search {
-  flex: 1;
-  min-width: 0;
-  padding: 0.1em 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-shadow: inherit;
-  outline: none;
-}
-#search::placeholder { color: var(--faint); }
-#search::-webkit-search-cancel-button { filter: grayscale(1) brightness(1.6); cursor: pointer; }
-.search-count { flex: none; color: var(--faint); font-size: 0.9em; white-space: nowrap; }
-
-/* The tabs, as the analysis window's: [name], the chosen one filled. */
-#tabs {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 0.2em 0.35em;
-  margin-bottom: 0.5em;
-}
-#tabs button { position: relative; padding: 0.05em 0.3em; border-radius: 0.25em; color: var(--accent); }
-#tabs button:hover { background: var(--line-faint); }
-#tabs button[aria-selected="true"] { background: var(--accent-fill); color: var(--ink); text-shadow: none; }
-/* While searching no tab is chosen: the results come from all of them. */
-.searching #tabs button[aria-selected="true"] { background: transparent; color: var(--accent); text-shadow: inherit; box-shadow: inset 0 -1px 0 var(--accent); border-radius: 0; }
-/* A check on [general] that isn't ok (Npcap missing, game data not found). */
-.tab-dot {
-  position: absolute;
-  top: 0.05em;
-  right: -0.1em;
-  width: 0.4em;
-  height: 0.4em;
-  border-radius: 50%;
-  background: var(--warn);
-}
-.tab-dot.bad { background: var(--bad); }
-
-/* Only the chosen tab takes room, so the window is as tall as what it shows (it fits
-   itself again as you change tabs). */
-#panels { display: grid; align-items: start; }
-.tab-panel,
-#no-results { grid-area: 1 / 1; }
-.tab-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6em;
-  min-width: 0;
-}
-.tab-panel:not(.active) { display: none; }
-/* The tab's name, only over the search results. */
-.panel-title {
-  display: none;
-  margin: 0;
-  color: var(--accent);
-  font-size: 0.9em;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-}
-.panel-title::before { content: "["; }
-.panel-title::after { content: "]"; }
-/* Searching: the matching settings of every tab, one after another under their tab's name. */
-#panels.searching { display: flex; flex-direction: column; align-items: stretch; gap: 0.8em; }
-.searching .tab-panel { display: flex; }
-.searching .panel-title { display: block; }
-#panels [data-miss] { display: none !important; }
-
-/* Each class's colour: a square swatch over its name's first letters; one picked has a
-   mark. */
-.class-swatches { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.3em; }
-.class-swatch { display: inline-flex; flex-direction: column; align-items: center; gap: 0.05em; }
-.class-swatch .swatch { position: relative; border-radius: 0.2em; }
-.class-swatch .swatch.own { box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.45); }
-.class-swatch .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
-.class-swatch-name { color: var(--faint); font-size: 0.7em; line-height: 1; }
-
-/* The overlay tab's widget settings: a tab each, under the widgets; only the chosen one
-   shows, so the page is as short as it can be (the window fits it). While searching, every
-   one shows, one after another. */
-.subtabs { display: flex; flex-wrap: wrap; gap: 0.2em 0.35em; margin-top: 0.1em; }
-.subtabs button { padding: 0.05em 0.3em; border-radius: 0.25em; color: var(--accent); }
-.subtabs button:hover { background: var(--line-faint); }
-.subtabs button[aria-selected="true"] { background: var(--line-faint); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0.25em 0.25em 0 0; }
-.subpanels { display: flex; flex-direction: column; gap: 0.6em; }
-.subpanels > .subpanel:not(.active) { display: none; }
-.searching .subtabs { display: none; }
-.searching .subpanels > .subpanel { display: block; }
-/* The letters that matched. */
-mark {
-  background: none;
-  color: var(--accent);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent) 60%, transparent);
-  text-underline-offset: 0.18em;
-}
-.found { background: var(--line-faint); }
-
-button {
-  font: inherit;
-  text-shadow: inherit;
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-}
-button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-svg {
-  width: 1.05em;
-  height: 1.05em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-/* Sections: a category name on a thin rule, then its lines. */
-.box {
-  margin: 0;
-  padding: 0.2em 0.1em 0.4em;
-  border: 0;
-  border-top: 1px solid var(--line-faint);
-}
-legend {
-  padding: 0 0.6em 0 0;
-  color: var(--accent);
-  font-size: 0.8em;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.check {
-  display: grid;
-  grid-template-columns: 0.6em 6.2em minmax(0, 1fr);
-  align-items: center;
-  gap: 0.6em;
-  min-height: 1.8em;
-}
-.led { width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--faint); }
-.check.ok .led { background: var(--ok); box-shadow: 0 0 0.4em rgba(168, 230, 189, 0.6); }
-.check.warn .led { background: var(--warn); }
-.check.bad .led { background: var(--bad); }
-.key { color: var(--muted); }
-.value {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: right;
-}
-
-/* "key ............ control" lines; the control drops below the key when there's no room. */
-.line,
-.opt {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.2em 0.6em;
-  width: 100%;
-  min-height: 1.85em;
-  padding: 0 0.3em;
-  border-radius: 0.3em;
-  text-align: left;
-}
-.line .key,
-.opt .key { color: var(--text); white-space: nowrap; }
-.opt .state { color: var(--accent); white-space: nowrap; }
-.opt:hover { background: var(--line-faint); }
-.opt[aria-pressed="true"] .state,
-.choice button[aria-checked="true"],
-.chip[aria-checked="true"] {
-  color: var(--ink);
-  background: var(--accent-fill);
-  text-shadow: none;
-  border-radius: 0.25em;
-}
-.opt[aria-pressed="true"] .state { padding: 0 0.25em; }
-.opt:disabled { cursor: default; }
-.opt:disabled .state { color: var(--faint); }
-
-.swatches {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0.35em;
-  margin-left: auto;
-}
-.swatch {
-  width: 1.15em;
-  height: 1.15em;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--swatch);
-  outline-offset: 2px;
-}
-.swatch[data-theme-choice="night"] { --swatch: linear-gradient(135deg, #c397d8 50%, #fcb2b4 50%); }
-.swatch[data-theme-choice="rose"], .swatch[data-bar-choice="rose"] { --swatch: #f2a8a4; }
-.swatch[data-theme-choice="lavender"], .swatch[data-bar-choice="lavender"] { --swatch: #c8b4f7; }
-.swatch[data-theme-choice="mint"], .swatch[data-bar-choice="mint"] { --swatch: #94dcb9; }
-.swatch[data-theme-choice="sky"], .swatch[data-bar-choice="sky"] { --swatch: #95caf3; }
-.swatch[data-theme-choice="amber"], .swatch[data-bar-choice="amber"] { --swatch: #f1c073; }
-.swatch[data-theme-choice="mono"], .swatch[data-bar-choice="mono"] { --swatch: #dcdcdc; }
-/* The palette themes: their accent, numbers and glass. */
-.swatch[data-theme-choice="seafoam"] { --swatch: conic-gradient(#aee7d2 0 33%, #9fc3dd 0 66%, #0c1821 0); }
-.swatch[data-theme-choice="seafoam-light"] { --swatch: conic-gradient(#e0fef9 0 33%, #2f7468 0 66%, #26417e 0); }
-.swatch[data-theme-choice="scarlet"] { --swatch: conic-gradient(#ff311f 0 33%, #ecded5 0 66%, #191716 0); }
-.swatch[data-theme-choice="teal"] { --swatch: conic-gradient(#aec3b0 0 33%, #598392 0 66%, #01161e 0); }
-.swatch[data-theme-choice="indigo"] { --swatch: conic-gradient(#e4d9ff 0 33%, #fafaff 0 66%, #1e2749 0); }
-.swatch[aria-checked="true"] { outline: 2px solid var(--text); }
-/* Any colour: a rainbow until one is picked, then that colour. The picker itself is the
-   system's colour dialog, opened by the hidden input inside. */
-.swatch.custom {
-  position: relative;
-  background: var(--swatch, conic-gradient(#f2a8a4, #f1c073, #94dcb9, #95caf3, #c8b4f7, #f2a8a4));
-}
-.swatch.custom input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  pointer-events: none;
-}
-/* Bar choices wrap as two groups: [theme] [class], then the colours. */
-.swatches .group { display: flex; align-items: center; gap: 0.35em; }
-/* Square swatches for bars, so they read as a different setting from the theme. */
-.swatch[data-bar-choice],
-.swatch[data-bar-custom] { border-radius: 0.2em; }
-.chip { padding: 0 0.15em; border-radius: 0.25em; color: var(--accent); }
-.chip:hover { background: var(--line-faint); }
-/* A lone button at a line's right end. */
-.chip.end { margin-left: auto; }
-
-.stepper,
-.choice { display: flex; align-items: center; gap: 0.2em; margin-left: auto; white-space: nowrap; }
-/* (A long choice, the row styles: on as many lines as it takes, from the right.) */
-.choice.wrap { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.1em; max-width: 21em; }
-.stepper button,
-.choice button { color: var(--accent); padding: 0 0.15em; border-radius: 0.25em; }
-.stepper button:hover,
-.choice button:hover { background: var(--line-faint); }
-.choice .sep { color: var(--faint); padding: 0 0.1em; }
-/* Settings → sound: your sound files, each to hear or delete. */
-.sound-files .choice { flex-wrap: wrap; justify-content: flex-end; white-space: normal; }
-.sound-file { display: inline-flex; align-items: baseline; gap: 0.1em; padding: 0 0.3em; border: 1px solid var(--line-faint); border-radius: 0.25em; white-space: nowrap; }
-.sound-file > span { max-width: 13em; overflow: hidden; text-overflow: ellipsis; }
-.sound-file button.danger { color: var(--bad); }
+/* The name keeps its width, and what it's set to stands at the right. */
+html.kit .line > .name { flex: 1 0 auto; max-width: 62%; }
+html.kit .line:not(.under) > :last-child { margin-left: auto; }
+html.kit .line > .choice { justify-content: flex-end; }
+/* A choice of one that has no room beside its name goes under it, whole and from the left. */
+html.kit .line:not(.under) > .gk-seg:last-child { margin-left: 0; }
+html.kit .line > .gk-seg > button { padding: 0 8px; }
+html.kit .under > .name { max-width: none; }
+html.kit .under > .choice { justify-content: flex-start; }
+html.kit .line > .swatches { flex: 0 1 auto; justify-content: flex-end; }
+html.kit .line > .swatches > .gk-chip { min-height: calc(24 * var(--u)); margin-right: 2px; }
+/* (No line under the last of a group, whatever stands after it.) */
+html.kit .box > .gk-row:not(:has(~ .gk-row)) { border-bottom: 0; }
+/* What a row says more of itself stands right under it, over the line. */
+html.kit .gk-row:has(+ .hint:not([hidden])) { border-bottom: 0; }
+html.kit .gk-row + .hint { padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+html.kit .hint:not(:has(~ .gk-row)) { border-bottom: 0; }
+html.kit .hint { line-height: 1.45; }
+html.kit .hint.warn { color: var(--warn); }
+html.kit .hint:empty { display: none; }
+/* Why a row can't be used stands under its name only while it can't. */
+html.kit .cd-timeline:not(.off) > .name > small { display: none; }
+html.kit .st-site { flex: none; }
+html.kit .gk-row > .name > small.gk-warn { color: var(--warn); }
 /* An alert whose widget's own sound is off. */
-.line.muted .key, .line.muted .sound-select { color: var(--faint); }
-/* The vitals arcs' settings: a tab each (look, effect, numbers, arcs, cast), so the panel's
-   as short as the one showing. The effects: a grid of names, five to a row. */
-.vt-tabs { margin: 0 0 0.3em; }
-.vt-tab[hidden] { display: none; }
-.fx-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.25em 0.3em; margin: 0.1em 0 0.4em; white-space: normal; }
-.fx-grid button { padding: 0.15em 0; text-align: center; background: var(--line-faint); }
-/* An effect's own settings, with no effect chosen. */
-.vt-fx.off, .cb-fx.off, #cb-fx-always.off { opacity: 0.45; }
-/* "As the vitals arcs" across the grid's first row. */
-.fx-grid .fx-wide { grid-column: 1 / -1; }
-.stepper button:disabled { color: var(--faint); cursor: default; background: none; }
-.step-value { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+html.kit .line.muted :is(.key, .sound-select) { color: var(--t3); }
+html.kit .st-hear { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; }
+html.kit .st-hear > .gk-select { width: calc(168 * var(--u)); }
 
-/* The overlay's widgets, two to a line (short names, each on or off). */
-.widget-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.6em; }
+/* A colour with its name: all of it opens the picker (the browser's own field, out of sight over
+   the colour). Yours have a mark. */
+html.kit .st-named { display: grid; flex: 1 1 auto; grid-template-columns: repeat(auto-fill, minmax(calc(124 * var(--u)), 1fr)); gap: 0 12px; min-width: 0; }
+html.kit .gk-row:not(.under) > .st-named { display: flex; flex: 0 1 auto; justify-content: flex-end; }
+html.kit .st-colour { position: relative; display: flex; align-items: center; gap: 9px; min-width: 0; min-height: calc(30 * var(--u)); padding: 0 6px 0 0; border: 0; border-radius: 4px; background: none; color: var(--t2); font: 400 var(--f-text)/1.2 var(--sans); text-align: left; text-shadow: none; cursor: pointer; }
+html.kit .st-colour:hover { background: var(--over); color: var(--t0); }
+html.kit .st-colour-face { flex: none; width: 18px; height: 18px; border: 1px solid color-mix(in srgb, var(--w) 30%, transparent); border-radius: 3px; background: var(--swatch, transparent); }
+html.kit .st-colour.yours { color: var(--t0); font-weight: 600; }
+html.kit .st-colour.yours > .st-colour-face { outline: 1px solid var(--t1); outline-offset: 1px; }
+html.kit .st-colours-reset { align-self: center; justify-self: start; }
+html.kit :is(.st-colour, .st-own) > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
 
-/* ---------------------------------------------------------------- font picker */
+/* The bars' colours, on the meter. */
+html.kit .st-rose { --swatch: #f2a8a4; }
+html.kit .st-lavender { --swatch: #c8b4f7; }
+html.kit .st-mint { --swatch: #94dcb9; }
+html.kit .st-sky { --swatch: #95caf3; }
+html.kit .st-amber { --swatch: #f1c073; }
+html.kit .st-mono { --swatch: #dcdcdc; }
 
-.select-button {
-  max-width: 17em;
-  margin-left: auto;
-  padding: 0 0.15em;
-  overflow: hidden;
-  border-radius: 0.25em;
-  color: var(--accent);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.select-button:hover,
-.select-button[aria-expanded="true"] { background: var(--line-faint); }
+/* Tiles of a word each, more of them than a row of choices holds, and what the picked one is. */
+html.kit .st-words { --tile: calc(98 * var(--u)); gap: 6px; }
+html.kit .st-words > .gk-tile { justify-content: center; min-height: calc(30 * var(--u)); }
+html.kit .st-words > .st-wide { grid-column: 1 / -1; }
+html.kit .st-picked { display: block; min-height: calc(33 * var(--u)); padding: 6px 0 8px; line-height: 1.4; }
+html.kit .gk-row > .st-picked { padding: 2px 0 0; }
 
-/* A framed box like the sections, floating over the window. */
-.menu {
-  position: fixed;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  width: 19em;
-  padding: 0.35em;
-  border: 1px solid var(--line-faint);
-  border-radius: 3px;
-  background: rgba(var(--win-rgb), 0.97);
-  box-shadow: 0 0.4em 1.4em rgba(0, 0, 0, 0.5);
-}
-.menu-filter {
-  flex: none;
-  margin: 0 0 0.3em;
-  padding: 0.15em 0.35em 0.35em;
-  border: 0;
-  border-bottom: 1px dashed var(--line);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-shadow: inherit;
-  outline: none;
-}
-.menu-filter::placeholder { color: var(--faint); }
-.menu-list {
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.menu-group {
-  padding: 0.4em 0.45em 0.1em;
-  color: var(--accent);
-  font-size: 0.85em;
-}
-.menu-item {
-  padding: 0.1em 0.45em;
-  overflow: hidden;
-  border-radius: 0.25em;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.menu-item.active { background: var(--line-faint); }
-.menu-item[aria-selected="true"] {
-  background: var(--accent-fill);
-  color: var(--ink);
-  text-shadow: none;
-}
-.menu-empty { padding: 0.3em 0.45em; color: var(--faint); }
+/* The font picker: under its button, over everything else. */
+html.kit .st-menu { position: fixed; z-index: 10; display: flex; flex-direction: column; gap: 6px; width: calc(280 * var(--u)); padding: 8px; }
+html.kit .st-menu > .gk-field { flex: none; }
+html.kit .st-fonts { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+html.kit .st-fonts > .gk-label { padding: 8px 8px 3px; }
+html.kit .st-fonts > .gk-note { padding: 6px 8px; }
+html.kit .st-font { padding: 4px 8px; border-radius: 3px; color: var(--t1); font-size: var(--f-name); cursor: pointer; }
+html.kit .st-font.active { background: var(--over); }
+html.kit .st-font[aria-selected="true"] { background: var(--chosen); box-shadow: inset 2px 0 0 var(--mark); color: var(--t0); }
 
-.hint {
-  margin: 0 0.3em 0.3em;
-  color: var(--faint);
-  font-size: 0.9em;
-}
-.hint.warn { color: var(--warn); }
-.opt.warn .state { color: var(--warn); }
+html.kit .message:empty { display: none; }
 
-.message {
-  flex: none;
-  min-height: 1.3em;
-  margin: 0.2em 0 0;
-  color: var(--muted);
-  font-size: 0.9em;
-}
-.message.error { color: var(--bad); }
-.message.ok { color: var(--ok); }
+/* The overlay's preview, and each theme's tile, have that theme's own variables by their data-theme
+   (theme.css). These are the ones a theme leaves to the page there: here the page's are the
+   launcher's. (No weight of its own, so that every theme's rule is over it.) */
+:where(.st-preview, .st-art) { --text: #fff7f3; --muted: rgba(255, 247, 243, 0.8); --faint: rgba(255, 247, 243, 0.58); --shadow: 0 1px 2px rgba(0, 0, 0, 0.55); --ink: #1b0f11; --accent-fill: var(--accent); --line-base: var(--accent); --bar: initial; --bar-ink: initial; }
 
-/* A raised bar along the bottom, like the title bar. */
-footer {
-  display: flex;
-  flex: none;
-  justify-content: space-between;
-  gap: 1.2em;
-  margin: 0.4em calc(-1 * var(--frame-x)) -0.6em;
-  padding: 0.45em var(--frame-x);
-  background: var(--raised);
-  border-top: 1px solid var(--line-faint);
-  text-shadow: none;
-  color: var(--muted);
-  font-size: 0.9em;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.sign { color: var(--accent); letter-spacing: 0.08em; font-style: italic; }
-kbd {
-  display: inline-block;
-  padding: 0 0.35em;
-  border-radius: 0.25em;
-  background: var(--accent-fill);
-  color: var(--ink);
-  text-shadow: none;
-  font: inherit;
-  font-size: 0.9em;
-  line-height: 1.4;
+/* ---------------------------------------------------------------- one widget's own, in a frame */
+
+/* Its groups one after another, on what they're in: the Widgets page's pane, or the panel beside
+   the widget on the overlay. Everything else of the page is away. */
+html.kit:not(.framed) .st-framed { display: none; }
+html.kit.framed #panel { gap: 0; }
+html.kit.framed:not(.in-shell) #panel { padding: 10px 12px; background: rgb(var(--win-rgb)); }
+html.kit.framed .st-top { padding: 0; border: 0; background: none; }
+html.kit.framed .st-top > .gk-tabbar { display: none; }
+html.kit.framed :is(.tab-panel > :not(.st-framed), .tab-panel:not(:has(.frame-show)), .box:not(.frame-show), #subtabs, .subtabs-hint, #no-results) { display: none; }
+/* (Apart by the box they're in, not by margins: how tall they are is told to the overlay.) */
+html.kit.framed #panels { display: flex; flex-direction: column; gap: 16px; }
+html.kit.framed :is(.st-framed, .subpanels) { display: flex; flex-direction: column; gap: 16px; }
+html.kit.framed .st-scroll { padding-right: 4px; }
+html.kit.framed .st-sub { margin: 12px 0 4px; }
+html.kit.framed .vt-tabs { margin-bottom: 6px; }
+html.kit.framed .message { border-top: 1px solid var(--edge); border-bottom: 0; padding: 4px 0; }
+html.kit.framed .st-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+html.kit.framed .st-pair > .gk-row:nth-last-child(-n + 2) { border-bottom: 0; }
+/* An arc: its side, its place, and whether it shows, in the same places on each row. */
+html.kit.framed .st-arc { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; }
+
+/* ---------------------------------------------------------------- as a page of the launcher */
+
+/* The tabs and the search in one line. */
+html.in-shell:not(.framed) .st-top { flex: none; }
+html.in-shell:not(.framed) .st-top .gk-search { width: calc(240 * var(--u)); margin-left: auto; padding-right: 5px; }
+html.in-shell:not(.framed) .st-find { flex: none; padding: 3px 6px; color: var(--t3); font-size: var(--f-label); }
+html.in-shell:not(.framed) :is(.searching .st-find, .gk-search:focus-within > .st-find) { display: none; }
+/* What was done, or went wrong: at the foot, over the last panel's padding, so that no row moves
+   as it comes, and none is under it. */
+html.in-shell:not(.framed) .message { --tone: transparent; position: relative; z-index: 5; margin-top: -22px; border: 1px solid var(--edge); border-radius: 4px; background: linear-gradient(var(--tone), var(--tone)), var(--solid); }
+html.in-shell:not(.framed) .message.bad { --tone: color-mix(in srgb, var(--bad) 14%, transparent); }
+html.in-shell:not(.framed) .searching .message { margin-top: auto; }
+html.in-shell:not(.framed) #tabs > button { gap: 5px; }
+/* A status check that isn't as it should be. */
+html.in-shell:not(.framed) .tab-dot { color: var(--warn); }
+html.in-shell:not(.framed) .tab-dot.bad { color: var(--bad); }
+
+/* Only the open tab stands there. Its panels are as tall as what's in them, and scroll as one
+   where the window is too small for them. */
+html.in-shell:not(.framed) .st-scroll { container: set / inline-size; }
+html.in-shell:not(.framed) .tab-panel:not(.active) { display: none; }
+html.in-shell:not(.framed) .tab-panel { display: grid; gap: var(--gap); }
+html.in-shell:not(.framed) .panel-title { display: none; margin: 0; font: 600 var(--f-lead)/1.4 var(--sans); }
+html.in-shell:not(.framed) :is(.gk-row, .st-colour) { min-height: max(28px, calc(34 * var(--u))); }
+html.in-shell:not(.framed) #class-colours { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html.in-shell:not(.framed) .gk-row { padding: 2px 0; }
+/* Two lines in it: room round them. */
+html.in-shell:not(.framed) .gk-row:has(> .name > small:not(.st-roomy)) { padding: 5px 0; }
+/* The name of a row that is alone under its label: said only where a search has taken it out. */
+html.in-shell:not(.framed) #panels:not(.searching) .st-in-search { display: none; }
+html.in-shell:not(.framed) #panels:not(.searching) .st-roomy { display: none; }
+/* Groups in columns, each whole, in the order they're in. */
+html.in-shell:not(.framed) .st-columns { max-width: calc(1976 * var(--u)); columns: 2 calc(360 * var(--u)); column-gap: 28px; }
+html.in-shell:not(.framed) .st-columns > .box { margin-bottom: 14px; break-inside: avoid; }
+html.in-shell:not(.framed) :is(.st-looks, .st-app) { padding-bottom: 10px; }
+
+/* Appearance: the overlay as it will look, and the themes beside it. */
+html.in-shell:not(.framed) .st-themes { display: grid; grid-template-columns: max(214px, calc(240 * var(--u))) minmax(0, 1fr); gap: 16px; padding: 14px 16px; }
+html.in-shell:not(.framed) .st-theme-pick { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 1fr); gap: 8px; margin-top: 2px; }
+html.in-shell:not(.framed) .st-theme-pick .gk-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* (A small window of the page's own: the preview over the themes, whose names then fit.) */
+@container set (max-width: 48rem) { html.in-shell:not(.framed) .st-themes { grid-template-columns: minmax(0, 1fr); } }
+html.in-shell:not(.framed) .gk-tile > .st-art { display: flex; align-items: center; justify-content: center; gap: 5px; height: calc(30 * var(--u)); background: rgb(var(--tint-rgb)); }
+html.in-shell:not(.framed) .st-art > i { width: 20px; height: 8px; border-radius: 1px; background: var(--accent-fill); }
+html.in-shell:not(.framed) .st-art > i:nth-child(2) { width: 14px; background: var(--accent); }
+html.in-shell:not(.framed) .st-art > i:nth-child(3) { width: 8px; background: var(--accent-2); }
+html.in-shell:not(.framed) .st-own { position: relative; }
+html.in-shell:not(.framed) .st-own > .art { flex: 1; height: auto; background: var(--swatch, conic-gradient(#f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7, #f29a9a)); }
+/* (With little width, or large text: four beside each other and your own under them, or the
+   longest name is cut.) */
+@container set (max-width: 68rem) {
+  html.in-shell:not(.framed) .st-theme-pick { grid-template-columns: minmax(0, 1fr); }
+  html.in-shell:not(.framed) .st-theme-pick .gk-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html.in-shell:not(.framed) .st-own { flex-direction: row; align-items: center; gap: 10px; padding-right: 10px; }
+  html.in-shell:not(.framed) .st-own > .art { height: calc(24 * var(--u)); background: var(--swatch, linear-gradient(90deg, #f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7)); }
 }
 
-::-webkit-scrollbar { width: 0.4em; height: 0; }
-::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--line); border-radius: 0.2em; }
+html.in-shell:not(.framed) .st-preview { display: grid; align-items: center; padding: 12px; overflow: hidden; border-radius: 4px; background: linear-gradient(172deg, transparent 58%, #2c4436 58.6% 74%, transparent 74.6%), linear-gradient(196deg, transparent 50%, #3c5a48 50.6%), linear-gradient(#7d93a0, #b9b8a4 70%); }
+html.in-shell:not(.framed) .st-hud { min-width: 0; padding: 7px 8px 8px; border-radius: 4px; background: rgba(var(--tint-rgb), var(--alpha)); color: var(--text); font: 400 calc(12 * var(--u))/1.4 var(--mono); text-shadow: var(--shadow); }
+html.in-shell:not(.framed) .st-preview[data-backdrop="frosted"] > .st-hud { background: rgba(var(--tint-rgb), calc(var(--alpha) * 0.55)); backdrop-filter: blur(9px); }
+html.in-shell:not(.framed) .st-preview[data-backdrop="clear"] > .st-hud { background: none; }
+html.in-shell:not(.framed) .st-hud-head { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--line-base) 50%, transparent); white-space: nowrap; }
+html.in-shell:not(.framed) .st-hud-boss { padding: 0 4px; border-radius: 3px; background: var(--accent-fill); color: var(--ink); font-size: 0.78em; font-weight: 700; text-shadow: none; }
+html.in-shell:not(.framed) .st-hud-target { flex: 1; overflow: hidden; color: var(--accent); }
+html.in-shell:not(.framed) .st-hud-time { color: var(--muted); }
+html.in-shell:not(.framed) .st-hud-row { --row: var(--bar, var(--accent-fill)); --row-ink: var(--bar-ink, var(--ink)); --on: var(--row); --at: 45; display: grid; grid-template-columns: 1ch minmax(0, 1fr) 4.4em 5ch; align-items: center; gap: 7px; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
+html.in-shell:not(.framed) .st-preview[data-bars="class"] .st-hud-row { --row: var(--class); --row-ink: var(--class-ink); }
+html.in-shell:not(.framed) .st-hud-row:nth-child(2) { --at: 100; }
+html.in-shell:not(.framed) .st-hud-row:nth-child(3) { --at: 90; }
+html.in-shell:not(.framed) .st-hud-row:nth-child(4) { --at: 75; }
+html.in-shell:not(.framed) .st-hud-rank { color: var(--faint); }
+html.in-shell:not(.framed) .st-hud-name { overflow: hidden; }
+html.in-shell:not(.framed) .st-hud-blocks { height: 8px; background: linear-gradient(90deg, var(--on) calc(var(--at) * 1%), color-mix(in srgb, var(--on) 22%, transparent) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
+html.in-shell:not(.framed) .st-hud-dps { color: var(--accent-2); text-align: right; }
+html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) { --on: var(--row-ink); background: var(--row); color: var(--row-ink); text-shadow: none; }
+html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) > * { color: inherit; }
 
-/* The settings' pet picker. */
-#pet-needed { flex: none; color: var(--accent); }
-#pet-needed[aria-pressed="true"] { color: var(--ink); background: var(--accent-fill); }
+/* Overlay: what goes for all of it, then its widgets, in three columns of groups. */
+html.in-shell:not(.framed) .st-over .st-pair { display: grid; grid-template-rows: repeat(4, auto); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; gap: 0 28px; }
+html.in-shell:not(.framed) .st-pair > .gk-row:nth-child(4n) { border-bottom: 0; }
+html.in-shell:not(.framed) .st-widgets { gap: 10px; }
+html.in-shell:not(.framed) .st-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 28px; }
+html.in-shell:not(.framed) .st-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
-/* The action bar's picker: icons to click on and off. */
-.ab-head { margin: 0.4em 0 0.15em; }
-.ab-picks { display: flex; flex-wrap: wrap; gap: 0.25em; }
-.ab-pick { position: relative; width: 2.1em; height: 2.1em; padding: 0; border: 1px solid var(--line-faint); border-radius: 0.25em; overflow: hidden; background: var(--line-faint); opacity: 0.45; cursor: pointer; }
-.ab-pick[aria-pressed="true"] { border-color: var(--accent); opacity: 1; }
-.ab-pick:hover { opacity: 0.85; }
-.ab-pick .icon { width: 100%; height: 100%; display: block; object-fit: cover; }
-.ab-pick .icon.blank { display: grid; place-items: center; color: var(--muted); font-size: 0.8em; }
-.ab-pick .ab-order { position: absolute; left: 0.1em; top: 0; color: #fff; font-size: 0.65em; font-weight: 700; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+/* Alerts: what sounds, the rest under it, and your own files beside both, as many as they are. */
+html.in-shell:not(.framed) .st-alerts { grid-template-rows: auto 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+html.in-shell:not(.framed) .st-yours { grid-area: 1 / 2 / 3 / 3; }
+html.in-shell:not(.framed) :is(.st-sound, .st-notices) { gap: 14px; }
+/* (The lists start in one place, whatever the names beside them.) */
+html.in-shell:not(.framed) .line:has(> .st-hear) > .name { flex: 1 1 0; max-width: none; }
+html.in-shell:not(.framed) .st-hear { flex: none; }
+html.in-shell:not(.framed) .st-files { display: flex; flex-direction: column; align-items: stretch; }
+html.in-shell:not(.framed) .st-files > .gk-note { padding: 6px 0; }
+html.in-shell:not(.framed) .st-file { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: calc(44 * var(--u)); border-top: 1px solid var(--rule); }
+html.in-shell:not(.framed) .st-file-name { flex: 1; min-width: 0; font-weight: 600; }
+html.in-shell:not(.framed) .st-file-name > small { display: block; }
+html.in-shell:not(.framed) .st-add { align-self: flex-start; margin-top: 8px; }
 
-/* In a widget's panel on the overlay (framemode.js): just that widget's sections, one after
-   another, scrolling; no title bar, search, tabs or footer. */
-.framed #bar, .framed #search-row, .framed #tabs, .framed #footer, .framed #subtabs, .framed .panel-title { display: none !important; }
-.framed #panel { padding-top: 0.5em; }
-.framed #panels { display: block; overflow-y: auto; flex: 1; min-height: 0; }
-.framed .tab-panel { display: flex !important; }
-.framed .tab-panel + .tab-panel { margin-top: 0.6em; }
-.framed .box:not(.frame-show) { display: none !important; }
-.framed .subpanels > .subpanel.frame-show { display: block !important; }
-.framed .tab-panel:not(:has(.frame-show)) { display: none !important; }
+/* Keybinds: the two of them, and how one is changed. */
+html.in-shell:not(.framed) .st-keys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html.in-shell:not(.framed) .st-keys > .gk-panel > * { max-width: calc(640 * var(--u)); }
+html.in-shell:not(.framed) .st-keycaps { display: flex; flex: none; gap: 5px; }
+html.in-shell:not(.framed) .st-keys .gk-row { min-height: calc(44 * var(--u)); }
+html.in-shell:not(.framed) .st-keys .gk-text { line-height: 2.1; }
 
-/* The settings window has no widget settings: those are on the overlay (⚙ while
-   arranging), where the sections marked data-for show in each widget's panel. */
-html:not(.framed) [data-for],
-html:not(.framed) #subtabs,
-html:not(.framed) .subpanels,
-html:not(.framed) .subtabs-hint { display: none !important; }
-.framed .widget-settings-note { display: none !important; }
+/* General: how things stand in a line, then everything else in columns. */
+html.in-shell:not(.framed) .st-status { flex-flow: row wrap; align-items: center; gap: 4px 22px; min-height: calc(42 * var(--u)); padding: 6px 16px; }
+html.in-shell:not(.framed) .st-status > .box { display: flex; flex: 1 1 auto; flex-flow: row wrap; align-items: center; gap: 4px 22px; }
+html.in-shell:not(.framed) .st-status > .box > legend { align-self: center; margin: 0; }
+html.in-shell:not(.framed) .check { min-width: 0; font-weight: 600; }
+html.in-shell:not(.framed) .check > .value { color: var(--t2); font-size: var(--f-note); font-weight: 400; }
+html.in-shell:not(.framed) .check.warn > .value { color: var(--warn); }
+html.in-shell:not(.framed) .check.bad > .value { color: var(--bad); }
+html.in-shell:not(.framed) .st-made { white-space: nowrap; }
+html.in-shell:not(.framed) .sign { color: var(--lab); }
+
+/* A wide window: three columns, each as wide as the longest choice asks for (under 110rem two of
+   them wrapped), and the room for a line under each name. */
+@container set (min-width: 110rem) and (min-width: 1300px) {
+  html.in-shell:not(.framed) .st-look { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  html.in-shell:not(.framed) .st-themes { grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
+  html.in-shell:not(.framed) .st-preview { min-height: calc(230 * var(--u)); padding: 24px 60px; }
+  html.in-shell:not(.framed) .st-hud { padding: 12px 14px 14px; font-size: calc(14 * var(--u)); line-height: 1.7; }
+  html.in-shell:not(.framed) .st-theme-pick { grid-template-columns: minmax(0, 1fr); }
+  html.in-shell:not(.framed) .st-own { flex-direction: row; align-items: center; gap: 10px; padding-right: 10px; }
+  html.in-shell:not(.framed) .st-own > .art { height: calc(24 * var(--u)); background: var(--swatch, linear-gradient(90deg, #f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7)); }
+  html.in-shell:not(.framed) .st-theme-pick .gk-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html.in-shell:not(.framed) .gk-tile > .st-art { height: calc(44 * var(--u)); }
+  html.in-shell:not(.framed) .st-overlay { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  html.in-shell:not(.framed) .st-over .st-pair { grid-template-rows: none; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
+  html.in-shell:not(.framed) .st-over .gk-row { border-bottom: 1px solid var(--rule); }
+  html.in-shell:not(.framed) #panels:not(.searching) .st-roomy { display: block; }
+  html.in-shell:not(.framed) .gk-row { min-height: calc(46 * var(--u)); padding: 5px 0; }
+  html.in-shell:not(.framed) .st-alerts { grid-template-rows: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+  html.in-shell:not(.framed) .st-yours { grid-area: auto; }
+  html.in-shell:not(.framed) .st-app .st-columns { columns: 3; }
+}
+
+/* What a search found, in one column of one panel: each tab's name, its groups that have some,
+   and their rows. */
+html.in-shell:not(.framed) .st-scroll.gk-panel { flex: 0 1 auto; align-self: flex-start; width: min(100%, calc(680 * var(--u))); }
+html.in-shell:not(.framed) .searching .tab-panel { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+html.in-shell:not(.framed) .searching .tab-panel:not([data-miss]) ~ .tab-panel { margin-top: 18px; }
+html.in-shell:not(.framed) .searching .panel-title { display: block; margin-left: -2px; }
+html.in-shell:not(.framed) .searching .gk-row:has(> .name > small) { padding: 5px 0; }
+/* (No tab is the open one meanwhile: only the line says where you were.) */
+html.in-shell:not(.framed) .searching #tabs > button:not(:hover) { background: none; color: var(--t2); }
+html.in-shell:not(.framed) .searching .tab-panel .gk-panel { display: contents; }
+html.in-shell:not(.framed) .searching :is(.st-columns, .st-three, .st-column) { display: contents; }
+/* (Not contents: its rows would be the group's own then, in the columns its label stands in.) */
+html.in-shell:not(.framed) .searching .st-over .st-pair { display: block; }
+html.in-shell:not(.framed) .searching .st-over .gk-row { border-bottom: 1px solid var(--rule); }
+html.in-shell:not(.framed) .searching .st-columns > .box { margin-bottom: 0; }
+html.in-shell:not(.framed) .searching .st-status > .box { display: grid; }
+html.in-shell:not(.framed) .searching .st-status > .box > legend { margin-bottom: 4px; }
+html.in-shell:not(.framed) .searching .check { min-height: calc(28 * var(--u)); }
+html.in-shell:not(.framed) .searching :is(.st-preview, .st-not-found) { display: none; }
+html.in-shell:not(.framed) .searching .st-theme-pick { margin-top: 6px; }
+html.in-shell:not(.framed) .searching .found { position: relative; background: var(--picked); box-shadow: -8px 0 0 var(--picked), 8px 0 0 var(--picked); }
+html.in-shell:not(.framed) .searching .found::after { content: ""; position: absolute; inset: 0 auto 0 -8px; width: 2px; background: var(--mark); }
+html.in-shell:not(.framed) #panels [data-miss] { display: none; }
+html.in-shell:not(.framed) mark { background: none; color: var(--lab); text-decoration: underline; text-underline-offset: 3px; }

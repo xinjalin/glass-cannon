@@ -1,5 +1,5 @@
 // The party frames' settings (widgets.rs → PartyLook), beside them while the overlay's
-// arranged. Each change shows on the frames at once. Also how many debuffs the app has
+// arranged and in the launcher's Widgets page. Each change shows on the frames at once. Also how many debuffs the app has
 // learned a cleanse takes off (cleanse.rs), which can be forgotten here.
 
 let look = null;
@@ -7,8 +7,17 @@ let timer = null;
 // Saves on their way: what the app says meanwhile may be from before them.
 let saving = 0;
 
-function press(b, on) {
-  b.setAttribute("aria-pressed", String(!!on));
+// A setting with no effect as things are: greyed and still, with why in a few words under its
+// name (left out where the switch right over it says so), and in a sentence under the pointer.
+function grey(line, why, few = "") {
+  line.classList.toggle("off", !!why);
+  for (const c of line.querySelectorAll("button, input, select")) c.disabled = !!why;
+  const name = line.querySelector(".name");
+  let said = name.querySelector(".why");
+  if (!said) name.append((said = el("small", "why")));
+  setText(said, few);
+  said.hidden = !few;
+  line.title = why ? `No effect: ${why}` : "";
 }
 
 async function set(patch, soon) {
@@ -30,25 +39,17 @@ async function set(patch, soon) {
 
 function draw() {
   if (!look) return;
-  for (const c of document.querySelectorAll(".bs-choice[data-key]")) for (const b of c.children) press(b, look[c.dataset.key] === b.dataset.v);
-  for (const t of document.querySelectorAll(".bs-toggle[data-key]")) {
-    press(t, look[t.dataset.key]);
-    t.textContent = look[t.dataset.key] ? "[on]" : "[off]";
-  }
+  for (const c of document.querySelectorAll(".bs-choice[data-key]")) for (const b of c.children) b.setAttribute("aria-checked", String(look[c.dataset.key] === b.dataset.v));
+  for (const t of document.querySelectorAll(".bs-toggle[data-key]")) t.setAttribute("aria-pressed", String(!!look[t.dataset.key]));
   for (const r of document.querySelectorAll("input[type='range'][data-key]")) {
     if (document.activeElement !== r) r.value = String(look[r.dataset.key]);
   }
   for (const v of document.querySelectorAll(".bs-value[data-for]")) {
     const k = v.dataset.for;
-    v.textContent = k === "size" ? `${look.size}%` : look[k] ? String(look[k]) : "fit";
+    setText(v, k === "size" ? `${look.size}%` : look[k] ? String(look[k]) : "Fit");
   }
-  // A setting the layout doesn't use: greyed, saying why.
-  for (const line of document.querySelectorAll("[data-only]")) {
-    const off = line.dataset.only !== look.layout;
-    line.classList.toggle("off", off);
-    for (const c of line.querySelectorAll("button, input")) c.disabled = off;
-    line.title = off ? `No effect: not with the ${look.layout} layout` : "";
-  }
+  // A setting the layout doesn't use.
+  for (const line of document.querySelectorAll("[data-only]")) grey(line, ...(line.dataset.only === look.layout ? [""] : [`not with tiles in a ${look.layout}`, `In a ${line.dataset.only} only`]));
 }
 
 for (const c of document.querySelectorAll(".bs-choice[data-key]")) {

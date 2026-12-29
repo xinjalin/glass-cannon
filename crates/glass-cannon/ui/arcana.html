@@ -1,81 +1,100 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit index-grades">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Glass Cannon arcana calculator</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
-  <link rel="stylesheet" href="arcana.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="arcana.css">
+  <script src="inshell.js"></script>
 </head>
 <!-- Which Arcana levels your skills can reach together, and the six cards that give exactly
      those, beside the ones you wear. Your cards are looked up in the official character
-     index when this window is up (settings → general → character lookups), never by itself. -->
+     index when this page is up (Settings, General, character lookups), never by itself. -->
 <body data-panel="arcana">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>arcana calculator</span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
-    </header>
-    <nav id="classes" class="tabs ar-classes" role="tablist" aria-label="Class"></nav>
-    <!-- Whose cards these are, or why there are none. -->
-    <div class="ar-mine">
-      <span id="mine" class="ar-said" role="status"></span>
-      <button id="reload" type="button" class="ar-link" title="Read your cards from the character index again (they're kept for 5 minutes)">[reload my cards]</button>
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
     </div>
-    <p id="empty" class="empty" hidden></p>
-    <div class="scroll" id="view" hidden>
-      <div class="ar-inner">
-        <section aria-label="Levels asked">
-          <div class="ar-head">
-            <h2>skills</h2>
-            <span id="asked" class="ar-said"></span>
-            <button id="use-mine" type="button" class="ar-link" title="Sets every target to what the cards you wear give">[use my levels]</button>
-            <button id="clear" type="button" class="ar-link" title="Takes every target off (your keep and new card marks stay)">[clear]</button>
-          </div>
-          <p class="note ar-note">set the levels each skill should get from your six cards together; - is no wish · Chalice and Scales can carry any of these skills, the other four only their own list</p>
-          <div id="reasons" class="ar-reasons" role="status" hidden></div>
-          <div id="skills" class="ar-groups"></div>
-        </section>
-        <section aria-label="Cards">
-          <div class="ar-head">
-            <h2>cards</h2>
-            <nav id="views" class="tabs ar-views" role="tablist" aria-label="Cards shown"></nav>
-            <span id="todo" class="ar-said"></span>
-          </div>
-          <ol id="cards" class="ar-cards"></ol>
-          <p id="cards-note" class="note ar-note"></p>
-        </section>
-        <section id="levels" aria-label="Skill levels">
-          <div class="ar-head">
-            <h2>skill levels</h2>
-            <span id="levels-said" class="ar-said"></span>
-          </div>
-          <p id="levels-why" class="note ar-note"></p>
-          <div id="level-list" class="ar-levels"></div>
-          <p id="levels-note" class="note ar-note"></p>
-        </section>
-        <section id="stats" aria-label="Stat Arcana" hidden>
-          <div class="ar-head"><h2>stat Arcana</h2><span class="ar-said">as you wear them: they aren't planned</span></div>
-          <ol id="stat-cards" class="ar-stats"></ol>
-        </section>
-        <section id="sets" aria-label="Set effects" hidden>
-          <div class="ar-head"><h2>set effects</h2></div>
-          <ol id="set-list" class="ar-sets"></ol>
-        </section>
+
+    <!-- Stays as the rest scrolls: whose cards, which class, and how the plan stands. -->
+    <header class="gk-panel ar-top">
+      <div class="gk-head">
+        <h2 class="gk-title">Arcana</h2>
+        <!-- Whose cards these are, or why there are none. -->
+        <p id="mine" class="gk-state" role="status"><span id="mine-said"></span></p>
+        <div class="end">
+          <button id="open-settings" type="button" class="gk-btn small" hidden>Open settings</button>
+          <button id="reload" type="button" class="gk-btn square quiet" title="Refresh: your cards are read from the character index (they're kept for 5 minutes)" aria-label="Refresh"><span class="gk-i i-again" aria-hidden="true"></span></button>
+        </div>
       </div>
-    </div>
-    <div class="history-foot">
-      <p class="note" id="credit"></p>
-    </div>
+      <nav id="classes" class="gk-cells ar-classes" role="tablist" aria-label="Class" data-arrows="go"></nav>
+      <div id="plan" class="ar-plan" hidden>
+        <div id="asked" class="gk-fig lead ar-asked">
+          <b id="asked-levels"></b>
+          <span id="asked-of"></span>
+          <div class="gk-meter"><i id="asked-bar"></i></div>
+        </div>
+        <p id="how" class="gk-text ar-how">Set the level each skill should get from your six cards together, and see what to do to the cards you wear.</p>
+        <div id="todo" class="ar-todo"></div>
+        <div id="reasons" class="gk-thin ar-reasons" role="status" hidden></div>
+        <div class="ar-tools">
+          <button id="use-mine" type="button" class="gk-btn" title="Sets every target to what the cards you wear give">Use my levels</button>
+          <button id="clear" type="button" class="gk-btn danger" title="Takes every target off (your keep and new card marks stay)">Clear</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="gk-panel ar-sheet">
+      <div id="empty" class="gk-empty"><b id="empty-what">Reading your plan</b><p id="empty-why"></p></div>
+      <div class="gk-thin ar-view" id="view" hidden>
+        <div class="ar-inner">
+          <!-- One row a skill, of two lists: what's asked of it, and your own level with it. -->
+          <section class="ar-asks" aria-label="Skills">
+            <p class="gk-note ar-which">Chalice and Scales can carry any of these, the other four only their own list</p>
+            <div id="skills" class="ar-list"></div>
+            <section id="levels" class="ar-list" aria-label="Skill levels">
+              <div id="level-list" class="ar-list"></div>
+              <p id="levels-why" class="gk-note"></p>
+              <p id="levels-said" class="gk-note"></p>
+              <p id="levels-note" class="gk-note"></p>
+            </section>
+            <details id="credit" class="gk-more ar-credit">
+              <summary><span class="gk-i i-right turns small" aria-hidden="true"></span>The plan is what to end up with: enchants raise skills at random</summary>
+              <p id="credit-from"></p>
+            </details>
+          </section>
+          <div class="ar-side">
+            <section aria-label="Cards">
+              <div class="gk-tabbar ruled ar-cards-head">
+                <h3 class="gk-label">Cards</h3>
+                <nav id="views" class="gk-tabs ar-views" role="tablist" aria-label="Cards shown"></nav>
+                <p id="cards-note" class="gk-note end"></p>
+              </div>
+              <ol id="cards" class="ar-cards"></ol>
+            </section>
+            <section id="stats" class="gk-part ar-part" aria-label="Stat Arcana" hidden>
+              <div class="gk-part-head"><h3 class="gk-label">Stat Arcana</h3><span class="gk-note">As you wear them: they aren't planned</span></div>
+              <ol id="stat-cards" class="ar-cards ar-stats"></ol>
+            </section>
+            <section id="sets" class="gk-part ar-part" aria-label="Set effects" hidden>
+              <h3 class="gk-label">Set effects</h3>
+              <ol id="set-list" class="ar-sets"></ol>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="arcanaplan.js"></script>
   <script src="arcana.js"></script>
 </body>

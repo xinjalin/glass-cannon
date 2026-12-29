@@ -18,15 +18,17 @@
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
+use crate::connection::Still;
 use crate::inspect::{region, servers};
 use crate::pages::{Miss, Pages};
-use crate::{lock, AppState, LEGIONS};
+use crate::shell::{self, Page, Word};
+use crate::{lock, AppState};
 
 const SITE: &str = "https://kisk.app";
-/// The legions window's smallest size.
-const MIN_LEGIONS: (f64, f64) = (380.0, 320.0);
+/// The event the page is told by which legion to open.
+const OPEN: &str = "legions-open";
 
 /// A server in the census: where it is, how many characters kisk's users saw there, and
 /// its strongest legion.
@@ -205,6 +207,13 @@ pub(crate) fn place(server: u16) -> Option<String> {
     Some(format!("{code}/{}", encode(&name.to_lowercase())))
 }
 
+/// The server at a place in kisk's addresses ("as" and "triniel"): `place` the other way
+/// round, for an address read off one of its pages.
+pub(crate) fn server_at(code: &str, name: &str) -> Option<u16> {
+    let at = format!("{code}/{name}");
+    servers().iter().map(|(id, _)| *id).find(|id| place(*id).as_deref() == Some(at.as_str()))
+}
+
 /// The address of the census, of a server's legions, or of one legion.
 fn address(server: Option<u16>, legion: Option<&str>) -> Option<String> {
     Some(match (server, legion) {
@@ -229,20 +238,20 @@ impl Default for Legions {
 
 impl Legions {
     /// A page of kisk's: as last read, if that was a while ago at most, else asked for.
-    fn page(&self, url: &str, fresh: bool) -> Result<Arc<str>, String> {
-        self.pages.page(url, fresh).map_err(|miss| match miss {
+    fn page(&self, url: &str, fresh: bool, still: Still) -> Result<Arc<str>, String> {
+        self.pages.page(url, fresh, still).map_err(|miss| match miss {
             Miss::Missing => "kisk.app has no such list (nobody's addon has seen it lately)".to_string(),
-            Miss::Other(why) => why,
+            Miss::Held(why) | Miss::Other(why) => why,
         })
     }
 
-    pub fn servers(&self, fresh: bool) -> Result<Vec<ServerRow>, String> {
-        let page = self.page(&address(None, None).ok_or("no census")?, fresh)?;
+    fn servers(&self, fresh: bool, still: Still) -> Result<Vec<ServerRow>, String> {
+        let page = self.page(&address(None, None).ok_or("no census")?, fresh, still)?;
         Some(servers_from(&page)).filter(|s| !s.is_empty()).ok_or_else(changed)
     }
 
-    pub fn legions(&self, server: u16, fresh: bool) -> Result<Vec<LegionRow>, String> {
-        let page = self.page(&address(Some(server), None).ok_or("pick a server")?, fresh)?;
+    fn legions(&self, server: u16, fresh: bool, still: Still) -> Result<Vec<LegionRow>, String> {
+        let page = self.page(&address(Some(server), None).ok_or("pick a server")?, fresh, still)?;
         let legions = legions_from(&page);
         // A server nobody's addon has seen has a page with no rows: that's none, not a change.
         if legions.is_empty() && !page.contains("legions</h2>") {
@@ -251,14 +260,14 @@ impl Legions {
         Ok(legions)
     }
 
-    pub fn members(&self, server: u16, legion: &str, fresh: bool) -> Result<Vec<MemberRow>, String> {
-        let page = self.page(&address(Some(server), Some(legion)).ok_or("pick a server")?, fresh)?;
+    fn members(&self, server: u16, legion: &str, fresh: bool, still: Still) -> Result<Vec<MemberRow>, String> {
+        let page = self.page(&address(Some(server), Some(legion)).ok_or("pick a server")?, fresh, still)?;
         Some(members_from(&page)).filter(|m| !m.is_empty()).ok_or_else(changed)
     }
 }
 
 fn changed() -> String {
-    "kisk.app's page isn't laid out as it was: this window needs an update to read it".into()
+    "kisk.app's page isn't laid out as it was: the app needs an update to read it".into()
 }
 
 // ---------------------------------------------------------------- the window's commands
@@ -297,10 +306,11 @@ pub(crate) fn known() -> Vec<Known> {
 }
 
 #[tauri::command]
-pub fn legions_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup {
+pub fn legions_setup(app: State<'_, Arc<AppState>>) -> Setup {
     let your_server = crate::inspect::your_server(&app);
-    // Asked of the window before the settings are locked, not while.
-    let showing = handle.get_webview_window(LEGIONS).is_some_and(|w| crate::settings::showing(&w));
+    // Not yet for a page that's about to be told which legion to open: it would ask for your
+    // own server's list first, which nobody asked to see.
+    let showing = app.shown.page_showing(Page::Legions) && !app.shown.waits(Page::Legions, OPEN);
     let s = lock(&app.settings);
     Setup {
         enabled: s.legion_lookups,
@@ -334,23 +344,17 @@ fn wanted(server: u16, legion: &str) -> Result<Wanted, String> {
     Ok(Wanted { server, legion })
 }
 
-/// Shows the legions window, or hides it if it's showing (as the history). With a
-/// server and a legion (a click on a character's legion in the inspect window) it
-/// shows the window on that legion instead, where it is if it's up already.
+/// Shows the legions page; with a server and a legion (a click on a character's legion in
+/// the inspect page, or on a battle's), on that legion.
 #[tauri::command]
-pub fn open_legions(handle: AppHandle, app: State<'_, Arc<AppState>>, server: Option<u16>, legion: Option<String>) -> Result<(), String> {
+pub fn open_legions(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow, server: Option<u16>, legion: Option<String>) -> Result<(), String> {
     let (Some(server), Some(legion)) = (server, legion) else {
-        crate::settings::toggle_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)?;
-        // The page reads its first list now, if this is the first time it's up.
-        let _ = handle.emit_to(LEGIONS, "legions-shown", ());
-        return Ok(());
+        return shell::open(&handle, &app, &from, Page::Legions, None, true);
     };
     allowed(&app)?;
     let wanted = wanted(server, &legion)?;
-    crate::settings::show_window(&handle, &app, LEGIONS, &app.legions_placed, MIN_LEGIONS)?;
     // The page asks kisk.app for the server's legions and the legion's members: your click.
-    let _ = handle.emit_to(LEGIONS, "legions-open", wanted);
-    Ok(())
+    shell::open(&handle, &app, &from, Page::Legions, Some(Word::new(OPEN, wanted)), false)
 }
 
 fn allowed(app: &AppState) -> Result<(), String> {
@@ -361,27 +365,34 @@ fn allowed(app: &AppState) -> Result<(), String> {
     }
 }
 
+/// Whether the lists' sites may be asked: the lists on, and their page there to be seen.
+/// Asked by each command as it starts, and again just before a request of its goes out.
+fn may_ask(app: &AppState) -> Result<(), String> {
+    allowed(app)?;
+    app.shown.must_show(Page::Legions)
+}
+
 /// Every server in kisk's census.
 #[tauri::command]
 pub async fn legions_servers(app: State<'_, Arc<AppState>>, fresh: bool) -> Result<Vec<ServerRow>, String> {
     let app = Arc::clone(&app);
-    allowed(&app)?;
-    tauri::async_runtime::spawn_blocking(move || app.legions.servers(fresh)).await.map_err(|e| e.to_string())?
+    may_ask(&app)?;
+    tauri::async_runtime::spawn_blocking(move || app.legions.servers(fresh, &|| may_ask(&app))).await.map_err(|e| e.to_string())?
 }
 
 /// A server's legions.
 #[tauri::command]
 pub async fn legions_list(app: State<'_, Arc<AppState>>, server: u16, fresh: bool) -> Result<Vec<LegionRow>, String> {
     let app = Arc::clone(&app);
-    allowed(&app)?;
-    tauri::async_runtime::spawn_blocking(move || app.legions.legions(server, fresh)).await.map_err(|e| e.to_string())?
+    may_ask(&app)?;
+    tauri::async_runtime::spawn_blocking(move || app.legions.legions(server, fresh, &|| may_ask(&app))).await.map_err(|e| e.to_string())?
 }
 
 /// A legion's members.
 #[tauri::command]
 pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion: String, fresh: bool, source: Option<String>) -> Result<Members, String> {
     let app = Arc::clone(&app);
-    allowed(&app)?;
+    may_ask(&app)?;
     if legion_name(&legion).is_none() {
         return Err("that isn't a legion's name".into());
     }
@@ -391,10 +402,10 @@ pub async fn legions_members(app: State<'_, Arc<AppState>>, server: u16, legion:
     let source = SOURCES.iter().copied().find(|s| *s == source).ok_or("no such source")?;
     tauri::async_runtime::spawn_blocking(move || {
         let rows = if source == SOURCES[1] {
-            let read = app.ranks.legion(server, &legion, fresh)?;
+            let read = app.ranks.legion(server, &legion, fresh, &|| may_ask(&app))?;
             read.into_iter().map(|r| MemberRow { name: r.name, class: r.class, combat_power: r.combat_power, level: r.level, gear_score: r.gear_score, updated: r.updated }).collect()
         } else {
-            app.legions.members(server, &legion, fresh)?
+            app.legions.members(server, &legion, fresh, &|| may_ask(&app))?
         };
         Ok(Members { source, rows })
     })
@@ -423,7 +434,7 @@ pub fn set_legion_members(handle: AppHandle, app: State<'_, Arc<AppState>>, sour
 #[tauri::command]
 pub fn open_kisk(server: Option<u16>, legion: Option<String>) -> Result<(), String> {
     let url = address(server, legion.as_deref().and_then(legion_name)).ok_or("no such page")?;
-    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::store::open_in_browser(&url)
 }
 
 /// Whether legion lists can be asked for at all.

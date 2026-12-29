@@ -45,6 +45,11 @@ use std::time::{Duration, Instant};
 
 use crate::lock;
 
+/// Whether whoever asked for something still may, or why not. Asked with a request's turn
+/// taken, just before it's made: one that waited its turn doesn't go out for a page that was
+/// left, or with its switch turned off, meanwhile.
+pub(crate) type Still<'a> = &'a (dyn Fn() -> Result<(), String> + Sync);
+
 /// A request that fails sooner than this, with a reset or an abort, failed on a kept
 /// connection without being sent: looking at a kept connection takes microseconds, while
 /// anything sent on a new one takes a handshake and the request, three round trips at the

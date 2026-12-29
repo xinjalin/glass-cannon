@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,50 +7,95 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="bosscasts.css">
+  <script src="inshell.js"></script>
 </head>
 <body data-panel="bosscasts">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>boss casts</span>
-      <span id="count" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
-    </header>
-    <!-- Content, then which bosses and a search. -->
-    <nav id="kinds" class="tabs" role="tablist" aria-label="Content"></nav>
-    <div class="col-filters">
-      <nav id="show" class="tabs" role="tablist" aria-label="Show">
-        <button type="button" role="tab" data-show="fought" title="The bosses the meter has seen casting">[fought]</button>
-        <button type="button" role="tab" data-show="all" title="Every boss, with the casts seen so far">[all bosses]</button>
-        <button type="button" role="tab" data-show="changed" title="The casts you've named or set">[changed]</button>
-      </nav>
-      <input id="search" class="side-search" type="search" placeholder="search a boss or cast" autocomplete="off" spellcheck="false">
-      <span id="fold" class="bc-fold">
-        <button id="unfold-all" type="button" title="Show every listed boss's casts">[unfold all]</button>
-        <button id="fold-all" type="button" title="Show the listed bosses' names only">[fold all]</button>
-      </span>
+  <main id="panel" class="gk-page bw-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them, and
+         the two files that are picked.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
+      <input id="sound-file" type="file" accept=".wav,.mp3,.ogg,.flac,.m4a,audio/*">
+      <input id="import-file" type="file" accept=".json,application/json">
     </div>
-    <div class="scroll" id="list"></div>
-    <p id="empty" class="empty" hidden></p>
-    <div class="history-foot bc-foot">
-      <!-- A sound file picked from a cast's list (your sounds are kept in settings → sound). -->
-      <input id="sound-file" type="file" accept=".wav,.mp3,.ogg,.flac,.m4a,audio/*" hidden>
-      <p id="sound-off" class="note" hidden>alert sound is off (settings → sound): warnings play no sound, yours included</p>
-      <p class="bc-share">
-        <button id="export" type="button" title="Save your cast names and warning and timer choices to a file in the exports folder beside the app, to share">[export]</button>
-        <button id="import" type="button" title="Take in a file exported from here: its names and choices go over yours">[import]</button>
-        <input id="import-file" type="file" accept=".json,application/json" hidden>
-        <button id="reset" type="button" title="Put every boss cast back to the defaults: your names for them and your warning and timer choices go. Your mapping is saved to the exports folder first, so [import] brings it back. Your sounds stay">[reset to defaults]</button>
-        <span id="share-note" class="note"></span>
-      </p>
-      <p class="note">casts come from your fights with the meter running · click a boss to unfold its casts · <b>auto</b> warns of a cast that takes 2.5 s or more or marks the ground, and the timers follow the warnings · click a cast's name to rename it · a cast's <b>sound</b> plays with its warning; on <b>default</b> it plays the boss warnings' sound (settings → sound, where your sound files are kept)</p>
-    </div>
+
+    <!-- The bosses, by place. -->
+    <section class="gk-panel bw-side" aria-label="Bosses">
+      <div class="bw-filters">
+        <label class="gk-search"><span class="gk-i i-search small" aria-hidden="true"></span><input id="search" type="search" placeholder="Search a boss or cast" aria-label="Search a boss or cast" title="Looks in all content (Esc empties it)" autocomplete="off" spellcheck="false"><button id="search-clear" type="button" class="gk-btn quiet square row" title="Clear the search" aria-label="Clear the search" hidden><span class="gk-i i-cross small" aria-hidden="true"></span></button></label>
+        <div id="show" class="gk-seg" role="radiogroup" aria-label="Show">
+          <button type="button" role="radio" data-show="fought" title="The bosses the meter has seen casting">Fought</button>
+          <button type="button" role="radio" data-show="all" title="Every boss, with the casts seen so far">All</button>
+          <button type="button" role="radio" data-show="changed" title="The casts you've named or set, in all content">Changed</button>
+        </div>
+        <select id="kinds" class="gk-select" aria-label="Content"></select>
+        <p id="found" class="gk-note bw-found" hidden></p>
+      </div>
+      <div id="bosses" class="gk-list gk-scroll bw-bosses">
+        <span class="gk-wait w2"></span><span class="gk-wait w3"></span><span class="gk-wait w1"></span>
+      </div>
+      <footer class="gk-foot"><span id="count" class="gk-note"></span></footer>
+    </section>
+
+    <!-- The picked boss's casts, or all that was found. -->
+    <section class="gk-panel bw-main" aria-label="Casts">
+      <header class="bw-head">
+        <div class="bw-what">
+          <h2 id="title" class="gk-title">Boss casts</h2>
+          <p id="about" class="gk-note gk-cut"></p>
+        </div>
+        <div class="bw-tools">
+          <button id="export" type="button" class="gk-btn quiet" title="Save all your cast names and warning and timer choices to a file in the exports folder beside the app, to share" aria-label="Export"><span class="gk-i i-save" aria-hidden="true"></span><span class="bw-word">Export</span></button>
+          <button id="import" type="button" class="gk-btn quiet" title="Take in a file exported from here: its names and choices go over yours" aria-label="Import"><span class="gk-i i-load" aria-hidden="true"></span><span class="bw-word">Import</span></button>
+          <button id="reset" type="button" class="gk-btn danger" title="Put every boss cast back to the defaults: your names for them and your warning and timer choices go. It asks first. Your mapping is saved to the exports folder, so Import brings it back. Your sounds stay">Reset all</button>
+        </div>
+      </header>
+      <div id="reset-ask" class="gk-said bad" role="status" hidden>
+        <span id="reset-what" class="gk-state bad"></span>
+        <span class="end"><button id="reset-sure" type="button" class="gk-btn small danger sure">Reset</button><button id="reset-keep" type="button" class="gk-btn small">Keep</button></span>
+      </div>
+      <div id="share-said" class="gk-said" role="status" hidden>
+        <span id="share-note" class="gk-state"></span>
+        <span class="end"><button id="share-close" type="button" class="gk-btn quiet square small" title="Close this message" aria-label="Close this message"><span class="gk-i i-cross small" aria-hidden="true"></span></button></span>
+      </div>
+      <div id="sound-off" class="gk-said warn" hidden>
+        <span class="gk-state warn">Alert sound is off, so warnings are silent, your own sounds too.</span>
+        <span class="end"><button id="sound-settings" type="button" class="gk-btn small" title="Settings, Alerts, Sound">Sound settings</button></span>
+      </div>
+      <div id="casts" class="gk-scroll bw-casts">
+        <div id="heads" class="gk-rhead bw-cols" hidden>
+          <span class="bw-h-name">Cast</span>
+          <span class="gk-num bw-wide" title="How long it casts">Time</span>
+          <span class="gk-num bw-wide" title="How long after the cast it lands">Lands</span>
+          <span class="gk-num bw-wide" title="How often it was seen">Seen</span>
+          <span class="gk-num bw-widest" title="In how many fights it was seen">Fights</span>
+          <span class="bw-h-set" title="In the boss warnings: as it looks (Auto), always, or never">Warn</span>
+          <span class="bw-h-set" title="In the boss timers, its countdown before it comes: as its warning goes (Auto), always, or never">Timer</span>
+          <span class="bw-h-set" title="What its warning plays">Sound</span>
+        </div>
+        <ul id="list" class="gk-rows bw-list"></ul>
+        <div id="wait" class="bw-wait"><span class="gk-wait w2"></span><span class="gk-wait w1"></span><span class="gk-wait w3"></span><span class="gk-wait w2"></span></div>
+        <div id="empty" class="gk-empty" hidden>
+          <b id="empty-title"></b>
+          <p id="empty-text"></p>
+          <button id="empty-do" type="button" class="gk-btn" hidden></button>
+        </div>
+        <p id="more" class="bw-more" hidden><button id="show-more" type="button" class="gk-btn small"></button></p>
+        <details id="help" class="gk-more bw-help" hidden>
+          <summary><span class="gk-i i-right small turns" aria-hidden="true"></span>How warnings, timers and sounds go</summary>
+          <p>The casts come from your fights with the meter running. Auto warns of a cast that takes 2.5 s or more or marks the ground, and the timers follow the warnings.</p>
+          <p>A click on a cast's name renames it. A cast's sound plays with its warning; on Default it plays the boss warnings' sound, which is in Settings, Alerts, Sound, where your sound files are kept.</p>
+        </details>
+      </div>
+    </section>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="bosscasts.js"></script>
 </body>
 </html>

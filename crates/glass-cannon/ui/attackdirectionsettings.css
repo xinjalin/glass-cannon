@@ -1,0 +1,8 @@
+/* The attack direction's settings (attackdirectionsettings.html): the colours to pick for its
+   words. All else is barsettings.css's and pagekit.css's. */
+
+/* Each is the word's own (attackdirection.css says which). */
+html.kit .ad-line .bs-swatch { --swatch: var(--tone); }
+/* In the launcher they're the overlay's too, not the scene's: attackdirectionsettings.js puts its
+   theme on each row's colours. What a theme doesn't say itself is as theme.css has it for all. */
+html.kit.in-shell .ad-line { --ok: #a8e6bd; --warn: #f6d38f; --bad: #ff9393; --text: #fff7f3; }

@@ -2070,11 +2070,11 @@
 
 /* Terminal: each row reads like a line of a log.
 
-     04 Sabeth ········· 318.0K cp [#####=] 39.7K 14%
+     04 Sabeth ··········· 318.0K cp #####= 39.7K 14%
 
    A two-digit place, the name, a dotted leader, the combat power (when shown), the gauge
-   as six characters between square brackets (# full, = half, . empty: twelve levels, the
-   same twelve the blocks show), then the numbers. No class icons: the name carries the
+   as six characters (# full, = half, . empty: twelve levels, the same twelve the blocks
+   show), then the numbers. No class icons: the name carries the
    class colour instead. Your own place is in an inverse cell; with highlight "you" or
    "all" the filled rows are plain inverse video.
 
@@ -2222,10 +2222,6 @@
   font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
   color: var(--term-dim);
 }
-[data-row-style="terminal"] .meter::before,
-[data-row-style="terminal"] .meter::after { flex: none; width: 1ch; text-align: center; }
-[data-row-style="terminal"] .meter::before { content: "["; }
-[data-row-style="terminal"] .meter::after { content: "]"; }
 [data-row-style="terminal"] .seg:nth-child(odd) { display: none; }
 /* (#rows in the selector out-ranks every block background the meter sets: plain, lit,
    highlighted and see-through.) */

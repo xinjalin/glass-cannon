@@ -192,12 +192,12 @@ assert.equal(p.shortKina(null), "");
 const NOW = 1_800_000_000_000;
 const MIN = 60_000;
 assert.equal(p.agoText(NOW - 20_000, NOW), "just now");
-assert.equal(p.agoText(NOW - 3 * MIN, NOW), "3 min ago");
-assert.equal(p.agoText(NOW - 59 * MIN, NOW), "59 min ago");
-assert.equal(p.agoText(NOW - 125 * MIN, NOW), "2 h ago");
-assert.equal(p.agoText(NOW - 47 * 60 * MIN, NOW), "47 h ago");
-assert.equal(p.agoText(NOW - 4 * 24 * 60 * MIN, NOW), "4 d ago");
-assert.equal(p.agoText(NOW - 3 * MIN, NOW, true), "3 min");
+assert.equal(p.agoText(NOW - 3 * MIN, NOW), "3m ago");
+assert.equal(p.agoText(NOW - 59 * MIN, NOW), "59m ago");
+assert.equal(p.agoText(NOW - 125 * MIN, NOW), "2h ago");
+assert.equal(p.agoText(NOW - 47 * 60 * MIN, NOW), "47h ago");
+assert.equal(p.agoText(NOW - 4 * 24 * 60 * MIN, NOW), "4d ago");
+assert.equal(p.agoText(NOW - 3 * MIN, NOW, true), "3m");
 assert.equal(p.agoText(NOW + 5 * MIN, NOW), "just now", "a time ahead of the clock isn't negative");
 for (const none of [null, undefined, NaN, "x"]) assert.equal(p.agoText(none, NOW), null);
 assert.deepEqual([45, 89.2, 300, 3600, 7200].map(p.spanText), ["45 s", "90 s", "5 min", "60 min", "2 h"]);
@@ -449,7 +449,7 @@ console.log("ok market chart zoom: limits, about the pointer, pans, the wheel, w
 {
   const css = readFileSync(new URL("../ui/market.css", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const rule = (sel, within) => {
-    const at = within.search(new RegExp(`(^|\\n)\\s*${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`));
+    const at = within.search(new RegExp(`(^|\\n)\\s*html\\.in-shell ${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{`));
     assert.ok(at >= 0, `${sel}: its rule`);
     return within.slice(at, within.indexOf("}", at) + 1);
   };
@@ -671,7 +671,7 @@ console.log("ok market chart read-out: room for an hour on a 12-hour clock, a st
 }
 console.log("ok market World Market board, drops and the Kina chests' arithmetic");
 
-// Your price alerts: the one rule the overlay's market pins widget and [favourites] check them
+// Your price alerts: the one rule the overlay's market pins widget and Favourites check them
 // by, on the widget's own cases (marketpins.test.mjs); the alerts' thresholds; the sound a met
 // one plays. A listing's fee, tax and payout as the game showed them. Recent searches.
 {

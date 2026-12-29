@@ -433,12 +433,9 @@ pub fn close_with_game(handle: AppHandle, app: Arc<AppState>) {
             } else if seen {
                 let since = *gone.get_or_insert_with(Instant::now);
                 if since.elapsed() >= GAME_GONE && lock(&app.settings).close_with_game {
-                    // On the main thread, after the last fights are saved.
+                    // On the main thread, after the last fights and the windows' places are saved.
                     let (h, a) = (handle.clone(), Arc::clone(&app));
-                    let sent = handle.run_on_main_thread(move || {
-                        crate::flush(&a);
-                        h.exit(0);
-                    });
+                    let sent = handle.run_on_main_thread(move || crate::shell::end(&h, &a));
                     if sent.is_err() {
                         handle.exit(0);
                     }

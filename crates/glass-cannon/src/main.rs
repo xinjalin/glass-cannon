@@ -4,14 +4,15 @@
 //! engine thread captures the game's traffic (or replays a recording) and feeds the meter;
 //! the overlay (one window over the game's picture, holding the meter and the other
 //! widgets) polls `snapshot` to draw it. Finished fights go to a local history. The
-//! launcher starts and stops the overlay and opens the analysis, history and settings
-//! windows. No admin rights and no network access: the game data ships in the release.
+//! launcher starts and stops the overlay and has everything else in pages of its one window
+//! (see shell.rs). No admin rights and no network access: the game data ships in the release.
 //!
 //! Options:
 //!   --replay <session folder>   play back a recorded capture
 //!   --speed <n>                 replay speed multiplier (default 1)
 //!   --process <name>            game executable name to look for (default AION2)
 //!   --hidden                    start without showing the launcher (for scripted checks)
+//!   --walk-pages                open every page of the launcher in turn (scripts/start-check.ps1)
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -50,9 +51,11 @@ mod hud;
 mod inspect;
 mod arcana;
 mod launcher;
+mod launcherlook;
 mod battles;
 mod legions;
 mod connection;
+mod ownprices;
 mod pages;
 mod perflog;
 mod ranks;
@@ -60,8 +63,11 @@ mod menus;
 mod layout;
 mod ping;
 mod placement;
+mod popout;
+mod prices;
 mod runs;
 mod settings;
+mod shell;
 mod sounds;
 mod setup;
 mod store;
@@ -71,6 +77,7 @@ mod castbar;
 mod combattext;
 mod attackdirection;
 mod vitals;
+mod walk;
 mod widgets;
 mod intervals;
 mod enrage;
@@ -78,6 +85,7 @@ mod cleanse;
 mod deathpopup;
 mod marketpins;
 mod tickets;
+mod update;
 mod corridor;
 mod invasions;
 
@@ -86,20 +94,9 @@ use store::{Appearance, Fight, FightDetails, History, Instances, KnownPlayers, P
 
 const RETRY_AFTER: Duration = Duration::from_secs(5);
 const LAUNCHER: &str = "launcher";
-const SETTINGS: &str = "settings";
-const ANALYSIS: &str = "analysis";
-const HISTORY: &str = "history";
-const PET_MAP: &str = "petmap";
-const ATTEMPTS: &str = "attempts";
-const CHECKLIST: &str = "checklist";
+/// The black market's small window: it comes up by itself at the merchant (the launcher has
+/// the same page, for the rest of the time).
 const BLACK_MARKET: &str = "blackmarket";
-const COLLECTION: &str = "collection";
-const BOSS_CASTS: &str = "bosscasts";
-const INSPECT: &str = "inspect";
-const LEGIONS: &str = "legions";
-const BATTLES: &str = "battles";
-const MARKET: &str = "market";
-const ARCANA: &str = "arcana";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -181,10 +178,10 @@ pub struct AppState {
     details: FightDetails,
     /// Dungeon runs' start and completion, as the game reported them.
     instances: Mutex<Instances>,
-    /// What the analysis window shows.
+    /// The page the launcher shows, and what's waiting for each.
+    shown: shell::Shown,
+    /// What the analysis page shows.
     analysis_selection: Mutex<analysis::Selection>,
-    /// The analysis window has been sized and placed once.
-    analysis_placed: AtomicBool,
     profile: Mutex<Profile>,
     settings: Mutex<Settings>,
     config_dir: PathBuf,
@@ -250,22 +247,13 @@ pub struct AppState {
     collection: Mutex<store::CollectionBook>,
     /// Content tickets and Abyss artifacts, as last sent.
     contents: Mutex<store::KnownContents>,
-    /// The history window has been placed once.
-    history_placed: AtomicBool,
-    pet_map_placed: AtomicBool,
-    attempts_placed: AtomicBool,
-    checklist_placed: AtomicBool,
-    collection_placed: AtomicBool,
-    boss_casts_placed: AtomicBool,
-    inspect_placed: AtomicBool,
-    legions_placed: AtomicBool,
-    battles_placed: AtomicBool,
     /// kisk.app's legion lists, as last read (the legions window).
     legions: legions::Legions,
     /// aion2index's rankings pages, as read (the inspect window's character search).
     ranks: ranks::Ranks,
     /// Characters looked up in the official index (the inspect window).
     inspect: inspect::Inspect,
+    /// The black market's small window has been placed once.
     black_market_placed: AtomicBool,
     /// What the Black Cloud Merchant offers each character (the black market window).
     black_market: Mutex<blackmarket::BlackMarket>,
@@ -280,12 +268,16 @@ pub struct AppState {
     dummy_active: AtomicBool,
     /// Each character's content tickets (the checklist window).
     tickets: Mutex<tickets::TicketBook>,
-    market_placed: AtomicBool,
-    arcana_placed: AtomicBool,
     /// Your trades at the trade broker, per character (the market window).
     trades: Mutex<market::TradeLog>,
-    /// A2-Tracker's prices, as read (the market window).
-    a2tracker: a2tracker::Reader,
+    /// A2-Tracker's prices, as read (the market window, and the market pins widget).
+    a2tracker: Arc<a2tracker::Reader>,
+    /// Every source of market prices, that reader among them (the market window).
+    prices: prices::Sources,
+    /// The prices you typed in yourself (the market window), read when first asked for.
+    own_prices: ownprices::Own,
+    /// The newer release there is on GitHub, and the switch for looking.
+    updates: update::Updates,
     /// The market pins widget's last refresh and the one before (in memory only).
     market_pins: Mutex<marketpins::Memory>,
     /// The world events the timer pins were last told of, and whether the meter heard the game.
@@ -623,6 +615,7 @@ fn keep_records(handle: AppHandle, app: Arc<AppState>) {
                     if app.black_market_opened.swap(false, Ordering::SeqCst) {
                         settings::black_market_opened(&h, &app);
                     }
+                    shell::tick(&h);
                     invasions::tell_changes(&h, &app);
                 });
                 if sent.is_err() {
@@ -1002,8 +995,8 @@ fn clear_history(handle: AppHandle, app: State<'_, Arc<AppState>>) {
         s.run = None;
         saved.then_some(*s)
     };
-    if let (Some(selection), Some(w)) = (selection, handle.get_webview_window(ANALYSIS)) {
-        let _ = w.emit("analysis-select", selection);
+    if let Some(selection) = selection {
+        shell::say(&handle, &app, shell::Page::Analysis, shell::Word::new("analysis-select", selection));
     }
     let _ = handle.emit("history-cleared", ());
 }
@@ -1039,6 +1032,7 @@ struct Args {
     speed: f64,
     process: String,
     hidden: bool,
+    walk: bool,
 }
 
 fn parse_args() -> Args {
@@ -1047,6 +1041,7 @@ fn parse_args() -> Args {
         speed: 1.0,
         process: "AION2".into(),
         hidden: false,
+        walk: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -1061,6 +1056,7 @@ fn parse_args() -> Args {
             }
             "--process" => args.process = it.next().unwrap_or(args.process),
             "--hidden" => args.hidden = true,
+            "--walk-pages" => args.walk = true,
             _ => {}
         }
     }
@@ -1191,9 +1187,13 @@ fn config_dir() -> PathBuf {
 
 fn main() {
     perflog::started();
-    let args = parse_args();
+    let mut args = parse_args();
+    // (Whether or not the walk may run.)
+    let quiet = args.walk || args.replay.is_some();
     let exe_dir = exe_dir();
     let config_dir = config_dir();
+    // Before anything is written there: only on an empty folder (see walk.rs).
+    args.walk &= walk::may_run(&config_dir);
     let data = GameData::load(
         vec![
             exe_dir.join("gamedata"),
@@ -1217,6 +1217,10 @@ fn main() {
     history.fill_low_hp(&FightDetails::new(&config_dir));
     let attempts = store::Attempts::load(&config_dir, &history);
     let boss_casts = store::BossCastBook::load(&config_dir, &history);
+    let settings = Settings::load(&config_dir);
+    let updates = update::Switch::load(&config_dir);
+    let (settings, updates) = if args.walk { walk::offline(settings, updates) } else { (settings, updates) };
+    let a2tracker = Arc::new(a2tracker::Reader::new(&config_dir));
     let state = Arc::new(AppState {
         engine: Arc::new(Engine {
             meter: Mutex::new({
@@ -1242,9 +1246,9 @@ fn main() {
         details: FightDetails::new(&config_dir),
         instances: Mutex::new(Instances::load(&config_dir)),
         analysis_selection: Mutex::new(analysis::Selection::default()),
-        analysis_placed: AtomicBool::new(false),
+        shown: shell::Shown::default(),
         profile: Mutex::new(Profile::load(&config_dir)),
-        settings: Mutex::new(Settings::load(&config_dir)),
+        settings: Mutex::new(settings),
         config_dir,
         exe_dir,
         args,
@@ -1278,15 +1282,6 @@ fn main() {
         pets: Mutex::new(store::PetBook::load(&config_dir_for_pvp)),
         farm: Mutex::new(farm::Farm::default()),
         collection: Mutex::new(store::CollectionBook::load(&config_dir_for_pvp)),
-        history_placed: AtomicBool::new(false),
-        pet_map_placed: AtomicBool::new(false),
-        attempts_placed: AtomicBool::new(false),
-        checklist_placed: AtomicBool::new(false),
-        collection_placed: AtomicBool::new(false),
-        boss_casts_placed: AtomicBool::new(false),
-        inspect_placed: AtomicBool::new(false),
-        legions_placed: AtomicBool::new(false),
-        battles_placed: AtomicBool::new(false),
         legions: legions::Legions::default(),
         ranks: ranks::Ranks::default(),
         inspect: inspect::Inspect::default(),
@@ -1298,16 +1293,17 @@ fn main() {
         dummy_tracker: Mutex::new(dummy::DummyTracker::default()),
         dummy_active: AtomicBool::new(false),
         tickets: Mutex::new(tickets::TicketBook::load(&config_dir_for_pvp)),
-        market_placed: AtomicBool::new(false),
-        arcana_placed: AtomicBool::new(false),
         trades: Mutex::new(market::TradeLog::load(&config_dir_for_pvp)),
-        a2tracker: a2tracker::Reader::new(&config_dir_for_pvp),
+        prices: prices::Sources::new(&prices::Start { dir: &config_dir_for_pvp, a2tracker: Arc::clone(&a2tracker) }),
+        a2tracker,
+        own_prices: ownprices::Own::new(&config_dir_for_pvp),
+        updates: update::Updates::new(&config_dir_for_pvp, updates, quiet),
         market_pins: Mutex::new(marketpins::Memory::default()),
         invasions_told: Mutex::new((Vec::new(), false)),
     });
-    // A2-Tracker's prices on or off as saved, before any window can ask.
-    let prices_on = lock(&state.settings).market_prices;
-    state.a2tracker.set_enabled(prices_on);
+    // The price sources on or off as saved (the one picked, with the switch on), before any
+    // window can ask.
+    state.prices.turn(&lock(&state.settings));
 
     tauri::Builder::default()
         .manage(Arc::clone(&state))
@@ -1335,7 +1331,6 @@ fn main() {
             settings::set_record,
             settings::set_appearance,
             settings::pick_colour,
-            settings::fit_settings,
             analysis::open_analysis,
             analysis::follow_fight,
             analysis::analysis_pick,
@@ -1348,6 +1343,7 @@ fn main() {
             settings::create_shortcuts,
             settings::open_history,
             settings::toggle_settings,
+            settings::open_settings,
             settings::hide_settings,
             widgets::toggle_widget,
             widgets::widgets_shown,
@@ -1473,6 +1469,7 @@ fn main() {
             market::open_market,
             market::market_setup,
             market::market_search,
+            market::market_suggest,
             market::market_icon,
             market::set_market_source,
             market::open_market_link,
@@ -1480,13 +1477,18 @@ fn main() {
             market::clear_market_trades,
             market::set_market_favourite,
             market::market_favourite_items,
-            a2tracker::market_prices,
-            a2tracker::market_item_prices,
-            a2tracker::market_item_history,
-            a2tracker::market_board,
-            a2tracker::market_drops,
-            a2tracker::set_market_prices,
-            a2tracker::set_market_world,
+            prices::market_prices,
+            prices::market_item_prices,
+            prices::market_item_history,
+            prices::market_board,
+            prices::market_drops,
+            prices::set_market_prices,
+            prices::set_market_price_source,
+            prices::set_market_world,
+            ownprices::market_own_item,
+            ownprices::market_own_items,
+            ownprices::set_market_own_price,
+            ownprices::remove_market_own_price,
             marketpins::market_pins_view,
             marketpins::market_pins_refresh,
             marketpins::set_market_pin,
@@ -1496,7 +1498,6 @@ fn main() {
             collection::collection_icon,
             checklist::checklist,
             checklist::step_checklist,
-            settings::open_black_market,
             actionbar::action_bar,
             actionbar::action_bar_setup,
             actionbar::set_action_bar_setup,
@@ -1521,7 +1522,6 @@ fn main() {
             targetframe::set_target_setup,
             targetframe::reset_target_setup,
             blackmarket::black_market,
-            settings::fit_pet_map,
             settings::reset_settings,
             settings::set_hotkey,
             settings::pause_hotkeys,
@@ -1542,6 +1542,8 @@ fn main() {
             widgets::party_cooldowns,
             launcher::launcher_state,
             launcher::set_launcher_on_top,
+            launcherlook::launcher_look,
+            launcherlook::set_launcher_look,
             hud::hud_rects,
             hud::hud_edit,
             hud::set_overlay,
@@ -1557,14 +1559,28 @@ fn main() {
             checklist::set_checklist_daily,
             invasions::set_invasion_from_game,
             perflog::perf_note,
+            update::update_release,
+            update::open_update_page,
+            update::set_update_lookups,
+            shell::shell_state,
+            shell::visit_page,
+            shell::page_back,
+            shell::page_ready,
+            shell::close_answer,
+            shell::set_launcher_close,
+            shell::set_launcher_menu,
+            popout::pop_out,
+            popout::put_page_back,
+            popout::popout_state,
+            popout::popout_drawn,
+            popout::put_back,
         ])
         .setup(move |app| {
-            restyle_windows(app.handle(), &lock(&state.settings).appearance.clone());
+            let appearance = lock(&state.settings).appearance.clone();
+            restyle_windows(app.handle(), &appearance);
             // Capturing starts straight away, with the launcher.
             start_engine(&state);
-            if !state.args.hidden {
-                launcher::show(app.handle())?;
-            }
+            shell::start(app.handle(), &state, !state.args.hidden)?;
             // The overlay never takes the focus from the game (but while being arranged).
             if let Some(h) = app.get_webview_window(hud::HUD) {
                 let _ = h.set_focusable(false);
@@ -1575,37 +1591,52 @@ fn main() {
             notify_changes(app.handle().clone(), Arc::clone(&state));
             keep_records(app.handle().clone(), Arc::clone(&state));
             save_placements(Arc::clone(&state));
+            if state.args.walk {
+                walk::start(app.handle().clone(), Arc::clone(&state));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
             let app = window.state::<Arc<AppState>>();
+            let launcher = window.label() == LAUNCHER;
+            // A page in a window of its own.
+            let popped = popout::is(window.label());
             match event {
                 // Every window is put back where you leave it next time.
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                    if let Some(p) = placement::current(window) {
+                    // (Filling the screen isn't where you left it.)
+                    let filling = (launcher || popped) && shell::filling(window);
+                    let place = placement::current(window);
+                    if let Some(p) = place.filter(|_| !filling) {
                         lock(&app.placements).set(window.label(), p);
                     }
+                    if launcher {
+                        app.shown.moved(place.and_then(|_| shell::covers(window)));
+                    } else if popped {
+                        popout::moved(&app, window.label(), place.and_then(|_| shell::covers(window)));
+                    }
                 }
-                WindowEvent::CloseRequested { api, .. } => match window.label() {
-                    // Closing the launcher closes the app.
-                    LAUNCHER => {
-                        let mut placements = lock(&app.placements);
-                        if let Some(p) = placement::current(window) {
-                            placements.set(LAUNCHER, p);
-                        }
-                        placements.save_if_changed();
-                        drop(placements);
-                        // The fight going on, and any not saved yet, go to the history.
-                        flush(&app);
-                        window.app_handle().exit(0);
-                    }
-                    // Closing any other window only tucks it away.
-                    _ => {
+                WindowEvent::CloseRequested { api, .. } => {
+                    // Closing the launcher closes the app, asked about first while the
+                    // overlay is on; closing a page's own window gives the page back to the
+                    // launcher; closing any other window only tucks it away.
+                    if launcher && shell::may_end(window.app_handle(), &app) {
+                        shell::end(window.app_handle(), &app);
+                    } else {
                         api.prevent_close();
-                        let _ = window.hide();
+                        if popped {
+                            popout::ask_to_go(window.app_handle(), &app, window.label(), false);
+                        } else if !launcher {
+                            let _ = window.hide();
+                        }
                     }
-                },
+                }
                 _ => {}
+            }
+            if launcher {
+                shell::heard(window.app_handle(), event);
+            } else if popped {
+                popout::heard(window.app_handle(), window.label(), event);
             }
         })
         .run(tauri::generate_context!())
@@ -1618,28 +1649,20 @@ fn save_placements(app: Arc<AppState>) {
         .name("placements".into())
         .spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            lock(&app.placements).save_if_changed();
+            placement::save(&app.placements);
         })
         .expect("starting the placements thread");
 }
 
-/// Applies the background effect, corners and border to every window, and tells each
-/// page so the theme and font change everywhere at once.
+/// Gives the black market's small window its corners and border, and tells every page, so
+/// the theme and font change everywhere at once. (The launcher keeps its own look, styled
+/// once, as it first comes up; so do the pages' own windows, whose smallest size goes by the
+/// text's.)
 fn restyle_windows(handle: &AppHandle, appearance: &Appearance) {
-    restyle_windows_but(handle, appearance, None);
-}
-
-/// Restyles every window but `skip` (its page still gets the new appearance).
-fn restyle_windows_but(handle: &AppHandle, appearance: &Appearance, skip: Option<&str>) {
-    // The launcher keeps its own look (styled once, at start).
-    for label in [SETTINGS, ANALYSIS, HISTORY, PET_MAP, ATTEMPTS, CHECKLIST, BLACK_MARKET, COLLECTION, BOSS_CASTS, INSPECT, LEGIONS, BATTLES, MARKET, ARCANA] {
-        if Some(label) == skip {
-            continue;
-        }
-        if let Some(w) = handle.get_webview_window(label) {
-            style::apply(&w, appearance);
-        }
+    if let Some(w) = handle.get_webview_window(BLACK_MARKET) {
+        style::apply(&w, appearance);
     }
+    popout::least_again(handle);
     let _ = handle.emit("appearance", appearance);
 }
 

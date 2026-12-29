@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "small-window",
+  "description": "The black market's small window, which comes up by itself at the merchant: its own close button only hides it, and its pin keeps it on top or not.",
+  "windows": [
+    "blackmarket"
+  ],
+  "permissions": [
+    "core:window:allow-hide",
+    "core:window:allow-set-always-on-top"
+  ]
+}

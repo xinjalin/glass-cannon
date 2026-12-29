@@ -1,36 +1,27 @@
-//! The settings pop-out: appearance, status checks, meter options, tools.
+//! The settings page: appearance, status checks, meter options, tools.
 
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use meter_core::meter::Scope;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Runtime, State, WebviewWindow};
 
 use crate::layout::{self, Rect, Side};
 
+use crate::shell::{self, Page};
 use crate::store::{Appearance, AppearanceChange};
-use crate::{hud, lock, restyle_windows, restyle_windows_but, AppState, ATTEMPTS, BLACK_MARKET, BOSS_CASTS, CHECKLIST, COLLECTION, HISTORY, LAUNCHER, PET_MAP, SETTINGS};
+use crate::{hud, lock, restyle_windows, AppState, BLACK_MARKET, LAUNCHER};
 
 /// Child processes run without flashing a console window.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Gap between the launcher and a window beside it, in logical pixels.
 const GAP: f64 = 10.0;
-/// Space kept free around a window that has to shrink to fit a small screen.
-const SCREEN_MARGIN: f64 = 16.0;
-/// The smallest the settings window gets to fit beside the launcher (logical pixels); its
-/// content scrolls.
-const MIN_SETTINGS: (f64, f64) = (420.0, 320.0);
-/// The same for the history window.
-const MIN_HISTORY: (f64, f64) = (320.0, 240.0);
-const MIN_PET_MAP: (f64, f64) = (480.0, 320.0);
-const MIN_ATTEMPTS: (f64, f64) = (360.0, 260.0);
-const MIN_CHECKLIST: (f64, f64) = (320.0, 240.0);
-const MIN_COLLECTION: (f64, f64) = (380.0, 300.0);
-const MIN_BOSS_CASTS: (f64, f64) = (420.0, 320.0);
+/// The smallest the black market's window gets to fit beside the launcher (logical pixels);
+/// its content scrolls.
 const MIN_BLACK_MARKET: (f64, f64) = (380.0, 300.0);
 /// Where a window goes beside the launcher, in order of preference.
 pub(crate) const SIDES: [Side; 4] = [Side::Left, Side::Right, Side::Below, Side::Above];
@@ -94,6 +85,11 @@ pub struct SettingsStatus {
     battle_lookups: bool,
     search_lookups: bool,
     market_prices: bool,
+    /// Whose prices those are, and the sources there are to pick from.
+    market_price_source: String,
+    market_price_sources: Vec<crate::prices::SourceInfo>,
+    /// GitHub is asked for newer releases (see update.rs).
+    update_lookups: bool,
     legion_members: String,
     party_sort: String,
     /// The menu check's last results (how X-like and arrow-like the corner was) and their bars.
@@ -106,6 +102,8 @@ pub struct SettingsStatus {
     faction_artifacts: bool,
     checklist_daily: bool,
     invasion_from_game: bool,
+    /// What closing the launcher does while the overlay is on: one of [`shell::CLOSES`].
+    launcher_close: String,
 }
 
 /// A hotkey: what it does and the keys it uses ("Ctrl+Shift+F10", "AltRight").
@@ -223,6 +221,9 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         battle_lookups: s.battle_lookups,
         search_lookups: s.search_lookups,
         market_prices: s.market_prices,
+        market_price_source: s.market_price_source.clone(),
+        market_price_sources: crate::prices::infos(),
+        update_lookups: app.updates.on(),
         legion_members: s.legion_members.clone(),
         party_sort: s.party_sort.clone(),
         menu_checks: lock(&app.menu_checks).iter().copied().collect(),
@@ -241,6 +242,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         faction_artifacts: s.faction_artifacts,
         checklist_daily: s.checklist_daily,
         invasion_from_game: s.invasion_from_game,
+        launcher_close: s.launcher_close,
     }
 }
 
@@ -265,20 +267,23 @@ pub fn set_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>, change: 
     let mut s = lock(&app.settings);
     s.appearance.update(change);
     s.save(&app.config_dir);
-    restyle_windows(&handle, &s.appearance);
-    s.appearance.clone()
+    let now = s.appearance.clone();
+    drop(s);
+    restyle_windows(&handle, &now);
+    now
 }
 
-/// A colour being picked in the settings window: saved and shown in every window as it
-/// changes. The settings window's own frame isn't restyled, since that closes its colour
-/// picker; [`set_appearance`] does it once the picker is closed.
+/// A colour being picked in the settings: saved and shown on every page as it changes. (The
+/// launcher's own frame is never restyled: that would close the colour picker.)
 #[tauri::command]
 pub fn pick_colour(handle: AppHandle, app: State<'_, Arc<AppState>>, change: AppearanceChange) -> Appearance {
     let mut s = lock(&app.settings);
     s.appearance.update(change);
     s.save(&app.config_dir);
-    restyle_windows_but(&handle, &s.appearance, Some(SETTINGS));
-    s.appearance.clone()
+    let now = s.appearance.clone();
+    drop(s);
+    restyle_windows(&handle, &now);
+    now
 }
 
 /// Puts every appearance setting back to its default (the overlay's layout has its own
@@ -288,35 +293,45 @@ pub fn reset_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>) -> App
     let mut s = lock(&app.settings);
     s.appearance = Appearance::default();
     s.save(&app.config_dir);
-    restyle_windows(&handle, &s.appearance);
-    s.appearance.clone()
+    let now = s.appearance.clone();
+    drop(s);
+    restyle_windows(&handle, &now);
+    now
 }
 
 /// Every setting and keybind back to its default, the appearance too. Kept: what you've
 /// picked rather than set (the pets each character tracks, starred, alerted and pinned
 /// events, the market's starred and pinned items and your price alerts, each class's action
 /// bars and Arcana plan, boss skills you marked, the dummy label), and whether
-/// the overlay and the launcher's keep-on-top are on. The overlay's layout and the history
-/// aren't settings. The overlay and the settings start again with what's left. Market
-/// prices come back on (their default): the reader, the market window and the market pins
-/// widget are set as the switch would set them.
+/// the overlay and the launcher's keep-on-top are on, with the page the launcher starts on
+/// and its menu folded or not. The overlay's layout and the history aren't settings. The
+/// overlay and the settings start again with what's left. Market
+/// prices come back on, from the source to begin with (their defaults): the readers, the
+/// market window and the market pins widget are set as the switch and the pick would set
+/// them. So does the notice of newer releases.
 #[tauri::command]
 pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
     let mut s = lock(&app.settings);
     let old = std::mem::take(&mut *s);
-    let prices_were_on = old.market_prices;
+    let (prices_were_on, prices_were_from) = (old.market_prices, old.market_price_source.clone());
     *s = reset_from(old);
     s.save(&app.config_dir);
-    restyle_windows(&handle, &s.appearance);
-    let prices_on = s.market_prices;
+    let now = s.clone();
     drop(s);
+    let (appearance, look, prices_on) = (now.appearance.clone(), now.launcher_look.clone(), now.market_prices);
+    restyle_windows(&handle, &appearance);
+    let _ = handle.emit("launcher-look", look);
     app.hud_hidden.store(false, Ordering::SeqCst);
-    // The reader and the market pins widget as prices are now (off, what each read is
+    // The price sources and the market pins widget as prices are now (off, what each read is
     // forgotten), and the market window told if they changed.
-    crate::marketpins::prices_switched(&handle, &app, prices_on);
+    crate::prices::settle(&handle, &app);
+    if now.market_price_source != prices_were_from {
+        crate::prices::tell_pick(&handle, &now);
+    }
     if prices_on != prices_were_on {
         let _ = handle.emit("market-prices", prices_on);
     }
+    crate::update::switch(&handle, &app, crate::update::Switch::default().update_lookups);
     // The overlay's widgets and their looks, and the settings pages, read again (as after
     // a setup's taken in): they'd show what was until the next start otherwise.
     let _ = handle.emit("setup-imported", ["theme", "settings"]);
@@ -340,6 +355,8 @@ fn reset_from(old: crate::store::Settings) -> crate::store::Settings {
     s.dummy_label = old.dummy_label;
     s.overlay_on = old.overlay_on;
     s.launcher_on_top = old.launcher_on_top;
+    s.launcher_page = old.launcher_page;
+    s.launcher_menu_shut = old.launcher_menu_shut;
     s
 }
 
@@ -398,54 +415,14 @@ foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFo
     Ok("added to Desktop and Start menu".into())
 }
 
-/// Shows one of the side windows (the history, the map, the attempts, the checklist), or
-/// hides it if it's showing. The first time it goes where you last left it, else beside the
-/// launcher; and beside the launcher again whenever it's off every screen.
-pub(crate) fn toggle_window(handle: &AppHandle, app: &AppState, label: &str, placed: &AtomicBool, min: (f64, f64)) -> Result<(), String> {
-    let w = handle.get_webview_window(label).ok_or_else(|| format!("no {label} window"))?;
-    if showing(&w) {
-        return w.hide().map_err(|e| e.to_string());
-    }
-    show_window(handle, app, label, placed, min)
-}
-
-/// Whether a window about to be shown is put beside the launcher. One coming up is, the
-/// first time unless it went back where it was last left, and whenever part of it is off
-/// the screens. One that's up already stays where you put it (across two screens, or over
-/// an edge), unless none of it is on any screen.
-fn moves_when_shown(up: bool, first: bool, restored: bool, fully_on: bool, on_any: bool) -> bool {
-    if up {
-        !on_any
-    } else {
-        (first && !restored) || !fully_on
-    }
-}
-
-/// Shows a window (placed as a toggled one is), whether or not it's showing already: one
-/// that is stays where it is (the inspect window, as you look at one character after
-/// another).
-pub(crate) fn show_window(handle: &AppHandle, app: &AppState, label: &str, placed: &AtomicBool, min: (f64, f64)) -> Result<(), String> {
-    let w = handle.get_webview_window(label).ok_or_else(|| format!("no {label} window"))?;
-    let up = showing(&w);
-    let first = !placed.swap(true, Ordering::SeqCst);
-    let restored = !up && first && lock(&app.placements).get(label).is_some_and(|p| crate::placement::restore(&w, p, true));
-    if moves_when_shown(up, first, restored, fully_on_screen(&w), on_a_screen(&w)) {
-        if let Ok(size) = w.outer_size() {
-            place_beside(handle, &w, (size.width as i32, size.height as i32), min, &SIDES);
-        }
-    }
-    w.show().map_err(|e| e.to_string())?;
-    let _ = w.unminimize();
-    w.set_focus().map_err(|e| e.to_string())
-}
-
 /// A visit to the merchant with no page opened for this long is taken to be over, should
 /// leaving it not have been seen.
 const BLACK_MARKET_VISIT_MS: u64 = 300_000;
 
-/// The merchant's pages came in: on a visit's first, shows the black market window
+/// The merchant's pages came in: on a visit's first, shows the black market's small window
 /// (settings → general), without taking the focus from the game. Once a visit: closed
-/// while you go through the pages, it stays closed.
+/// while you go through the pages, it stays closed. Not with the launcher's black market
+/// page there to be seen (behind the game, it isn't).
 pub fn black_market_opened(handle: &AppHandle, app: &AppState) {
     let now = crate::hotkeys::now_ms();
     let last = app.black_market_auto_at.swap(now, Ordering::SeqCst);
@@ -455,12 +432,13 @@ pub fn black_market_opened(handle: &AppHandle, app: &AppState) {
         return;
     }
     let Some(w) = handle.get_webview_window(BLACK_MARKET) else { return };
-    let _ = w.unmaximize();
-    if showing(&w) {
+    if showing(&w) || shell::seen(handle, app, Page::BlackMarket) {
         return;
     }
     let first = !app.black_market_placed.swap(true, Ordering::SeqCst);
-    let restored = first && lock(&app.placements).get(BLACK_MARKET).is_some_and(|p| crate::placement::restore(&w, p, true));
+    // (Read first: the places aren't held while the window is moved.)
+    let saved = lock(&app.placements).get(BLACK_MARKET);
+    let restored = first && saved.is_some_and(|p| crate::placement::restore(&w, p, true));
     if (first && !restored) || !fully_on_screen(&w) {
         if let Ok(size) = w.outer_size() {
             place_beside(handle, &w, (size.width as i32, size.height as i32), MIN_BLACK_MARKET, &SIDES);
@@ -486,119 +464,60 @@ pub fn black_market_left<R: Runtime>(handle: &AppHandle<R>, app: &AppState) {
     }
 }
 
-/// Shows the fight history, or hides it if it's showing.
+/// The history page, from the overlay's button or another page (as every `open_*` here: see
+/// [`shell::open`]; from the overlay, again puts the launcher away).
 #[tauri::command]
-pub fn open_history(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    toggle_window(&handle, &app, HISTORY, &app.history_placed, MIN_HISTORY)
+pub fn open_history(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::History, None, true)
 }
 
-/// Shows the pet map, or hides it if it's already showing (as the history).
 #[tauri::command]
-pub fn open_pet_map(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    toggle_window(&handle, &app, PET_MAP, &app.pet_map_placed, MIN_PET_MAP)
+pub fn open_pet_map(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::PetMap, None, true)
 }
 
-/// Shows the attempts window, or hides it if it's already showing (as the history).
 #[tauri::command]
-pub fn open_attempts(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    toggle_window(&handle, &app, ATTEMPTS, &app.attempts_placed, MIN_ATTEMPTS)
+pub fn open_attempts(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Attempts, None, true)
 }
 
-/// Shows the checklist window, or hides it if it's already showing (as the history).
 #[tauri::command]
-pub fn open_checklist(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    toggle_window(&handle, &app, CHECKLIST, &app.checklist_placed, MIN_CHECKLIST)
+pub fn open_checklist(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Checklist, None, true)
 }
 
-/// Shows the collection window, or hides it if it's already showing (as the history).
 #[tauri::command]
-pub fn open_collection(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    toggle_window(&handle, &app, COLLECTION, &app.collection_placed, MIN_COLLECTION)
+pub fn open_collection(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Collection, None, true)
 }
 
-/// Shows the boss casts window, or hides it if it's already showing (as the history).
 #[tauri::command]
-pub fn open_boss_casts(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    toggle_window(&handle, &app, BOSS_CASTS, &app.boss_casts_placed, MIN_BOSS_CASTS)
+pub fn open_boss_casts(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::BossCasts, None, true)
 }
 
-/// Shows the black market window, or hides it if it's already showing (as the history).
+/// The settings page, from the overlay's button; again puts the launcher away.
 #[tauri::command]
-pub fn open_black_market(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    // It can't be maximized (it hid the game, with no way back), but it may have been
-    // before.
-    if let Some(w) = handle.get_webview_window(BLACK_MARKET) {
-        let _ = w.unmaximize();
-    }
-    // Opened or closed by you: it doesn't go by itself.
-    app.black_market_auto_shown.store(false, Ordering::SeqCst);
-    toggle_window(&handle, &app, BLACK_MARKET, &app.black_market_placed, MIN_BLACK_MARKET)
+pub fn toggle_settings(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Settings, None, true)
 }
 
-/// Shows the settings beside the launcher, or hides them if they're already open.
+/// A tab of the settings page by its name, as one can be asked for: a short plain word.
+fn tab_name(tab: &str) -> Result<&str, String> {
+    let plain = (1..=24).contains(&tab.len()) && tab.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    Some(tab).filter(|_| plain).ok_or_else(|| "that isn't one of the settings' tabs".into())
+}
+
+/// The settings page on one of its tabs, wherever it is: a page says what's switched off there.
 #[tauri::command]
-pub fn toggle_settings(handle: AppHandle) -> Result<(), String> {
-    let s = handle.get_webview_window(SETTINGS).ok_or("no settings window")?;
-    // Minimised counts as visible to Windows, but you can't see it: and with no taskbar
-    // button there's nothing else to bring it back with. So only a window you can see is
-    // hidden; a minimised one comes back (it used to be hidden, minimised, for good).
-    if showing(&s) {
-        return s.hide().map_err(|e| e.to_string());
-    }
-    place_settings(&handle, &s);
-    s.show().map_err(|e| e.to_string())?;
-    let _ = s.unminimize();
-    s.set_focus().map_err(|e| e.to_string())
+pub fn open_settings(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow, tab: String) -> Result<(), String> {
+    let word = shell::Word::new("settings-tab", tab_name(&tab)?);
+    shell::open(&handle, &app, &from, Page::Settings, Some(word), false)
 }
 
 /// The window is up where you can see it: visible, and not minimised.
 pub(crate) fn showing<R: Runtime>(w: &WebviewWindow<R>) -> bool {
     w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false)
-}
-
-/// Keeps the pet map at least as big as its content needs at the font size (its list and
-/// search box are sized in the font's units): sets its smallest size, and grows it if it's
-/// smaller, within the screen.
-#[tauri::command]
-pub fn fit_pet_map(handle: AppHandle, width: f64, height: f64) -> Result<(), String> {
-    let w = handle.get_webview_window(PET_MAP).ok_or("no pet map window")?;
-    let (width, height) = match w.current_monitor().ok().flatten() {
-        Some(m) => {
-            let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
-            (width.min(area.width - 2.0 * SCREEN_MARGIN), height.min(area.height - 2.0 * SCREEN_MARGIN))
-        }
-        None => (width, height),
-    };
-    w.set_min_size(Some(LogicalSize::new(width, height))).map_err(|e| e.to_string())?;
-    let scale = w.scale_factor().map_err(|e| e.to_string())?;
-    let now = w.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
-    if now.width < width || now.height < height {
-        w.set_size(LogicalSize::new(now.width.max(width), now.height.max(height))).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-/// Sizes the settings window to its content. The page asks whenever the font size
-/// changes; on a small screen the window shrinks to fit and its content scrolls.
-#[tauri::command]
-pub fn fit_settings(handle: AppHandle, width: f64, height: f64) -> Result<(), String> {
-    let s = handle.get_webview_window(SETTINGS).ok_or("no settings window")?;
-    let (width, height) = match anchor_monitor(&handle) {
-        Some(m) => {
-            let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
-            (
-                width.min(area.width - 2.0 * SCREEN_MARGIN),
-                height.min(area.height - 2.0 * SCREEN_MARGIN),
-            )
-        }
-        None => (width, height),
-    };
-    s.set_size(LogicalSize::new(width, height)).map_err(|e| e.to_string())?;
-    // Not while minimised: it would be placed from where Windows parks it.
-    if showing(&s) {
-        place_settings(&handle, &s);
-    }
-    Ok(())
 }
 
 /// Whether the overlay is over the game now (then windows open on the game's screen).
@@ -614,29 +533,9 @@ pub(crate) fn anchor_monitor<R: Runtime>(handle: &AppHandle<R>) -> Option<Monito
     current.or_else(|| o.primary_monitor().ok().flatten())
 }
 
-/// Where you left it, else beside the launcher (its left if there's room, else its right,
-/// below or above; in game, in the middle of the game's screen), entirely within that
-/// screen, leaving out the taskbar. On a screen too small for that it shrinks (its content
-/// scrolls) before it would cover the launcher.
-fn place_settings<R: Runtime>(handle: &AppHandle<R>, s: &WebviewWindow<R>) {
-    // Where you left it (its size follows its content), else beside the meter.
-    let saved = lock(&handle.state::<Arc<AppState>>().placements).get(SETTINGS);
-    if saved.is_some_and(|p| crate::placement::restore(s, p, false)) {
-        return;
-    }
-    let Some(size) = s.outer_size().ok() else { return };
-    let size = (size.width as i32, size.height as i32);
-    place_beside(handle, s, size, MIN_SETTINGS, &SIDES);
-}
-
 /// Whether all of `w` is on one of the screens (not left off them, nor on one unplugged).
 pub(crate) fn fully_on_screen<R: Runtime>(w: &WebviewWindow<R>) -> bool {
     outer_rect(w).is_some_and(|now| w.available_monitors().unwrap_or_default().iter().any(|m| now.inside(&work_area(m))))
-}
-
-/// Whether any of `w` is on one of the screens.
-fn on_a_screen<R: Runtime>(w: &WebviewWindow<R>) -> bool {
-    outer_rect(w).is_some_and(|now| w.available_monitors().unwrap_or_default().iter().any(|m| now.overlap(&work_area(m)) > 0))
 }
 
 /// Puts `w` (wanting `size` physical pixels, shrinkable to `min` logical ones) beside the
@@ -656,18 +555,7 @@ pub(crate) fn place_beside<R: Runtime>(
         .get_webview_window(LAUNCHER)
         .filter(|l| l.is_visible().unwrap_or(false) && !l.is_minimized().unwrap_or(false))
         .and_then(|l| outer_rect(&l));
-    let r = match launcher.filter(|_| !in_game(handle)) {
-        Some(launcher) => {
-            let scale = mon.scale_factor();
-            let gap = (GAP * scale) as i32;
-            let min = ((min.0 * scale) as i32, (min.1 * scale) as i32);
-            layout::beside(area, launcher, size, min, gap, sides)
-        }
-        None => {
-            let middle = Rect::new(area.x + (area.w - size.0) / 2, area.y + (area.h - size.1) / 2, size.0, size.1);
-            layout::keep_inside(middle, area)
-        }
-    };
+    let r = beside_or_middle(area, mon.scale_factor(), launcher.filter(|_| !in_game(handle)), size, min, sides);
     let (Ok(outer), Ok(inner)) = (w.outer_size(), w.inner_size()) else { return false };
     if (r.w, r.h) != (outer.width as i32, outer.height as i32) {
         // Sizes here are the window's outside; set_size takes the inside, so take off the
@@ -677,6 +565,22 @@ pub(crate) fn place_beside<R: Runtime>(
     }
     let _ = w.set_position(PhysicalPosition::new(r.x, r.y));
     true
+}
+
+/// Where [`place_beside`] puts a window on a screen with this work area and scale: beside the
+/// launcher, if there's one to sit beside, else in the middle.
+pub(crate) fn beside_or_middle(area: Rect, scale: f64, launcher: Option<Rect>, size: (i32, i32), min: (f64, f64), sides: &[Side]) -> Rect {
+    match launcher {
+        Some(launcher) => {
+            let gap = (GAP * scale) as i32;
+            let min = ((min.0 * scale) as i32, (min.1 * scale) as i32);
+            layout::beside(area, launcher, size, min, gap, sides)
+        }
+        None => {
+            let middle = Rect::new(area.x + (area.w - size.0) / 2, area.y + (area.h - size.1) / 2, size.0, size.1);
+            layout::keep_inside(middle, area)
+        }
+    }
 }
 
 /// A window's outer rectangle in physical pixels.
@@ -691,11 +595,14 @@ pub(crate) fn work_area(m: &Monitor) -> Rect {
     Rect::new(a.position.x, a.position.y, a.size.width as i32, a.size.height as i32)
 }
 
+/// The settings page's own close and Esc: back to where you came from. (The page also runs
+/// on the overlay, in a widget's panel, and in a window of its own: there this does nothing.)
 #[tauri::command]
-pub fn hide_settings(handle: AppHandle) {
-    if let Some(s) = handle.get_webview_window(SETTINGS) {
-        let _ = s.hide();
+pub fn hide_settings(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    if from.label() != LAUNCHER || app.shown.current() != Page::Settings {
+        return Ok(());
     }
+    shell::page_back(handle, app)
 }
 
 fn thousands(n: usize) -> String {
@@ -720,20 +627,13 @@ mod tests {
     }
 
     #[test]
-    fn a_window_thats_up_stays_where_it_is() {
-        use super::moves_when_shown;
-        // Up, and across two screens or over an edge (not wholly on one): it stays.
-        assert!(!moves_when_shown(true, false, false, false, true));
-        assert!(!moves_when_shown(true, false, false, true, true));
-        // Up, but with none of it on any screen: brought back.
-        assert!(moves_when_shown(true, false, false, false, false));
-        // Coming up: beside the launcher the first time, unless it went back where it was
-        // left; and whenever part of it is off the screens.
-        assert!(moves_when_shown(false, true, false, true, true));
-        assert!(!moves_when_shown(false, true, true, true, true));
-        assert!(!moves_when_shown(false, false, false, true, true));
-        assert!(moves_when_shown(false, false, false, false, true));
-        assert!(moves_when_shown(false, true, true, false, true));
+    fn only_a_plain_word_is_a_tab() {
+        for tab in ["general", "on-the-meter"] {
+            assert_eq!(super::tab_name(tab), Ok(tab));
+        }
+        for not in ["", "General", "a b", "<b>", "tab1", "\u{7}", "abcdefghijklmnopqrstuvwxy"] {
+            assert!(super::tab_name(not).is_err(), "{not}");
+        }
     }
 
     #[test]
@@ -741,24 +641,33 @@ mod tests {
         use crate::marketpins::{PinsLook, PriceAlert};
         let mut old = crate::store::Settings::default();
         old.market_prices = false;
+        old.market_price_source = crate::prices::NOBODY.into();
         old.market_pins = vec![100_000_001, 100_000_002];
         old.market_alerts = vec![PriceAlert { item: 100_000_001, below: Some(900), above: None }];
         old.market_favourites = vec![100_000_003];
         old.market_world = Some(1301);
         old.market_pins_look.rows = 3;
         old.hide_after_s = 77;
+        old.launcher_look.scene = "horizon".into();
+        old.launcher_close = "end".into();
+        old.launcher_page = crate::shell::Page::History;
+        old.launcher_menu_shut = true;
         old.arcana = serde_json::from_value::<crate::store::Settings>(serde_json::json!({ "arcana": { "class": 18, "plans": { "18": { "targets": { "18010000": 9 } } } } })).unwrap().arcana;
         let planned = old.arcana.clone();
         let s = super::reset_from(old);
         assert_eq!(s.arcana, planned);
+        // The launcher: its look and what closing does are settings; where you were isn't.
+        assert_eq!((&s.launcher_look, s.launcher_close.as_str()), (&crate::launcherlook::LauncherLook::default(), "ask"));
+        assert_eq!((s.launcher_page, s.launcher_menu_shut), (crate::shell::Page::History, true));
         assert_ne!(s.arcana, crate::arcana::Saved::default());
         // Picked, so kept: the pins, the alerts, the stars.
         assert_eq!(s.market_pins, [100_000_001, 100_000_002]);
         assert_eq!(s.market_alerts, [PriceAlert { item: 100_000_001, below: Some(900), above: None }]);
         assert_eq!(s.market_favourites, [100_000_003]);
-        // Set, so back to the defaults: prices on (the caller sets the reader so), the world,
-        // the widget's look.
+        // Set, so back to the defaults: prices on, from the source to begin with (the caller
+        // sets the readers so), the world, the widget's look.
         assert!(s.market_prices);
+        assert_eq!(s.market_price_source, "a2-tracker");
         assert_eq!((s.market_world, s.market_pins_look.clone(), s.hide_after_s), (None, PinsLook::default(), crate::store::Settings::default().hide_after_s));
     }
 }

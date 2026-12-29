@@ -1,0 +1,18 @@
+/* A page in a window of its own (popout.html): the launcher's look over a plain ground in the
+   look's colours. Loaded after shell.css, which has the fonts, the strip's buttons, the frame
+   and the window's edges. */
+
+#win.popout { background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 7%, var(--ground)), var(--ground) 45%); }
+/* The page has nearly all of the window. */
+#win.popout #main { gap: 6px; padding: 7px 10px 10px; }
+/* (The launcher's scrims are for reading over a scene.) */
+#win.popout #main::before { content: none; }
+
+.popout #strip { gap: 10px; min-height: 32px; padding-left: 4px; }
+/* (Clear of what the window is resized by, in its corner.) */
+.popout .controls { flex: none; margin-right: 2px; }
+.popout .controls button { width: 40px; height: 32px; }
+.popout .crumb { flex: 0 1 auto; min-width: 0; overflow: hidden; color: rgba(255, 255, 255, 0.9); text-overflow: ellipsis; white-space: nowrap; }
+/* Who it's on: a name, as it's written. */
+#about { color: rgba(255, 255, 255, 0.82); font: 600 12.5px/1.3 var(--sans); letter-spacing: 0; text-transform: none; }
+#about:not(:empty)::before { content: "/"; margin: 0 8px; color: rgba(255, 255, 255, 0.6); font-weight: 400; }

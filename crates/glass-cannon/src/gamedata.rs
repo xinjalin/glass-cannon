@@ -507,6 +507,8 @@ struct Entry {
 }
 
 pub struct GameData {
+    /// How many times it has been read: again whenever a name of yours changes.
+    times_read: u64,
     /// Folders to look in, in order.
     candidates: Vec<PathBuf>,
     /// The folder in use.
@@ -573,6 +575,7 @@ impl GameData {
     /// names (from `names_path`) on top.
     pub fn load(candidates: Vec<PathBuf>, names_path: Option<PathBuf>) -> Self {
         let mut d = Self {
+            times_read: 0,
             dir: candidates.first().cloned().unwrap_or_default(),
             candidates,
             names: names_path.as_deref().and_then(|p| read_json(p).ok()).unwrap_or_default(),
@@ -624,6 +627,7 @@ impl GameData {
 
     /// Reads the files again.
     pub fn reload(&mut self) {
+        self.times_read += 1;
         self.last_attempt = Some(Instant::now());
         let mut problems = Vec::new();
         for dir in &self.candidates {
@@ -709,6 +713,11 @@ impl GameData {
             }
         }
         self.problem = Some(problems.join("; "));
+    }
+
+    /// Another number whenever what it says may have changed.
+    pub fn times_read(&self) -> u64 {
+        self.times_read
     }
 
     /// Tries again (at most every few seconds) while nothing is loaded.
@@ -1335,6 +1344,63 @@ impl GameData {
         found.into_iter().take(limit).filter_map(|(_, _, id)| self.market_item(id)).collect()
     }
 
+    /// Items to suggest while a name is typed: the best `names` different names (any case)
+    /// that hold every word typed, each with all its items by ID. ([`Self::find_market_items`]
+    /// counts items, so the 60 it gives can all be of a few names: every "Ticket" that isn't
+    /// bound was lost behind the bound ones.) In the order [`name_rank`] gives, then by name.
+    /// Digits alone find by ID as well, as `find_market_items` does: the item with that ID,
+    /// then (four digits or more) those whose ID begins with them, each counted as one name;
+    /// then the names with those digits in them. Under two characters: none.
+    pub fn suggest_market_items(&self, typed: &str, names: usize) -> Vec<MarketFind> {
+        let q = typed.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        if q.chars().count() < 2 {
+            return Vec::new();
+        }
+        let digits = q.bytes().all(|b| b.is_ascii_digit());
+        let items = self.items.items.iter().map(|(id, i)| (*id, &i.name));
+        let gear = self.gear.gear.iter().filter(|(id, _)| !self.items.items.contains_key(id)).map(|(id, g)| (*id, &g.name));
+        let shop = self
+            .shop_items
+            .items
+            .iter()
+            .filter(|(id, _)| !self.items.items.contains_key(id) && !self.gear.gear.contains_key(id))
+            .map(|(id, s)| (*id, &s.name));
+        // Each: (by ID or by name, how good, the name, the ID), so that sorted they're in the
+        // order given and the items of one name stand together.
+        let mut found: Vec<(u8, (bool, u8), String, u32)> = items
+            .chain(gear)
+            .chain(shop)
+            .filter_map(|(id, name)| {
+                let lower = name.to_lowercase();
+                if digits {
+                    let text = id.to_string();
+                    if text == q {
+                        return Some((0, (false, 0), lower, id));
+                    }
+                    if q.len() >= 4 && text.starts_with(&q) {
+                        return Some((1, (false, 0), lower, id));
+                    }
+                }
+                name_rank(&lower, &q).map(|rank| (2, rank, lower, id))
+            })
+            .collect();
+        found.sort_unstable();
+        let mut kept = 0;
+        let mut last: Option<&str> = None;
+        let mut ids = Vec::new();
+        for (how, _, name, id) in &found {
+            if *how < 2 || last != Some(name) {
+                if kept == names {
+                    break;
+                }
+                kept += 1;
+                last = (*how == 2).then_some(name);
+            }
+            ids.push(*id);
+        }
+        ids.into_iter().filter_map(|id| self.market_item(id)).collect()
+    }
+
     /// The pet whose souls a mob type gives.
     pub fn pet_of_mob(&self, mob_type: u32) -> Option<u32> {
         self.pet_spawns.monsters.get(&mob_type).copied()
@@ -1618,6 +1684,27 @@ fn check_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
+/// How well a name fits what was typed (both in small letters, `typed` its words with one
+/// space between), the lowest first; none when it lacks a word typed. First whether it's a
+/// bound item's ("... (Bound)": it can't be sold, so it comes after every other), then: 0 it
+/// begins with the text, 1 a word in it does, 2 the text is inside a word, 3 it only has the
+/// words, apart. A word begins at the start and after anything but a letter or a digit.
+fn name_rank(name: &str, typed: &str) -> Option<(bool, u8)> {
+    if !typed.split(' ').all(|word| name.contains(word)) {
+        return None;
+    }
+    let how = if name.starts_with(typed) {
+        0
+    } else if name.match_indices(typed).any(|(at, _)| name[..at].chars().next_back().is_some_and(|c| !c.is_alphanumeric())) {
+        1
+    } else if name.contains(typed) {
+        2
+    } else {
+        3
+    };
+    Some((name.trim_end().ends_with("(bound)"), how))
+}
+
 fn set_or_clear(map: &mut BTreeMap<u32, String>, id: u32, name: &str) {
     if name.is_empty() {
         map.remove(&id);
@@ -1783,6 +1870,101 @@ mod tests {
         fs::remove_dir_all(dir).ok();
     }
 
+    /// Item data with these materials (made up), and nothing else.
+    fn with_items(tag: &str, items: &[(u32, &str)]) -> GameData {
+        let dir = temp_dir(tag);
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "11100000": { "name": "Ruinous Blow" } } }"#).unwrap();
+        let named: BTreeMap<String, serde_json::Value> = items.iter().map(|(id, name)| (id.to_string(), serde_json::json!({ "name": name }))).collect();
+        fs::write(dir.join(ITEMS_FILE), serde_json::json!({ "items": named }).to_string()).unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        fs::remove_dir_all(dir).ok();
+        d
+    }
+
+    #[test]
+    fn a_suggestion_is_not_lost_behind_many_bound_names() {
+        // 70 made-up names that are bound, each of two items, and one that isn't, last by
+        // name and by ID: the list of the first 60 items hasn't got it, the suggestions do.
+        let bound: Vec<(u32, String)> = (0..140).map(|n| (100_000_000 + n, format!("Ticket {:02} (Bound)", n / 2))).collect();
+        let mut items: Vec<(u32, &str)> = bound.iter().map(|(id, name)| (*id, name.as_str())).collect();
+        items.push((900_000_001, "Zz Made-up Ticket"));
+        let d = with_items("suggest-bound", &items);
+        assert!(!d.find_market_items("ticket", 60).iter().any(|f| f.item == 900_000_001), "the fault this is for");
+        let said = d.suggest_market_items("ticket", 12);
+        assert_eq!(said[0].item, 900_000_001);
+        // 12 different names, each with all its items, by ID.
+        let names: Vec<&str> = said.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names.len(), 1 + 11 * 2);
+        assert_eq!(names.iter().collect::<std::collections::HashSet<_>>().len(), 12);
+        assert_eq!((said[1].item, said[2].item, names[1], names[2]), (100_000_000, 100_000_001, "Ticket 00 (Bound)", "Ticket 00 (Bound)"));
+        // The search itself is as it was: its first items by name, that begin with it.
+        assert_eq!(d.find_market_items("ticket", 60).iter().map(|f| f.item).collect::<Vec<_>>(), (100_000_000..100_000_060).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn suggestions_hold_every_word_and_come_in_their_order() {
+        let d = with_items(
+            "suggest-order",
+            &[
+                (100_000_001, "Leaf Blade of Gold"),
+                (100_000_002, "Golden Leaf"),
+                (100_000_003, "Cleaf Dust"),
+                (100_000_004, "Old-Leaf Tea"),
+                (100_000_005, "Leaf (Bound)"),
+                (100_000_006, "A Leaf"),
+                (100_000_007, "leaf blade of gold"),
+                (100_000_008, "Pebble"),
+                (100_000_009, "Leaf2 Gold"),
+            ],
+        );
+        let ids = |q: &str, names| d.suggest_market_items(q, names).iter().map(|f| f.item - 100_000_000).collect::<Vec<_>>();
+        // Begins with it (one name, two items, whatever its letters' size), then a word does
+        // (after a space or a hyphen), then inside a word; the bound one last though it begins
+        // with it.
+        assert_eq!(ids("LEAF", 12), [1, 7, 9, 6, 2, 4, 3, 5]);
+        // The limit counts names, never items.
+        assert_eq!(ids("leaf", 1), [1, 7]);
+        assert_eq!(ids("leaf", 2), [1, 7, 9]);
+        assert!(ids("leaf", 0).is_empty());
+        // Every word, in either order: together first, then only apart.
+        assert_eq!(ids("  leaf   gold ", 12), [2, 1, 7, 9]);
+        assert_eq!(ids("golden leaf", 12), [2]);
+        assert_eq!(ids("gold leaf", 12), [2, 1, 7, 9]);
+        assert_eq!(ids("leaf pebble", 12), [] as [u32; 0]);
+        // One letter, none, only spaces: nothing.
+        assert!(ids("l", 12).is_empty() && ids("", 12).is_empty() && ids("   ", 12).is_empty());
+        // The four ranks, and bound after them all.
+        assert_eq!(["leaf tea", "old-leaf tea", "cleaf tea", "tea leaf"].map(|n| name_rank(n, "leaf tea")), [Some((false, 0)), Some((false, 1)), Some((false, 2)), Some((false, 3))]);
+        assert_eq!((name_rank("leaf (bound)", "leaf"), name_rank("leaf", "leaf tea")), (Some((true, 0)), None));
+        assert_eq!(name_rank("cleaf leaf", "leaf"), Some((false, 1)), "the best place counts");
+    }
+
+    #[test]
+    fn digits_suggest_by_id_as_the_search_does_and_by_name() {
+        let d = with_items("suggest-digits", &[(110_120_003, "Blade"), (110_120_014, "Blade"), (110_120_020, "Club"), (200_000_001, "Box 1101 (Bound)"), (200_000_002, "Chest 1101"), (200_000_003, "Chest 1101"), (200_000_004, "Zither 1101")]);
+        let ids = |q: &str, names| d.suggest_market_items(q, names).iter().map(|f| f.item).collect::<Vec<_>>();
+        assert_eq!(ids("110120003", 12), [110_120_003]);
+        // Those it begins, each one of the count though two share a name; then by name, those
+        // of one name as one.
+        assert_eq!(ids("1101", 12), [110_120_003, 110_120_014, 110_120_020, 200_000_002, 200_000_003, 200_000_004, 200_000_001]);
+        assert_eq!(ids("1101", 2), [110_120_003, 110_120_014]);
+        assert_eq!(ids("1101", 4), [110_120_003, 110_120_014, 110_120_020, 200_000_002, 200_000_003]);
+        // Under four digits only names; under two, nothing.
+        assert_eq!(ids("110", 12), [200_000_002, 200_000_003, 200_000_004, 200_000_001]);
+        assert!(ids("1", 12).is_empty());
+    }
+
+    #[test]
+    fn the_shipped_items_suggest_more_than_bound_tickets() {
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let said = d.suggest_market_items("ticket", 12);
+        let names: std::collections::HashSet<&str> = said.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names.len(), 12);
+        let sellable = |list: &[MarketFind]| list.iter().filter(|f| !f.name.ends_with("(Bound)")).count();
+        assert!(sellable(&said) >= 1, "{names:?}");
+        assert_eq!(sellable(&d.find_market_items("ticket", 60)), 0, "the fault this is for");
+    }
+
     #[test]
     fn npc_names_fill_in_what_the_mob_lists_dont_name() {
         let dir = temp_dir("npc-names");
@@ -1859,11 +2041,15 @@ mod tests {
         assert_eq!((d.move_name(1_803_055), d.move_name(1_803_210)), (None, None));
         assert_eq!(d.move_name(11_100_048).as_deref(), Some("Ruinous Blow"));
         d.names_path = Some(dir.join("names.json"));
+        let before = d.times_read();
         d.rename_skill(1_803_200, "Big Boom").unwrap();
         assert_eq!(d.boss_skill_name(1_803_200).as_deref(), Some("Big Boom"));
+        assert!(d.times_read() > before, "what's shown of a fight goes by it");
         // Your names taken off the boss skills: the label again; a player's skill keeps yours.
         d.rename_skill(11_100_000, "My Blow").unwrap();
+        let before = d.times_read();
         assert_eq!(d.clear_boss_skill_renames().unwrap(), 1);
+        assert!(d.times_read() > before);
         assert_eq!(d.boss_skill_name(1_803_200).as_deref(), Some("raid-wide blast"));
         assert_eq!(d.skill_meta(11_100_000).0.as_deref(), Some("My Blow"));
         assert!(d.boss_skill_renames().is_empty());

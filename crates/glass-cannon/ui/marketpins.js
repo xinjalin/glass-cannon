@@ -11,7 +11,7 @@
 // checks the alerts: a row whose alert is met flashes a few seconds (opacity only), then
 // keeps a mark until the next refresh, and a sound plays once if you want one; a pin past
 // the rows shown that meets its alert is named on the "+n more" line, which flashes the
-// same. Nothing repeats on a timer: the 5-second tick only rewrites "3 min ago" texts (and
+// same. Nothing repeats on a timer: the 5-second tick only rewrites "3m ago" texts (and
 // lets a click's note go once it's out of date), and only while the widget shows.
 //
 // Clicks go through the widget to the game everywhere but on ↻: the page tells the
@@ -48,6 +48,11 @@ let flashTimer = null;
 // Each row's element, by item, kept while its item shows: a row drawn again changes in
 // place, so a flash goes on through a redraw.
 const rows = new Map();
+
+// Prices are on, but another source than A2-Tracker is picked for them: this widget reads
+// A2-Tracker's alone, so it asks nobody and shows the pins by name. (An app that doesn't tell the
+// switch apart: `enabled` is the switch.)
+const elsewhere = () => !!view && !view.enabled && view.switch_on === true;
 
 const lookOf = () => (view && view.look) || { server: true, arrow: true, percent: true, flash: true, rows: 10 };
 
@@ -112,7 +117,7 @@ function changeText(c, look) {
 // Whether a refresh's figures meet an item's alert: its ask on the world the refresh read
 // (the "server" figure: the market window's world, the one picked there or else yours)
 // current (seen within the stale time, as of when the refresh landed), at or below or at
-// or above (marketdata.js priceAlertMet: the market window's [favourites] checks its list
+// or above (marketdata.js priceAlertMet: the Market page's Favourites checks its list
 // by the same rule).
 function alertMet(a, reading) {
   if (!a || !reading) return false;
@@ -130,15 +135,21 @@ function holdNow() {
   if (!h) return null;
   const left = isAmount(h.wait_s) ? h.wait_s - (Date.now() - view.now_ms) / 1000 : null;
   if (left != null && left <= 0) return null;
-  return { kind: h.kind, left, ref: h.ref || null, message: h.message || "" };
+  return { kind: h.kind, left, ref: refOf(h), step: h.step, message: h.message || "" };
 }
+const refOf = (e) => e.ref || e.reference || null;
+// Refused again (`step`: which in a row, when the app says), the wait is longer each time.
+const refusedText = (h) => `A2-Tracker refused the app's asks${Number(h.step) >= 2 ? " again" : ""}${h.ref ? ` (ref ${h.ref})` : ""}`;
 
 function holdText(h) {
   const left = h.left != null ? spanText(h.left) : null;
-  if (h.kind === "refused") return `A2-Tracker refused the app's asks${h.ref ? ` (ref ${h.ref})` : ""}${left ? `: ↻ asks nothing for ${left}` : ""}`;
+  if (h.kind === "refused") return `${refusedText(h)}${left ? `: ↻ asks nothing for ${left}${Number(h.step) >= 2 ? ", longer each time up to 10 min" : ""}` : ""}`;
   if (h.kind === "wait") return `A2-Tracker asked the app to wait${left ? `: ↻ asks nothing for ${left}` : ""}`;
   return h.message;
 }
+
+// Why an old read stands in, said once no hold is (a refusal's wait is over by then).
+const warningSaid = (w) => (w.kind === "refused" ? refusedText({ ref: refOf(w), step: w.step }) : w.message);
 
 // A click's error, in the widget's words, `ms` after it came; none once a wait or a refusal
 // it told of is over.
@@ -148,8 +159,9 @@ function errorSaid(e, ms) {
   if (kind === "wait" || kind === "refused") {
     const left = isAmount(e.wait_s) ? e.wait_s - ms / 1000 : null;
     if (left == null || left <= 0) return null;
-    return { text: holdText({ kind, left, ref: e.ref || null, message }), cls: "warn" };
+    return { text: holdText({ kind, left, ref: refOf(e), step: e.step, message }), cls: "warn" };
   }
+  if (kind === "off" && elsewhere()) return null;
   if (kind === "off") return { text: "market prices are off (settings → general)", cls: "" };
   return { text: message || "couldn't be read", cls: kind === "busy" || kind === "hidden" || kind === "no_pins" ? "" : "bad" };
 }
@@ -325,11 +337,11 @@ function draw() {
   b.setAttribute("aria-disabled", String(!!hold || clicking));
   // What's to say: prices off, a hold, the last click, an old read standing in.
   const clicked = saidNow(now);
-  if (!view.enabled) note("market prices are off (settings → general): the pins by name only", "");
-  else if (!view.pins.length && !look.kina) note("nothing pinned yet: 📌 an item in the market window", "");
+  if (!view.enabled) note(elsewhere() ? `this widget shows A2-Tracker's asks, and the market page's prices are set to come from ${view.price_source_name || "elsewhere"}: the pins by name only` : "market prices are off (settings → general): the pins by name only", "");
+  else if (!view.pins.length && !look.kina) note("nothing pinned yet: 📌 an item on the market page", "");
   else if (hold) note(holdText(hold), "warn");
   else if (clicked) note(clicked.text, clicked.cls);
-  else if (L && L.warning) note(`asks as read ${agoText(L.fetched_ms, now)}: ${L.warning.message}`, "warn");
+  else if (L && L.warning) note(`asks as read ${agoText(L.fetched_ms, now)}: ${warningSaid(L.warning)}`, "warn");
   else note("", "");
   // The rows.
   const shown = view.pins.slice(0, Math.max(1, look.rows || 10));
@@ -461,7 +473,7 @@ function tellHot() {
 }
 new ResizeObserver(tellHot).observe($("panel"));
 
-// Only the "3 min ago" texts, a hold's time left and a click's note change by themselves:
+// Only the "3m ago" texts, a hold's time left and a click's note change by themselves:
 // rewritten every few seconds while the widget shows, never asking anything.
 onTick(TICK_MS, () => {
   if (!document.hidden) draw();

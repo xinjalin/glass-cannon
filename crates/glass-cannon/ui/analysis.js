@@ -1,12 +1,16 @@
-// Glass Cannon analysis: one fight in full. Overview (tiles, DPS over time, players),
-// skills, the rotation timeline and buffs. Names come from network traffic, so text is set
-// with textContent (or drawn on a canvas), never innerHTML.
+// Glass Cannon analysis: one fight in full, a page of the launcher in its look (pagekit.css,
+// pagekit.js). At the top what fight it is and who was in it: the player picked there is the
+// one every tab is about. Under it the tabs: overview, skills, crits, rotation, buffs, healing,
+// damage taken, deaths and the boss. Names come from network traffic, so text is set with
+// textContent (or drawn on a canvas), never innerHTML.
 
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
 const win = tauri.window.getCurrentWindow();
 
 const POLL_MS = 1000;
+// A page of the launcher (inshell.js), not a window of its own.
+const IN_SHELL = document.documentElement.classList.contains("in-shell");
 const MAX_SERIES = 5; // players drawn in the DPS chart (validated colour slots)
 const SMOOTH_S = 5; // DPS-over-time trailing average
 const OPENER_CASTS = 24;
@@ -21,9 +25,21 @@ const DIGIT_TABS = ["overview", "skills", "crits", "rotation", "buffs", "healing
 const $ = (id) => document.getElementById(id);
 
 let selection = { fight: null, run: null, player: null };
+// The player the app remembers: not the one shown when they aren't in this fight.
+let remembered = null;
 let data = null; // what analysis_data returned
+const READING = "Reading the fight";
+let noAnswer = READING; // why there's nothing to show yet; "" once the app has answered
+let failed = ""; // what went wrong the last time it was read
 let stamp = "";
 let tab = "overview";
+// The tab it was on, should the launcher have let the page go since (for this run of the app).
+const TAB_KEY = "analysis-tab";
+try {
+  tab = sessionStorage.getItem(TAB_KEY) || tab;
+} catch {
+  // Not remembered, then.
+}
 let target = null; // null = every target
 let sort = { key: "damage", dir: -1 };
 // Each timeline's zoom: null = the whole fight, or { a, span } in ms. `follow` keeps a
@@ -45,6 +61,9 @@ function fmt(n) {
   if (n >= 1e4) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString("en-US");
 }
+
+// On an axis: 50K, not 50.0K.
+const fmtAxis = (n) => fmt(n).replace(/\.0+(?=[KM])/, "");
 
 // Per-second rates: small ones (a little healing) keep a decimal instead of showing 0.
 const fmtRate = (n) => (n > 0 && n < 10 ? n.toFixed(1) : fmt(n));
@@ -77,7 +96,7 @@ function skillName(id) {
 // Damage Reflection on you, your Wave Armor on a mob), or nothing.
 function reflectedTag(id) {
   const m = data && data.skills[id];
-  return m && m.reflected ? el("span", "muted", "reflected") : null;
+  return m && m.reflected ? el("span", "gk-note", "reflected") : null;
 }
 
 // The skill an ID is part of: one skill lands under several IDs (its specialties, the extra
@@ -158,24 +177,24 @@ function classIconUrl(code) {
 // icon for).
 function iconOrBlank(url, className, label) {
   if (url) {
-    const img = el("img", className);
+    const img = el("img", `gk-face ${className || ""}`.trim());
     img.src = url;
     img.alt = "";
     return img;
   }
   const letter = label && !/^[#\d]/.test(label) ? label[0] : "";
-  return el("span", `${className || ""} blank`, letter);
+  return el("span", `gk-face blank ${className || ""}`.trim(), letter);
 }
 
 // The same placeholder on a canvas.
 function drawBlankIcon(ctx, x, y, size, label) {
   ctx.save();
-  ctx.fillStyle = css("--line-faint");
+  ctx.fillStyle = css("--track");
   roundRect(ctx, x, y, size, size, 3);
   ctx.fill();
   if (label && !/^[#\d]/.test(label)) {
     ctx.fillStyle = css("--muted");
-    ctx.font = `700 ${Math.round(size * 0.55)}px ${css("--mono")}`;
+    ctx.font = `600 ${Math.round(size * 0.55)}px ${css("--sans")}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label[0], x + size / 2, y + size / 2 + 1);
@@ -183,12 +202,18 @@ function drawBlankIcon(ctx, x, y, size, label) {
   ctx.restore();
 }
 
+// Out of sight in the launcher, it waits for the page to be shown again.
+let redrawOwed = false;
 function queueRedraw() {
+  if (document.hidden) {
+    redrawOwed = true;
+    return;
+  }
   if (redrawQueued) return;
   redrawQueued = true;
   requestAnimationFrame(() => {
     redrawQueued = false;
-    render();
+    GCKit.redraw(render);
   });
 }
 
@@ -215,9 +240,9 @@ function addHit(s, h, cast = !!(h.flags & HIT.FIRST)) {
   s.max = Math.max(s.max, h.damage);
 }
 
-// Everything the views need, for the chosen target filter.
-function derive() {
-  const hits = target == null ? data.hits : data.hits.filter((h) => h.target === target);
+// Everything the views need, of what was done to `only` (the target chosen; null: to all).
+function derive(only = target) {
+  const hits = only == null ? data.hits : data.hits.filter((h) => h.target === only);
   const players = new Map();
   let first = Infinity;
   let last = 0;
@@ -260,7 +285,7 @@ function derive() {
       )[0][0];
     }
   }
-  const durationMs = target == null ? data.view.duration_s * 1000 : Math.max(1000, last - first);
+  const durationMs = only == null ? data.view.duration_s * 1000 : Math.max(1000, last - first);
   // Casts with their hits, per player, in time order.
   const casts = new Map();
   const open = new Map();
@@ -292,7 +317,7 @@ function derive() {
   }
   // Misses (hits the target evaded, resisted or was immune to) come with the whole fight's
   // rows, so accuracy is only known with every target shown.
-  if (target == null) {
+  if (only == null) {
     for (const [id, p] of players) {
       const row = data.view.players.find((r) => r.id === id);
       p.missed = (row && row.outcomes && row.outcomes.missed) || 0;
@@ -302,15 +327,22 @@ function derive() {
       }
     }
   }
-  // Players in the full fight's order, so each keeps its colour whatever the filter.
+  // By their damage to it, most first: their places, and what the bars are measured by.
   const order = data.view.players.map((p) => p.id).filter((id) => players.has(id));
-  return { hits, players, order, durationMs, casts, endMs: data.view.duration_s * 1000, hp: targetHp() };
+  order.sort((a, b) => players.get(b).damage - players.get(a).damage);
+  return { hits, players, order, durationMs, casts, endMs: data.view.duration_s * 1000, hp: targetHp(only) };
 }
 
-// The chosen target's HP (or the main target's) as a fraction of its max, or null when
+// The same of all targets, for the tabs that aren't about one (TARGETED, below): their list of
+// targets isn't there to say that only one is counted.
+let wholeFight = null;
+const whole = () => (target == null ? derived : (wholeFight ||= derive(null)));
+const counted = () => (TARGETED.includes(tab) ? derived : whole());
+
+// A target's HP (the main one's, if it's all of them) as a fraction of its max, or null when
 // the game sent none. Mob HP isn't in damage units, so only the fraction is shown.
-function targetHp() {
-  const id = target ?? data.view.target_id;
+function targetHp(only) {
+  const id = only ?? data.view.target_id;
   const h = (data.target_hp || []).find((x) => x.target === id);
   if (!h || !h.max || !h.samples.length) return null;
   return { id, points: h.samples.map((s) => ({ t: s.t, f: Math.min(1, s.hp / h.max) })) };
@@ -360,114 +392,408 @@ function drawHpArea(ctx, hp, x, y, tEnd, fillAlpha, lineColour) {
   ctx.restore();
 }
 
-function hpTooltipRow(tip, hp, t) {
-  const row = el("div", "t-row");
-  const label = el("span");
-  label.append(el("span", "hp-swatch"), document.createTextNode(`hp · ${name(hp.id)}`));
-  row.append(label, el("span", "", hpText(hpAt(hp, t))));
-  tip.append(row);
+// A row of a chart's tooltip; `mark`, its colour as in the chart's key.
+function tipRow(label, value, cls = "", mark = null) {
+  const row = el("div", "gk-tip-row");
+  const word = el("span");
+  if (mark) word.append(mark);
+  word.append(document.createTextNode(label));
+  row.append(word, el("span", cls, value));
+  return row;
 }
+
+const hpTooltipRow = (tip, hp, t) => tip.append(tipRow("Target's HP", hpText(hpAt(hp, t)), "", el("i", "hp")));
 
 function selectedPlayer() {
   return derived && derived.players.get(selection.player);
 }
 
-// ---------------------------------------------------------------- header, chips, tabs
+// ---------------------------------------------------------------- parts of the page
+
+const sign = (name, more) => GCKit.icon(name, more);
+
+// Words cut with dots where there's no room, whole in their title (or in one that says more:
+// the title of what's around them doesn't show over them).
+function cut(text, className = "", title = text) {
+  const s = el("span", `gk-cut ${className}`.trim(), text);
+  s.title = title;
+  return s;
+}
+
+// A figure standing free: the number, its word, the lesser figure that goes with it.
+function fig(value, word, small, { lead, title } = {}) {
+  const f = el("div", `gk-fig${lead ? " lead" : ""}`);
+  f.append(el("b", "", value), cut(word, "", title ? `${word}: ${title}` : word));
+  if (small) {
+    const s = el("small", "", small);
+    s.title = title ? `${small}. ${title}` : small;
+    f.append(s);
+  }
+  if (title) f.title = title;
+  return f;
+}
+
+// Someone or something shown in place of who's picked, and why. Nothing to say: no line.
+function sayInstead(id, text) {
+  $(id).hidden = !text;
+  $(id).textContent = text;
+}
+
+// A name in its own letters beside a label (which is in capitals).
+function sayWhose(id, text) {
+  $(id).textContent = $(id).title = text;
+}
+
+// A share as a thin bar, 0 to 1.
+function meter(share, colour) {
+  const m = el("span", "gk-meter");
+  const i = el("i");
+  i.style.setProperty("--at", String(Math.max(0, Math.min(1, share || 0)) * 100));
+  if (colour) i.style.setProperty("--m", colour);
+  m.append(i);
+  return m;
+}
+
+function barCell(share, colour) {
+  const td = el("td", "an-bar");
+  td.append(meter(share, colour));
+  return td;
+}
+
+// A table's head: `key`, what a click sorts by; `by`, how it's sorted now.
+function head(text, { key, by, left, title, className = "" } = {}) {
+  const h = el("th", `${left ? "left" : ""} ${className}`.trim());
+  if (title) h.title = title;
+  if (!key) {
+    h.textContent = text;
+    return h;
+  }
+  h.dataset.key = key;
+  const b = el("button", "", text);
+  b.type = "button";
+  b.dataset.key = key;
+  h.append(b);
+  h.setAttribute("aria-sort", by.key !== key ? "none" : by.dir > 0 ? "ascending" : "descending");
+  return h;
+}
+
+// What a click on a head sorts by next: the other way round, or most first (a name: A first).
+const sortNext = (by, key) => (by.key === key ? { key, dir: -by.dir } : { key, dir: key === "name" ? 1 : -1 });
+
+// A click on one of a table's heads, with its key.
+function onHead(id, act) {
+  $(id).addEventListener("click", (e) => {
+    const h = e.target.closest("th[data-key]");
+    if (h) act(h.dataset.key);
+  });
+}
+
+// A cell with a name, and its picture before it. `skill`: it has the skill's own tooltip.
+// `title`: what it says (the name and more); `under`: a line under the name; `tag`: after it.
+function whoCell(iconUrl, text, { skill, tag, title, under } = {}) {
+  const td = el("td", "who");
+  const box = el("div", "gk-with");
+  if (iconUrl !== undefined) box.append(iconOrBlank(iconUrl, "", text));
+  const word = cut(text, "", title);
+  if (skill != null) {
+    box.dataset.skill = skill;
+    word.title = "";
+  }
+  if (under) {
+    const two = el("div", "an-two-lines");
+    two.append(word, cut(under, "gk-note"));
+    box.append(two);
+  } else box.append(word);
+  if (tag) box.append(tag);
+  if (title) td.title = title;
+  td.append(box);
+  return td;
+}
+
+// A move of a boss's the game data has no name for: that, and its number in the title.
+const UNNAMED = "Unnamed";
+const moveTitle = (named, id) => (named ? `${named}, skill ${id}` : `No name in the game data, skill ${id}`);
+
+const playerCell = (id, classCode) => whoCell(classIconUrl(classCode !== undefined ? classCode : classOf(id)), name(id));
+
+// Someone's class, from whichever of the fight's lists has them.
+function classOf(id) {
+  const v = data.view;
+  const row = [v.players, v.healing, v.taken].map((l) => (l || []).find((p) => p.id === id)).find(Boolean);
+  return row ? row.class_code : null;
+}
+
+// A row to pick: a click, or Enter on it (pagekit.js, the arrows too).
+function pickRow(key, on, act) {
+  const tr = el("tr", "gk-pick");
+  tr.tabIndex = 0;
+  tr.dataset.key = String(key);
+  tr.setAttribute("aria-selected", String(on));
+  tr.addEventListener("click", act);
+  return tr;
+}
+
+// A table drawn anew, the keyboard's place in it kept.
+function fill(id, heads, rows) {
+  const table = $(id);
+  GCKit.keep(table, () => {
+    const top = el("thead");
+    const line = el("tr");
+    line.append(...heads);
+    top.append(line);
+    const body = el("tbody");
+    body.append(...rows);
+    table.replaceChildren(top, body);
+  });
+}
+
+// What there is to say in place of what isn't there, with the one thing to do about it.
+function sayEmpty(box, title, why, button) {
+  box.replaceChildren(el("b", "", title));
+  if (why) box.append(el("p", "", why));
+  if (button) {
+    const b = el("button", "gk-btn", button.text);
+    b.type = "button";
+    b.addEventListener("click", button.act);
+    box.append(b);
+  }
+}
+
+// Who's in the tab's chart: the first five, the player picked among them wherever they stand.
+function charted(order) {
+  const five = order.slice(0, MAX_SERIES);
+  if (order.includes(selection.player) && !five.includes(selection.player)) five[five.length - 1] = selection.player;
+  return five;
+}
+
+// Their colours, the same on a player's bars, in a chart's key and on its line, in every tab:
+// the fight's first five have one each, and all others one between them, that's nobody's. Two
+// of those in one chart are told apart by their dashes.
+const REST = "var(--series-rest)";
+const colourOf = (id) => {
+  const i = data.view.players.findIndex((p) => p.id === id);
+  return i >= 0 && i < MAX_SERIES ? `var(--series-${i + 1})` : REST;
+};
+const DASHES = [[], [7, 4], [2, 3], [12, 3], [7, 3, 2, 3]];
+function looksOf(ids) {
+  let others = 0;
+  return new Map(ids.map((id) => [id, { colour: colourOf(id), dash: colourOf(id) === REST ? DASHES[others++ % DASHES.length] : [] }]));
+}
+// Under the chart's name: who's in it. (The one picked is in its key by name.)
+const chartedText = (ids, order) => `5 s average${order.length <= ids.length ? "" : ids.every((id, i) => id === order[i]) ? ", top five" : ", top four and the one picked"}`;
+
+function ordinal(n) {
+  const tens = n % 100;
+  return `${n}${tens >= 11 && tens <= 13 ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th"}`;
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------------------------------------------------------------- what's looked at, by whom, tabs
+
+const isBoss = (v) => !!(v.target_boss || (v.target_id != null && data.bosses.includes(v.target_id)));
+const whereText = () => (data.place ? [data.place.name, data.place.mode].filter(Boolean).join(", ") : "");
+
+// When it ended: the hour, and the day if that's not today.
+function endedText() {
+  if (!data.ended_ms) return "";
+  const at = new Date(data.ended_ms);
+  const hour = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (at.toDateString() === new Date().toDateString()) return `ended ${hour}`;
+  return `ended ${at.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${hour}`;
+}
+
+// What became of a boss: a kill, or how far it was brought. (A fight that only stopped, or
+// one with no boss, has nothing to say.)
+function endTag(v) {
+  if (data.live || data.run || !isBoss(v)) return null;
+  if (v.end === "kill") return el("span", "gk-tag ok", "Kill");
+  if (v.end !== "wipe") return null;
+  return el("span", "gk-tag bad", v.target_low_hp > 0 ? `Wipe at ${(v.target_low_hp * 100).toFixed(0)}%` : "Wipe");
+}
 
 function drawHeader() {
   const v = data.view;
-  if (data.run) {
-    // A dungeon run: where, how many fights, time spent fighting, damage, when it ended.
-    const r = data.run;
-    const where = data.place ? [data.place.name, data.place.mode].filter(Boolean).join(" ") : "dungeon";
-    const fights = r.shown < r.fights ? `${r.shown} of ${r.fights} fights (older ones have no details)` : `${r.fights} fights`;
-    const when = data.ended_ms ? ` · ${new Date(data.ended_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-    $("fight-label").textContent = `${where} run · ${fights} · ${clock(v.duration_s * 1000)} · ${fmt(v.total_damage)}${when}`;
-    $("live").hidden = true;
-    return;
+  const run = data.run;
+  const title = el("div", "gk-with an-name");
+  const what = run ? (data.place ? data.place.name : "Dungeon run") : name(v.target_id) || v.target || "?";
+  if (!run && isBoss(v)) {
+    const crown = sign("crown", "small an-boss-sign");
+    crown.title = "A boss";
+    title.append(crown);
   }
-  const when = data.ended_ms ? ` · ${new Date(data.ended_ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
-  const boss = v.target_boss || (v.target_id != null && data.bosses.includes(v.target_id)) ? "BOSS " : "";
-  const where = data.place ? ` · ${[data.place.name, data.place.mode].filter(Boolean).join(" ")}` : "";
-  $("fight-label").textContent = `${boss}${name(v.target_id) || v.target || "?"}${v.target_count > 1 ? ` +${v.target_count - 1}` : ""}${where} · ${clock(v.duration_s * 1000)} · ${fmt(v.total_damage)}${when}`;
-  $("live").hidden = !data.live;
+  const h = el("h2", "gk-title", what);
+  h.title = what;
+  title.append(h);
+  if (!run && v.target_count > 1) {
+    const more = el("span", "gk-tag", `+${v.target_count - 1}`);
+    more.title = `${plural(v.target_count - 1, "other target")} in it`;
+    title.append(more);
+  }
+  const end = endTag(v);
+  if (end) title.append(end);
+  // A dungeon run: how many fights, and that they're the whole of it (or not).
+  const fights = run ? (run.shown < run.fights ? `${run.shown} of ${run.fights} fights (older ones have no details)` : `the whole run, ${plural(run.fights, "fight")}`) : "";
+  const where = run ? data.place && data.place.mode : whereText();
+  const words = [where, fights, endedText()].filter(Boolean).join(", ");
+  const note = el("p", "gk-note gk-cut an-where", words.charAt(0).toUpperCase() + words.slice(1));
+  note.title = note.textContent;
+  const facts = el("div", "gk-figs few an-sums");
+  facts.append(
+    fig(clock(v.duration_s * 1000), run ? "In fights" : "Length"),
+    fig(fmt(v.total_damage), "Damage"),
+    fig(fmt(v.total_dps ?? (v.duration_s ? v.total_damage / v.duration_s : 0)), "Party DPS"),
+  );
+  $("fight-label").replaceChildren(title, note, facts);
+  $("live").hidden = !!run || !data.live;
 }
 
-function chip(label, sub, checked, onClick, iconUrl) {
-  const b = el("button", "chip");
-  b.type = "button";
-  b.setAttribute("role", "radio");
-  b.setAttribute("aria-checked", String(checked));
-  if (iconUrl !== undefined) b.append(iconOrBlank(iconUrl, ""));
-  b.append(el("span", "", label));
-  if (sub) b.append(el("span", "sub", sub));
-  b.addEventListener("click", onClick);
-  return b;
-}
-
-function drawChips() {
-  const players = $("players");
-  players.replaceChildren();
-  for (const p of data.view.players) {
-    const stats = derived.players.get(p.id);
-    if (!stats) continue;
-    const dps = stats.damage / (derived.durationMs / 1000);
-    players.append(
-      chip(p.name, fmt(dps), p.id === selection.player, () => selectPlayer(p.id), classIconUrl(p.class_code)),
-    );
+// The fight's players, a cell each: the whole page is about the one picked. Made once for as
+// long as they're the same ones in the same order, and then only written over: a click as the
+// live fight is read again isn't lost.
+let cells = new Map();
+let cellsFor = "";
+// Who was brought in sight, among whom.
+let broughtIn = "";
+function drawPlayers() {
+  const box = $("players");
+  const v = data.view;
+  // (A healer who did no damage is one of them too.)
+  const list = [...v.players, ...(v.healing || []).filter((h) => !v.players.some((p) => p.id === h.id))];
+  const key = list.map((p) => p.id).join(" ");
+  if (key !== cellsFor) {
+    cellsFor = key;
+    const at = box.scrollTop;
+    GCKit.keep(box, () => {
+      cells = new Map(list.map((p) => [p.id, makeCell(p)]));
+      box.replaceChildren(...[...cells.values()].map((c) => c.button));
+    });
+    box.scrollTop = at;
   }
-  const targets = $("targets");
-  targets.replaceChildren(chip("all", null, target == null, () => setTarget(null)));
-  const ids = [...new Set(data.hits.map((h) => h.target))];
-  const byDamage = new Map();
-  for (const h of data.hits) byDamage.set(h.target, (byDamage.get(h.target) || 0) + h.damage);
-  ids.sort((a, b) => byDamage.get(b) - byDamage.get(a));
-  if (ids.length > 1) {
-    for (const id of ids.slice(0, 8)) {
-      targets.append(chip(name(id), fmt(byDamage.get(id)), target === id, () => setTarget(id)));
+  const by = counted();
+  const secs = by.durationMs / 1000;
+  const all = damageOfAll(by);
+  const top = by.order.length ? by.players.get(by.order[0]).damage : 1;
+  for (const p of list) {
+    const c = cells.get(p.id);
+    const s = by.players.get(p.id);
+    const on = p.id === selection.player;
+    const url = classIconUrl(p.class_code) || "";
+    if (c.url !== url) {
+      c.url = url;
+      c.icon.hidden = !url;
+      c.icon.src = url;
     }
+    c.word.textContent = p.name;
+    c.button.title = p.name;
+    c.button.setAttribute("aria-checked", String(on));
+    c.dps.textContent = s ? fmt(s.damage / secs) : "–";
+    c.share.textContent = s ? pct(s.damage, all) : "no damage";
+    c.bar.style.setProperty("--at", String(s ? (s.damage / top) * 100 : 0));
+    c.bar.style.setProperty("--m", colourOf(p.id));
+  }
+  // With many of them the one picked may be under the box's edge. (Once, as they're picked or
+  // others come: whoever looks further down after that is left there.)
+  const picked = cells.get(selection.player);
+  const seen = `${selection.player} of ${[...cells.keys()].sort((a, b) => a - b).join(" ")}`;
+  if (picked && seen !== broughtIn) {
+    broughtIn = seen;
+    GCKit.show(box, picked.button);
   }
 }
 
+function makeCell(p) {
+  const button = el("button", "gk-cell");
+  button.type = "button";
+  button.dataset.key = String(p.id);
+  button.setAttribute("role", "radio");
+  const who = el("span", "gk-with an-cell-name");
+  const icon = el("img", "gk-face");
+  icon.alt = "";
+  icon.hidden = true;
+  const word = el("span", "gk-cut");
+  who.append(icon, word);
+  const nums = el("span", "nums");
+  const [dps, share] = [el("b"), el("span")];
+  nums.append(dps, share);
+  const line = meter(0);
+  button.append(who, nums, line);
+  button.addEventListener("click", () => {
+    if (tab === "deaths") deathOf(p.id);
+    selectPlayer(p.id);
+  });
+  return { button, icon, word, dps, share, bar: line.querySelector("i"), url: "" };
+}
+
+const damageOfAll = (by = derived) => [...by.players.values()].reduce((a, s) => a + s.damage, 0);
+
+// One target or all of them, for the tabs that count what was done to one. (What it lists is
+// only written over while the same ones are in the fight: the list may be open.)
+const TARGETED = ["overview", "skills", "crits", "rotation", "buffs", "taken"];
+let targetIds = [];
+let targetWords = [];
+function drawTargets() {
+  const box = $("targets");
+  const done = new Map();
+  for (const h of data.hits) done.set(h.target, (done.get(h.target) || 0) + h.damage);
+  const ids = [...done.keys()].sort((a, b) => done.get(b) - done.get(a)).slice(0, 8);
+  // (The one picked stays on it, however little was done to it.)
+  if (target != null && !ids.includes(target)) ids.push(target);
+  box.hidden = done.size < 2 || !TARGETED.includes(tab);
+  if (ids.join() !== targetIds.join() || !targetWords.length) {
+    targetIds = ids;
+    targetWords = [el("option", "", "All targets"), ...ids.map(() => el("option"))];
+    targetWords.forEach((o, i) => (o.value = String(i)));
+    box.replaceChildren(...targetWords);
+  }
+  ids.forEach((id, i) => {
+    const words = `${name(id)}, ${fmt(done.get(id) || 0)}`;
+    if (targetWords[i + 1].textContent !== words) targetWords[i + 1].textContent = words;
+  });
+  box.value = String(target == null ? 0 : targetIds.indexOf(target) + 1);
+}
+$("targets").addEventListener("change", () => setTarget(targetIds[Number($("targets").value) - 1] ?? null));
+
+let deathsSaid = -1;
 function drawTabs() {
   for (const b of document.querySelectorAll("#tabs [data-tab]")) {
     b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   }
-  const deaths = (data && data.view.deaths) || [];
-  $("deaths-tab").textContent = deaths.length ? `[deaths ${deaths.length}]` : "[deaths]";
+  const deaths = ((data && data.view.deaths) || []).length;
+  if (deaths !== deathsSaid) {
+    deathsSaid = deaths;
+    $("deaths-tab").replaceChildren(el("span", "", "Deaths"), ...(deaths ? [el("span", "gk-count", String(deaths))] : []));
+  }
   const casts = (data && data.view.boss_casts) || [];
   // Shown for the boss's casts, or for how it held up against you (holdup.js).
   const bossTab = casts.length > 0 || heldUpRows().length > 0;
   $("boss-tab").hidden = !bossTab;
-  if (tab === "boss" && !bossTab) tab = "overview";
+  // (Only once the fight is there to say so: the tab may be one the page came back to.)
+  if (tab === "boss" && data && !bossTab) tab = "overview";
   for (const s of document.querySelectorAll(".tab")) s.hidden = !data || s.id !== `tab-${tab}`;
 }
 
 // ---------------------------------------------------------------- overview
 
-function tile(label, value, detail) {
-  const t = el("div", "tile");
-  t.append(el("div", "label", label), el("div", "value", value));
-  if (detail) t.append(el("div", "detail", detail));
-  return t;
-}
-
 function drawTiles() {
-  const p = selectedPlayer();
   const box = $("tiles");
-  box.replaceChildren();
-  if (!p) return;
+  const p = selectedPlayer();
+  if (!p) {
+    box.replaceChildren(fig("–", `DPS of ${name(selection.player)}`, target == null ? "no damage" : "none to this target", { lead: true }));
+    return;
+  }
   const secs = derived.durationMs / 1000;
-  const all = [...derived.players.values()].reduce((a, s) => a + s.damage, 0);
-  box.append(
-    tile("dps", fmt(p.damage / secs), `${clock(derived.durationMs)} fight`),
-    tile("damage", fmt(p.damage), `${pct(p.damage, all)} of everyone's`),
-    tile("casts", String(p.casts), `${(p.casts / (secs / 60)).toFixed(1)} per minute`),
-    tile("hits", String(p.multiHits), `${p.hits} events · multi ${pct(p.multi, p.hits)}`),
-    tile("crit", pct(p.crit, p.hits), `${p.crit} hits`),
-    tile("back attack", pct(p.back, p.hits), `front ${pct(p.front, p.hits)}`),
-    tile("perfect", pct(p.perfect, p.hits), `double ${pct(p.double, p.hits)}`),
-    tile("max hit", fmt(p.max), `min ${fmt(p.min === Infinity ? 0 : p.min)}`),
+  const place = derived.order.indexOf(selection.player) + 1;
+  box.replaceChildren(
+    // (The word first: a long name is what's cut.)
+    fig(fmt(p.damage / secs), `DPS of ${name(selection.player)}`, `${ordinal(place)} of ${derived.order.length}`, { lead: true, title: `Over ${clock(derived.durationMs)}` }),
+    fig(fmt(p.damage), "Damage", `${pct(p.damage, damageOfAll())} of all`),
+    fig(pct(p.crit, p.hits), "Crit", plural(p.crit, "hit")),
+    fig(pct(p.back, p.hits), "Back attack", `front ${pct(p.front, p.hits)}`),
+    fig(pct(p.perfect, p.hits), "Perfect", `double ${pct(p.double, p.hits)}`),
+    fig(fmt(p.max), "Max hit", `min ${fmt(p.min === Infinity ? 0 : p.min)}`),
+    fig(String(p.casts), "Casts", `${(p.casts / (secs / 60)).toFixed(1)} a min`),
+    fig(String(p.multiHits), "Hits", `multi ${pct(p.multi, p.hits)}`, { title: `${p.hits} events` }),
   );
 }
 
@@ -496,18 +822,21 @@ function timeStep(spanMs, px) {
 }
 
 const fontPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 13;
-const canvasFont = (scale = 0.85) => `${Math.round(fontPx() * scale)}px ${css("--mono")}`;
+const canvasFont = (scale = 0.82) => `${Math.round(fontPx() * scale)}px ${css("--mono")}`;
+// (For names. Figures are in the one above.)
+const wordFont = (scale = 0.88) => `${Math.round(fontPx() * scale)}px ${css("--sans")}`;
 
 // Per-second damage for the top players, as a 5 s trailing average.
 function dpsSeries() {
-  return perSecondSeries(derived.hits, derived.order.slice(0, MAX_SERIES), (h) => h.player);
+  return perSecondSeries(derived.hits, charted(derived.order), (h) => h.player);
 }
 
 // Per-second amounts for each of `ids` (who an event belongs to: `keyOf`), as a 5 s
-// trailing average. Colours go by position in `ids`.
+// trailing average, in their colours.
 function perSecondSeries(events, ids, keyOf) {
+  const looks = looksOf(ids);
   const seconds = Math.max(1, Math.ceil(derived.endMs / 1000) + 1);
-  return ids.map((id, i) => {
+  return ids.map((id) => {
     const perSec = new Float64Array(seconds);
     for (const h of events) if (keyOf(h) === id) perSec[Math.min(seconds - 1, Math.floor(h.t / 1000))] += h.damage;
     const dps = new Float64Array(seconds);
@@ -517,23 +846,51 @@ function perSecondSeries(events, ids, keyOf) {
       if (s >= SMOOTH_S) sum -= perSec[s - SMOOTH_S];
       dps[s] = sum / Math.min(SMOOTH_S, s + 1);
     }
-    return { id, colour: seriesColor(i), dps };
+    const { colour, dash } = looks.get(id);
+    return { id, colour: css(colour.slice(4, -1)), dash, dps };
   });
 }
 
 let dpsHover = null;
 
 function drawDpsChart() {
-  drawSeriesChart($("dps-chart"), $("dps-legend"), dpsSeries(), dpsHover, derived.hp, selectPlayer);
+  $("dps-note").textContent = chartedText(charted(derived.order), derived.order);
+  drawSeriesChart($("dps-chart"), $("dps-legend"), dpsSeries(), { hover: dpsHover, hp: derived.hp });
 }
 
-// A per-second line chart (one line per series) with a crosshair tooltip at `hover`
-// (x in the canvas), and the target's HP in a strip underneath when given. With `onPick`,
-// clicking a line or its legend entry picks that series.
+// A chart's key: a line in each one's colour (and dashes), and the name, a button that picks.
+function drawKey(box, series, picked) {
+  GCKit.keep(box, () =>
+    box.replaceChildren(
+      ...series.map((s) => {
+        const key = el("button");
+        const line = el("i");
+        line.style.setProperty("--m", s.colour);
+        if (s.dash.length) {
+          line.style.setProperty("--on", `${Math.min(5, s.dash[0])}px`);
+          line.style.setProperty("--off", "2px");
+        }
+        key.type = "button";
+        key.dataset.key = String(s.id);
+        key.title = name(s.id);
+        key.setAttribute("aria-pressed", String(s === picked));
+        key.append(line, el("span", "gk-cut", name(s.id)));
+        key.addEventListener("click", () => selectPlayer(s.id));
+        return key;
+      }),
+    ),
+  );
+}
+
+// A per-second line chart (one line per series, `whose` over the others and with the area under
+// it) with a crosshair tooltip at `hover` (x in the canvas), and the target's HP in a strip
+// underneath when given. A click on a line or its key picks that player.
 const chartLayouts = new WeakMap();
-function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
+function drawSeriesChart(box, legendBox, series, { hover, hp = null, whose = selection.player }) {
+  const picked = series.find((s) => s.id === whose);
+  // (The key first: a second line of it takes from the chart's height.)
+  drawKey(legendBox, series, picked);
   const canvas = box.querySelector("canvas");
-  box.classList.toggle("has-hp", !!hp);
   const { ctx, width, height } = setupCanvas(canvas, box.clientHeight || 200);
   ctx.clearRect(0, 0, width, height);
   const left = 4.5 * fontPx();
@@ -553,8 +910,8 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
 
   // Recessive grid and axes.
   ctx.font = canvasFont();
-  ctx.fillStyle = css("--faint");
-  ctx.strokeStyle = css("--line-faint");
+  ctx.fillStyle = css("--t3");
+  ctx.strokeStyle = css("--rule");
   ctx.lineWidth = 1;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
@@ -563,7 +920,7 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
     ctx.moveTo(left, Math.round(y(v)) + 0.5);
     ctx.lineTo(right, Math.round(y(v)) + 0.5);
     ctx.stroke();
-    ctx.fillText(fmt(v), left - 6, y(v));
+    ctx.fillText(fmtAxis(v), left - 6, y(v));
   }
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
@@ -587,7 +944,7 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
     ctx.fillStyle = css("--faint");
-    ctx.fillText("hp", left - 6, (sTop + sBottom) / 2);
+    ctx.fillText("HP", left - 6, (sTop + sBottom) / 2);
     ctx.save();
     ctx.beginPath();
     ctx.rect(left, sTop, right - left, sBottom - sTop);
@@ -596,14 +953,23 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
     ctx.restore();
   }
 
-  chartLayouts.set(box, { series, x, y, left, right, top, bottom, seconds, onPick });
-  for (const s of series) {
+  chartLayouts.set(box, { series, x, y, left, right, top, bottom, seconds });
+  for (const s of [...series.filter((s) => s !== picked), ...(picked ? [picked] : [])]) {
     ctx.strokeStyle = s.colour;
-    ctx.lineWidth = s.id === selection.player ? 2.5 : 2;
+    ctx.lineWidth = s === picked ? 2 : 1.25;
     ctx.lineJoin = "round";
     ctx.beginPath();
     s.dps.forEach((v, i) => (i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))));
+    ctx.setLineDash(s.dash);
     ctx.stroke();
+    ctx.setLineDash([]);
+    if (s !== picked) continue;
+    ctx.lineTo(x(s.dps.length - 1), bottom);
+    ctx.lineTo(x(0), bottom);
+    ctx.fillStyle = s.colour;
+    ctx.globalAlpha = 0.16;
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   // Crosshair and tooltip.
@@ -616,7 +982,7 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
     ctx.moveTo(Math.round(x(s)) + 0.5, top);
     ctx.lineTo(Math.round(x(s)) + 0.5, bottom + strip);
     ctx.stroke();
-    tip.replaceChildren(el("div", "t-head", clock(s * 1000)));
+    tip.replaceChildren(el("div", "gk-tip-head", clock(s * 1000)));
     const rows = series.map((ser) => ({ ser, v: ser.dps[s] })).sort((a, b) => b.v - a.v);
     for (const { ser, v } of rows) {
       ctx.fillStyle = ser.colour;
@@ -626,30 +992,15 @@ function drawSeriesChart(box, legendBox, series, hover, hp, onPick) {
       ctx.arc(x(s), y(v), 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      const row = el("div", "t-row");
-      const label = el("span");
-      const dot = el("span", "dot");
-      dot.style.background = ser.colour;
-      label.append(dot, document.createTextNode(name(ser.id)));
-      row.append(label, el("span", "", `${fmt(v)}/s`));
-      tip.append(row);
+      const dot = el("i");
+      dot.style.setProperty("--m", ser.colour);
+      tip.append(tipRow(name(ser.id), `${fmt(v)}/s`, "", dot));
     }
     if (hp) hpTooltipRow(tip, hp, s * 1000);
     tip.hidden = false;
     placeTooltip(tip, box, x(s), top + 10);
   } else {
     tip.hidden = true;
-  }
-
-  const legend = legendBox;
-  legend.replaceChildren();
-  for (const s of series) {
-    const item = el("span", `item${onPick ? " pick" : ""}${onPick && s.id === selection.player ? " on" : ""}`);
-    const line = el("span", "line");
-    line.style.background = s.colour;
-    item.append(line, document.createTextNode(name(s.id)));
-    if (onPick) item.addEventListener("click", () => onPick(s.id));
-    legend.append(item);
   }
 }
 
@@ -670,86 +1021,132 @@ function lineAt(box, mx, my) {
   return best;
 }
 
-function placeTooltip(tip, box, x, y) {
+// A chart's tooltip at (x, y) in its box, beside the pointer; over the mark (`above`) where
+// what's under it is out of the panel's sight.
+function placeTooltip(tip, box, x, y, above = null) {
   const w = tip.offsetWidth;
   const left = x + 14 + w > box.clientWidth ? x - 14 - w : x + 14;
   tip.style.left = `${Math.max(0, left)}px`;
+  if (above != null) {
+    const top = box.getBoundingClientRect().top;
+    const sight = $("scroll").getBoundingClientRect();
+    const h = tip.offsetHeight;
+    if (top + y + h > sight.bottom - 4) y = Math.max(sight.top + 4 - top, above - h);
+  }
   tip.style.top = `${y}px`;
 }
 
-function th(label, key, left) {
-  const h = el("th", left ? "left" : "", label);
-  if (key) {
-    h.dataset.key = key;
-    if (sort.key === key) h.classList.add("sorted");
-  }
-  return h;
-}
-
-function barCell(text, fraction) {
-  const td = el("td", "bar-cell");
-  const bar = el("span", "bar");
-  bar.style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
-  td.append(bar, el("span", "", text));
-  return td;
-}
+// The players, as they're sorted; the best of each column bold.
+let playerSort = { key: "damage", dir: -1 };
+const PLAYER_COLUMNS = [
+  ["Damage", "damage", (s) => s.damage, (s) => fmt(s.damage)],
+  ["Share", "share", (s) => s.damage, (s, all) => pct(s.damage, all)],
+  ["Casts", "casts", (s) => s.casts, (s) => String(s.casts)],
+  ["Crit", "crit", (s) => s.crit / s.hits, (s) => pct(s.crit, s.hits)],
+  ["Back", "back", (s) => s.back / s.hits, (s) => pct(s.back, s.hits)],
+  ["Front", "front", (s) => s.front / s.hits, (s) => pct(s.front, s.hits)],
+  ["Perfect", "perfect", (s) => s.perfect / s.hits, (s) => pct(s.perfect, s.hits)],
+  ["Double", "double", (s) => s.double / s.hits, (s) => pct(s.double, s.hits)],
+  ["Max hit", "max", (s) => s.max, (s) => fmt(s.max)],
+];
 
 function drawPlayersTable() {
-  const table = $("players-table");
-  table.replaceChildren();
-  const head = el("tr");
-  head.append(th("#"), th("player", null, true), th("dps"), th("damage"), th("share"), th("casts"), th("crit"), th("back"), th("front"), th("perfect"), th("double"), th("max"));
-  table.append(head);
   const secs = derived.durationMs / 1000;
-  const all = [...derived.players.values()].reduce((a, s) => a + s.damage, 0);
-  const top = derived.order.length ? derived.players.get(derived.order[0]).damage : 1;
-  derived.order.forEach((id, i) => {
-    const s = derived.players.get(id);
-    const p = data.view.players.find((r) => r.id === id);
-    const tr = el("tr", `clickable${id === selection.player ? " selected" : ""}`);
-    const who = el("td", "left");
-    const cell = el("div", "cell-name");
-    cell.append(iconOrBlank(classIconUrl(p && p.class_code), ""), el("span", "", name(id)));
-    who.append(cell);
-    tr.append(
-      el("td", "muted", String(i + 1)),
-      who,
-      barCell(fmt(s.damage / secs), s.damage / top),
-      el("td", "", fmt(s.damage)),
-      el("td", "", pct(s.damage, all)),
-      el("td", "", String(s.casts)),
-      el("td", "", pct(s.crit, s.hits)),
-      el("td", "", pct(s.back, s.hits)),
-      el("td", "", pct(s.front, s.hits)),
-      el("td", "", pct(s.perfect, s.hits)),
-      el("td", "", pct(s.double, s.hits)),
-      el("td", "", fmt(s.max)),
-    );
-    tr.addEventListener("click", () => selectPlayer(id));
-    table.append(tr);
-  });
+  const all = damageOfAll();
+  const rows = derived.order.map((id, i) => ({ id, place: i + 1, s: derived.players.get(id) }));
+  const top = rows.length ? rows[0].s.damage : 1;
+  const best = PLAYER_COLUMNS.map(([, , of]) => (rows.length > 1 ? Math.max(...rows.map((r) => of(r.s))) : Infinity));
+  const by = playerSort;
+  const col = PLAYER_COLUMNS.find((c) => c[1] === by.key);
+  rows.sort((a, b) => by.dir * (by.key === "name" ? name(a.id).localeCompare(name(b.id)) : col[2](a.s) - col[2](b.s)) || a.place - b.place);
+  fill(
+    "players-table",
+    [
+      head("#", { left: true, title: "Place by damage" }),
+      head("Player", { key: "name", by, left: true }),
+      // (By damage, which is the same order.)
+      head("DPS", { key: "damage", by }),
+      head("", { className: "an-bar" }),
+      ...PLAYER_COLUMNS.map(([text, key]) => (key === "damage" || key === "share" ? head(text) : head(text, { key, by }))),
+    ],
+    rows.map(({ id, place, s }) => {
+      const tr = pickRow(id, id === selection.player, () => selectPlayer(id));
+      tr.append(
+        el("td", "left", String(place)),
+        playerCell(id),
+        el("td", "main", fmt(s.damage / secs)),
+        barCell(s.damage / top, colourOf(id)),
+        ...PLAYER_COLUMNS.map(([, , of, say], i) => el("td", of(s) > 0 && of(s) === best[i] ? "best" : "", say(s, all))),
+      );
+      return tr;
+    }),
+  );
+}
+onHead("players-table", (key) => {
+  playerSort = sortNext(playerSort, key);
+  drawPlayersTable();
+});
+
+// What the one picked did most of it with: under the players, where a wide window has the room.
+const BEST_SKILLS = 5;
+function drawBestSkills() {
+  const p = selectedPlayer();
+  $("best-box").hidden = !p;
+  if (!p) return;
+  sayWhose("best-whose", name(selection.player));
+  const best = [...p.skills].sort((a, b) => b[1].damage - a[1].damage).slice(0, BEST_SKILLS);
+  fill(
+    "best-skills",
+    [head("Skill", { left: true }), head("Damage"), head("", { className: "an-bar" }), ...["share", "casts", "crit", "avg", "max"].map((k) => head(SKILL_COLUMNS[k][0], { title: SKILL_COLUMNS[k][3] }))],
+    best.map(([id, s]) => {
+      const tr = el("tr");
+      tr.append(
+        whoCell(skillIconUrl(id), skillName(id), { skill: s.shown, tag: reflectedTag(id) }),
+        el("td", "main", fmt(s.damage)),
+        barCell(s.damage / best[0][1].damage, colourOf(selection.player)),
+        ...["share", "casts", "crit", "avg", "max"].map((k) => el("td", "", SKILL_COLUMNS[k][2](s, p))),
+      );
+      return tr;
+    }),
+  );
 }
 
 // ---------------------------------------------------------------- skills
 
-const SKILL_COLUMNS = [
-  ["damage", "damage", (s) => s.damage],
-  ["%", "share", (s, p) => s.damage / p.damage],
-  ["casts", "casts", (s) => s.casts],
-  ["multi", "multi", (s) => s.multi / s.hits],
-  ["crit", "crit", (s) => s.crit / s.hits],
-  ["hits", "hits", (s) => s.hits],
-  ["min", "min", (s) => s.min],
-  ["max", "max", (s) => s.max],
-  ["avg", "avg", (s) => s.damage / s.hits],
-  ["double", "double", (s) => s.double / s.hits],
-  ["perfect", "perfect", (s) => s.perfect / s.hits],
-  ["back", "back", (s) => s.back / s.hits],
-  ["front", "front", (s) => s.front / s.hits],
-  ["acc", "acc", (s) => (s.missed == null ? Infinity : s.hits / (s.hits + s.missed))],
-  ["cast gap", "gap", (s) => castGap(s) ?? Infinity],
-  ["parried", "parried", (s) => (data.hold ? (s.parried || 0) / s.hits : -1)],
-];
+// Its columns, in the three sets there are: head, what it's sorted by, its value, how it's said.
+const SKILL_COLUMNS = {
+  damage: ["Damage", (s) => s.damage, (s) => fmt(s.damage)],
+  share: ["Share", (s, p) => s.damage / p.damage, (s, p) => pct(s.damage, p.damage)],
+  casts: ["Casts", (s) => s.casts, (s) => String(s.casts)],
+  multi: ["Multi", (s) => s.multi / s.hits, (s) => pct(s.multi, s.hits), "Hits that struck more than once"],
+  crit: ["Crit", (s) => s.crit / s.hits, (s) => pct(s.crit, s.hits)],
+  hits: ["Hits", (s) => s.hits, (s) => String(s.hits)],
+  min: ["Min", (s) => s.min, (s) => fmt(s.min === Infinity ? 0 : s.min), "Its smallest hit"],
+  max: ["Max", (s) => s.max, (s) => fmt(s.max), "Its biggest hit"],
+  avg: ["Average", (s) => s.damage / s.hits, (s) => fmt(s.damage / s.hits), "Damage a hit"],
+  double: ["Double", (s) => s.double / s.hits, (s) => pct(s.double, s.hits)],
+  perfect: ["Perfect", (s) => s.perfect / s.hits, (s) => pct(s.perfect, s.hits)],
+  back: ["Back", (s) => s.back / s.hits, (s) => pct(s.back, s.hits), "Hits from behind"],
+  front: ["Front", (s) => s.front / s.hits, (s) => pct(s.front, s.hits), "Hits from the front"],
+  acc: ["Landed", (s) => (s.missed == null ? Infinity : s.hits / (s.hits + s.missed)), (s) => accuracy(s), "Accuracy: hits that landed of those that could. Not known for one target alone"],
+  gap: ["Gap", (s) => castGap(s) ?? Infinity, (s) => gap(castGap(s)), "Average time between casts"],
+  parried: ["Parried", (s) => (data.hold ? (s.parried || 0) / s.hits : -1), (s) => (data.hold ? pct(s.parried || 0, s.hits) : "–"), "Hits the target parried"],
+};
+const SKILL_SETS = {
+  main: ["damage", "share", "casts", "crit", "avg", "max", "gap"],
+  hits: ["damage", "hits", "multi", "double", "perfect", "min", "back", "front", "acc", "parried"],
+  all: Object.keys(SKILL_COLUMNS),
+};
+// The set picked, for this run of the app. None yet: all of them where they fit.
+const COLUMNS_KEY = "analysis-skill-columns";
+const ALL_FIT = 80; // the table's width in letters' heights
+let columnsPicked = null;
+try {
+  columnsPicked = sessionStorage.getItem(COLUMNS_KEY);
+} catch {
+  // Not remembered, then.
+}
+const skillSet = () => (SKILL_SETS[columnsPicked] ? columnsPicked : $("scroll").clientWidth / fontPx() >= ALL_FIT ? "all" : "main");
 
 // Hits that landed of those that could: "–" with a target picked (misses aren't per target).
 const accuracy = (s) => (s.missed == null ? "–" : pct(s.hits, s.hits + s.missed));
@@ -760,83 +1157,87 @@ function castGap(s) {
   return (t[t.length - 1] - t[0]) / (t.length - 1);
 }
 
+// How they're sorted: as asked, while that column is among those shown; else by damage.
+const MOST_FIRST = { key: "damage", dir: -1 };
+const sortedBy = (by, keys) => (by.key === "name" || keys.includes(by.key) ? by : MOST_FIRST);
+
 function drawSkills() {
   const p = selectedPlayer();
+  const set = skillSet();
+  GCKit.pick($("skill-columns"), set);
+  $("skills-legend").textContent = name(selection.player);
   const table = $("skills-table");
-  table.replaceChildren();
-  $("skills-legend").textContent = `skills · ${name(selection.player)}`;
-  const summary = $("skills-summary");
-  summary.replaceChildren();
-  if (!p) return;
+  table.className = `gk-table an-t-skills${set === "all" ? " all gk-stay" : ""}`;
+  if (!p) {
+    $("skills-summary").replaceChildren(el("span", "gk-note", target == null ? "Did no damage in this fight" : "Did no damage to this target"));
+    table.replaceChildren();
+    return;
+  }
   const secs = derived.durationMs / 1000;
-  const add = (label, value) => {
-    const s = el("span", "", `${label} `);
-    s.append(el("b", "", value));
-    summary.append(s);
-  };
-  add("dps", fmt(p.damage / secs));
-  add("casts", String(p.casts));
-  add("hits", `${p.multiHits}`);
-  add("crit", pct(p.crit, p.hits));
-  add("back", pct(p.back, p.hits));
-  add("front", pct(p.front, p.hits));
-  add("perfect", pct(p.perfect, p.hits));
-  add("double", pct(p.double, p.hits));
-  add("accuracy", accuracy(p));
-
-  const head = el("tr");
-  head.append(th("skill", "name", true), th("spec"));
-  for (const [label, key] of SKILL_COLUMNS) head.append(th(label, key));
-  table.append(head);
-  const col = SKILL_COLUMNS.find((c) => c[1] === sort.key);
+  $("skills-summary").replaceChildren(
+    ...[
+      [fmt(p.damage / secs), "DPS"],
+      [fmt(p.damage), "damage"],
+      [String(p.casts), p.casts === 1 ? "cast" : "casts"],
+      [String(p.multiHits), p.multiHits === 1 ? "hit" : "hits"],
+      [pct(p.crit, p.hits), "crit"],
+      ...(p.missed == null ? [] : [[accuracy(p), "landed"]]),
+    ].map(([n, word]) => {
+      const s = el("span");
+      s.append(el("b", "gk-n", n), document.createTextNode(` ${word}`));
+      return s;
+    }),
+  );
+  const keys = SKILL_SETS[set];
+  const by = sortedBy(sort, keys);
+  const col = SKILL_COLUMNS[by.key];
   const rows = [...p.skills.entries()].map(([id, s]) => ({ id, s }));
   rows.sort((a, b) => {
-    if (sort.key === "name") return sort.dir * skillName(a.id).localeCompare(skillName(b.id));
-    const va = col ? col[2](a.s, p) : 0;
-    const vb = col ? col[2](b.s, p) : 0;
-    return sort.dir * (va - vb) || b.s.damage - a.s.damage;
+    if (by.key === "name") return by.dir * skillName(a.id).localeCompare(skillName(b.id));
+    return by.dir * (col[1](a.s, p) - col[1](b.s, p)) || b.s.damage - a.s.damage;
   });
   const top = Math.max(...rows.map((r) => r.s.damage), 1);
-  for (const { id, s } of rows) {
-    const tr = el("tr");
-    const who = el("td", "left");
-    const cell = el("div", "cell-name");
-    // The skill's name and icon; its specialties (and tooltip) as its own casts show them.
-    cell.dataset.skill = s.shown;
-    cell.append(iconOrBlank(skillIconUrl(id), "", skillName(id)), el("span", "", skillName(id)));
-    const tag = reflectedTag(id);
-    if (tag) cell.append(tag);
-    who.append(cell);
-    const spec = el("td", "muted", specText(s.shown));
-    spec.dataset.skill = s.shown;
-    tr.append(
-      who,
-      spec,
-      barCell(fmt(s.damage), s.damage / top),
-      el("td", "", pct(s.damage, p.damage)),
-      el("td", "", String(s.casts)),
-      el("td", "", pct(s.multi, s.hits)),
-      el("td", "", pct(s.crit, s.hits)),
-      el("td", "", String(s.hits)),
-      el("td", "", fmt(s.min === Infinity ? 0 : s.min)),
-      el("td", "", fmt(s.max)),
-      el("td", "", fmt(s.damage / s.hits)),
-      el("td", "", pct(s.double, s.hits)),
-      el("td", "", pct(s.perfect, s.hits)),
-      el("td", "", pct(s.back, s.hits)),
-      el("td", "", pct(s.front, s.hits)),
-      el("td", "", accuracy(s)),
-      el("td", "", gap(castGap(s))),
-      el("td", "", data.hold ? pct(s.parried || 0, s.hits) : "–"),
-    );
-    table.append(tr);
-  }
+  const bar = set === "main";
+  fill(
+    "skills-table",
+    [
+      head("Skill", { key: "name", by, left: true }),
+      head("Spec", { left: true, title: "The specialties chosen, by their place in the skill's list" }),
+      ...keys.flatMap((k) => {
+        const h = head(SKILL_COLUMNS[k][0], { key: k, by, title: SKILL_COLUMNS[k][3] });
+        return k === "damage" && bar ? [h, head("", { className: "an-bar" })] : [h];
+      }),
+    ],
+    rows.map(({ id, s }) => {
+      const tr = el("tr");
+      // The skill's name and icon; its specialties (and tooltip) as its own casts show them.
+      const spec = el("td", "left", specText(s.shown).replaceAll(" · ", " "));
+      spec.dataset.skill = s.shown;
+      tr.append(
+        whoCell(skillIconUrl(id), skillName(id), { skill: s.shown, tag: reflectedTag(id) }),
+        spec,
+        ...keys.flatMap((k) => {
+          const td = el("td", k === "damage" ? "main" : "", SKILL_COLUMNS[k][2](s, p));
+          return k === "damage" && bar ? [td, barCell(s.damage / top, colourOf(selection.player))] : [td];
+        }),
+      );
+      return tr;
+    }),
+  );
 }
-
-$("skills-table").addEventListener("click", (e) => {
-  const h = e.target.closest("th[data-key]");
-  if (!h) return;
-  sort = h.dataset.key === sort.key ? { key: sort.key, dir: -sort.dir } : { key: h.dataset.key, dir: h.dataset.key === "name" ? 1 : -1 };
+onHead("skills-table", (key) => {
+  sort = sortNext(sortedBy(sort, SKILL_SETS[skillSet()]), key);
+  drawSkills();
+});
+$("skill-columns").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  columnsPicked = b.dataset.value;
+  try {
+    sessionStorage.setItem(COLUMNS_KEY, columnsPicked);
+  } catch {
+    // Not remembered, then.
+  }
   drawSkills();
 });
 
@@ -846,7 +1247,30 @@ $("skills-table").addEventListener("click", (e) => {
 // filter change.
 let critsOf = null;
 let critsFor = null;
-let critSort = { key: "damage", dir: -1 };
+let critSort = MOST_FIRST;
+
+// Which columns its two tables have: picked, for this run of the app, or else all where they
+// fit. (`more`: in every column, but the party's own go where the two stand side by side.)
+const CRIT_KEY = "analysis-crit-columns";
+const CRITS_FIT = 64; // as ALL_FIT
+let critsPicked = null;
+try {
+  critsPicked = sessionStorage.getItem(CRIT_KEY);
+} catch {
+  // Not remembered, then.
+}
+const critSet = () => (["main", "all"].includes(critsPicked) ? critsPicked : $("scroll").clientWidth / fontPx() >= CRITS_FIT ? "all" : "main");
+$("crit-columns").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  critsPicked = b.dataset.value;
+  try {
+    sessionStorage.setItem(CRIT_KEY, critsPicked);
+  } catch {
+    // Not remembered, then.
+  }
+  drawCrits();
+});
 
 function critStats() {
   if (critsFor !== derived) {
@@ -866,16 +1290,26 @@ function rangeText(interval, digits, hits) {
   const hi = (interval.hi * 100).toFixed(digits);
   const rolls = Math.max(1, Math.round(interval.hits));
   if (rolls >= hits) return `likely between ${lo}% and ${hi}%`;
-  return `likely between ${lo}% and ${hi}% · hits close together tend to crit together, so this counts them as about ${rolls} ${rolls === 1 ? "roll" : "rolls"}`;
+  return `likely between ${lo}% and ${hi}% · hits close together tend to crit together, so this counts them as about ${plural(rolls, "roll")}`;
 }
 
-// A rate with its likely range under it, greyed when the hits are too few to say much.
-function rateCell(k, n, interval, thin) {
-  const td = el("td", thin ? "muted" : "", pct(k, n));
+// A rate, and the range it's likely in as a thin bar beside it (0 to 100%, the rate a mark
+// on it); quiet when the hits are too few to say much.
+function rateCell(k, n, interval, thin, title) {
+  const td = el("td", thin ? "an-thin" : "");
+  const box = el("span", "an-rate");
+  box.append(el("span", "", pct(k, n)));
+  const range = el("i", "an-range");
   if (interval) {
-    td.append(el("span", "range", ` ${Math.round(interval.lo * 100)}–${Math.round(interval.hi * 100)}`));
-    td.title = `${k} of ${n} hits · ${rangeText(interval, 0, n)}`;
+    range.style.setProperty("--lo", String(interval.lo * 100));
+    range.style.setProperty("--hi", String(interval.hi * 100));
+    range.style.setProperty("--at", String((k / n) * 100));
+    td.title = title || `${k} of ${n} hits · ${rangeText(interval, 0, n)}`;
+  } else {
+    range.className = "an-range none";
   }
+  box.append(range);
+  td.append(box);
   return td;
 }
 
@@ -883,7 +1317,7 @@ function rateCell(k, n, interval, thin) {
 const SMALL_WHY = `its plain hits are too small (under ${Crits.SMALL_HIT} damage) to show what a crit adds`;
 
 function multCell(m, why) {
-  const td = el("td", m ? "" : "muted", multText(m));
+  const td = el("td", "", multText(m));
   if (m && m.groups != null) {
     td.title = m.groups > 1
       ? `median of ${m.groups} skills and hit counts (by damage) · lowest ×${m.min.toFixed(2)}, highest ×${m.max.toFixed(2)}`
@@ -896,167 +1330,115 @@ function multCell(m, why) {
   return td;
 }
 
-function critTh(label, key, left, title) {
-  const h = el("th", left ? "left" : "", label);
-  if (title) h.title = title;
-  if (key) {
-    h.dataset.key = key;
-    if (critSort.key === key) h.classList.add("sorted");
-  }
-  return h;
-}
+// The party's columns: head, its place in the sheet, a cell, what the head says; in Main or not.
+const PARTY_CRITS = [
+  ["Hits", "n", (c) => el("td", "", String(c.direct)), "Direct hits (ticks and reflected damage left out)", true],
+  ["Crit", "rate", (c) => rateCell(c.crits, c.direct, c.interval, false), "Crit rate, and the range it's likely in", true],
+  ["Plain hit", "", (c) => el("td", "", meanHit(c.nonCritDamage, c.nonCrits)), "Average damage of a hit that didn't crit", true],
+  ["Crit hit", "", (c) => el("td", "", meanHit(c.critDamage, c.crits)), "Average damage of a crit", true],
+  ["Multiplier", "long", (c) => multCell(c.mult, c.small ? SMALL_WHY : `needs ${Crits.MIN_GROUP} crits and ${Crits.MIN_GROUP} plain hits of one skill`), "A crit against a plain hit of the same skill and hit count, double strikes left out", true],
+  ["Crit share", "long", (c) => el("td", "", pct(c.critDamage, c.damage)), "Share of the damage done by crits", true],
+  ["From crits", "long", (c) => el("td", "", c.added == null ? "–" : pct(c.added, c.damage)), "Damage the crits added over plain hits", true],
+  ["Double", "", (c) => el("td", "", pct(c.doubles, c.direct))],
+  ["Doubles add", "add", (c) => el("td", "", pct(c.doubleAdded, c.damage)), "Damage double strikes added (half of theirs)"],
+  ["Perfect", "more", (c) => el("td", "more", pct(c.perfects, c.direct))],
+  ["Back", "more", (c) => el("td", "more", pct(c.back, c.direct))],
+  ["Front", "more", (c) => el("td", "more", pct(c.front, c.direct))],
+];
 
 function drawCritPlayers(stats) {
-  const table = $("crits-players");
-  table.replaceChildren();
-  const head = el("tr");
-  head.append(
-    th("player", null, true),
-    critTh("hits", null, false, "direct hits (ticks and reflected damage left out)"),
-    critTh("crit", null, false, "crit rate, and the range it's likely in"),
-    critTh("avg plain"),
-    critTh("avg crit"),
-    critTh("multiplier", null, false, "a crit against a plain hit of the same skill and hit count, double strikes left out"),
-    critTh("crit share", null, false, "share of the damage done by crits"),
-    critTh("from crits", null, false, "damage the crits added over plain hits"),
-    critTh("double"),
-    critTh("from doubles", null, false, "damage double strikes added (half of theirs)"),
-    critTh("perfect"),
-    critTh("back"),
-    critTh("front"),
-  );
-  table.append(head);
+  const all = critSet() === "all";
+  const columns = PARTY_CRITS.filter((c) => all || c[4]);
+  const rows = [];
   for (const id of derived.order) {
     const c = stats.get(id);
     if (!c || !c.direct) continue;
-    const p = data.view.players.find((r) => r.id === id);
-    const tr = el("tr", `clickable${id === selection.player ? " selected" : ""}`);
-    const who = el("td", "left");
-    const cell = el("div", "cell-name");
-    cell.append(iconOrBlank(classIconUrl(p && p.class_code), ""), el("span", "", name(id)));
-    who.append(cell);
-    tr.append(
-      who,
-      el("td", "", String(c.direct)),
-      rateCell(c.crits, c.direct, c.interval, false),
-      el("td", "", meanHit(c.nonCritDamage, c.nonCrits)),
-      el("td", "", meanHit(c.critDamage, c.crits)),
-      multCell(c.mult, c.small ? SMALL_WHY : `needs ${Crits.MIN_GROUP} crits and ${Crits.MIN_GROUP} plain hits of one skill`),
-      el("td", "", pct(c.critDamage, c.damage)),
-      el("td", c.added == null ? "muted" : "", c.added == null ? "–" : pct(c.added, c.damage)),
-      el("td", "", pct(c.doubles, c.direct)),
-      el("td", "", pct(c.doubleAdded, c.damage)),
-      el("td", "", pct(c.perfects, c.direct)),
-      el("td", "", pct(c.back, c.direct)),
-      el("td", "", pct(c.front, c.direct)),
-    );
-    tr.addEventListener("click", () => selectPlayer(id));
-    table.append(tr);
+    const tr = pickRow(id, id === selection.player, () => selectPlayer(id));
+    tr.append(playerCell(id), ...columns.map(([, , cell]) => cell(c)));
+    rows.push(tr);
   }
+  $("crits-players").className = `gk-table an-t-critters${all ? " all gk-stay" : ""}`;
+  fill("crits-players", [head("Player", { left: true }), ...columns.map(([text, className, , title]) => head(text, { className, title }))], rows);
 }
 
+// Your skills' columns: head, its key, what it's sorted by, what the head says, its place in the
+// sheet, a cell; in Main or not.
 const CRIT_COLUMNS = [
-  ["damage", "damage", (s) => s.damage],
-  ["hits", "hits", (s) => s.direct],
-  ["crit", "crit", (s) => s.rate],
-  ["avg plain", "plain", (s) => (s.nonCrits ? s.nonCritDamage / s.nonCrits : -1)],
-  ["avg crit", "avgcrit", (s) => (s.crits ? s.critDamage / s.crits : -1)],
-  ["multiplier", "mult", (s) => (s.mult ? s.mult.value : -1)],
-  ["max plain", "maxplain", (s) => s.maxNonCrit],
-  ["max crit", "maxcrit", (s) => s.maxCrit],
-  ["crit share", "share", (s) => s.critDamage / s.damage],
-  ["double", "double", (s) => s.doubles / s.direct],
-  ["perfect", "perfect", (s) => s.perfects / s.direct],
+  ["Damage", "damage", (s) => s.damage, "", "long", (s) => el("td", "main", fmt(s.damage)), true],
+  ["Hits", "hits", (s) => s.direct, "", "n", (s) => el("td", "", String(s.direct)), true],
+  ["Crit", "crit", (s) => s.rate, "Crit rate, and the range it's likely in", "rate", (s) => rateCell(s.crits, s.direct, s.interval, s.direct < Crits.MIN_SKILL), true],
+  ["Plain hit", "plain", (s) => (s.nonCrits ? s.nonCritDamage / s.nonCrits : -1), "Average damage of a hit that didn't crit", "", (s) => el("td", "", meanHit(s.nonCritDamage, s.nonCrits)), true],
+  ["Crit hit", "avgcrit", (s) => (s.crits ? s.critDamage / s.crits : -1), "Average damage of a crit", "", (s) => el("td", "", meanHit(s.critDamage, s.crits)), true],
+  ["Multiplier", "mult", (s) => (s.mult ? s.mult.value : -1), "A crit against a plain hit of the same hit count", "long", (s) => multCell(s.mult, s.small ? SMALL_WHY : `needs ${Crits.MIN_SKILL} crits and ${Crits.MIN_SKILL} plain hits`), true],
+  ["Max plain", "maxplain", (s) => s.maxNonCrit, "", "long", (s) => el("td", "", s.nonCrits ? fmt(s.maxNonCrit) : "–")],
+  ["Max crit", "maxcrit", (s) => s.maxCrit, "", "", (s) => el("td", "", s.crits ? fmt(s.maxCrit) : "–")],
+  ["Crit share", "share", (s) => s.critDamage / s.damage, "Share of its damage done by crits", "long", (s) => el("td", "", pct(s.critDamage, s.damage)), true],
+  ["Double", "double", (s) => s.doubles / s.direct, "", "", (s) => el("td", "", pct(s.doubles, s.direct))],
+  ["Perfect", "perfect", (s) => s.perfects / s.direct, "", "last", (s) => el("td", "", pct(s.perfects, s.direct))],
 ];
+const critColumns = () => CRIT_COLUMNS.filter((c) => critSet() === "all" || c[6]);
 
 function drawCritSkills(stats) {
-  const table = $("crits-skills");
-  table.replaceChildren();
-  $("crits-legend").textContent = `crits · ${name(selection.player)}`;
-  const summary = $("crits-summary");
-  summary.replaceChildren();
+  sayWhose("crits-whose", name(selection.player));
   const c = stats.get(selection.player);
   const p = derived.players.get(selection.player);
   if (!c || !c.direct || !p) {
-    summary.append(el("span", "", "no direct hits"));
+    $("crits-summary").replaceChildren(fig("–", "Crit", "no direct hits"));
+    $("crits-skills").replaceChildren();
     return;
   }
-  const add = (label, value, title) => {
-    const s = el("span", "", `${label} `);
-    s.append(el("b", "", value));
-    if (title) s.title = title;
-    summary.append(s);
-  };
-  const out = [c.ticks ? `${c.ticks} ticks` : "", c.reflected ? `${c.reflected} reflected` : ""].filter(Boolean);
-  add("hits", String(c.direct), out.length ? `${out.join(", ")} left out` : "");
-  add("crit", pct(c.crits, c.direct), c.interval ? rangeText(c.interval, 1, c.direct) : "");
-  add("multiplier", multText(c.mult), c.mult && c.mult.groups > 1 ? `lowest ×${c.mult.min.toFixed(2)}, highest ×${c.mult.max.toFixed(2)}` : "");
-  add("crit share", pct(c.critDamage, c.damage));
-  add("from crits", c.added == null ? "–" : pct(c.added, c.damage), c.added == null ? "" : `about ${fmt(c.added)} damage`);
-  add("from doubles", pct(c.doubleAdded, c.damage), `about ${fmt(c.doubleAdded)} damage`);
+  const out = [c.ticks ? plural(c.ticks, "tick") : "", c.reflected ? `${c.reflected} reflected` : ""].filter(Boolean);
+  const [lo, hi] = c.interval ? [c.interval.lo, c.interval.hi].map((x) => Math.round(x * 100)) : [];
+  $("crits-summary").replaceChildren(
+    fig(pct(c.crits, c.direct), "Crit", c.interval ? `likely ${lo} to ${hi}%` : "", { title: c.interval ? rangeText(c.interval, 1, c.direct) : "" }),
+    fig(multText(c.mult), "Multiplier", c.mult && c.mult.groups > 1 ? `×${c.mult.min.toFixed(2)} to ×${c.mult.max.toFixed(2)}` : "", { title: "A crit against a plain hit of the same skill and hit count" }),
+    fig(pct(c.critDamage, c.damage), "Crit share", "of the damage"),
+    fig(c.added == null ? "–" : pct(c.added, c.damage), "From crits", c.added == null ? "" : `about ${fmt(c.added)}`, { title: "Damage the crits added over plain hits" }),
+    fig(pct(c.doubleAdded, c.damage), "From doubles", `about ${fmt(c.doubleAdded)}`, { title: "Damage double strikes added" }),
+    fig(String(c.direct), "Direct hits", out.length ? `${out.join(", ")} left out` : "none left out"),
+  );
 
-  const head = el("tr");
-  head.append(critTh("skill", "name", true));
-  for (const [label, key] of CRIT_COLUMNS) head.append(critTh(label, key));
-  table.append(head);
   // Rows with direct hits: a DoT's ticks and reflected damage never crit.
   const rows = [...c.skills.entries()].filter(([, s]) => s.direct).map(([id, s]) => ({ id, s }));
-  const col = CRIT_COLUMNS.find((x) => x[1] === critSort.key);
+  const columns = critColumns();
+  const by = sortedBy(critSort, columns.map((x) => x[1]));
+  const col = columns.find((x) => x[1] === by.key);
   rows.sort((a, b) => {
-    if (critSort.key === "name") return critSort.dir * skillName(a.id).localeCompare(skillName(b.id));
-    const va = col ? col[2](a.s) : 0;
-    const vb = col ? col[2](b.s) : 0;
-    return critSort.dir * (va - vb) || b.s.damage - a.s.damage;
+    if (by.key === "name") return by.dir * skillName(a.id).localeCompare(skillName(b.id));
+    return by.dir * (col[2](a.s) - col[2](b.s)) || b.s.damage - a.s.damage;
   });
-  const top = Math.max(...rows.map((r) => r.s.damage), 1);
-  for (const { id, s } of rows) {
-    const tr = el("tr");
-    const who = el("td", "left");
-    const cell = el("div", "cell-name");
-    const row = p.skills.get(id);
-    cell.dataset.skill = row ? row.shown : id;
-    cell.append(iconOrBlank(skillIconUrl(id), "", skillName(id)), el("span", "", skillName(id)));
-    who.append(cell);
-    tr.append(
-      who,
-      barCell(fmt(s.damage), s.damage / top),
-      el("td", "", String(s.direct)),
-      rateCell(s.crits, s.direct, s.interval, s.direct < Crits.MIN_SKILL),
-      el("td", "", meanHit(s.nonCritDamage, s.nonCrits)),
-      el("td", "", meanHit(s.critDamage, s.crits)),
-      multCell(s.mult, s.small ? SMALL_WHY : `needs ${Crits.MIN_SKILL} crits and ${Crits.MIN_SKILL} plain hits`),
-      el("td", "", s.nonCrits ? fmt(s.maxNonCrit) : "–"),
-      el("td", "", s.crits ? fmt(s.maxCrit) : "–"),
-      el("td", "", pct(s.critDamage, s.damage)),
-      el("td", "", pct(s.doubles, s.direct)),
-      el("td", "", pct(s.perfects, s.direct)),
-    );
-    table.append(tr);
-  }
+  $("crits-skills").className = `gk-table an-t-crits${critSet() === "all" ? " all gk-stay" : ""}`;
+  fill(
+    "crits-skills",
+    [head("Skill", { key: "name", by, left: true }), ...columns.map(([text, key, , title, className]) => head(text, { key, by, title, className }))],
+    rows.map(({ id, s }) => {
+      const tr = el("tr");
+      const row = p.skills.get(id);
+      tr.append(whoCell(skillIconUrl(id), skillName(id), { skill: row ? row.shown : id }), ...columns.map((x) => x[5](s)));
+      return tr;
+    }),
+  );
 }
 
 function drawCrits() {
   const stats = critStats();
+  GCKit.pick($("crit-columns"), critSet());
   drawCritPlayers(stats);
   drawCritSkills(stats);
 }
-
-$("crits-skills").addEventListener("click", (e) => {
-  const h = e.target.closest("th[data-key]");
-  if (!h) return;
-  critSort = h.dataset.key === critSort.key ? { key: critSort.key, dir: -critSort.dir } : { key: h.dataset.key, dir: h.dataset.key === "name" ? 1 : -1 };
+onHead("crits-skills", (key) => {
+  critSort = sortNext(sortedBy(critSort, critColumns().map((x) => x[1])), key);
   drawCritSkills(critStats());
 });
 
 // ---------------------------------------------------------------- healing / taken
 
 const flowHover = { healing: null, taken: null };
-const flowPick = { healing: null, taken: null }; // the row shown in detail
 const FLOW = {
   // Heals: rows are healers (`player`); "healed" lists who they healed.
-  healing: { rowOf: (h) => h.player, otherOf: (h) => h.target, unit: "healed", rate: "hps", others: "healed", skill: "heal" },
+  healing: { rowOf: (h) => h.player, otherOf: (h) => h.target, unit: "Healed", rate: "HPS", count: "Ticks", others: "Who was healed", skill: "Heal", none: "healed nobody" },
   // Damage taken: rows are who took it (`target`); "hit by" lists the mobs (`player`).
-  taken: { rowOf: (h) => h.target, otherOf: (h) => h.player, unit: "taken", rate: "per s", others: "hit by", skill: "skill" },
+  taken: { rowOf: (h) => h.target, otherOf: (h) => h.player, unit: "Taken", rate: "Per s", count: "Hits", others: "Hit by", skill: "Skill", none: "took no damage" },
 };
 
 function flowEvents(kind) {
@@ -1089,109 +1471,94 @@ function flowStats(events, keyOf, otherOf) {
   return rows;
 }
 
-function drawFlow(kind) {
+// Who healed or was hit, most first, with their totals.
+function flowOf(kind) {
   const f = FLOW[kind];
   const events = flowEvents(kind);
   const stats = flowStats(events, f.rowOf, f.otherOf);
-  const order = [...stats.keys()].sort((a, b) => stats.get(b).amount - stats.get(a).amount);
+  return { events, stats, order: [...stats.keys()].sort((a, b) => stats.get(b).amount - stats.get(a).amount) };
+}
+
+// (The player picked for the whole page is who the detail is about here too; or, with nothing
+// here of theirs, whoever has the most, and a line says so.)
+function drawFlow(kind) {
+  const f = FLOW[kind];
+  const healing = kind === "healing";
+  const { events, stats, order } = flowOf(kind);
   const total = order.reduce((a, k) => a + stats.get(k).amount, 0);
-  const secs = derived.durationMs / 1000;
-  if (!stats.has(flowPick[kind])) {
-    flowPick[kind] = stats.has(selection.player) ? selection.player : order[0] ?? null;
-  }
-  const pick = flowPick[kind];
+  // (Heals aren't on a target: theirs is always the whole fight.)
+  const ms = healing ? data.view.duration_s * 1000 : derived.durationMs;
+  const secs = ms / 1000;
+  const pick = stats.has(selection.player) ? selection.player : order[0];
   const row = stats.get(pick);
-  const viewRows = data.view[kind] || [];
-  const classOf = (id) => (viewRows.find((r) => r.id === id) || data.view.players.find((r) => r.id === id) || {}).class_code;
+  for (const part of ["tiles", "box", "who", "detail"]) $(`${kind}-${part}`).hidden = !events.length;
+  $(`${kind}-none`).hidden = events.length > 0;
+  sayInstead(`${kind}-instead`, !events.length || pick === selection.player ? "" : `${name(selection.player)} ${f.none}. Showing ${name(pick)}.`);
+  if (!events.length) return;
 
-  const tiles = $(`${kind}-tiles`);
-  tiles.replaceChildren(
-    tile(`total ${f.unit}`, fmt(total), `${fmtRate(total / secs)}/s over ${clock(derived.durationMs)}`),
-    tile(order.length === 1 ? (kind === "healing" ? "healer" : "player hit") : kind === "healing" ? "healers" : "players hit", String(order.length), order.length ? `most: ${name(order[0])}` : "none"),
+  // (Theirs first, then the party's.)
+  $(`${kind}-tiles`).replaceChildren(
+    fig(fmt(row.amount), `${f.unit} by ${name(pick)}`, `${pct(row.amount, total)}, ${fmtRate(row.amount / secs)}/s`, { lead: true }),
+    fig(fmt(row.max), healing ? "Their biggest heal" : "Biggest hit on them", `of ${plural(row.n, healing ? "tick" : "hit")}`),
+    fig(fmt(total), healing ? "Healed by the party" : "Taken by the party", `over ${clock(ms)}`),
+    fig(fmtRate(total / secs), "Party per second", `${plural(order.length, healing ? "healer" : "player")}${order.length > 1 ? `, most ${name(order[0])}` : ""}`),
   );
-  if (row) {
-    tiles.append(
-      tile(name(pick), fmt(row.amount), `${pct(row.amount, total)} · ${fmtRate(row.amount / secs)}/s`),
-      tile("biggest", fmt(row.max), `${row.n} ${kind === "healing" ? "ticks" : "hits"}`),
-    );
-  }
 
-  // An empty chart says nothing: hide it when there's nothing to draw.
-  const chartBox = $(`${kind}-chart`).closest(".box");
-  chartBox.hidden = !events.length;
-  if (events.length) {
-    drawSeriesChart(
-      $(`${kind}-chart`),
-      $(`${kind}-legend`),
-      perSecondSeries(events, order.slice(0, MAX_SERIES), f.rowOf),
-      flowHover[kind],
-      null,
-    );
-  }
+  const top = stats.get(order[0]).amount;
+  const shown = charted(order);
+  $(`${kind}-note`).textContent = chartedText(shown, order);
+  fill(
+    `${kind}-table`,
+    [head("#", { left: true }), head(healing ? "Healer" : "Player", { left: true }), head(f.rate), head("", { className: "an-bar" }), head(f.unit), head("Share"), head(f.count), head("Max")],
+    order.map((id, i) => {
+      const s = stats.get(id);
+      const tr = pickRow(id, id === selection.player, () => selectPlayer(id));
+      tr.append(
+        el("td", "left", String(i + 1)),
+        playerCell(id),
+        el("td", "main", fmtRate(s.amount / secs)),
+        barCell(s.amount / top, colourOf(id)),
+        el("td", "", fmt(s.amount)),
+        el("td", "", pct(s.amount, total)),
+        el("td", "", String(s.n)),
+        el("td", "", fmt(s.max)),
+      );
+      return tr;
+    }),
+  );
 
-  const table = $(`${kind}-table`);
-  table.replaceChildren();
-  const head = el("tr");
-  head.append(th("#"), th(kind === "healing" ? "healer" : "player", null, true), th(f.rate), th(f.unit), th("share"), th(kind === "healing" ? "ticks" : "hits"), th("max"));
-  table.append(head);
-  const top = order.length ? stats.get(order[0]).amount : 1;
-  order.forEach((id, i) => {
-    const s = stats.get(id);
-    const tr = el("tr", `clickable${id === pick ? " selected" : ""}`);
-    const who = el("td", "left");
-    const cell = el("div", "cell-name");
-    cell.append(iconOrBlank(classIconUrl(classOf(id)), ""), el("span", "", name(id)));
-    who.append(cell);
-    tr.append(
-      el("td", "muted", String(i + 1)),
-      who,
-      barCell(fmtRate(s.amount / secs), s.amount / top),
-      el("td", "", fmt(s.amount)),
-      el("td", "", pct(s.amount, total)),
-      el("td", "", String(s.n)),
-      el("td", "", fmt(s.max)),
-    );
-    tr.addEventListener("click", () => {
-      flowPick[kind] = id;
-      drawFlow(kind);
-    });
-    table.append(tr);
-  });
-  if (!order.length) {
-    const tr = el("tr");
-    const td = el("td", "muted left", kind === "healing" ? "no healing in this fight" : "no damage taken in this fight");
-    td.colSpan = 7;
-    tr.append(td);
-    table.append(tr);
-  }
-
-  $(`${kind}-detail-legend`).textContent = row ? `${name(pick)} · by ${f.skill}` : "details";
-  const breakdown = (tableId, map, labelOf, iconOf, firstHeader) => {
-    const t = $(tableId);
-    t.replaceChildren();
-    if (!row) return;
-    const h = el("tr");
-    h.append(th(firstHeader, null, true), th(f.unit), th("share"), th(kind === "healing" ? "ticks" : "hits"), th("max"));
-    t.append(h);
+  sayWhose(`${kind}-detail-whose`, name(pick));
+  // (A mob's move with no name says so, its number in the title.)
+  const named = (key) => (data.skills[key] || {}).name;
+  const breakdown = (id, map, skill, first) => {
     const entries = [...map.entries()].sort((a, b) => b[1].amount - a[1].amount);
-    const best = entries.length ? entries[0][1].amount : 1;
-    for (const [key, s] of entries) {
-      const tr = el("tr");
-      const who = el("td", "left");
-      const cell = el("div", "cell-name");
-      if (iconOf) cell.dataset.skill = key;
-      else cell.title = String(key);
-      if (iconOf) cell.append(iconOrBlank(iconOf(key), "", labelOf(key)));
-      cell.append(el("span", "", labelOf(key)));
-      const tag = iconOf ? reflectedTag(key) : null;
-      if (tag) cell.append(tag);
-      who.append(cell);
-      tr.append(who, barCell(fmt(s.amount), s.amount / best), el("td", "", pct(s.amount, row.amount)), el("td", "", String(s.n)), el("td", "", fmt(s.max)));
-      t.append(tr);
-    }
+    const most = entries.length ? entries[0][1].amount : 1;
+    fill(
+      id,
+      [head(first, { left: true }), head(f.unit), head("", { className: "an-bar" }), head("Share"), head(f.count), head("Max")],
+      entries.map(([key, s]) => {
+        const tr = el("tr");
+        tr.append(
+          !skill
+            ? whoCell(undefined, name(key))
+            : named(key)
+              ? whoCell(skillIconUrl(key), named(key), { skill: key, tag: reflectedTag(key) })
+              : whoCell(null, UNNAMED, { title: moveTitle("", key), tag: reflectedTag(key) }),
+          el("td", "main", fmt(s.amount)),
+          barCell(s.amount / most),
+          el("td", "", pct(s.amount, row.amount)),
+          el("td", "", String(s.n)),
+          el("td", "", fmt(s.max)),
+        );
+        return tr;
+      }),
+    );
   };
-  breakdown(`${kind}-skills`, row ? row.skills : new Map(), skillName, skillIconUrl, kind === "healing" ? "heal" : "skill");
-  breakdown(`${kind}-others`, row ? row.others : new Map(), name, null, f.others);
+  breakdown(`${kind}-skills`, row.skills, true, f.skill);
+  breakdown(`${kind}-others`, row.others, false, f.others);
+
+  // Last, as it's as tall as what's under it leaves room for.
+  drawSeriesChart($(`${kind}-chart`), $(`${kind}-legend`), perSecondSeries(events, shown, f.rowOf), { hover: flowHover[kind], whose: pick });
 }
 
 // ---------------------------------------------------------------- timelines (shared)
@@ -1262,12 +1629,14 @@ for (const b of document.querySelectorAll("[data-now]")) {
   b.addEventListener("click", () => jumpToNow(b.dataset.now));
 }
 
-// Wheel zoom and drag pan on a timeline canvas.
+// Ctrl and the wheel zoom a timeline, a drag moves it. (The wheel alone is the page's: the
+// timeline may fill the panel, and what's under it couldn't be got to.)
 function attachTimeline(boxId, which, gutter, onHover) {
   const box = $(boxId);
   const canvas = box.querySelector("canvas");
   let drag = null;
   canvas.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return;
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
     const frac = Math.max(0, Math.min(1, (e.clientX - rect.left - gutter()) / (rect.width - gutter() - 8)));
@@ -1284,7 +1653,7 @@ function attachTimeline(boxId, which, gutter, onHover) {
       drag.x = e.clientX;
       return;
     }
-    onHover(e.clientX - rect.left, e.clientY - rect.top, e);
+    onHover(e.clientX - rect.left, e.clientY - rect.top - AXIS_H, e);
   });
   canvas.addEventListener("mouseleave", () => onHover(null, null, null));
 }
@@ -1331,15 +1700,16 @@ function drawEnrageMark(ctx, x, top, bottom, endMs) {
   ctx.font = canvasFont();
   ctx.textAlign = "right";
   ctx.textBaseline = "top";
-  ctx.fillText("enrage", px - 3, top);
+  ctx.fillText("Enrage", px - 3, top);
   ctx.restore();
 }
 
+// (A timeline's lanes begin under its hours, AXIS_H down: they're what one looks for first.)
 function drawTimeAxis(ctx, x0, x1, y, t0, t1) {
   drawFightStarts(ctx, (t) => x0 + ((x1 - x0) * (t - t0)) / (t1 - t0), 0, y, t0, t1);
   ctx.font = canvasFont();
-  ctx.fillStyle = css("--faint");
-  ctx.strokeStyle = css("--line-faint");
+  ctx.fillStyle = css("--t3");
+  ctx.strokeStyle = css("--rule");
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
   const step = timeStep(t1 - t0, x1 - x0);
@@ -1352,7 +1722,7 @@ function drawTimeAxis(ctx, x0, x1, y, t0, t1) {
     // A label at the right edge sits inside the plot rather than off it.
     const near = x > x1 - 2 * fontPx();
     ctx.textAlign = near ? "right" : "center";
-    ctx.fillText(clock(t), near ? x1 : x, y + 6);
+    ctx.fillText(clock(t), near ? x1 : x, 8 - AXIS_H);
   }
 }
 
@@ -1370,21 +1740,19 @@ let rotationLayout = null;
 const rotationGutter = () => 13 * fontPx();
 
 function drawOpener() {
-  const box = $("opener");
-  box.replaceChildren();
   const casts = (derived.casts.get(selection.player) || []).slice(0, OPENER_CASTS);
   if (!casts.length) {
-    box.append(el("span", "note", "no casts"));
+    $("opener").replaceChildren(el("span", "gk-note", "No casts"));
     return;
   }
-  casts.forEach((c, i) => {
-    const step = el("span", "step");
-    if (i) step.append(document.createTextNode("›"));
-    const icon = iconOrBlank(skillIconUrl(c.skill), "", skillName(c.skill));
-    icon.dataset.skill = c.skill;
-    step.append(icon);
-    box.append(step);
-  });
+  $("opener").replaceChildren(
+    ...casts.map((c) => {
+      const icon = iconOrBlank(skillIconUrl(c.skill), "", skillName(c.skill));
+      icon.dataset.skill = c.skill;
+      if (icon.alt === "") icon.alt = skillName(c.skill);
+      return icon;
+    }),
+  );
 }
 
 function drawRotation() {
@@ -1396,6 +1764,7 @@ function drawRotation() {
   const height = Math.max(LANE_H * 2, lanes.length * LANE_H) + AXIS_H;
   const { ctx, width } = setupCanvas(canvas, height);
   ctx.clearRect(0, 0, width, height);
+  ctx.translate(0, AXIS_H);
   const gutter = rotationGutter();
   const [t0, t1] = viewWindow("rotation");
   const x = (t) => gutter + ((width - 8 - gutter) * (t - t0)) / (t1 - t0);
@@ -1414,9 +1783,9 @@ function drawRotation() {
     const img = skillIconImage(skill);
     if (img) ctx.drawImage(img, 4, yMid - icon / 2, icon, icon);
     else drawBlankIcon(ctx, 4, yMid - icon / 2, icon, skillName(skill));
-    ctx.fillStyle = css("--text");
-    ctx.font = canvasFont();
-    ctx.fillText(clipText(ctx, skillName(skill), gutter - icon - 16), icon + 10, yMid);
+    ctx.fillStyle = css("--t1");
+    ctx.font = wordFont();
+    ctx.fillText(clipText(ctx, skillName(skill), gutter - icon - 18), icon + 11, yMid);
   });
 
   rotationLayout = { lanes, x, gutter, plotBottom, t0, t1, width, marks: [] };
@@ -1460,29 +1829,25 @@ function drawRotation() {
   const hit = rotationHover && nearestMark(rotationLayout.marks, rotationHover);
   if (hit) {
     const { c } = hit;
-    tip.replaceChildren(el("div", "t-head", `${skillName(c.skill)} · ${clock(c.t)}`));
-    if (specText(c.skill)) tip.append(el("div", "t-row muted", `specialties ${specText(c.skill)}`));
-    const row = (a, b) => {
-      const r = el("div", "t-row");
-      r.append(el("span", "", a), el("span", "", b));
-      tip.append(r);
-    };
-    row("damage", fmt(c.damage));
-    row("hits", String(c.hits));
-    row("crit", c.crit ? "yes" : "no");
-    row("position", c.back ? "back" : c.front ? "front" : "side");
+    tip.replaceChildren(el("div", "gk-tip-head", `${skillName(c.skill)} · ${clock(c.t)}`));
+    if (specText(c.skill)) tip.append(el("div", "gk-note", `Specialties ${specText(c.skill)}`));
+    const row = (a, b) => tip.append(tipRow(a, b));
+    row("Damage", fmt(c.damage));
+    row("Hits", String(c.hits));
+    row("Crit", c.crit ? "yes" : "no");
+    row("From", c.back ? "behind" : c.front ? "the front" : "the side");
     if (derived.hp) hpTooltipRow(tip, derived.hp, c.t);
     tip.hidden = false;
-    placeTooltip(tip, box, hit.cx, hit.cy + 12);
+    placeTooltip(tip, box, hit.cx, hit.cy + AXIS_H + 12, hit.cy + AXIS_H - 14);
   } else if (derived.hp && rotationHover && inRotationPlot(rotationHover)) {
     // Between casts: the time and the target's HP there.
     const [mx, my] = rotationHover;
     const L = rotationLayout;
     const t = L.t0 + ((L.t1 - L.t0) * (mx - L.gutter)) / (L.width - 8 - L.gutter);
-    tip.replaceChildren(el("div", "t-head", clock(t)));
+    tip.replaceChildren(el("div", "gk-tip-head", clock(t)));
     hpTooltipRow(tip, derived.hp, t);
     tip.hidden = false;
-    placeTooltip(tip, box, mx, my + 12);
+    placeTooltip(tip, box, mx, my + AXIS_H + 12, my + AXIS_H - 10);
   } else {
     tip.hidden = true;
   }
@@ -1552,58 +1917,59 @@ function drawCoolingBands(ctx, lanes, x, t0, t1) {
 // The picked player's buttons over the whole fight: presses and the gaps between them, and
 // for you how long each was cooling and sat ready, and the time you pressed nothing.
 function drawIntervals() {
-  const table = $("intervals-table");
   const note = $("intervals-note");
-  table.replaceChildren();
-  note.replaceChildren();
-  $("intervals-legend").textContent = `skill intervals · ${name(selection.player)}`;
+  const figs = $("intervals-figs");
   const kept = data.presses && data.presses.kept;
   const r = (data.intervals || []).find((x) => x.player === selection.player);
-  if (!kept) {
-    note.textContent = "no cast data: this fight was saved before presses were kept";
+  const own = !!(kept && r && r.own);
+  $("cooling-key").hidden = !own;
+  figs.hidden = !own;
+  if (!kept || !r) {
+    $("intervals-table").replaceChildren();
+    note.textContent = kept ? "No presses seen." : "No cast data: this fight was saved before presses were kept.";
     return;
   }
-  if (!r) {
-    note.textContent = "no presses seen";
-    return;
-  }
-  const own = r.own;
-  const head = el("tr");
-  head.append(th("skill", null, true), th("presses"), th("avg gap"), th("longest gap"));
-  if (own) head.append(th("cooldown"), th("cooling"), th("sat ready"), th("charges"));
-  head.querySelectorAll("th").forEach((h, i) => {
-    const tips = ["", "times pressed (a charge let go counts once)", "average time between presses", "the longest time between two presses",
-      "the longest cooldown the game gave it at a press (the skill data's for one never pressed)",
-      "share of the fight it was cooling (with charges: had none left)",
-      "time it could have been pressed and wasn't", "the most charges seen, and how often all were used"];
-    if (tips[i]) h.title = tips[i];
-  });
-  table.append(head);
-  for (const row of r.rows) {
-    const tr = el("tr", row.unpressed ? "muted" : "");
-    const who = el("td", "left");
-    const cell = el("div", "cell-name");
-    cell.dataset.skill = row.skill;
-    cell.append(iconOrBlank(skillIconUrl(row.skill), "", skillName(row.skill)), el("span", "", skillName(row.skill)));
-    who.append(cell);
-    const presses = el("td", "", row.unpressed ? "never" : row.pressed_before ? "before" : String(row.casts));
-    if (row.pressed_before) presses.title = "pressed before the fight and still cooling as it began (not counted in its presses)";
-    tr.append(who, presses, el("td", "", secs(row.avg_gap_ms)), el("td", "", secs(row.max_gap_ms)));
-    if (own) {
-      const cd = el("td", "", row.cooldown_ms ? secs(row.cooldown_ms) : "none");
-      if (row.unpressed) cd.title = "from the skill data: never pressed, so the game didn't say";
-      if (row.pressed_before) cd.title = "the game's, from the press before the fight";
-      const cooling = el("td", "", row.cooling_ms == null ? "–" : pct(row.cooling_ms, r.window_ms));
-      cooling.title = `${secs(row.cooling_ms)} of ${secs(r.window_ms)}`;
-      const charges = row.charges == null ? "–" : `${row.charges}${row.out_of_charges ? ` · out ×${row.out_of_charges}` : ""}`;
-      tr.append(cd, cooling, el("td", "", secs(row.ready_ms)), el("td", "", charges));
-    }
-    table.append(tr);
-  }
+  const columns = [
+    ["Presses", "Times pressed (a charge let go counts once)"],
+    ["Average gap", "Average time between presses"],
+    ["Longest gap", "The longest time between two presses"],
+    ...(own
+      ? [
+          ["Cooldown", "The longest cooldown the game gave it at a press (the skill data's for one never pressed)"],
+          ["Cooling", "Share of the fight it was cooling (with charges: had none left)"],
+          ["Sat ready", "Time it could have been pressed and wasn't"],
+          ["Charges", "The most charges seen, and how often all were used"],
+        ]
+      : []),
+  ];
+  fill(
+    "intervals-table",
+    [head("Skill", { left: true }), ...columns.map(([text, title]) => head(text, { title }))],
+    r.rows.map((row) => {
+      const tr = el("tr", row.unpressed ? "gk-low" : "");
+      const presses = el("td", "main", row.unpressed ? "never" : row.pressed_before ? "before" : String(row.casts));
+      if (row.pressed_before) presses.title = "pressed before the fight and still cooling as it began (not counted in its presses)";
+      tr.append(whoCell(skillIconUrl(row.skill), skillName(row.skill), { skill: row.skill }), presses, el("td", "", secs(row.avg_gap_ms)), el("td", "", secs(row.max_gap_ms)));
+      if (own) {
+        const cd = el("td", "", row.cooldown_ms ? secs(row.cooldown_ms) : "none");
+        if (row.unpressed) cd.title = "from the skill data: never pressed, so the game didn't say";
+        if (row.pressed_before) cd.title = "the game's, from the press before the fight";
+        const cooling = el("td", "", row.cooling_ms == null ? "–" : pct(row.cooling_ms, r.window_ms));
+        cooling.title = `${secs(row.cooling_ms)} of ${secs(r.window_ms)}`;
+        const charges = row.charges == null ? "–" : `${row.charges}${row.out_of_charges ? `, out ${row.out_of_charges}×` : ""}`;
+        tr.append(cd, cooling, el("td", "", secs(row.ready_ms)), el("td", "", charges));
+      }
+      return tr;
+    }),
+  );
   if (own) {
-    note.textContent = `idle (no press for 1.5s or more, basic attacks counted): ${secs(r.idle_ms)} in ${r.idle_gaps || 0} ${r.idle_gaps === 1 ? "gap" : "gaps"} · longest gap ${secs(r.longest_gap_ms)}. Skills with charges show no ready time; their cooling is the time they had none left.`;
+    figs.replaceChildren(
+      fig(secs(r.idle_ms), "Idle", `in ${plural(r.idle_gaps || 0, "gap")}`, { title: "no press for 1.5 s or more, basic attacks counted" }),
+      fig(secs(r.longest_gap_ms), "Longest gap", "with no press"),
+    );
+    note.textContent = "Idle is no press for 1.5 s or more, basic attacks counted. Skills with charges show no ready time; their cooling is the time they had none left.";
   } else {
-    note.textContent = "only your own cooldowns are known: the game sends no one else's, so others get presses and gaps only";
+    note.textContent = "Only your own cooldowns are known: the game sends no one else's, so others get presses and gaps only.";
   }
 }
 
@@ -1611,7 +1977,7 @@ function drawIntervals() {
 
 let buffHover = null;
 let buffLayout = null;
-const buffGutter = () => 21 * fontPx();
+const buffGutter = () => 18 * fontPx();
 
 const effectMeta = (effect) => (data.effect_meta && data.effect_meta[effect]) || null;
 
@@ -1635,6 +2001,49 @@ function effectIconKey(e) {
 // One buff's effect IDs from different builds of its skill (two Clerics' Light of
 // Regeneration) are one lane: the app says which go together.
 const buffGroup = (effect) => (data.uptime && data.uptime.groups[effect]) || effect;
+// How long an effect lasts, by its spans: what the game said, else the longest that started and
+// ended in the fight (a shield that breaks, or a buff cast again, ends early). (One without an
+// end says 2^32 - 1 ms.)
+function lengthOf(spans) {
+  const lasts = Math.max(0, ...spans.map((s) => (s.duration_ms < 2 ** 31 ? s.duration_ms : 0) || 0));
+  return { lasts, longest: lasts || Math.max(0, ...spans.filter((s) => !s.before && !s.open).map((s) => s.end - s.start)) };
+}
+
+// One skill can put up several effects (Protection Circle: the circle, then Divine Barrier)
+// that the game data doesn't name apart, and two skills can be called the same. Told apart by
+// how long they last, or else by number: `apart`, a word beside the name. (Double-clicking
+// the name on the timeline gives one its own.)
+function tellApart(list) {
+  const groups = new Map();
+  for (const one of list) {
+    const k = `${one.kind || ""}/${one.label}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(one);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const lengths = group.map((l) => (l.longest ? seconds(l.longest / 1000) : null));
+    const byLength = lengths.every(Boolean) && new Set(lengths).size === group.length;
+    [...group].sort((a, b) => a.effect - b.effect).forEach((one, i) => {
+      one.siblings = group.length;
+      one.apart = byLength ? seconds(one.longest / 1000) : `${i + 1} of ${group.length}`;
+    });
+  }
+  return list;
+}
+const wholeLabel = (lane) => (lane.apart ? `${lane.label}, ${lane.apart}` : lane.label);
+
+// The rows of what was on the party, or on the target, with what each is called.
+function namedRows(rows) {
+  const spans = new Map();
+  for (const e of data.effects) {
+    if (!spans.has(e.effect)) spans.set(e.effect, []);
+    spans.get(e.effect).push(e);
+  }
+  return tellApart(rows.map((r) => ({ r, label: effectLabel(r), effect: r.effect, longest: lengthOf(r.effects.flatMap((id) => spans.get(id) || [])).longest })));
+}
+const effectCell = (n) => whoCell(iconUrlFor(effectIconKey(n.r)), n.label, { tag: n.apart ? el("span", "gk-note", n.apart) : null, title: `${wholeLabel(n)}, effect ${n.r.effects.join(", ")}` });
+
 const unnamedLabel = (label) => /^(effect )?\d+$/.test(label);
 
 // Merged spans as [start, end] pairs within [0, end], and the time they cover.
@@ -1729,51 +2138,24 @@ function buffLanes() {
     if (lane.kind === "buff" && life && life.dead.length && life.alive_ms > 0) {
       lane.alive = Math.min(1, (covered - spanOverlap(merged, life.dead)) / life.alive_ms);
     }
-    // How long it lasts: what the game said, else the longest span that started and
-    // ended in the fight (a shield that breaks, or a buff cast again, ends early).
-    // (An effect without an end says 2^32 - 1 ms.)
-    lane.lasts = Math.max(0, ...lane.spans.map((s) => (s.duration_ms < 2 ** 31 ? s.duration_ms : 0) || 0));
-    lane.longest = lane.lasts || Math.max(0, ...lane.spans.filter((s) => !s.before && !s.open).map((s) => s.end - s.start));
+    Object.assign(lane, lengthOf(lane.spans));
   }
   const list = [...lanes.values()];
   list.sort((a, b) => (a.kind === b.kind ? laneShare(b) - laneShare(a) : a.kind === "buff" ? -1 : 1));
-  // One skill can put up several effects (Protection Circle: the circle, then Divine
-  // Barrier) that the game data doesn't name apart. Tell them apart by how long they last,
-  // or else by number; double-clicking the label names one.
-  const groups = new Map();
-  for (const lane of list) {
-    const k = `${lane.kind}/${lane.label}`;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(lane);
-  }
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const lengths = group.map((l) => (l.longest ? seconds(l.longest / 1000) : null));
-    const byLength = lengths.every(Boolean) && new Set(lengths).size === group.length;
-    [...group].sort((a, b) => a.effect - b.effect).forEach((lane, i) => {
-      lane.siblings = group.length;
-      lane.label += byLength ? ` · ${seconds(lane.longest / 1000)}` : ` · #${i + 1}`;
-    });
-  }
+  tellApart(list);
   lanesByKey = new Map(list.map((l) => [l.key, l]));
-  return { list, debuffTarget };
+  return { list };
 }
 
 function drawBuffTimeline() {
   const box = $("buff-timeline");
   const canvas = box.querySelector("canvas");
-  const { list, debuffTarget } = buffLanes();
-  const toggle = $("all-effects");
-  toggle.textContent = allEffects ? "[players' effects]" : `[all effects${hiddenEffects ? ` +${hiddenEffects}` : ""}]`;
-  toggle.title = allEffects
-    ? "Show only what players put up"
-    : "Also show mobs' effects, unnamed effects and passives that are up the whole fight";
-  $("buffs-on-label").textContent = `on ${name(selection.player)}`;
-  $("debuffs-on-label").textContent = `on ${debuffTarget != null ? name(debuffTarget) : "the target"}`;
+  const { list } = buffLanes();
   const laneH = Math.round(LANE_H * 0.8);
   const height = Math.max(laneH * 2, list.length * laneH) + AXIS_H;
   const { ctx, width } = setupCanvas(canvas, height);
   ctx.clearRect(0, 0, width, height);
+  ctx.translate(0, AXIS_H);
   const gutter = buffGutter();
   const [t0, t1] = viewWindow("buffs");
   const x = (t) => gutter + ((width - 8 - gutter) * (t - t0)) / (t1 - t0);
@@ -1781,9 +2163,9 @@ function drawBuffTimeline() {
   drawTimeAxis(ctx, gutter, width - 8, plotBottom, t0, t1);
   if (!list.length) {
     ctx.fillStyle = css("--muted");
-    ctx.font = canvasFont();
+    ctx.font = wordFont();
     ctx.textAlign = "center";
-    ctx.fillText("no buffs or debuffs recorded for this player and target", (gutter + width) / 2, laneH);
+    ctx.fillText("No buffs or debuffs recorded for this player and target", width / 2, laneH);
   }
   const colours = { buff: css("--buff"), debuff: css("--debuff") };
   buffLayout = { bars: [], laneH, list, gutter };
@@ -1795,16 +2177,22 @@ function drawBuffTimeline() {
       ctx.fillRect(0, y, width, laneH);
     }
     ctx.textAlign = "left";
-    ctx.fillStyle = css("--text");
-    ctx.font = canvasFont();
     const pctText = `${Math.round(laneShare(lane) * 100)}%`;
     const icon = laneH - 6;
     const img = iconImageFor(lane.iconKey);
     if (img) ctx.drawImage(img, 4, y + 3, icon, icon);
     else drawBlankIcon(ctx, 4, y + 3, icon, lane.label);
-    ctx.fillStyle = css("--text");
-    ctx.fillText(clipText(ctx, lane.label, gutter - 5 * fontPx() - icon - 6), icon + 10, y + laneH / 2);
+    ctx.fillStyle = css("--t1");
+    ctx.font = wordFont();
+    // (What tells it from its namesakes is quieter, and stays when the name is cut.)
+    const apart = lane.apart ? ` ${lane.apart}` : "";
+    const apartW = apart ? ctx.measureText(apart).width : 0;
+    const label = clipText(ctx, lane.label, gutter - 4.2 * fontPx() - icon - 10 - apartW);
+    ctx.fillText(label, icon + 11, y + laneH / 2);
+    ctx.fillStyle = css("--t3");
+    if (apart) ctx.fillText(apart, icon + 11 + ctx.measureText(label).width, y + laneH / 2);
     ctx.textAlign = "right";
+    ctx.font = canvasFont();
     ctx.fillStyle = css("--muted");
     ctx.fillText(pctText, gutter - 10, y + laneH / 2);
     ctx.save();
@@ -1828,19 +2216,15 @@ function drawBuffTimeline() {
   const hit = buffHover && buffLayout.bars.find((r) => buffHover[0] >= r.a - 2 && buffHover[0] <= r.b + 2 && buffHover[1] >= r.y0 && buffHover[1] < r.y1);
   if (hit) {
     const { lane, s } = hit;
-    tip.replaceChildren(el("div", "t-head", lane.label));
-    const row = (a, b) => {
-      const r = el("div", "t-row");
-      r.append(el("span", "", a), el("span", "", b));
-      tip.append(r);
-    };
-    row("on", name(s.target));
-    row("from", name(s.source));
-    row("time", `${s.before ? "before " : ""}${clock(s.start)} – ${s.open ? "still up" : clock(s.end)}`);
-    row("length", gap(s.end - s.start));
-    row("uptime", uptimeText(lane));
+    tip.replaceChildren(el("div", "gk-tip-head", wholeLabel(lane)));
+    const row = (a, b) => tip.append(tipRow(a, b));
+    row("On", name(s.target));
+    row("From", name(s.source));
+    row("Time", `${s.before ? "before " : ""}${clock(s.start)} – ${s.open ? "still up" : clock(s.end)}`);
+    row("Length", gap(s.end - s.start));
+    row("Uptime", uptimeText(lane));
     tip.hidden = false;
-    placeTooltip(tip, box, buffHover[0], hit.y1 + 4);
+    placeTooltip(tip, box, buffHover[0], hit.y1 + AXIS_H + 4, hit.y0 + AXIS_H - 4);
   } else {
     tip.hidden = true;
   }
@@ -1875,16 +2259,17 @@ attachTimeline("buff-timeline", "buffs", buffGutter, (mx, my, e) => {
 $("buff-timeline").querySelector("canvas").addEventListener("dblclick", (e) => {
   const box = $("buff-timeline");
   const rect = box.querySelector("canvas").getBoundingClientRect();
-  const lane = buffLabelAt(e.clientX - rect.left, e.clientY - rect.top);
+  const y = e.clientY - rect.top - AXIS_H;
+  const lane = buffLabelAt(e.clientX - rect.left, y);
   if (!lane) return;
   hideSkillTip();
-  const input = el("input", "lane-name");
+  const input = el("input", "gk-field lane-name");
   const own = effectMeta(lane.effect);
   input.value = own && own.custom ? own.name : "";
   input.placeholder = lane.label;
   input.maxLength = 60;
   Object.assign(input.style, {
-    top: `${Math.floor((e.clientY - rect.top) / buffLayout.laneH) * buffLayout.laneH}px`,
+    top: `${AXIS_H + Math.floor(y / buffLayout.laneH) * buffLayout.laneH}px`,
     height: `${buffLayout.laneH}px`,
     width: `${buffLayout.gutter - 8}px`,
   });
@@ -1911,105 +2296,153 @@ $("buff-timeline").querySelector("canvas").addEventListener("dblclick", (e) => {
   input.addEventListener("blur", () => finish(true));
 });
 
-// The party's buffs on each player: a row per buff, a column per player, each cell the share
-// of the player's time alive it was on them; the tooltip has the share of the fight, each
-// caster's part and how often it went on. Plain cells, drawn when the data changes.
-function drawPartyUptime() {
-  const table = $("party-uptime");
-  table.replaceChildren();
-  const u = data.uptime;
-  const rows = u ? u.party.filter((r) => allEffects || !unnamedLabel(effectLabel(r))) : [];
-  $("party-uptime-box").hidden = !rows.length;
-  if (!rows.length) return;
-  const rowOf = (id) => [...data.view.players, ...(data.view.healing || [])].find((p) => p.id === id);
-  const head = el("tr");
-  head.append(th("buff", null, true));
-  for (const p of u.players) {
-    const h = el("th", `clickable${p.id === selection.player ? " selected" : ""}`);
-    const who = el("div", "cell-name");
-    const row = rowOf(p.id);
-    who.append(iconOrBlank(classIconUrl(row && row.class_code), ""), el("span", "", name(p.id)));
-    h.append(who);
-    h.title = `see ${name(p.id)}'s buffs below`;
-    h.addEventListener("click", () => selectPlayer(p.id));
-    head.append(h);
+// What the tab shows: what was on the party, when each was up, or what was up as each skill
+// landed. Kept for this run of the app.
+const BUFF_VIEWS = ["party", "timeline", "skills"];
+const BUFF_VIEW_KEY = "analysis-buffs";
+function showBuffs(view) {
+  buffView = view;
+  try {
+    sessionStorage.setItem(BUFF_VIEW_KEY, view);
+  } catch {
+    // Not remembered, then.
   }
-  table.append(head);
+}
+let buffView = null;
+try {
+  buffView = sessionStorage.getItem(BUFF_VIEW_KEY);
+} catch {
+  // Not remembered, then.
+}
+if (!BUFF_VIEWS.includes(buffView)) buffView = "party";
+$("buff-views").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  showBuffs(b.dataset.value);
+  render();
+});
+
+function drawBuffs() {
+  const on = target != null ? target : data.view.target_id;
+  $("buffs-on-label").textContent = `On ${name(selection.player)}`;
+  $("debuffs-on-label").textContent = `On ${on != null ? name(on) : "the target"}`;
+  $("buff-key").hidden = buffView === "party";
+  GCKit.pick($("buff-views"), buffView);
+  for (const v of BUFF_VIEWS) $(`buffs-${v}`).hidden = v !== buffView;
+  let more = 0;
+  if (buffView === "party") {
+    more = drawPartyUptime() + drawDebuffUptime();
+    $("party-none").hidden = !($("party-uptime-box").hidden && $("debuff-uptime-box").hidden);
+  } else if (buffView === "timeline") {
+    drawBuffTimeline();
+    drawFollow("buffs");
+    more = hiddenEffects;
+  } else {
+    drawBuffsPerSkill();
+    more = hiddenEffects;
+  }
+  const all = $("all-effects");
+  all.setAttribute("aria-checked", String(allEffects));
+  all.title = allEffects ? "Show only what players put up" : "Also show mobs' effects, unnamed effects and passives that are up the whole fight";
+  $("all-effects-more").textContent = more && !allEffects ? `+${more}` : "";
+}
+
+// The party's buffs on each player: a row per buff, a column per player, each cell the share
+// of the player's time alive it was on them, and shaded by it; the tooltip has the share of
+// the fight, each caster's part and how often it went on. Says how many it leaves out.
+function drawPartyUptime() {
+  const u = data.uptime;
+  const party = u ? u.party : [];
+  const rows = party.filter((r) => allEffects || !unnamedLabel(effectLabel(r)));
+  $("party-uptime-box").hidden = !rows.length;
+  if (!rows.length) return party.length;
+  $("party-uptime").className = `gk-table gk-stay an-t-party${u.players.length > 8 ? " many" : ""}`;
   const share = (ms, of) => (of ? `${Math.round((ms / of) * 100)}%` : "–");
-  for (const r of rows) {
+  const mine = (p) => (p.id === selection.player ? "an-picked" : "");
+  const heads = u.players.map((p) => {
+    const h = el("th", mine(p));
+    const b = el("button", "gk-with");
+    b.type = "button";
+    b.dataset.key = String(p.id);
+    b.title = `${name(p.id)}: see their buffs on the timeline`;
+    b.setAttribute("aria-pressed", String(p.id === selection.player));
+    // (No picture where there are many: the name has the room.)
+    if (u.players.length <= 6) b.append(iconOrBlank(classIconUrl(classOf(p.id)), ""));
+    b.append(el("span", "gk-cut", name(p.id)));
+    b.addEventListener("click", () => {
+      showBuffs("timeline");
+      selectPlayer(p.id);
+    });
+    h.append(b);
+    return h;
+  });
+  const lines = namedRows(rows).map((n) => {
+    const { r } = n;
+    const text = wholeLabel(n);
     const tr = el("tr");
-    const label = el("td", "left");
-    const cell = el("div", "cell-name");
-    const text = effectLabel(r);
-    cell.append(iconOrBlank(iconUrlFor(effectIconKey(r)), "", text), el("span", "", text));
-    label.append(cell);
-    label.title = `effect ${r.effects.join(", ")}`;
-    tr.append(label);
+    tr.append(effectCell(n));
     for (const p of u.players) {
       const c = r.cells.find((x) => x.player === p.id);
-      const selected = p.id === selection.player ? " selected" : "";
       if (!c) {
-        const td = el("td", `muted${selected}`, "–");
+        const td = el("td", mine(p), "–");
         td.title = `never on ${name(p.id)}`;
         tr.append(td);
         continue;
       }
-      const td = barCell(share(c.alive_ms, p.alive_ms), p.alive_ms ? c.alive_ms / p.alive_ms : 0);
-      if (selected) td.classList.add("selected");
-      const lines = [`${text} on ${name(p.id)}`, `${pct(c.alive_ms, p.alive_ms)} of the time alive`];
-      if (p.alive_ms < u.end_ms) lines.push(`${pct(c.fight_ms, u.end_ms)} of the fight (dead ${gap(u.end_ms - p.alive_ms)})`);
-      else if (!p.timed) lines.push("of the whole fight: it was saved without the times of deaths");
-      lines.push(`applied ${c.applied}×`);
-      if (c.by.length) lines.push(`from ${c.by.map((s) => `${name(s.source)} ${share(s.ms, p.alive_ms)}`).join(", ")}`);
-      td.title = lines.join("\n");
+      const td = el("td", `an-heat ${mine(p)}`.trim(), share(c.alive_ms, p.alive_ms));
+      td.style.setProperty("--at", String(p.alive_ms ? Math.min(100, (c.alive_ms / p.alive_ms) * 100) : 0));
+      const said = [`${text} on ${name(p.id)}`, `${pct(c.alive_ms, p.alive_ms)} of the time alive`];
+      if (p.alive_ms < u.end_ms) said.push(`${pct(c.fight_ms, u.end_ms)} of the fight (dead ${gap(u.end_ms - p.alive_ms)})`);
+      else if (!p.timed) said.push("of the whole fight: it was saved without the times of deaths");
+      said.push(`applied ${c.applied}×`);
+      if (c.by.length) said.push(`from ${c.by.map((s) => `${name(s.source)} ${share(s.ms, p.alive_ms)}`).join(", ")}`);
+      td.title = said.join("\n");
       tr.append(td);
     }
-    table.append(tr);
-  }
+    return tr;
+  });
   // How long each was dead: what their shares leave out.
-  const tr = el("tr");
-  tr.append(el("td", "left muted", "time dead"));
+  const dead = el("tr", "gk-low");
+  dead.append(el("td", "who", "Time dead"));
   for (const p of u.players) {
-    const dead = u.end_ms - p.alive_ms;
-    const td = el("td", `muted${p.id === selection.player ? " selected" : ""}`, !p.timed ? "?" : dead ? gap(dead) : "–");
+    const ms = u.end_ms - p.alive_ms;
+    const td = el("td", mine(p), !p.timed ? "?" : ms ? gap(ms) : "–");
     td.title = !p.timed
       ? "this fight was saved without the times of deaths: shares are of the whole fight"
-      : `${p.deaths} ${p.deaths === 1 ? "death" : "deaths"}${dead ? `, dead ${gap(dead)} of ${gap(u.end_ms)}` : ""}`;
-    tr.append(td);
+      : `${plural(p.deaths, "death")}${ms ? `, dead ${gap(ms)} of ${gap(u.end_ms)}` : ""}`;
+    dead.append(td);
   }
-  table.append(tr);
+  fill("party-uptime", [head("Buff", { left: true }), ...heads], [...lines, dead]);
+  return party.length - rows.length;
 }
 
 // The debuffs players kept on the target: each one's share of the fight, and each caster's.
 function drawDebuffUptime() {
-  const table = $("debuff-uptime");
-  table.replaceChildren();
   const u = data.uptime;
   const on = target != null ? target : data.view.target_id;
-  const rows = u ? u.debuffs.filter((r) => r.target === on && (allEffects || !unnamedLabel(effectLabel(r)))) : [];
+  const all = u ? u.debuffs.filter((r) => r.target === on) : [];
+  const rows = all.filter((r) => allEffects || !unnamedLabel(effectLabel(r)));
   $("debuff-uptime-box").hidden = !rows.length;
-  if (!rows.length) return;
-  $("debuff-uptime-legend").textContent = `debuffs on ${name(on)}`;
-  const head = el("tr");
-  head.append(th("debuff", null, true), th("uptime"), th("applied"), th("by", null, true));
-  table.append(head);
-  for (const r of rows) {
-    const tr = el("tr");
-    const label = el("td", "left");
-    const cell = el("div", "cell-name");
-    const text = effectLabel(r);
-    cell.append(iconOrBlank(iconUrlFor(effectIconKey(r)), "", text), el("span", "", text));
-    label.append(cell);
-    label.title = `effect ${r.effects.join(", ")}`;
-    // In a run, of the fights the target was in, not the whole run.
-    const of = r.of_ms || u.end_ms;
-    const by = el("td", "left muted", r.by.map((s) => `${name(s.source)} ${pct(s.ms, of)}`).join(" · "));
-    if (r.by.length > 1) by.title = "each caster's own time up: they overlap, so they can add up to more";
-    const up = barCell(pct(r.ms, of), r.ms / of);
-    if (of < u.end_ms) up.title = `of the ${gap(of)} ${name(on)} was fought, not the whole run`;
-    tr.append(label, up, el("td", "", `${r.applied}×`), by);
-    table.append(tr);
-  }
+  if (!rows.length) return all.length;
+  sayWhose("debuff-uptime-whose", name(on));
+  fill(
+    "debuff-uptime",
+    [head("Debuff", { left: true }), head("Uptime"), head("", { className: "an-bar" }), head("Applied"), head("By", { left: true })],
+    namedRows(rows).map((n) => {
+      const { r } = n;
+      const tr = el("tr");
+      // In a run, of the fights the target was in, not the whole run.
+      const of = r.of_ms || u.end_ms;
+      const who = r.by.map((s) => `${name(s.source)} ${pct(s.ms, of)}`).join(", ");
+      const by = el("td", "text");
+      by.append(cut(who, "", r.by.length > 1 ? `${who}\nEach caster's own time up: they overlap, so they can add up to more` : who));
+      const up = el("td", "main", pct(r.ms, of));
+      if (of < u.end_ms) up.title = `of the ${gap(of)} ${name(on)} was fought, not the whole run`;
+      tr.append(effectCell(n), up, barCell(r.ms / of, "var(--debuff)"), el("td", "", `${r.applied}×`), by);
+      return tr;
+    }),
+  );
+  return all.length - rows.length;
 }
 
 // Each skill's casts, and the share of them that landed with each effect up.
@@ -2017,48 +2450,41 @@ function drawBuffsPerSkill() {
   const box = $("buffs-per-skill");
   box.replaceChildren();
   const p = selectedPlayer();
-  if (!p) return;
   const { list } = buffLanes();
   const up = (lane, t) => lane.spans.some((s) => s.start <= t && t <= s.end);
-  const skills = [...p.skills.entries()].filter(([, s]) => s.castTimes.length).sort((a, b) => b[1].damage - a[1].damage);
+  const skills = p ? [...p.skills.entries()].filter(([, s]) => s.castTimes.length).sort((a, b) => b[1].damage - a[1].damage) : [];
   if (!skills.length || !list.length) {
-    box.append(el("p", "note", list.length ? "no casts" : "no buffs or debuffs recorded for this player and target"));
+    box.append(el("p", "gk-note", !skills.length ? "No casts." : "No buffs or debuffs recorded for this player and target."));
     return;
   }
   for (const [id, s] of skills.slice(0, 18)) {
-    const card = el("div", "card");
-    const head = el("div", "card-head");
-    head.dataset.skill = s.shown;
-    head.append(iconOrBlank(skillIconUrl(id), "", skillName(id)), el("span", "name", skillName(id)), el("span", "share", pct(s.damage, p.damage)));
-    card.append(head, el("div", "sub", `${s.castTimes.length} casts · ${fmt(s.damage)}`));
+    const card = el("section", "an-card");
+    const top = el("div", "gk-with an-card-head");
+    top.dataset.skill = s.shown;
+    top.append(iconOrBlank(skillIconUrl(id), "", skillName(id)), el("span", "gk-cut", skillName(id)), el("span", "gk-count", `${plural(s.castTimes.length, "cast")}, ${pct(s.damage, p.damage)}`));
+    card.append(top);
     const rows = list.map((lane) => ({ lane, share: s.castTimes.filter((t) => up(lane, t)).length / s.castTimes.length })).filter((r) => r.share > 0);
     const always = rows.filter((r) => r.share >= 1);
     if (always.length) {
-      card.append(el("div", "group", "ALWAYS UP"));
-      const tags = el("div", "always");
+      const tags = el("div", "gk-chips an-always");
+      tags.append(el("span", "gk-note", "Always up"));
       for (const r of always) {
-        const t = el("span", "tag", r.lane.label);
+        const t = el("span", "gk-tag", wholeLabel(r.lane));
         t.dataset.effect = r.lane.key;
         tags.append(t);
       }
       card.append(tags);
     }
     for (const kind of ["buff", "debuff"]) {
-      const top = rows.filter((r) => r.lane.kind === kind && r.share < 1).sort((a, b) => b.share - a.share);
-      if (!top.length) continue;
-      card.append(el("div", "group", kind === "buff" ? `TOP BUFFS ON ${name(selection.player).toUpperCase()}` : "TOP DEBUFFS ON THE TARGET"));
-      for (const r of top.slice(0, 3)) {
-        const line = el("div", "uptime");
-        const track = el("div", "track");
-        const fill = el("div", `fill ${kind}`);
-        fill.style.width = `${r.share * 100}%`;
-        track.append(fill);
-        const label = el("span", "label", r.lane.label);
+      const most = rows.filter((r) => r.lane.kind === kind && r.share < 1).sort((a, b) => b.share - a.share);
+      for (const r of most.slice(0, 3)) {
+        const line = el("div", "an-up");
+        const label = el("span", "gk-cut", wholeLabel(r.lane));
         label.dataset.effect = r.lane.key;
-        line.append(label, track, el("span", "pct", `${Math.round(r.share * 100)}%`));
+        line.append(label, meter(r.share, `var(--${kind})`), el("span", "gk-num", `${Math.round(r.share * 100)}%`));
         card.append(line);
       }
-      if (top.length > 3) card.append(el("div", "sub", `+${top.length - 3} more`));
+      if (most.length > 3) card.append(el("span", "gk-note", `and ${plural(most.length - 3, `more ${kind}`)}`));
     }
     box.append(card);
   }
@@ -2066,52 +2492,67 @@ function drawBuffsPerSkill() {
 
 // ---------------------------------------------------------------- render & data
 
+// Why there's no fight to show, and what to do about it.
+function drawEmpty() {
+  const box = $("empty");
+  box.hidden = !!data;
+  if (data) return;
+  const past = { text: "Open History", act: () => invoke("open_history").catch(() => {}) };
+  if (noAnswer === READING) sayEmpty(box, READING);
+  else if (noAnswer) sayEmpty(box, noAnswer, failed, { text: "Try again", act: () => load(true) });
+  // (Picked from the history, its analysis gone, rather than no fight at all.)
+  else if (selection.fight != null || selection.run) sayEmpty(box, "Only this fight's summary was kept", "Its full analysis is gone. The summary is in History.", past);
+  else sayEmpty(box, "No fight to analyse yet", "Fight with the meter running, or pick a fight from History.", past);
+}
+
 function render() {
   drawTabs();
-  $("empty").hidden = !!data;
-  // A fight picked from the history whose analysis is gone, rather than no fight at all.
-  $("empty").textContent =
-    selection.fight != null || selection.run ? "this fight's full analysis wasn't kept: only its summary, in the history" : "no fight to analyse yet";
+  // In the launcher there's no window to open on the live fight again: a button does it.
+  $("to-live").hidden = !IN_SHELL || (selection.fight == null && selection.run == null);
+  drawEmpty();
   // With no fight, nothing of the last one stays on show (title, players, targets).
+  $("no-fight").hidden = !!data;
   $("toolbar").hidden = !data;
-  $("copy-text").disabled = $("copy-image").disabled = !data;
+  $("views").hidden = !data && noAnswer !== READING;
+  $("copying").hidden = !data;
+  drawSaid();
   if (!data) {
     $("fight-label").textContent = "";
     $("live").hidden = true;
     $("players").replaceChildren();
-    $("targets").replaceChildren();
+    cellsFor = "";
+    $("targets").hidden = true;
     return;
   }
   drawHeader();
-  drawChips();
+  drawPlayers();
+  drawTargets();
+  // (Charts last: they take the height the rest leaves them.)
   if (tab === "overview") {
     drawTiles();
-    drawDpsChart();
     drawPlayersTable();
+    drawBestSkills();
+    drawDpsChart();
   } else if (tab === "skills") {
     drawSkills();
   } else if (tab === "crits") {
     drawCrits();
   } else if (tab === "rotation") {
     drawOpener();
+    drawIntervals();
     drawRotation();
     drawFollow("rotation");
-    drawIntervals();
   } else if (tab === "buffs") {
-    drawPartyUptime();
-    drawDebuffUptime();
-    drawBuffTimeline();
-    drawBuffsPerSkill();
-    drawFollow("buffs");
+    drawBuffs();
   } else if (tab === "healing" || tab === "taken") {
     drawFlow(tab);
   } else if (tab === "deaths") {
     drawDeaths();
   } else if (tab === "boss") {
-    drawBossCasts();
-    loadAlertMarks();
-    drawHeldUp();
+    drawBossTab();
   }
+  // (Read again the next time it's opened: they can be set on another page too.)
+  if (tab !== "boss") marksRead = false;
 }
 
 // ---------------------------------------------------------------- boss casts
@@ -2136,26 +2577,37 @@ $("boss-frequent").addEventListener("click", () => {
   drawBossCasts();
 });
 
+// The move picked: its casts stand out in the list.
+let movePick = null;
+// A name being typed: the lists aren't drawn under it.
+let naming = false;
+
 // Most boss skills have no name in the game data: you name them here (names.json), and
 // the meter's cast line uses the name from then on.
 function nameBossSkill(cell, c) {
-  const input = el("input", "rename-input");
+  if (naming) return;
+  naming = true;
+  const input = el("input", "gk-field an-naming");
   input.value = c.skill_name || "";
-  input.placeholder = `skill ${c.skill}`;
+  input.placeholder = `Skill ${c.skill}`;
+  input.setAttribute("aria-label", "Its name");
   input.maxLength = 60;
   cell.replaceChildren(input);
   input.focus();
+  input.select();
   let done = false;
   const finish = async (save) => {
     if (done) return;
     done = true;
+    naming = false;
     if (save && input.value.trim() !== (c.skill_name || "")) {
       await invoke("rename_skill", { skill: c.skill, name: input.value }).catch((err) => sayCopied(String(err)));
       load(true);
-    } else {
-      drawBossCasts();
     }
+    drawBossCasts();
   };
+  // (Its own: a click in it, or a key, does nothing to the row it's in.)
+  input.addEventListener("click", (e) => e.stopPropagation());
   input.addEventListener("keydown", (k) => {
     k.stopPropagation();
     if (k.key === "Enter") finish(true);
@@ -2165,69 +2617,225 @@ function nameBossSkill(cell, c) {
 }
 
 // Which boss skills warn in the overlay: as they look (a cast that marks the ground or
-// takes 2.5 s or more), always, or never. Click the alert cell to go round them.
+// takes 2.5 s or more), always, or never.
 let alertMarks = {};
+let marksRead = false;
 // As the app's rule (main.rs, DANGER_CAST_MS).
 const looksDangerous = (c) => c.lands_ms > 0 || c.cast_ms >= 2500;
 
 async function loadAlertMarks() {
+  marksRead = true;
   alertMarks = (await invoke("boss_skill_alerts").catch(() => null)) || {};
-  if (tab === "boss") drawBossCasts();
+  if (tab === "boss" && data) GCKit.redraw(drawBossCasts);
 }
 
-function alertCell(c) {
-  const mark = alertMarks[c.skill];
-  const td = el("td", "alert-mark", mark === true ? "⚠ always" : mark === false ? "✕ never" : looksDangerous(c) ? "⚠" : "·");
-  td.classList.toggle("on", mark === true || (mark == null && looksDangerous(c)));
-  td.title = "Warn in the overlay: as it looks, always or never (click to change)";
-  td.addEventListener("click", async () => {
-    const next = mark == null ? true : mark === true ? false : null;
-    await invoke("set_boss_skill_alert", { skill: c.skill, alert: next }).catch(() => {});
-    loadAlertMarks();
-  });
-  return td;
+// Its casts with what's warned of, or how it held up: one of them picked, for this run of the
+// app. (Both, where there's room: analysis.css. With only one of them there's no choice.)
+const BOSS_VIEWS = ["casts", "held"];
+const BOSS_VIEW_KEY = "analysis-boss";
+let bossView = "casts";
+try {
+  bossView = sessionStorage.getItem(BOSS_VIEW_KEY);
+} catch {
+  // Not remembered, then.
+}
+if (!BOSS_VIEWS.includes(bossView)) bossView = "casts";
+function showBoss(view) {
+  bossView = view;
+  try {
+    sessionStorage.setItem(BOSS_VIEW_KEY, view);
+  } catch {
+    // Not remembered, then.
+  }
+}
+$("boss-views").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-value]");
+  if (!b) return;
+  showBoss(b.dataset.value);
+  drawBossTab();
+});
+
+function drawBossTab() {
+  const casts = (data.view.boss_casts || []).length > 0;
+  // (A fight saved before these were kept: said, where it had a boss.)
+  const held = data.hold_up ? heldUpRows().length > 0 : (data.bosses || []).length > 0;
+  $("boss-line").hidden = !(casts && held);
+  $("tab-boss").dataset.view = casts && (bossView === "casts" || !held) ? "casts" : "held";
+  GCKit.pick($("boss-views"), bossView);
+  $("held-up-box").hidden = !held;
+  drawBossCasts();
+  if (held) drawHeld();
+  if (!marksRead) loadAlertMarks();
+}
+
+const ALERTS = [["auto", null, "Auto"], ["always", true, "On"], ["never", false, "Off"]];
+function alertChoice(skill, dangerous) {
+  const mark = alertMarks[skill] ?? null;
+  const box = el("div", "gk-seg an-alert");
+  box.setAttribute("role", "radiogroup");
+  box.setAttribute("aria-label", "Warn of it");
+  for (const [key, alert, text] of ALERTS) {
+    const b = el("button", "", text);
+    b.type = "button";
+    b.dataset.key = `${skill} ${key}`;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(mark === alert));
+    b.title = { auto: `By how a cast looks: ${dangerous ? "it warns of one that marks the ground or takes 2.5 s or more" : "none of these warn"}`, always: "Always warn of it in the overlay", never: "Never warn of it" }[key];
+    b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await invoke("set_boss_skill_alert", { skill, alert }).catch(() => {});
+      loadAlertMarks();
+    });
+    box.append(b);
+  }
+  return box;
 }
 
 function drawBossCasts() {
+  if (naming || !data) return;
   const casts = data.view.boss_casts || [];
-  // A fight with no boss casts can still show how the boss held up (holdup.js).
-  $("boss-table").closest("fieldset").hidden = casts.length === 0;
-  const count = new Map();
-  for (const c of casts) count.set(c.skill, (count.get(c.skill) || 0) + 1);
-  const routine = (c) => c.skill_name === "Attack" || count.get(c.skill) >= ROUTINE_CASTS;
+  // A fight with no boss casts can still show how the boss held up (drawHeld).
+  $("boss-box").hidden = casts.length === 0;
+  if (!casts.length) return;
+  const moves = new Map();
+  for (const c of casts) {
+    const m = moves.get(c.skill) || { c, n: 0, dangerous: 0 };
+    m.n += 1;
+    m.dangerous += looksDangerous(c) ? 1 : 0;
+    moves.set(c.skill, m);
+  }
+  const routine = (c) => c.skill_name === "Attack" || moves.get(c.skill).n >= ROUTINE_CASTS;
   const hidden = casts.filter(routine).length;
   const btn = $("boss-frequent");
-  btn.classList.toggle("on", showFrequent);
-  btn.textContent = showFrequent ? "[frequent]" : `[frequent ${hidden}]`;
-  const shown = casts.filter((c) => showFrequent || !routine(c));
-  const bosses = new Set(casts.map((c) => c.boss));
-  const table = $("boss-table");
-  table.replaceChildren();
-  if (!shown.length) {
-    table.append(el("caption", "note", "only routine casts: show them with [frequent]"));
-    return;
-  }
-  const head = el("tr");
-  head.append(th("time", null, true));
-  if (bosses.size > 1) head.append(th("boss", null, true));
-  head.append(th("skill", null, true), th("cast"), th("lands"), th("alert", null, true), th("", null, true));
-  table.append(head);
-  for (const c of shown) {
-    const tr = el("tr", c.stopped ? "faded" : "");
-    tr.append(el("td", "left", clock(c.at_s * 1000)));
-    if (bosses.size > 1) tr.append(el("td", "left", c.boss));
-    const skill = el("td", "left rename", c.skill_name || `#${c.skill}`);
-    skill.title = `skill ${c.skill} · double-click to name it`;
+  btn.hidden = !hidden;
+  btn.setAttribute("aria-checked", String(showFrequent));
+  $("boss-frequent-more").textContent = String(hidden);
+  if (!moves.has(movePick)) movePick = null;
+  drawCastList(casts.filter((c) => showFrequent || !routine(c)), new Set(casts.map((c) => c.boss)).size > 1);
+  drawMoves([...moves.values()].sort((a, b) => routine(a.c) - routine(b.c) || b.n - a.n), routine);
+}
+
+const moveLabel = (c) => c.skill_name || UNNAMED;
+
+function drawCastList(shown, several) {
+  const rows = shown.map((c) => {
+    const tr = el("tr", c.stopped ? "gk-low" : "");
+    if (c.skill === movePick) tr.setAttribute("aria-current", "true");
+    // (Whose it was under it, where there's more than one boss: a column of its own would be
+    // half names that are cut.)
+    const skill = whoCell(undefined, moveLabel(c), {
+      title: `${moveTitle(c.skill_name, c.skill)}. Double-click to name it`,
+      under: several ? c.boss : "",
+      tag: c.stopped ? el("span", "gk-tag", "Stopped") : null,
+    });
     skill.addEventListener("dblclick", () => nameBossSkill(skill, c));
     tr.append(
+      el("td", "left", clock(c.at_s * 1000)),
       skill,
       el("td", "", c.cast_ms ? `${(c.cast_ms / 1000).toFixed(1)} s` : "instant"),
-      el("td", "", c.lands_ms ? `${(c.lands_ms / 1000).toFixed(1)} s${c.areas > 1 ? ` · ${c.areas} areas` : ""}` : "–"),
-      alertCell(c),
-      el("td", "left", c.stopped ? "✕ stopped" : ""),
+      el("td", "", c.lands_ms ? `${(c.lands_ms / 1000).toFixed(1)} s${c.areas > 1 ? `, ${c.areas} areas` : ""}` : "–"),
     );
-    table.append(tr);
+    return tr;
+  });
+  if (!rows.length) {
+    const tr = el("tr");
+    const td = el("td", "text gk-note", "Only routine casts. The switch above shows them.");
+    td.colSpan = 4;
+    tr.append(td);
+    rows.push(tr);
   }
+  $("boss-table").className = `gk-table an-t-casts${several ? " several" : ""}`;
+  fill("boss-table", [head("Time", { left: true }), head("Move", { left: true }), head("Cast"), head("Lands", { title: "How long after the cast the areas the game marked on the ground hit" })], rows);
+}
+
+// A row a move: how often it came, whether it's warned of, and its name to give.
+function drawMoves(moves, routine) {
+  const box = $("boss-moves");
+  GCKit.keep(box, () =>
+    box.replaceChildren(
+      ...moves.map(({ c, n, dangerous }) => {
+        const li = el("li", "gk-r gk-pick");
+        li.tabIndex = 0;
+        li.dataset.key = `move ${c.skill}`;
+        li.setAttribute("aria-current", String(c.skill === movePick));
+        li.title = "Mark its casts in the list";
+        li.addEventListener("click", () => {
+          movePick = movePick === c.skill ? null : c.skill;
+          drawBossCasts();
+        });
+        const who = el("div", "an-move");
+        const auto = (alertMarks[c.skill] ?? null) === null;
+        const small = el("small", "gk-note", [c.skill_name ? "" : `Skill ${c.skill}`, plural(n, "cast"), routine(c) ? "routine" : "", auto ? (dangerous === n ? "warns" : dangerous ? `warns of ${dangerous}` : "quiet") : ""].filter(Boolean).join(", "));
+        who.append(cut(moveLabel(c), "who", moveTitle(c.skill_name, c.skill)), small);
+        const pencil = el("button", "gk-btn quiet square row");
+        pencil.type = "button";
+        pencil.dataset.key = `name ${c.skill}`;
+        pencil.title = `Name it (skill ${c.skill})`;
+        pencil.setAttribute("aria-label", c.skill_name ? `Name ${c.skill_name}` : `Name skill ${c.skill}`);
+        pencil.append(sign("pencil", "small"));
+        pencil.addEventListener("click", (e) => {
+          e.stopPropagation();
+          nameBossSkill(who, c);
+        });
+        li.append(who, pencil, alertChoice(c.skill, dangerous));
+        return li;
+      }),
+    ),
+  );
+}
+
+// How the boss held up against each player (counted by the app; holdup.js says from how many
+// hits on a rate means much, and what was resisted). A row a player, under their boss's name
+// where there are several.
+function drawHeld() {
+  const rows = heldUpRows();
+  const table = $("held-up-table");
+  $("held-none").hidden = !!data.hold_up;
+  table.hidden = !rows.length;
+  const several = new Set(rows.map((r) => r.target)).size > 1;
+  const rate = (r, least, what) => {
+    if (!r.n) return el("td", "", "–");
+    const [lo, hi] = [r.low, r.high].map((x) => `${(x * 100).toFixed(1)}%`);
+    const few = r.n < least;
+    const td = rateCell(r.k, r.n, { lo: r.low, hi: r.high }, few, `${r.k} of ${r.n} ${what}: the rate likely lies between ${lo} and ${hi}${few ? " (too few hits to read much into)" : ""}`);
+    td.append(el("small", "", `${r.k} of ${r.n}`));
+    return td;
+  };
+  const lines = [];
+  let of = null;
+  for (const r of rows) {
+    if (several && r.target !== of) {
+      of = r.target;
+      const boss = el("tr", "gk-group");
+      const td = el("td", "who");
+      td.colSpan = 6;
+      td.append(cut(name(of)));
+      boss.append(td);
+      lines.push(boss);
+    }
+    const tr = pickRow(`${r.target} ${r.player}`, r.player === selection.player, () => selectPlayer(r.player));
+    const resisted = el("td", "", String(r.cc_resisted));
+    const which = resistedTitle(r);
+    resisted.title = which.charAt(0).toUpperCase() + which.slice(1);
+    tr.append(
+      playerCell(r.player),
+      rate(r.parried, HOLD_PARRY_MIN, "hits from the front or side parried"),
+      rate(r.crit_back, HOLD_CRIT_MIN, "hits from behind were crits"),
+      rate(r.crit_front, HOLD_CRIT_MIN, "hits from the front or side were crits"),
+      rate(r.crit_staggered, HOLD_CRIT_MIN, "hits while it was staggered were crits"),
+      resisted,
+    );
+    lines.push(tr);
+  }
+  fill("held-up-table", [head("Player", { left: true }), head("Parried"), head("Crit from behind"), head("Crit front or side"), head("Crit staggered"), head("Resisted", { title: "Stuns, knockdowns and the like of theirs that it resisted" })], lines);
+  // Skills that crit on every hit of a player's since the meter started: left out of their
+  // crits from 30 hits on, named as left in below that.
+  const names = (list) => [...new Set((list || []).map(skillName))].join(", ");
+  const { sure_crits: sure, maybe_crits: maybe } = data.hold_up || {};
+  $("held-up-left-out").textContent = [
+    (sure || []).length ? `Left out of crits, as they crit on every hit: ${names(sure)}.` : "",
+    (maybe || []).length ? `Left in, as they crit on every hit but too few times to tell: ${names(maybe)}.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 // ---------------------------------------------------------------- deaths
@@ -2250,7 +2858,7 @@ function moveName(skill) {
   const row = ((data.killers && data.killers.rows) || []).find((r) => r.skill === skill);
   if (row && row.name) return row.name;
   const m = data.skills[skill];
-  return m && m.name && m.name !== "Attack" ? m.name : `#${skill}`;
+  return m && m.name && m.name !== "Attack" ? m.name : UNNAMED;
 }
 
 // The healing classes: Cleric and Chanter.
@@ -2295,7 +2903,7 @@ function killingBlow(d) {
 }
 
 // Where they stood from the boss, in words.
-function placeText(p) {
+function standText(p) {
   if (!p) return null;
   const side = p.angle == null ? "" : p.angle <= 60 ? "in front of it" : p.angle >= 120 ? "behind it" : "beside it";
   return [`${p.distance_m.toFixed(p.distance_m < 10 ? 1 : 0)} m`, side];
@@ -2303,73 +2911,81 @@ function placeText(p) {
 
 function drawDeaths() {
   const deaths = data.view.deaths || [];
-  const table = $("deaths-table");
-  table.replaceChildren();
-  drawKillers();
-  if (!deaths.length) {
-    table.append(el("caption", "note", "nobody died in this fight"));
-    $("recap-legend").textContent = "recap";
-    $("recap-tiles").replaceChildren();
-    $("recap-facts").replaceChildren();
-    $("recap-hits").replaceChildren();
-    $("recap-heal").textContent = "";
-    $("death-chart").hidden = true;
-    $("deaths-strip-box").hidden = true;
-    return;
-  }
+  $("deaths-none").hidden = deaths.length > 0;
+  $("deaths-strip-box").hidden = $("deaths-box").hidden = !deaths.length;
+  if (!deaths.length) return;
   deathPick = Math.min(deathPick, deaths.length - 1);
-  const head = el("tr");
-  head.append(th("time", null, true), th("who", null, true), th("killed by", null, true), th("to death"), th("back after"));
-  table.append(head);
-  deaths.forEach((d, i) => {
-    const tr = el("tr", "clickable" + (i === deathPick ? " selected" : ""));
-    tr.append(
-      el("td", "left", clock(d.at_s * 1000)),
-      el("td", "left", d.name),
-      el("td", "left", [d.killer || "?", d.skill_name || (d.skill ? `#${d.skill}` : "")].filter(Boolean).join(" · ")),
-      el("td", "", `${d.time_to_death_s.toFixed(1)} s`),
-      el("td", "", d.revived_after_s != null ? `${d.revived_after_s.toFixed(1)} s` : "–"),
-    );
-    tr.addEventListener("click", () => pickDeath(i));
-    table.append(tr);
-  });
-  $("deaths-strip-box").hidden = false;
-  drawDeathStrip();
+  // The death on show is one of the player's who's picked, if they had any.
+  const died = deaths.some((d) => d.entity === selection.player);
+  if (died && deaths[deathPick].entity !== selection.player) deathPick = deaths.findIndex((d) => d.entity === selection.player);
+  sayInstead("recap-instead", died ? "" : `${name(selection.player)} didn't die. Showing ${deaths[deathPick].name}.`);
+  // (Whose move it was only where there's more than one killer: it's the boss, else.)
+  const several = new Set(deaths.map((d) => d.killer).filter(Boolean)).size > 1;
+  const list = $("deaths-table");
+  GCKit.keep(list, () =>
+    list.replaceChildren(
+      ...deaths.map((d, i) => {
+        const b = el("button", "gk-item");
+        b.type = "button";
+        b.dataset.key = String(i);
+        b.setAttribute("aria-current", String(i === deathPick));
+        const main = el("span", "main");
+        const move = killedBy(d);
+        const small = el("small", "", [move, several || !move ? d.killer : ""].filter(Boolean).join(", ") || "Not known");
+        small.title = [move, d.killer].filter(Boolean).join(", ") || "What killed them isn't known";
+        main.append(cut(d.name), small);
+        b.append(el("span", "gk-count", clock(d.at_s * 1000)), main);
+        b.addEventListener("click", () => pickDeath(i));
+        return b;
+      }),
+    ),
+  );
+  drawKillers();
   drawRecap(deaths[deathPick]);
+  drawDeathStrip();
 }
 
+const killedBy = (d) => d.skill_name || (d.skill ? UNNAMED : "");
+
+// A death picked is its player picked, for the whole page.
 function pickDeath(i) {
   deathPick = i;
   deathHover = null;
-  drawDeaths();
+  const { entity } = data.view.deaths[i];
+  if (entity === selection.player) drawDeaths();
+  else selectPlayer(entity);
+}
+
+// Someone picked in the head while the deaths are on show: their first death, or the next of
+// theirs if one of them is up.
+function deathOf(id) {
+  const theirs = (data.view.deaths || []).map((d, i) => (d.entity === id ? i : -1)).filter((i) => i >= 0);
+  if (theirs.length) deathPick = theirs[(theirs.indexOf(deathPick) + 1) % theirs.length];
+  deathHover = null;
 }
 
 // What killed, most deaths first: in this fight, and over the session's fights against the
 // boss when there are others.
 function drawKillers() {
   const k = data.killers || { fights: 1, deaths: 0, rows: [] };
-  const table = $("killers-table");
-  table.replaceChildren();
   const session = k.fights > 1;
-  $("killers-legend").textContent = session ? `what killed · ${k.deaths} deaths in ${k.fights} fights against it` : "what killed";
+  $("killers-legend").title = session ? `${plural(k.deaths, "death")} in ${k.fights} fights against it this session` : "";
   $("killers-box").hidden = !k.rows.length;
   if (!k.rows.length) return;
-  const head = el("tr");
-  head.append(th("move", null, true), th("this fight"));
-  if (session) head.append(th("session"), th("fights"));
-  table.append(head);
-  const most = Math.max(...k.rows.map((r) => (session ? r.deaths : r.here)), 1);
-  for (const r of k.rows.filter((r) => session || r.here).slice(0, 12)) {
-    const tr = el("tr");
-    const label = el("td", "left bar-cell");
-    const bar = el("div", "bar");
-    bar.style.width = `${((session ? r.deaths : r.here) / most) * 100}%`;
-    label.append(bar, el("span", "", r.skill ? r.name || `#${r.skill}` : "not known"));
-    if (r.skill && r.name) label.title = `#${r.skill}`;
-    tr.append(label, el("td", "", r.here ? String(r.here) : "–"));
-    if (session) tr.append(el("td", "", String(r.deaths)), el("td", "", `${r.fights} of ${k.fights}`));
-    table.append(tr);
-  }
+  fill(
+    "killers-table",
+    [head("Move", { left: true }), head("Here", { title: "Deaths in this fight" }), ...(session ? [head("Session", { title: `Deaths in ${k.fights} fights against it` }), head("Fights", { title: `In how many of the ${k.fights} it killed someone` })] : [])],
+    k.rows
+      .filter((r) => session || r.here)
+      .slice(0, 12)
+      .map((r) => {
+        const tr = el("tr");
+        const move = whoCell(undefined, r.skill ? r.name || UNNAMED : "Not known", r.skill ? { title: moveTitle(r.name, r.skill) } : {});
+        tr.append(move, el("td", r.here ? "main" : "", r.here ? String(r.here) : "–"));
+        if (session) tr.append(el("td", "", String(r.deaths)), el("td", "", `${r.fights} of ${k.fights}`));
+        return tr;
+      }),
+  );
 }
 
 // The fight from end to end: the boss's HP, each death (the picked one bright), and the
@@ -2385,17 +3001,18 @@ function drawDeathStrip() {
   const right = width - 0.5 * fs;
   const top = 0.9 * fs;
   const bottom = height - 1.4 * fs;
-  const end = Math.max(derived.endMs, ...deaths.map(deathMs), 1000);
+  const { endMs, hp } = counted();
+  const end = Math.max(endMs, ...deaths.map(deathMs), 1000);
   const x = (t) => left + ((right - left) * t) / end;
-  ctx.strokeStyle = css("--line-faint");
+  ctx.strokeStyle = css("--rule");
   ctx.lineWidth = 1;
   ctx.strokeRect(left + 0.5, Math.round(top) + 0.5, right - left - 1, bottom - top);
-  if (derived.hp) {
+  if (hp) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(left, top, right - left, bottom - top);
     ctx.clip();
-    drawHpArea(ctx, derived.hp, x, (f) => bottom - (bottom - top) * f, derived.endMs, 0.22, css("--faint"));
+    drawHpArea(ctx, hp, x, (f) => bottom - (bottom - top) * f, endMs, 0.22, css("--faint"));
     ctx.restore();
   }
   // The boss's casts are timed from the pull, a moment before the first hit.
@@ -2437,7 +3054,7 @@ function drawDeathStrip() {
   box.dataset.near = near ? String(near.i) : "";
   const tip = box.querySelector(".tooltip");
   if (near) {
-    tip.replaceChildren(el("div", "t-head", `${near.d.name} · ${clock(near.d.at_s * 1000)}`), el("div", "", near.d.skill_name || (near.d.skill ? `#${near.d.skill}` : "not known")));
+    tip.replaceChildren(el("div", "gk-tip-head", `${near.d.name}, ${clock(near.d.at_s * 1000)}`), el("div", "", killedBy(near.d) || "Not known"));
     tip.hidden = false;
     placeTooltip(tip, box, near.x, top);
   } else {
@@ -2446,80 +3063,110 @@ function drawDeathStrip() {
   canvas.style.cursor = near ? "pointer" : "";
 }
 
+// The death in a sentence: what hit, for how much, and what they had left.
+function deathSaid(d, c) {
+  const move = d.skill_name || (d.skill || c.blow ? "An unnamed move" : "");
+  if (!c.blow) return move ? `Killed by ${d.skill_name || "an unnamed move"}${d.killer ? `, from ${d.killer}` : ""}.` : "What killed them isn't known.";
+  const hits = c.blow.hits > 1 ? ` in ${c.blow.hits} hits at once` : "";
+  const had = d.hp_before != null ? `. They had ${fmt(d.hp_before)} HP left${c.overkill ? `, ${fmt(c.overkill)} too little` : ""}` : "";
+  return `${move} hit for ${fmt(c.blow.amount)}${hits}${had}.`;
+}
+
 function drawRecap(d) {
   const c = deathContext(d);
-  $("recap-legend").textContent = `${d.name} at ${clock(d.at_s * 1000)}`;
-  const tiles = $("recap-tiles");
-  tiles.replaceChildren(
-    tile("time to death", `${d.time_to_death_s.toFixed(1)} s`, "since full HP"),
-    tile("taken", fmt(d.direct + d.over_time), `${fmt(d.direct)} direct · ${fmt(d.over_time)} over time`),
-    tile("healed", fmt(d.healed), c.healers ? `healers up: ${c.healersUp} of ${c.healers}` : "in that time"),
-    tile("revived", d.revived_after_s != null ? `${d.revived_after_s.toFixed(1)} s` : "–", d.revived_after_s != null ? "after the death" : "not in this fight"),
+  $("recap-legend").textContent = `${d.name}, ${clock(d.at_s * 1000)}`;
+  $("recap-legend").title = d.name;
+  $("recap-said").textContent = deathSaid(d, c);
+  $("recap-said").title = d.skill ? moveTitle(d.skill_name, d.skill) : "";
+  $("recap-tiles").replaceChildren(
+    fig(`${d.time_to_death_s.toFixed(1)}s`, "Time to death", "since full HP"),
+    fig(fmt(d.direct + d.over_time), "Taken", d.over_time ? `${fmt(d.over_time)} over time` : "all direct", { title: `${fmt(d.direct)} direct, ${fmt(d.over_time)} over time` }),
+    fig(fmt(d.healed), "Healed", c.healers ? `${c.healersUp} of ${plural(c.healers, "healer")} up` : "in that time"),
+    fig(d.boss_hp != null ? `${(d.boss_hp * 100).toFixed(1)}%` : "–", "Boss HP", "at the time"),
   );
-  if (c.blow) {
-    const parts = [c.blow.hits > 1 ? `${c.blow.hits} hits at once` : "", d.hp_before != null ? `from ${fmt(d.hp_before)} HP` : "", c.overkill ? `${fmt(c.overkill)} over` : ""];
-    tiles.append(tile("killing blow", fmt(c.blow.amount), parts.filter(Boolean).join(" · ")));
-  }
-  if (d.window_s && d.skill) {
-    const reached = d.also_hit + d.also_avoided;
-    tiles.append(tile("the same move", reached ? `${d.also_hit} hit` : "only them", reached ? `${d.also_avoided} avoided it · of ${reached} others it reached` : "it reached nobody else"));
-  }
-  const place = placeText(d.place);
-  if (place) tiles.append(tile("stood", place[0], place[1] ? `from the boss, ${place[1]}` : "from the boss"));
-  if (d.boss_hp != null || d.mechanic) {
-    tiles.append(tile("the boss", d.boss_hp != null ? `${(d.boss_hp * 100).toFixed(1)}%` : "–", d.mechanic || (c.together ? `${c.together} more died within ${TOGETHER_S} s` : "HP then")));
-  }
 
   // In words: the move, the cast it came from and whether the overlay warns of it, and
   // who went with them.
   const facts = $("recap-facts");
   facts.replaceChildren();
-  const fact = (label, text, cls) => {
-    const p = el("p", "fact");
-    p.append(el("span", "key", label), el("span", cls || "", text));
-    facts.append(p);
+  const fact = (label, text, cls = "") => {
+    const dd = el("dd", cls, text);
+    facts.append(el("dt", "", label), dd);
+    return dd;
   };
   if (c.cause) {
     const k = c.cause;
-    const what = k.skill_name || `#${k.skill}`;
+    const what = k.skill_name || "An unnamed move";
     const cast = k.cast_ms ? `a ${(k.cast_ms / 1000).toFixed(1)} s cast` : "no cast time";
-    const marked = k.areas ? ` · ${k.areas} marked ${k.areas === 1 ? "spot" : "spots"}, landing ${(k.lands_ms / 1000).toFixed(1)} s on` : "";
-    fact("from", `${what}, begun ${k.before_s.toFixed(1)} s before · ${cast}${marked}`);
-    fact("warning", k.warned ? "the overlay warns of this cast" : "the overlay doesn't warn of this cast (the [boss] tab can mark it)", k.warned ? "good" : "warn-text");
+    const marked = k.areas ? `, ${k.areas} marked ${k.areas === 1 ? "spot" : "spots"} landing ${(k.lands_ms / 1000).toFixed(1)} s on` : "";
+    fact("From", `${what}, begun ${k.before_s.toFixed(1)} s before: ${cast}${marked}`);
+    const warned = fact("Warning", "");
+    warned.append(el("span", `gk-state ${k.warned ? "ok" : "warn"}`, k.warned ? "The overlay warns of this cast" : "The overlay doesn't warn of this cast"));
+    if (!k.warned && !$("boss-tab").hidden) {
+      const set = el("button", "gk-btn small", "Set in Boss");
+      set.type = "button";
+      set.title = "Choose there whether the overlay warns of it";
+      set.addEventListener("click", () => {
+        movePick = k.skill;
+        showBoss("casts");
+        openTab("boss");
+        // Its row in sight, and the keys on it.
+        const row = [...$("boss-moves").children].find((li) => li.dataset.key === `move ${k.skill}`);
+        if (!row) return;
+        for (const box of ["boss-moves", "scroll"]) GCKit.show($(box), row);
+        row.focus({ preventScroll: true });
+      });
+      warned.append(set);
+    }
   } else if (d.window_s && d.skill) {
-    fact("from", "no boss cast seen for it (a helper's, or one with no cast message)");
+    fact("From", "No boss cast seen for it (a helper's, or one with no cast message)");
   }
-  if (d.mechanic) fact("during", d.mechanic);
-  if (c.together) fact("with", `${c.together} more ${c.together === 1 ? "death" : "deaths"} within ${TOGETHER_S} s`);
+  if (d.mechanic) fact("During", d.mechanic);
+  if (d.window_s && d.skill) {
+    const reached = d.also_hit + d.also_avoided;
+    fact("The same move", reached ? `Hit ${d.also_hit} more and ${d.also_avoided} avoided it, of ${plural(reached, "other")} it reached` : "Reached nobody else");
+  }
+  const place = standText(d.place);
+  if (place) fact("They stood", `${place[0]} from the boss${place[1] ? `, ${place[1]}` : ""}`);
+  if (c.together) fact("With them", `${plural(c.together, "more death")} within ${TOGETHER_S} s`);
   // What was on them as they died, mobs' first (fights saved by v0.58.0 have none).
   const on = (d.effects || []).map((x) => `${x.name || `#${x.effect}`}${x.stacks > 1 ? ` ×${x.stacks}` : ""}${x.from_mob ? " (a mob's)" : ""}`);
-  if (on.length) fact("on them", on.join(" · "));
+  if (on.length) fact("On them", on.join(", "));
+  fact("Back up", d.revived_after_s != null ? `After ${d.revived_after_s.toFixed(1)} s` : "Not in this fight");
 
-  drawDeathChart(d);
-
-  const table = $("recap-hits");
-  table.replaceChildren();
-  const head = el("tr");
-  head.append(th("before", null, true), th("from", null, true), th("skill", null, true), th("damage"), th("hp after"));
-  table.append(head);
   const hits = d.hits || [];
-  hits.forEach((h, i) => {
-    const last = i === hits.length - 1;
-    const tr = el("tr", last ? "selected" : "");
-    tr.append(
-      el("td", "left", `-${h.before_s.toFixed(1)} s`),
-      el("td", "left", h.from),
-      el("td", "left", (h.skill_name || `#${h.skill}`) + (h.dot ? " (over time)" : "") + (h.reflected ? " (reflected)" : "")),
-      el("td", "", fmt(h.amount)),
-      el("td", "", h.hp == null ? "–" : fmt(h.hp)),
-    );
-    table.append(tr);
-  });
-  if (!hits.length) table.append(el("caption", "note", "no hits seen on them before this"));
+  // (Whose hits: said once where they're all of one, else in the rows.)
+  const from = new Set(hits.map((h) => h.from));
+  const several = from.size > 1;
+  $("recap-from").textContent = from.size === 1 ? `All from ${hits[0].from}` : "";
+  const table = $("recap-hits");
+  table.className = `gk-table an-t-hits${several ? " several" : ""}`;
+  table.hidden = !hits.length;
+  if (!hits.length) $("recap-from").textContent = "None seen on them before this";
+  fill(
+    "recap-hits",
+    [head("Before", { left: true }), head("Move", { left: true }), head("Damage"), head("HP after"), head("", { className: "an-bar" })],
+    hits.map((h, i) => {
+      const tr = el("tr");
+      const last = i === hits.length - 1;
+      const how = [h.dot ? "over time" : "", h.reflected ? "reflected" : ""].filter(Boolean).join(", ");
+      const move = whoCell(undefined, h.skill_name || UNNAMED, { title: moveTitle(h.skill_name, h.skill), under: several ? h.from : "", tag: how ? el("span", "gk-note", how) : null });
+      tr.append(
+        el("td", "left", `${h.before_s.toFixed(1)} s`),
+        move,
+        el("td", last ? "best gk-bad" : "main", fmt(h.amount)),
+        el("td", "", h.hp == null ? "–" : fmt(h.hp)),
+        h.hp == null || !d.max_hp ? el("td", "an-bar") : barCell(h.hp / d.max_hp, "var(--bad)"),
+      );
+      return tr;
+    }),
+  );
   const heal = d.last_heal;
   $("recap-heal").textContent = heal
-    ? `last heal: ${heal.skill_name || `#${heal.skill}`} from ${heal.from}, ${heal.before_s.toFixed(1)} s before (${fmt(heal.amount)})`
-    : "no heals on them in this fight";
+    ? `Last heal: ${heal.skill_name || "an unnamed one"} from ${heal.from}, ${heal.before_s.toFixed(1)} s before (${fmt(heal.amount)}).`
+    : "No heals on them in this fight.";
+
+  drawDeathChart(d);
 }
 
 // What a death's timeline shows, with times in seconds before the death.
@@ -2537,10 +3184,11 @@ function deathEvents(d) {
     // By the name you gave it, else as the move that put it there is called.
     const own = effectMeta(e.effect);
     const label = own && own.own && own.name ? own.name : e.skill != null ? moveName(e.skill) : effectLabel(e);
-    if (!lanes.has(label)) lanes.set(label, []);
-    lanes.get(label).push({ from: Math.min(d.window_s, before(e.start)), to: Math.max(0, before(e.end)) });
+    const key = label === UNNAMED ? e.skill : label;
+    if (!lanes.has(key)) lanes.set(key, { label, spans: [] });
+    lanes.get(key).spans.push({ from: Math.min(d.window_s, before(e.start)), to: Math.max(0, before(e.end)) });
   }
-  return { hits, heals, effects: [...lanes].map(([label, spans]) => ({ label, spans })).slice(0, 5) };
+  return { hits, heals, effects: [...lanes.values()].slice(0, 5) };
 }
 
 // A death's timeline: their HP (and shield) from the last full HP to the death, each hit
@@ -2594,7 +3242,7 @@ function drawDeathChart(d) {
     ctx.stroke();
     ctx.fillStyle = css("--faint");
     ctx.textAlign = "right";
-    ctx.fillText(fmt(max * f), left - 6, y(max * f));
+    ctx.fillText(fmtAxis(max * f), left - 6, y(max * f));
   }
   const all = top + plotH + (nCast ? nCast * laneH + 0.5 * fs : 0) + (ev.effects.length ? ev.effects.length * laneH + 0.5 * fs : 0);
   const step = timeStep(span * 1000, right - left) / 1000;
@@ -2602,7 +3250,7 @@ function drawDeathChart(d) {
   for (let s = 0; s <= span; s += step) {
     ctx.fillStyle = css("--faint");
     ctx.textAlign = s === 0 ? "right" : "center";
-    ctx.fillText(s === 0 ? "death" : `-${s.toFixed(step < 1 ? 1 : 0)} s`, s === 0 ? right : x(s), all + 4);
+    ctx.fillText(s === 0 ? "Death" : `-${s.toFixed(step < 1 ? 1 : 0)} s`, s === 0 ? right : x(s), all + 4);
   }
 
   // The shield on top of the HP, then the HP itself: steps, each lasting until the next.
@@ -2624,15 +3272,20 @@ function drawDeathChart(d) {
     ctx.closePath();
   };
   if ((d.shield || []).some((p) => p.v > 0)) {
+    // (Down to the HP and no further: that has a colour of its own.)
     path(true);
-    area();
+    for (let i = pts.length - 1; i >= 0; i--) {
+      ctx.lineTo(x(i === pts.length - 1 ? 0 : pts[i + 1].before_s), y(pts[i].v));
+      ctx.lineTo(x(pts[i].before_s), y(pts[i].v));
+    }
+    ctx.closePath();
     ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
     ctx.fill();
   }
   path(false);
   area();
   ctx.fillStyle = css("--bad");
-  ctx.globalAlpha = 0.3;
+  ctx.globalAlpha = 0.26;
   ctx.fill();
   ctx.globalAlpha = 1;
   path(false);
@@ -2694,7 +3347,7 @@ function drawDeathChart(d) {
   if (nCast) {
     ctx.fillStyle = css("--faint");
     ctx.textAlign = "right";
-    ctx.fillText("casts", left - 6, ly + (nCast * laneH) / 2);
+    ctx.fillText("Casts", left - 6, ly + (nCast * laneH) / 2);
     for (const c of casts) {
       const colour = c.killed ? css("--bad") : c.warned ? css("--warn") : css("--muted");
       const yy = ly + c.lane * laneH + 2;
@@ -2713,7 +3366,7 @@ function drawDeathChart(d) {
     const byLane = [0, 1, 2].map((n) => casts.filter((c) => c.lane === n));
     for (const lane of byLane) {
       lane.forEach((c, i) => {
-        const label = c.skill_name || `#${c.skill}`;
+        const label = c.skill_name || UNNAMED;
         const startX = c.box[0] + c.box[2] + 4;
         const room = (lane[i + 1] ? lane[i + 1].box[0] : right) - startX - 4;
         if (ctx.measureText(label).width > room) return;
@@ -2753,19 +3406,15 @@ function drawDeathChart(d) {
     ctx.stroke();
     let hp = pts[0].v;
     for (const p of pts) if (p.before_s >= s) hp = p.v;
-    const row = (label, value, cls) => {
-      const r = el("div", "t-row");
-      r.append(el("span", "", label), el("span", cls || "", value));
-      return r;
-    };
-    tip.replaceChildren(el("div", "t-head", s < 0.05 ? "the death" : `${s.toFixed(1)} s before`), row("hp", `${fmt(hp)}${d.max_hp ? ` · ${Math.round((hp / d.max_hp) * 100)}%` : ""}`));
+    const row = tipRow;
+    tip.replaceChildren(el("div", "gk-tip-head", s < 0.05 ? "The death" : `${s.toFixed(1)} s before`), row("HP", `${fmt(hp)}${d.max_hp ? `, ${Math.round((hp / d.max_hp) * 100)}%` : ""}`));
     const shield = shieldAt(s);
-    if (shield) tip.append(row("shield", fmt(shield)));
+    if (shield) tip.append(row("Shield", fmt(shield)));
     const nearS = Math.max(0.25, (span / (right - left)) * 4);
-    for (const h of ev.hits.filter((h) => Math.abs(h.s - s) <= nearS).slice(-6)) tip.append(row(`${moveName(h.skill)}${h.dot ? " (over time)" : ""}${h.reflected ? " (reflected)" : ""}`, `-${fmt(h.amount)}`, "bad-text"));
-    for (const h of ev.heals.filter((h) => Math.abs(h.s - s) <= nearS).slice(-4)) tip.append(row(`${skillName(h.skill)} · ${name(h.from)}`, `+${fmt(h.amount)}`, "good"));
+    for (const h of ev.hits.filter((h) => Math.abs(h.s - s) <= nearS).slice(-6)) tip.append(row(`${moveName(h.skill)}${h.dot ? " (over time)" : ""}${h.reflected ? " (reflected)" : ""}`, `-${fmt(h.amount)}`, "gk-bad"));
+    for (const h of ev.heals.filter((h) => Math.abs(h.s - s) <= nearS).slice(-4)) tip.append(row(`${skillName(h.skill)}, ${name(h.from)}`, `+${fmt(h.amount)}`, "gk-ok"));
     for (const c of casts.filter((c) => s <= c.before_s && s >= c.before_s - Math.max(0.3, (c.cast_ms + c.lands_ms) / 1000))) {
-      tip.append(row(c.skill_name || `#${c.skill}`, c.cast_ms ? `${(c.cast_ms / 1000).toFixed(1)} s cast${c.warned ? " · warned" : ""}` : c.warned ? "warned" : "cast"));
+      tip.append(row(c.skill_name || UNNAMED, c.cast_ms ? `${(c.cast_ms / 1000).toFixed(1)} s cast${c.warned ? ", warned of" : ""}` : c.warned ? "warned of" : "cast"));
     }
     tip.hidden = false;
     placeTooltip(tip, box, deathHover, top + 10);
@@ -2775,7 +3424,7 @@ function drawDeathChart(d) {
 }
 
 function selectPlayer(id) {
-  selection.player = id;
+  selection.player = remembered = id;
   invoke("analysis_pick", { player: id }).catch(() => {});
   render();
 }
@@ -2792,37 +3441,77 @@ function setTarget(id) {
 // so the window never spends more than about a tenth of its time on it.
 let loadMs = 0;
 
+// Not the page being looked at in the launcher: nothing is asked for then.
+const away = () => IN_SHELL && document.hidden;
+
+// Someone in the fight: the player chosen, or you if they aren't in it.
+function settlePlayer() {
+  // Healers who dealt no damage can be picked too, and whoever took some.
+  const ids = data.view.players.map((p) => p.id);
+  const kept = [...ids, ...[data.view.healing, data.view.taken, data.uptime && data.uptime.players].flatMap((l) => (l || []).map((p) => p.id)), ...(data.view.deaths || []).map((d) => d.entity)];
+  if (kept.includes(selection.player)) return;
+  const self = data.view.players.find((p) => p.is_self);
+  selection.player = self ? self.id : ids[0];
+}
+
 async function load(force) {
+  // (No stamp, so that a page left before it comes loads it when it's shown again.)
+  if (force) stamp = "";
+  if (away()) return;
+  const { fight, run } = selection;
+  // Another fight was chosen while this one was on its way: that one has a load of its own.
+  const passed = () => fight !== selection.fight || String(run) !== String(selection.run);
   try {
-    const s = await invoke("analysis_stamp", { fight: selection.fight, run: selection.run });
-    if (!force && s === stamp) return;
+    const s = await invoke("analysis_stamp", { fight, run });
+    if (passed() || away() || s === stamp) return;
     stamp = s;
     const started = performance.now();
-    const d = await invoke("analysis_data", { fight: selection.fight, run: selection.run });
+    const d = await invoke("analysis_data", { fight, run });
+    if (passed()) return;
     data = d || null;
+    wholeFight = null;
+    noAnswer = failed = "";
+    if (opening) {
+      opening = false;
+      selection.player = remembered;
+      target = zoom.rotation = zoom.buffs = null;
+      deathPick = 0;
+    }
     if (data) {
       if (target != null && !data.hits.some((h) => h.target === target)) target = null;
       derived = derive();
-      // Healers who dealt no damage can be picked too (in the party buffs table).
-      const ids = data.view.players.map((p) => p.id);
-      const kept = [...ids, ...(data.view.healing || []).map((p) => p.id), ...(data.uptime ? data.uptime.players.map((p) => p.id) : [])];
-      if (!kept.includes(selection.player)) {
-        const self = data.view.players.find((p) => p.is_self);
-        selection.player = self ? self.id : ids[0];
-      }
+      settlePlayer();
     }
-    render();
+    GCKit.redraw(render);
     loadMs = performance.now() - started;
   } catch (e) {
-    $("fight-label").textContent = String(e);
+    if (passed()) return;
+    // (No stamp: it's read again the next time it's asked for.)
+    stamp = "";
+    noAnswer = "This fight couldn't be read";
+    failed = String(e);
+    GCKit.redraw(render);
   }
 }
 
+// A fight that's on show stays there when it (or the one asked for) couldn't be read.
+function drawSaid() {
+  $("said").hidden = !(data && failed);
+  $("said-what").textContent = data && failed ? `The fight couldn't be read, so this is from before: ${failed}` : "";
+}
+$("said-again").addEventListener("click", () => load(true));
+
+function openTab(which) {
+  tab = which;
+  try {
+    sessionStorage.setItem(TAB_KEY, tab);
+  } catch {
+    // Not remembered, then.
+  }
+  render();
+}
 for (const b of document.querySelectorAll("#tabs [data-tab]")) {
-  b.addEventListener("click", () => {
-    tab = b.dataset.tab;
-    render();
-  });
+  b.addEventListener("click", () => openTab(b.dataset.tab));
 }
 
 $("dps-chart").querySelector("canvas").addEventListener("mousemove", (e) => {
@@ -2873,10 +3562,15 @@ for (const k of ["healing", "taken"]) {
   canvas.addEventListener("mousemove", (e) => {
     flowHover[k] = e.offsetX;
     drawFlow(k);
+    e.target.style.cursor = lineAt($(`${k}-chart`), e.offsetX, e.offsetY) ? "pointer" : "";
   });
   canvas.addEventListener("mouseleave", () => {
     flowHover[k] = null;
-    drawFlow(k);
+    if (data) drawFlow(k);
+  });
+  canvas.addEventListener("click", (e) => {
+    const s = lineAt($(`${k}-chart`), e.offsetX, e.offsetY);
+    if (s) selectPlayer(s.id);
   });
 }
 
@@ -3016,7 +3710,8 @@ async function summaryImage() {
 
   // DPS over time for the top five (the same lines as the overview).
   y += 22;
-  const series = perSecondSeries(data.hits, data.view.players.slice(0, MAX_SERIES).map((p) => p.id), (h) => h.player);
+  const five = data.view.players.slice(0, MAX_SERIES).map((p) => p.id);
+  const series = perSecondSeries(data.hits, five, (h) => h.player).map((s, i) => ({ ...s, colour: seriesColor(i) }));
   let max = 1;
   for (const s of series) for (const val of s.dps) max = Math.max(max, val);
   const seconds = series.length ? series[0].dps.length : 1;
@@ -3067,9 +3762,9 @@ $("copy-text").addEventListener("click", async () => {
   if (!data) return;
   try {
     await navigator.clipboard.writeText(summaryText());
-    sayCopied("copied: paste it in Discord");
+    sayCopied("Copied. Paste it in Discord");
   } catch (e) {
-    sayCopied(`couldn't copy: ${e}`);
+    sayCopied(`Couldn't copy it: ${e}`);
   }
 });
 
@@ -3078,9 +3773,9 @@ $("copy-image").addEventListener("click", async () => {
   try {
     // The item takes the promise, so the copy keeps the click's permission.
     await navigator.clipboard.write([new ClipboardItem({ "image/png": summaryImage() })]);
-    sayCopied("image copied: paste it in Discord");
+    sayCopied("Image copied. Paste it in Discord");
   } catch (e) {
-    sayCopied(`couldn't copy: ${e}`);
+    sayCopied(`Couldn't copy it: ${e}`);
   }
 });
 
@@ -3128,10 +3823,10 @@ function mergeLevels(low, high) {
 // The skill data's description, kind, facts and specialties.
 function appendSkillDetails(tip, d, compact) {
   const facts = [
-    ["cooldown", byLevel(d.cooldown_s, seconds)],
-    ["cast", byLevel(d.cast_s, seconds)],
+    ["Cooldown", byLevel(d.cooldown_s, seconds)],
+    ["Cast", byLevel(d.cast_s, seconds)],
     ["MP", byLevel(d.mp, (n) => fmt(n))],
-    ["range", d.range],
+    ["Range", d.range],
   ].filter(([, v]) => v);
   if (facts.length) {
     const line = el("div", "st-facts");
@@ -3155,14 +3850,14 @@ function appendSkillDetails(tip, d, compact) {
   if (d.properties && !compact) tip.append(el("div", "st-props", d.properties.split(" | ").join(" · ")));
   if (d.specs && d.specs.length && !compact) {
     const chosen = d.specs.filter((sp) => d.chosen.includes(specNumber(sp)));
-    tip.append(el("div", "st-group", chosen.length ? `specialties · ${chosen.length} chosen` : "specialties · none chosen"));
+    tip.append(el("div", "st-group", `Specialties, ${chosen.length || "none"} chosen`));
     // The chosen ones in full; the others one line each, dimmed.
     for (const spec of d.specs) {
       const n = specNumber(spec);
       const on = d.chosen.includes(n);
       const row = el("div", `st-spec${on ? " on" : ""}`);
-      row.append(el("span", "st-mark", on ? "✓" : String(n)), el("span", "st-spec-text", spec.desc));
-      if (spec.unlock) row.append(el("span", "st-unlock", `lv ${spec.unlock}`));
+      row.append(el("span", "st-mark", String(n)), el("span", "st-spec-text", spec.desc));
+      if (spec.unlock) row.append(el("span", "st-unlock", `level ${spec.unlock}`));
       tip.append(row);
     }
   }
@@ -3183,21 +3878,22 @@ function buildSkillTip(id) {
   tip.replaceChildren();
   const d = skillInfo(id);
   const kind = d ? [d.class, d.subtype || d.type, d.weapon].filter(Boolean).join(" · ") : "";
-  tipHead(tip, skillIconUrl(id), skillName(id), kind || `skill ${id}`);
+  tipHead(tip, skillIconUrl(id), skillName(id), kind || `Skill ${id}`);
   const scaled = d ? appendSkillDetails(tip, d, false) : false;
 
   // From this fight: how often the selected player cast it.
-  const s = selectedPlayer() && selectedPlayer().skills.get(groupOf(id));
+  const p = data && counted().players.get(selection.player);
+  const s = p && p.skills.get(groupOf(id));
   if (s && s.castTimes.length) {
     const t = s.castTimes;
     let shortest = Infinity;
     for (let i = 1; i < t.length; i++) shortest = Math.min(shortest, t[i] - t[i - 1]);
     const parts = [`${t.length} cast${t.length === 1 ? "" : "s"}`];
     if (shortest < Infinity) parts.push(`shortest gap ${gap(shortest)}`);
-    tip.append(el("div", "st-measured", `this fight · ${parts.join(" · ")}`));
+    tip.append(el("div", "st-measured", `In this fight: ${parts.join(", ")}`));
   }
-  if (scaled) tip.append(el("div", "st-note", `a → b: level 1 → ${d.max_level || "max"} (the game doesn't say which level)`));
-  else if (!d) tip.append(el("div", "st-note", "no description in the game data"));
+  if (scaled) tip.append(el("div", "st-note", `Two numbers: at level 1 and at level ${d.max_level || "max"} (the game doesn't say which it is)`));
+  else if (!d) tip.append(el("div", "st-note", "No description in the game data"));
 }
 
 // A buff or debuff: what it is, how it went in this fight, and what its skill does.
@@ -3205,34 +3901,34 @@ function buildEffectTip(lane) {
   const tip = $("skill-tip");
   tip.replaceChildren();
   const on = lane.kind === "buff" ? name(selection.player) : name(lane.spans[0].target);
-  tipHead(tip, iconUrlFor(lane.iconKey), lane.label, `${lane.kind} on ${on}`);
+  tipHead(tip, iconUrlFor(lane.iconKey), wholeLabel(lane), `${lane.kind === "buff" ? "Buff" : "Debuff"} on ${on}`);
   const line = el("div", "st-facts");
   const fact = (k, v) => {
     const f = el("span");
     f.append(el("span", "k", `${k} `), document.createTextNode(v));
     line.append(f);
   };
-  fact("uptime", uptimeText(lane));
-  fact("applied", `${lane.spans.length}×`);
-  if (lane.lasts) fact("lasts", seconds(lane.lasts / 1000));
-  else if (lane.longest) fact("lasts", `up to ${gap(lane.longest)}`);
+  fact("Uptime", uptimeText(lane));
+  fact("Applied", `${lane.spans.length}×`);
+  if (lane.lasts) fact("Lasts", seconds(lane.lasts / 1000));
+  else if (lane.longest) fact("Lasts", `up to ${gap(lane.longest)}`);
   tip.append(line);
   const sources = [...new Set(lane.spans.map((s) => s.source).filter((x) => x != null))];
   if (sources.length) {
     const more = sources.length > 3 ? ` +${sources.length - 3}` : "";
-    tip.append(el("div", "st-measured", `from ${sources.slice(0, 3).map(name).join(", ")}${more}`));
+    tip.append(el("div", "st-measured", `From ${sources.slice(0, 3).map(name).join(", ")}${more}`));
   }
   const d = lane.skill != null ? skillInfo(lane.skill) : null;
   let scaled = false;
   if (d) {
-    tip.append(el("div", "st-group", `from the skill ${skillName(lane.skill)}`));
+    tip.append(el("div", "st-group", `From the skill ${skillName(lane.skill)}`));
     scaled = appendSkillDetails(tip, d, true);
   }
   if (lane.siblings) {
-    tip.append(el("div", "st-measured", `one of ${lane.siblings} effects this skill puts up; the game data doesn't name them apart`));
+    tip.append(el("div", "st-measured", `One of ${lane.siblings} effects this skill puts up; the game data doesn't name them apart`));
   }
-  if (scaled) tip.append(el("div", "st-note", `a → b: level 1 → ${d.max_level || "max"}`));
-  tip.append(el("div", "st-note", `effect ${lane.effect} · double-click the label to name it`));
+  if (scaled) tip.append(el("div", "st-note", `Two numbers: at level 1 and at level ${d.max_level || "max"}`));
+  tip.append(el("div", "st-note", `Effect ${lane.effect}. Double-click its name on the timeline to change it`));
 }
 
 // The tooltip follows the pointer, kept inside the window.
@@ -3299,26 +3995,58 @@ $("close").addEventListener("click", () => win.hide());
 $("max").addEventListener("click", () => win.toggleMaximize());
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") win.hide();
+  // (In the list of targets a digit goes to one.)
+  if (e.target && e.target.matches && e.target.matches("select, input")) return;
   const n = Number(e.key);
   if (n >= 1 && n <= 7 && !e.ctrlKey && !e.altKey) {
-    tab = DIGIT_TABS[n - 1];
-    render();
+    openTab(DIGIT_TABS[n - 1]);
   }
 });
 
 new ResizeObserver(queueRedraw).observe($("scroll"));
 
-tauri.event.listen("analysis-select", (e) => {
-  const run = e.payload.run ?? null;
-  const fightChanged = e.payload.fight !== selection.fight || String(run) !== String(selection.run);
-  selection = { fight: e.payload.fight, run, player: e.payload.player ?? selection.player };
+// Told what to show (or, shown again, asks): the fight or run, and maybe the player.
+let told = false;
+// Another fight than the one on show was asked for: what's of the one on show (its player, its
+// target, its death) stays till the other has come. It may never.
+let opening = false;
+function select(s) {
+  told = true;
+  const run = s.run ?? null;
+  const fightChanged = s.fight !== selection.fight || String(run) !== String(selection.run);
+  // (Told of the same player as before, it stays on whom it shows: they may not be in this
+  // fight. Another fight may have them.)
+  const picked = s.player != null && s.player !== remembered;
+  remembered = s.player ?? remembered;
+  if (fightChanged) opening = true;
+  selection = { fight: s.fight, run, player: (picked || fightChanged) && !(opening && data) ? remembered : selection.player };
   if (fightChanged) {
-    target = null;
-    zoom.rotation = null;
-    zoom.buffs = null;
+    noAnswer = READING;
+    failed = "";
+    if (!data) render();
+  } else if (picked && data) {
+    settlePlayer();
+    render();
   }
-  load(true);
+  // (The same again: only if the fight, or what's said of it, has changed.)
+  return load(fightChanged);
+}
+tauri.event.listen("analysis-select", (e) => select(e.payload));
+
+// Shown and left, in the launcher: what it should show may have changed meanwhile (the
+// meter on another fight says so only to a page that's up), and so may its size.
+document.addEventListener("visibilitychange", async () => {
+  hideSkillTip();
+  marksRead = false;
+  if (document.hidden) return;
+  const s = await invoke("analysis_selection").catch(() => null);
+  await (s ? select(s) : load(false));
+  if (!redrawOwed || document.hidden) return;
+  redrawOwed = false;
+  queueRedraw();
 });
+
+$("to-live").addEventListener("click", () => invoke("open_analysis", { fight: null, run: null, player: null }).catch(() => {}));
 
 // A theme or font change in the settings shows here straight away.
 tauri.event.listen("appearance", (e) => {
@@ -3331,7 +4059,12 @@ tauri.event.listen("appearance", (e) => {
     applyAppearance(a);
     queueRedraw();
   }).catch(() => {});
-  selection = await invoke("analysis_selection").catch(() => selection);
+  const first = await invoke("analysis_selection").catch(() => selection);
+  // (Unless it was told since: that's the newer.)
+  if (!told) {
+    selection = first;
+    remembered = first.player;
+  }
   await load(true);
   // Live fights refresh every second, or less often when a refresh is costly.
   const poll = async () => {
@@ -3339,9 +4072,16 @@ tauri.event.listen("appearance", (e) => {
     const shown = await win.isVisible().catch(() => true);
     // Only the live fight changes; saved fights and runs don't.
     if (selection.fight == null && selection.run == null && shown) await load(false);
-    setTimeout(poll, Math.min(5000, Math.max(POLL_MS, loadMs * 10)));
+    next();
   };
-  setTimeout(poll, POLL_MS);
+  // (Not while the page is left: it goes on when it's shown again.)
+  let waiting = 0;
+  const next = () => {
+    clearTimeout(waiting);
+    if (!document.hidden) waiting = setTimeout(poll, Math.min(5000, Math.max(POLL_MS, loadMs * 10)));
+  };
+  document.addEventListener("visibilitychange", next);
+  next();
 })();
 
 $("all-effects").addEventListener("click", () => {

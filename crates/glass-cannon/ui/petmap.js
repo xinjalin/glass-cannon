@@ -2,21 +2,23 @@
 // one of two sides at a time:
 // - pets: where the mobs that give each pet's souls spawn (from Aion DPS Meter's data), as
 //   dots in their genus' colour. Pick a pet (in the list, or by clicking a dot) to light up
-//   its spawns and see the areas it's found in (picked in the list, the map moves to its
-//   spawns); [+] tracks it (the pet tracker widget shows
+//   its spawns; a card says how far you've got with it and the areas it's found in (picked in
+//   the list, the map moves to its spawns). Its pin tracks it (the pet tracker widget shows
 //   the ones you track). The list has this map's pets; a search looks through every pet,
 //   by name, genus or area.
 // - gathering: where each material (ore, gems, herbs, logs, food, Odyle) and collectable
 //   (hidden cubes, Empyrean traces) is (from Questlog's map), as dots in their kind's
-//   colour. ✓ shows or hides one on the map (or a whole kind); pick one to light it up and
-//   see which areas have the most.
-// You show as a ring on the map you're on, once the meter knows where you are.
+//   colour. Its box shows or hides one on the map (or a whole kind); pick one to light it up
+//   and see which areas have the most.
+// You show as a ring on the map you're on, once the meter knows where you are. In a wide
+// window what's picked stands beside the map, over the pets you track (or the areas with the
+// most of what shows): both are drawn here always, and petmap.css says which is seen.
 
 const ME_POLL_MS = 1000;
 const PETS_POLL_MS = 5000;
 // Pixels around the pointer a dot counts as under it.
 const HIT_PX = 7;
-// What's remembered between openings (only this window's own choices).
+// What's remembered between openings (only this page's own choices).
 const MODE_KEY = "map.mode";
 const HIDDEN_KEY = "map.hidden";
 
@@ -34,6 +36,9 @@ let hidden = new Set(); // the materials not shown on the map (by name)
 const SHOWS = ["all", "missing", "needed", "tracked"];
 const SHOW_KEY = "map.petShow";
 const GENERA_KEY = "map.generaOff";
+// The map picked by its tab, should the launcher have let the page go since (for this run of
+// the app).
+const PICKED_KEY = "map.picked";
 let show = SHOWS.includes(remembered(SHOW_KEY)) ? remembered(SHOW_KEY) : "needed";
 let generaOff = new Set();
 try {
@@ -44,9 +49,16 @@ try {
 // The game has sent this character's pets (else levels are unknown, and every pet counts
 // as missing and needed).
 let petsKnown = false;
+// (They've been asked for: till then, and without maps for good, nothing's said of it.)
+let petsAsked = false;
+let character = null; // whose pets they are
 let search = "";
-// The view: the centre (metres) and pixels per metre.
+// The view: the centre (metres) and pixels per metre; and whether it's still the whole map, as
+// it's shown first (its place made larger, it then grows with it).
 let view = null;
+let whole = false;
+// Moved by the page itself to stand clear of the card: back once the card's gone.
+let lifted = false;
 
 const canvas = $("map");
 const ctx = canvas.getContext("2d");
@@ -82,25 +94,25 @@ function remember(key, value) {
 
 // Portraits, by pet (asked for once each).
 const portraits = new Map();
-function portrait(id, name) {
+function portrait(id, p) {
   if (!portraits.has(id)) {
     portraits.set(id, null);
     invoke("pet_icon", { pet: id })
       .then((url) => {
         if (!url) return portraits.delete(id);
         portraits.set(id, url);
-        drawList();
+        GCKit.redraw(drawList);
       })
       .catch(() => portraits.delete(id));
   }
   const url = portraits.get(id);
   if (url) {
-    const img = el("img", "pet-icon");
+    const img = el("img", "gk-face big pm-face");
     img.src = url;
     img.alt = "";
     return img;
   }
-  return el("span", "pet-icon blank", (name || "?")[0]);
+  return el("span", "gk-face big blank pm-face", ((p && p.name) || "?")[0]);
 }
 
 // Materials' icons, by file (asked for once each).
@@ -113,31 +125,38 @@ function icon(item) {
       .then((url) => {
         if (!url) return itemIcons.delete(file);
         itemIcons.set(file, url);
-        drawList();
+        GCKit.redraw(drawList);
       })
       .catch(() => itemIcons.delete(file));
   }
   const url = file && itemIcons.get(file);
   if (url) {
-    const img = el("img", "pet-icon");
+    const img = el("img", "gk-face big pm-face");
     img.src = url;
     img.alt = "";
     return img;
   }
-  const blank = el("span", "pet-icon blank", "");
-  blank.style.background = kindColour(item.kind);
-  return blank;
+  return el("span", "gk-face big blank pm-face", item.name[0]);
 }
 
+// Its level, one to three.
 function pips(level) {
-  const box = el("span", "pet-pips");
-  for (let i = 1; i <= 3; i++) box.append(el("span", "pip" + (level != null && level >= i ? " on" : ""), ""));
+  const box = el("span", "pm-pips");
+  for (let i = 1; i <= 3; i++) box.append(el("i", level >= i ? "on" : ""));
   return box;
+}
+
+// Words that may not have the room: the whole of them (or more) in the title.
+function cut(text, className = "", title = text) {
+  const s = el("span", `gk-cut ${className}`.trim(), text);
+  s.title = title;
+  return s;
 }
 
 const matches = (p, q) => p && (p.name.toLowerCase().includes(q) || (p.genus || "").toLowerCase().includes(q) || p.found_in.some((a) => a.toLowerCase().includes(q)));
 
-// The pets on this map that the filters let through: [id, points].
+// The pets on this map that the filters and the search let through, and the one picked, whose
+// card is open: [id, points].
 function shownPets() {
   const m = current();
   if (!m) return [];
@@ -146,7 +165,7 @@ function shownPets() {
     .map(([id, pts]) => [Number(id), pts])
     .filter(([id]) => {
       const p = pets.get(id);
-      return passes(id, p) && (!q || matches(p, q));
+      return id === selected || (passes(id, p) && (!q || matches(p, q)));
     });
 }
 
@@ -167,7 +186,7 @@ const genusColour = (id) => GENUS[(pets.get(id) || {}).genus] || "#ebe1cd";
 
 function petName(id) {
   const p = pets.get(id);
-  return p ? p.name : `pet ${id}`;
+  return (p && p.name) || "Unnamed";
 }
 
 // --- Gathering -------------------------------------------------------------
@@ -211,6 +230,15 @@ function shownItems() {
     .map(([it, pts]) => [it.name, pts]);
 }
 
+// This map's materials the search lets through, by kind: [[kind, [[item, points here]]]].
+function listedItems() {
+  const m = current();
+  const q = search.trim().toLowerCase();
+  return (gather ? gather.kinds : [])
+    .map((k) => [k, itemsOn(m).filter(([it]) => it.kind === k.key && itemMatches(it, q))])
+    .filter(([, items]) => items.length);
+}
+
 function setHidden(names, hide) {
   for (const n of names) {
     if (hide) hidden.add(n);
@@ -231,31 +259,40 @@ function inside(poly, x, y) {
   }
   return on;
 }
+// (Each zone's own box first: most spots are nowhere near most zones.)
+const boxes = new WeakMap();
+function near(z, x, y) {
+  let b = boxes.get(z);
+  if (!b) {
+    b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [px, py] of z.polygons.flat()) b = [Math.min(b[0], px), Math.min(b[1], py), Math.max(b[2], px), Math.max(b[3], py)];
+    boxes.set(z, b);
+  }
+  return x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3];
+}
 function zoneOf(m, x, y) {
   let best = null;
   for (const z of m.zones || []) {
-    if (!z.polygons.some((p) => inside(p, x, y))) continue;
-    if (!best || z.rank > best.rank) best = z;
+    if ((best && z.rank <= best.rank) || !near(z, x, y) || !z.polygons.some((p) => inside(p, x, y))) continue;
+    best = z;
   }
   return best ? best.name : null;
 }
 
-// The areas with the most of a material on this map, most first.
+// The areas a pet's or a material's spots on a map are in, the most first: [[area, how many]].
+// (What's in none of them comes last, as null.)
 const areasCache = new Map();
-function mostlyIn(m, name, pts) {
-  const key = `${m.key}|${name}`;
-  if (!areasCache.has(key)) {
+function areasIn(m, key, pts) {
+  const at = `${m.key}|${key}`;
+  if (!areasCache.has(at)) {
     const count = new Map();
     for (const [x, y] of pts) {
       const z = zoneOf(m, x, y);
-      if (z) count.set(z, (count.get(z) || 0) + 1);
+      count.set(z, (count.get(z) || 0) + 1);
     }
-    areasCache.set(
-      key,
-      [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([z, n]) => `${z} ×${n}`),
-    );
+    areasCache.set(at, [...count.entries()].sort(([a, n], [b, k]) => (a === null) - (b === null) || k - n));
   }
-  return areasCache.get(key);
+  return areasCache.get(at);
 }
 
 // --- The map ---------------------------------------------------------------
@@ -279,6 +316,7 @@ async function loadPicture(m) {
   pictureLoading = m.key;
   dropPicture();
   draw();
+  sayOnMap();
   try {
     const url = await invoke("pet_map_image", { file: m.image.file });
     if (!url || current() !== m) return;
@@ -309,7 +347,8 @@ async function loadPicture(m) {
       if (Math.max(w, h) <= SMALLEST_LEVEL_PX) break;
     }
     full.close();
-    if (current() !== m) {
+    // (Another map since, or the page was left.)
+    if (current() !== m || document.hidden) {
       for (const l of levels) for (const c of l.chunks) c.bitmap.close();
       return;
     }
@@ -319,7 +358,17 @@ async function loadPicture(m) {
     // No picture: the dots and zones still show.
   } finally {
     if (pictureLoading === m.key) pictureLoading = null;
+    sayOnMap();
   }
+}
+
+// Over the map: that its picture is on its way, or that there's no map at all.
+let mapsMissing = false;
+function sayOnMap() {
+  const coming = !mapsMissing && !document.hidden && !!pictureLoading && !picture && pictureLoading === (current() || {}).key;
+  $("map-said").hidden = !coming && !mapsMissing;
+  $("map-said").textContent = mapsMissing ? "The maps couldn't be read." : coming ? "Loading the map" : "";
+  $("map-tools").hidden = mapsMissing;
 }
 
 function drawPicture(m, w, h) {
@@ -373,7 +422,7 @@ function drawZoneNames(m) {
   for (const z of order) {
     if (!z.label || (z.rank !== 1 && view.scale < SMALL_NAMES_FROM)) continue;
     const [px, py] = toPx(z.label[0], z.label[1]);
-    ctx.font = `${z.rank === 1 ? 600 : 400} ${Math.round(fs * (z.rank === 1 ? 0.95 : 0.8))}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.font = `${z.rank === 1 ? 600 : 400} ${Math.max(9, Math.round(fs * (z.rank === 1 ? 0.95 : 0.85)))}px ${getComputedStyle(document.body).fontFamily}`;
     const half = ctx.measureText(z.name).width / 2 + 3;
     const box = [px - half, py - fs * 0.6, px + half, py + fs * 0.6];
     if (drawn.some((d) => box[0] < d[2] && box[2] > d[0] && box[1] < d[3] && box[3] > d[1])) continue;
@@ -398,34 +447,56 @@ function bounds(m) {
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
-  return [x0, y0, x1, y1];
+  if (x0 <= x1) return [x0, y0, x1, y1];
+  // (Neither: its picture's.)
+  return m.image ? [m.image.x, m.image.y, m.image.x + m.image.w, m.image.y + m.image.h] : [0, 0, 1, 1];
 }
 
-// The view that frames a box (metres), at least `span` metres across.
-function framing([x0, y0, x1, y1], span, margin) {
+// The view that frames a box (metres), at least `span` metres across, over the map's foot
+// where something lies on it (`foot`, in pixels).
+function framing([x0, y0, x1, y1], span, margin, foot = 0) {
   const w = canvas.clientWidth || 1;
-  const h = canvas.clientHeight || 1;
+  const h = Math.max(1, (canvas.clientHeight || 1) - foot);
   const scale = Math.min(w / Math.max(span, x1 - x0), h / Math.max(span, y1 - y0)) * margin;
-  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, scale };
+  return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 + foot / 2 / scale, scale };
 }
 
+// How much of the map's foot the card of what's picked takes: nothing where it stands beside
+// the map.
+function cardFoot() {
+  if ($("areas").hidden) return 0;
+  const [map, card] = [canvas.getBoundingClientRect(), $("areas").getBoundingClientRect()];
+  if (card.left >= map.right || card.right <= map.left) return 0;
+  return Math.max(0, Math.min(map.bottom - card.top, map.height / 2));
+}
+
+const WHOLE_MARGIN = 0.9;
 function fitView() {
   stopGlide();
   const m = current();
   if (!m) return;
-  view = framing(bounds(m), 1, 0.9);
+  view = framing(bounds(m), 1, WHOLE_MARGIN);
+  // (A little larger where the picture then fills its place, and nothing of the map is lost.)
+  if (m.image) view.scale = Math.min(view.scale / WHOLE_MARGIN, Math.max(view.scale, (canvas.clientWidth || 1) / m.image.w, (canvas.clientHeight || 1) / m.image.h));
+  view = onPicture(m, view);
+  whole = true;
+  lifted = false;
 }
 
 // A short glide of the view to another (cancelled by a drag, the wheel or a new one).
 const GLIDE_MS = 280;
 let glide = null;
+let goal = null; // where it's going
 function stopGlide() {
   if (glide) cancelAnimationFrame(glide);
   glide = null;
 }
 function glideTo(to) {
   stopGlide();
-  if (!view) {
+  whole = false;
+  goal = to;
+  // (There at once, for whoever wants nothing moving.)
+  if (!view || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
     view = to;
     draw();
     return;
@@ -471,7 +542,33 @@ function showSpawns(id) {
     box[2] = Math.max(box[2], x);
     box[3] = Math.max(box[3], y);
   }
-  glideTo(framing(box, SPAWN_SPAN, 0.8));
+  const foot = cardFoot();
+  glideTo(onPicture(data.maps[i], framing(box, SPAWN_SPAN, 0.8, foot), foot));
+  lifted = foot > 0;
+}
+
+// The view moved so that nothing past the picture's edge shows, where the picture's larger than
+// the map's place. (Past its lower edge under the card, `foot` pixels: the spots over the card
+// are what it's moved for.)
+function onPicture(m, v, foot = 0) {
+  if (!m.image) return v;
+  const along = (at, from, long, place, spare = 0) => {
+    const half = place / 2 / v.scale;
+    return long < 2 * half ? at : Math.min(Math.max(at, from + half), from + long - half + spare / v.scale);
+  };
+  return { ...v, cx: along(v.cx, m.image.x, m.image.w, canvas.clientWidth || 1), cy: along(v.cy, m.image.y, m.image.h, canvas.clientHeight || 1, foot) };
+}
+
+const [LEAST_SCALE, MOST_SCALE] = [0.01, 20];
+const inScale = (s) => Math.min(Math.max(s, LEAST_SCALE), MOST_SCALE);
+// Nearer or further by a button: the middle stays where it is. (Pressed again on its way, it
+// goes on from where it was going.)
+const STEP = 1.6;
+function zoomBy(k) {
+  if (!view) return;
+  lifted = false;
+  const from = glide && goal ? goal : view;
+  glideTo({ ...from, scale: inScale(from.scale * k) });
 }
 
 // Map metres to canvas pixels (north up: the game's y grows southwards, as the screen's).
@@ -589,6 +686,10 @@ function dotsAt(px, py) {
 const nameOf = (key) => (mode === "gather" ? key : petName(key));
 const pickedNow = () => (mode === "gather" ? picked : selected);
 
+// What the mouse does on the map: its title.
+const HOW = "Scroll to zoom, drag to move, double-click for the whole map. Click a dot to pick it, the map to let go.";
+canvas.title = HOW;
+
 let drag = null;
 const wrap = $("map-wrap");
 wrap.addEventListener("pointerdown", (e) => {
@@ -605,6 +706,7 @@ wrap.addEventListener("pointermove", (e) => {
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
     if (drag.moved) {
       wrap.classList.add("dragging");
+      whole = lifted = false;
       view.cx = drag.cx - dx / view.scale;
       view.cy = drag.cy - dy / view.scale;
       $("tip").hidden = true;
@@ -614,12 +716,15 @@ wrap.addEventListener("pointermove", (e) => {
   }
   const under = dotsAt(e.clientX - r.left, e.clientY - r.top);
   const tip = $("tip");
+  // (Its own title would lie over the names.)
+  const says = under.length || drag ? "" : HOW;
+  if (canvas.title !== says) canvas.title = says;
   if (!under.length) {
     tip.hidden = true;
     return;
   }
   tip.replaceChildren(el("span", "", under.slice(0, 3).map(nameOf).join(", ")));
-  if (under.length > 3) tip.append(el("span", "dim", ` +${under.length - 3}`));
+  if (under.length > 3) tip.append(el("span", "gk-note", ` and ${under.length - 3} more`));
   tip.hidden = false;
   const x = e.clientX - r.left + 12;
   const y = e.clientY - r.top + 12;
@@ -636,9 +741,20 @@ wrap.addEventListener("pointerup", (e) => {
   // A dot picks its pet or material (the next one under it, if that one's picked already)
   // and shows it in the list; the map itself, away from the dots, lets go of the one picked.
   const now = pickedNow();
-  if (under.length) pick(under[0] === now && under.length > 1 ? under[1] : under[0]);
-  else if (now != null) select(null);
+  if (under.length) {
+    pick(under[0] === now && under.length > 1 ? under[1] : under[0]);
+    clearOfCard(e.clientX, e.clientY);
+  } else if (now != null) select(null);
 });
+// A dot picked where its card now lies comes up from under it.
+const CLEAR_PX = 24;
+function clearOfCard(x, y) {
+  if (!cardFoot()) return;
+  const card = $("areas").getBoundingClientRect();
+  if (x < card.left - CLEAR_PX || x > card.right + CLEAR_PX || y < card.top - CLEAR_PX) return;
+  glideTo({ ...view, cy: view.cy + (y - card.top + CLEAR_PX) / view.scale });
+  lifted = true;
+}
 wrap.addEventListener("pointerleave", () => ($("tip").hidden = true));
 wrap.addEventListener(
   "wheel",
@@ -649,7 +765,8 @@ wrap.addEventListener(
     const r = canvas.getBoundingClientRect();
     const [mx, my] = toMap(e.clientX - r.left, e.clientY - r.top);
     const k = Math.exp(-e.deltaY * 0.0015);
-    view.scale = Math.min(Math.max(view.scale * k, 0.01), 20);
+    whole = lifted = false;
+    view.scale = inScale(view.scale * k);
     // Keep the spot under the pointer where it is.
     const [nx, ny] = toMap(e.clientX - r.left, e.clientY - r.top);
     view.cx += mx - nx;
@@ -658,108 +775,424 @@ wrap.addEventListener(
   },
   { passive: false },
 );
-wrap.addEventListener("dblclick", () => {
+function showWhole() {
   fitView();
   draw();
-});
+}
+wrap.addEventListener("dblclick", showWhole);
+$("zoom-in").addEventListener("click", () => zoomBy(STEP));
+$("zoom-out").addEventListener("click", () => zoomBy(1 / STEP));
+$("whole").addEventListener("click", showWhole);
+let besideWas = false;
 new ResizeObserver(() => {
-  if (!view) fitView();
+  if (!view || whole) fitView();
   draw();
+  // (What stands beside the map in a wide window is drawn as it comes to be seen.)
+  if (besideSeen() !== besideWas) GCKit.redraw(drawBeside);
+  besideWas = besideSeen();
 }).observe(wrap);
+// (What's written on the map doesn't wait for the launcher's font: again once it's there.)
+if (window.GCInShell && window.GCInShell.fonts) window.GCInShell.fonts.then(() => draw());
 
 // --- The list --------------------------------------------------------------
 
 // The list's row: picks the pet (or material), or lets go of it. A pet picked moves the
 // map to its spawns.
 function select(key) {
+  $("track-said").hidden = true;
   if (mode === "gather") picked = picked === key ? null : key;
   else selected = selected === key ? null : key;
+  const on = key != null && pickedNow() === key;
+  if (on) atRow = String(key);
   drawList();
   draw();
-  if (mode === "pets" && selected != null && selected === key) showSpawns(key);
+  if (on && mode === "pets") showSpawns(key);
+  if (on) showPicked();
+}
+
+// The row of what's picked, in sight: as it's picked, and as the player has the list hold others.
+// (Not at a new reading: someone may be looking further down.)
+function showPicked() {
+  const row = [...$("pets").children].find((r) => r.getAttribute("aria-current") === "true");
+  if (row) GCKit.show($("pets"), row);
 }
 
 // From the map: picks it and scrolls the list to it.
 function pick(key) {
+  $("track-said").hidden = true;
   if (mode === "gather") picked = key;
   else selected = key;
+  atRow = String(key);
   drawList();
   draw();
-  const row = $("pets").querySelector(`[data-key="${CSS.escape(String(key))}"]`);
-  if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  showPicked();
 }
 
 async function setTracked(id, on) {
   try {
     await invoke("set_pet_tracked", { id, on });
   } catch (e) {
-    $("areas").hidden = false;
-    $("areas").textContent = String(e);
+    $("track-said").hidden = false;
+    $("track-why").textContent = `Not ${on ? "tracked" : "changed"}: ${String(e)}.`;
+    if (id === selected) showPicked(); // (The line takes its room from the list.)
     return;
   }
+  $("track-said").hidden = true;
   await loadPets();
 }
 
+// The list, the card of what's picked, and what stands under it in a wide window.
 function drawList() {
-  if (mode === "gather") drawGatherList();
-  else drawPetList();
+  const list = $("pets");
+  const rows = mode === "gather" ? gatherRows() : petRows();
+  GCKit.keep(list, () => list.replaceChildren(...rows));
+  reach(rows.find((r) => r.dataset.key === atRow) || rows.find((r) => r.getAttribute("aria-current") === "true") || rows[0]);
+  drawCard();
+  drawBeside();
 }
 
-function drawPetList() {
-  const m = current();
-  const rows = listedPets()
-    .map(([id, pts]) => [id, pts, pets.get(id)])
-    .sort(([a, , pa], [b, , pb]) => needs(pb) - needs(pa) || petName(a).localeCompare(petName(b)));
-  $("pets").replaceChildren(
-    ...rows.map(([id, pts, p]) => {
-      const li = el("li", "map-pet" + (needs(p) ? "" : " done") + (p && p.tracked ? " tracked" : ""));
-      li.setAttribute("aria-selected", String(id === selected));
-      li.dataset.key = id;
-      // Track it (the pet tracker widget shows the ones you track).
-      const track = el("button", "map-track", p && p.tracked ? "✓" : "+");
-      track.type = "button";
-      track.setAttribute("aria-pressed", String(!!(p && p.tracked)));
-      track.title = p && p.tracked ? "Tracked (the pet tracker widget shows it) · click to stop" : "Track it in the pet tracker widget";
-      // A pet at max level has nothing left to track (one tracked stops when it gets there).
-      if (!needs(p) && !p.tracked) {
-        track.disabled = true;
-        track.title = "At max level: nothing left to track";
-      }
-      track.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (!track.disabled) setTracked(id, !(p && p.tracked));
-      });
-      const line = el("span", "pet-line");
-      const swatch = el("span", "genus-dot");
-      swatch.style.background = genusColour(id);
-      line.append(swatch, el("span", "pet-name", petName(id)), pips(p ? p.level : null));
-      li.append(track, portrait(id, p && p.name), line, el("span", "map-count", pts.length ? `×${pts.length}` : "elsewhere"));
-      li.title =
-        `${petName(id)}${p && p.genus ? ` (${p.genus})` : ""}: ` +
-        (pts.length ? `${pts.length} spawn points on this map` : "not on this map") +
-        (p && p.found_in.length ? `\nfound in ${p.found_in.join(", ")}` : "") +
-        (p && p.tracked ? "\ntracked" : "");
-      li.addEventListener("click", () => select(id));
-      return li;
-    }),
-  );
-  const none = { all: "no pets here", missing: "no pets here you're missing", needed: "no pets you still need here", tracked: "no tracked pets here" };
-  if (!rows.length) $("pets").append(el("li", "empty", search.trim() ? "no pet matches" : m ? none[show] : "no map data"));
-  const areas = $("areas");
-  const p = selected != null ? pets.get(selected) : null;
-  areas.hidden = !p;
-  if (p) {
-    areas.replaceChildren(el("b", "", p.name), ` · ${p.found_in.length ? `found in ${p.found_in.join(", ")}` : "where it's found isn't known"}`);
-    if (p.level != null) areas.append(` · ${p.need == null ? "max level" : `level ${p.level}, ${p.souls}/${p.need} souls`}`);
+// Tab comes to the list once: to the row last gone to (else the one picked, or the first), and
+// to the button in it; the arrows go from row to row (pagekit.js).
+let atRow = null;
+function reach(row) {
+  for (const r of $("pets").children) {
+    r.tabIndex = r === row ? 0 : -1;
+    const inIt = r.querySelector("[data-in-row]");
+    if (inIt) inIt.tabIndex = r.tabIndex;
   }
 }
+$("pets").addEventListener("focusin", (e) => {
+  const row = [...$("pets").children].find((r) => r.contains(e.target));
+  if (!row || row.dataset.key === undefined) return;
+  atRow = row.dataset.key;
+  reach(row);
+});
 
-// The show/hide box of a row: ✓ shown, – some shown, empty hidden.
-function showBox(state, title, onClick) {
-  const b = el("button", "map-track map-show", state === "all" ? "✓" : state === "some" ? "–" : "");
+// A row: pressed, it does `act`.
+function row(key, className, act) {
+  const li = el("li", `gk-item ${className}`.trim());
+  li.dataset.key = key;
+  li.tabIndex = -1; // (till reach() says)
+  li.addEventListener("click", act);
+  return li;
+}
+
+// Nothing to list: what that means, and what to do about it.
+function none(title, why, button) {
+  const li = el("li", "gk-empty");
+  li.append(el("b", "", title));
+  if (why) li.append(el("p", "", why));
+  if (button) {
+    const b = el("button", "gk-btn", button.text);
+    b.type = "button";
+    b.addEventListener("click", button.act);
+    li.append(b);
+  }
+  return li;
+}
+
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+// --- Pets
+
+// How far you've got with one, in words. (Not known before the game has sent them.)
+function farWith(p) {
+  if (!p || p.level == null) return "";
+  return p.need == null ? "Highest level" : `${p.souls || 0} of ${p.need} souls`;
+}
+
+// Tracks it (the pet tracker widget shows the ones you track), or stops.
+function trackButton(id, p, className) {
+  const on = !!(p && p.tracked);
+  const b = el("button", `gk-btn ${className}`);
   b.type = "button";
-  b.setAttribute("aria-pressed", String(state === "all"));
+  b.setAttribute("aria-pressed", String(on));
+  b.title = on ? "Tracked: the pet tracker widget shows it. Click to stop" : "Track it in the pet tracker widget";
+  // A pet at the highest level has nothing left to track (one tracked stops when it gets there).
+  if (!needs(p) && !on) {
+    b.disabled = true;
+    b.title = "At the highest level: nothing left to track";
+  }
+  b.append(GCKit.icon("pin"));
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!b.disabled) setTracked(id, !on);
+  });
+  return b;
+}
+
+const mapName = (m) => m.name || "this map";
+// An area as the game data has it ("area · map"), in words.
+const areaWords = (a) => a.split(" · ").join(", ");
+const dot = (colour) => {
+  const d = el("span", "genus-dot");
+  d.style.background = colour;
+  return d;
+};
+
+function petRows() {
+  const listed = listedPets()
+    .map(([id, pts]) => [id, pts, pets.get(id)])
+    .sort(([a, , pa], [b, , pb]) => needs(pb) - needs(pa) || petName(a).localeCompare(petName(b)));
+  $("search-count").textContent = search.trim() ? `${listed.length} of ${pets.size}` : "";
+  if (!listed.length) return [noPets()];
+  return listed.map(([id, pts, p]) => {
+    const li = row(String(id), needs(p) ? "" : "pm-back", () => select(id));
+    li.setAttribute("aria-current", String(id === selected));
+    const main = el("span", "main");
+    const second = el("span", "pm-far");
+    second.append(dot(genusColour(id)));
+    const far = farWith(p) || (p && p.genus) || `Pet ${id}`;
+    second.append(el("span", "gk-cut", far));
+    if (p && p.level != null) second.append(pips(p.level));
+    second.append(el("span", "gk-count", pts.length ? plural(pts.length, "spot") : "elsewhere"));
+    main.append(el("span", "gk-cut", petName(id)), second);
+    const track = trackButton(id, p, "square row quiet");
+    track.dataset.key = `track-${id}`;
+    track.dataset.inRow = "";
+    track.setAttribute("aria-label", `Track ${petName(id)}`);
+    li.append(portrait(id, p), main, track);
+    li.title =
+      `${petName(id)}${p && p.genus ? `, ${p.genus}` : ""}${p && p.name ? "" : `, pet ${id}`}` +
+      `\n${p && p.level != null ? `Level ${p.level} of 3, ${farWith(p).toLowerCase()}` : "Your level isn't known yet"}` +
+      `\n${pts.length ? `${plural(pts.length, "spot")} on this map` : "Not on this map"}` +
+      (p && p.found_in.length ? `\nFound in ${p.found_in.map(areaWords).join("; ")}` : "") +
+      (p && p.tracked ? "\nTracked" : "");
+    li.setAttribute("aria-label", `${petName(id)}, ${[farWith(p), pts.length ? plural(pts.length, "spot") : "elsewhere"].filter(Boolean).join(", ")}`);
+    return li;
+  });
+}
+
+function noPets() {
+  const m = current();
+  if (!m) return none("No map data", "Without the maps there's nothing to list.");
+  const everyPet = { text: "Show all pets", act: () => setShow("all") };
+  const q = search.trim().toLowerCase();
+  // (What the genera that are off alone keep back.)
+  const kept = (q ? [...pets.values()].filter((p) => matches(p, q)) : Object.keys(m.pets).map((id) => pets.get(Number(id)))).filter((p) => p && generaOff.has(p.genus));
+  if (q && kept.length) return none("No pet matches", "One that does is of a genus that's off.", { text: "Show every genus", act: allGenera });
+  if (q && show !== "all" && [...pets.values()].some((p) => matches(p, q))) return none("No pet matches", { missing: "Not among the ones you're missing.", needed: "Not among the ones you still need.", tracked: "Not among the ones you track." }[show], everyPet);
+  if (q) return none("No pet matches", "Nothing is called that, or found in an area called that.", { text: "Clear search", act: clearSearch });
+  if (kept.length) return none("No pets here", `Some on ${mapName(m)} are of a genus that's off.`, { text: "Show every genus", act: allGenera });
+  if (show === "missing") return none("No pets here you're missing", `You've summoned every pet on ${mapName(m)}.`, everyPet);
+  if (show === "needed") return none("No pets you still need here", `Every pet on ${mapName(m)} is at the highest level.`, everyPet);
+  if (show === "tracked") return none("No tracked pets here", "Press the pin in a pet's row to track it: the pet tracker widget shows it too.", everyPet);
+  return none("No pets here", `None are known on ${mapName(m)}.`);
+}
+
+// Where a pet is on the map showing, and where else. `here`: [[area, how many]], those the game's
+// data names and no spot is known in last, with none. `others`: the other maps, the most first:
+// [[map, how many (none known: 0), [area]]].
+function whereIs(id, p) {
+  const m = current();
+  const here = [...areasIn(m, `pet ${id}`, m.pets[id] || [])];
+  const others = new Map();
+  for (const o of data ? data.maps : []) if (o !== m && (o.pets[id] || []).length) others.set(o.name, [o.pets[id].length, []]);
+  for (const a of p ? p.found_in : []) {
+    const [area, on = ""] = a.split(" · ");
+    const its = data && (data.maps.find((o) => o.name === on) || data.maps.find((o) => (o.zones || []).some((z) => z.name === area)));
+    if (its && its === m) {
+      if (!here.some(([z]) => z === area)) here.push([area, 0]);
+      continue;
+    }
+    // (One with no map to its name stands by itself.)
+    const name = its ? its.name : on || area;
+    if (!others.has(name)) others.set(name, [0, []]);
+    if (name !== area) others.get(name)[1].push(area);
+  }
+  return { here, others: [...others].map(([name, [n, areas]]) => [name, n, areas]).sort((a, b) => b[1] - a[1]) };
+}
+
+// --- What's picked
+
+const MOST_AREAS = 4; // in sight on the map's card (petmap.css has the same)
+
+// Its areas with how many spots each has: on the card the first few, and what the rest are.
+function zoneList(areas) {
+  const ul = el("ul", "pm-zones");
+  const named = areas.map(([z, n]) => [z === null ? "Outside the named areas" : z, n]);
+  for (const [z, n] of named) {
+    const li = el("li");
+    li.append(cut(z), el("span", "gk-n", n ? n.toLocaleString("en-US") : ""));
+    ul.append(li);
+  }
+  const rest = named.slice(MOST_AREAS);
+  if (rest.length) {
+    const li = el("li", "pm-rest", `and ${rest.length} more`);
+    li.title = rest.map(([z, n]) => (n ? `${z} ${n}` : z)).join("\n");
+    ul.append(li);
+  }
+  return ul;
+}
+
+function cardHead(face, name, under, ...buttons) {
+  const head = el("div", "pm-head");
+  const main = el("div", "main");
+  const close = el("button", "gk-btn square quiet");
+  close.type = "button";
+  close.title = "Let go of it";
+  close.setAttribute("aria-label", "Let go of it");
+  close.dataset.key = "let-go";
+  close.append(GCKit.icon("cross"));
+  close.addEventListener("click", () => {
+    // (The keys go on from its row in the list.)
+    const key = String(pickedNow());
+    select(null);
+    const its = [...$("pets").children].find((r) => r.dataset.key === key);
+    if (!its) return;
+    its.focus({ preventScroll: true });
+    GCKit.show($("pets"), its);
+  });
+  main.append(cut(name, "pm-name"), under);
+  head.append(face, main, ...buttons, close);
+  return head;
+}
+
+function petCard() {
+  if (selected == null || !data) return null;
+  const [id, m, p] = [selected, current(), pets.get(selected)];
+  const pts = m.pets[id] || [];
+  const under = el("span", "gk-note gk-with");
+  under.append(dot(genusColour(id)), cut([p && p.genus, p && p.level != null ? (p.level ? `level ${p.level}` : "not summoned") : "", p && p.name ? "" : `pet ${id}`].filter(Boolean).join(", ") || "Not known"));
+  const track = trackButton(id, p, p && p.tracked ? "" : "primary");
+  track.dataset.key = "track";
+  track.append(el("span", "", p && p.tracked ? "Tracked" : "Track"));
+  const out = [cardHead(portrait(id, p), petName(id), under, track)];
+  const souls = el("div", "pm-souls");
+  if (!p || p.level == null) souls.append(el("span", "", "How far you've got with it isn't known yet."));
+  else if (p.need == null) souls.append(el("span", "gk-tag ok", "Highest level"));
+  else {
+    const bar = el("span", "gk-meter");
+    const i = el("i");
+    i.style.setProperty("--at", String(Math.min(100, ((p.souls || 0) / p.need) * 100)));
+    bar.append(i);
+    souls.append(bar, el("span", "", `${farWith(p)} to ${p.level ? `level ${p.level + 1}` : "summon it"}`));
+  }
+  if (p && p.in_view) souls.append(el("span", "gk-tag ok", `${p.in_view} in view now`));
+  out.push(souls);
+  const { here, others } = whereIs(id, p);
+  const part = el("div", "gk-part");
+  if (here.length) part.append(partHead(`On ${mapName(m)}`, plural(pts.length, "spot"), "pm-roomy"), zoneList(here));
+  else part.append(el("p", "gk-text", others.length ? `Not on ${mapName(m)}.` : "Where it's found isn't known."));
+  if (others.length) {
+    // One line on the card, a row each where there's room.
+    const words = others.map(([name, n, areas]) => `${name}${n ? ` ${n}` : ""}${areas.length ? `: ${areas.join(", ")}` : ""}`).join("\n");
+    part.append(cut(`Also on ${others.map(([name, n]) => (n ? `${name} ${n}` : name)).join(", ")}`, "gk-note pm-tight", words));
+  }
+  out.push(part);
+  if (others.length) {
+    const more = el("div", "gk-part pm-roomy");
+    const rows = el("ul", "pm-zones");
+    for (const [name, n, areas] of others) {
+      const li = el("li");
+      const words = el("span", "pm-words");
+      words.append(cut(name));
+      if (areas.length) words.append(el("span", "gk-note", areas.join(", ")));
+      li.append(words, el("span", "gk-n", n ? n.toLocaleString("en-US") : ""));
+      rows.append(li);
+    }
+    more.append(partHead("Elsewhere", ""), rows);
+    out.push(more);
+  }
+  return out;
+}
+
+function itemCard() {
+  const it = picked != null ? itemsOn(current()).find(([i]) => i.name === picked) : null;
+  if (!it) return null;
+  const [item, pts] = it;
+  const under = el("span", "gk-note gk-with");
+  under.append(dot(kindColour(item.kind)), cut(`${kindName(item.kind)}, ${plural(pts.length, "spot")}`));
+  const part = el("div", "gk-part");
+  part.append(partHead("Most in", ""), zoneList(areasIn(current(), item.name, pts)));
+  return [cardHead(icon(item), item.name, under), part];
+}
+
+function partHead(label, note, className = "") {
+  const head = el("div", `gk-part-head ${className}`.trim());
+  head.append(el("span", "gk-label", label));
+  if (note) head.append(el("span", "gk-note", note));
+  return head;
+}
+
+function drawCard() {
+  const box = $("areas");
+  const card = mode === "gather" ? itemCard() : petCard();
+  box.hidden = !card;
+  GCKit.keep(box, () => box.replaceChildren(...(card || [])));
+  if (card || !lifted) return;
+  lifted = false;
+  glideTo(onPicture(current(), view));
+}
+
+// Under it, in a wide window: the pets you track, on whichever map; or, gathering with nothing
+// picked, the areas with the most of what shows on this one.
+const MOST_LISTED = 14;
+const besideSeen = () => !$("beside").checkVisibility || $("beside").checkVisibility();
+function drawBeside() {
+  const box = $("beside");
+  // (Not where it isn't seen: counting a map's areas takes a moment.)
+  const kids = data && besideSeen() ? (mode === "gather" ? mostOf() : trackedOnes()) : [];
+  GCKit.keep(box, () => box.replaceChildren(...kids));
+}
+
+function trackedOnes() {
+  const its = [...pets.values()].filter((p) => p.tracked).sort((a, b) => petName(a.id).localeCompare(petName(b.id)));
+  const out = [partHead("Tracked", its.length ? "In the pet tracker widget too" : "")];
+  if (!its.length) return [...out, el("p", "gk-text", "None yet. Press the pin in a pet's row to track it: it shows here and in the pet tracker widget.")];
+  const list = el("ul", "gk-list");
+  for (const p of its) {
+    const li = el("li", "gk-item");
+    li.tabIndex = 0;
+    li.dataset.key = `tracked-${p.id}`;
+    li.setAttribute("aria-current", String(p.id === selected));
+    li.addEventListener("click", () => p.id !== selected && select(p.id));
+    const on = data.maps.filter((m) => (m.pets[p.id] || []).length).sort((a, b) => (b === current()) - (a === current()) || b.pets[p.id].length - a.pets[p.id].length)[0];
+    const main = el("span", "main");
+    const second = el("span", "pm-far");
+    second.append(dot(genusColour(p.id)), cut(on ? `On ${on.name}` : "On no map"), el("span", "end", farWith(p)));
+    main.append(cut(petName(p.id)), second);
+    if (p.need) {
+      const bar = el("span", "gk-meter");
+      const i = el("i");
+      i.style.setProperty("--at", String(Math.min(100, ((p.souls || 0) / p.need) * 100)));
+      bar.append(i);
+      main.append(bar);
+    }
+    li.append(main);
+    list.append(li);
+  }
+  return [...out, list];
+}
+
+function mostOf() {
+  if (!$("areas").hidden) return [];
+  const m = current();
+  const shown = itemsOn(m).filter(([it]) => !hidden.has(it.name));
+  const count = new Map();
+  for (const [it, pts] of shown) for (const [z, n] of areasIn(m, it.name, pts)) if (z !== null) count.set(z, (count.get(z) || 0) + n);
+  if (!count.size) {
+    // (Empty, it would leave a hole beside the map.)
+    let why = "What's shown is in none of the named areas.";
+    if (!gather) why = "What's gathered where couldn't be read.";
+    else if (!itemsOn(m).length) why = `No spots are known on ${mapName(m)}.`;
+    else if (!shown.length) why = "Nothing is shown. Tick a material to see where there's most of it.";
+    return [partHead("Most to gather", ""), el("p", "gk-text", why)];
+  }
+  return [partHead("Most to gather", "Of what's shown"), zoneList([...count].sort((a, b) => b[1] - a[1]).slice(0, MOST_LISTED))];
+}
+
+// --- Materials
+
+// The box of a row: shown on the map, some of them shown, or hidden.
+function showBox(state, title, onClick) {
+  const b = el("button", "gk-check");
+  b.type = "button";
+  b.setAttribute("role", "checkbox");
+  b.setAttribute("aria-checked", { all: "true", some: "mixed", none: "false" }[state]);
+  b.setAttribute("aria-label", title);
   b.title = title;
+  b.dataset.inRow = "";
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     onClick();
@@ -769,72 +1202,75 @@ function showBox(state, title, onClick) {
 
 // By kind: a kind with more than one material has a row of its own (to show or hide them
 // all), its materials under it.
-function drawGatherList() {
+function gatherRows() {
   const m = current();
-  const q = search.trim().toLowerCase();
   const rows = [];
-  for (const k of gather ? gather.kinds : []) {
-    const items = itemsOn(m).filter(([it]) => it.kind === k.key && itemMatches(it, q));
-    if (!items.length) continue;
+  const kinds = listedItems();
+  const all = kinds.flatMap(([, items]) => items.map(([it]) => it.name));
+  const seen = all.filter((n) => !hidden.has(n)).length;
+  $("search-count").textContent = search.trim() ? `${all.length} of ${itemsOn(m).length}` : "";
+  $("gather-count").textContent = all.length ? `${seen} of ${all.length} shown` : "";
+  $("gather-tools").hidden = !all.length;
+  $("gather-show").disabled = seen === all.length;
+  $("gather-hide").disabled = !seen;
+  for (const [k, items] of kinds) {
     if (items.length > 1) {
       const names = items.map(([it]) => it.name);
       const shownCount = names.filter((n) => !hidden.has(n)).length;
       const state = shownCount === names.length ? "all" : shownCount ? "some" : "none";
-      const li = el("li", "map-kind" + (state === "none" ? " off" : ""));
-      const swatch = el("span", "genus-dot");
-      swatch.style.background = kindColour(k.key);
-      const line = el("span", "pet-line");
-      line.append(swatch, el("span", "pet-name", k.name));
+      const flip = () => setHidden(names, state === "all");
+      const li = row(`kind-${k.key}`, `pm-kind pm-first${state === "none" ? " pm-back" : ""}`, flip);
       const total = items.reduce((n, [, pts]) => n + pts.length, 0);
-      li.append(showBox(state, state === "all" ? `Hide every ${k.name.toLowerCase()} on the map` : `Show every ${k.name.toLowerCase()} on the map`, () => setHidden(names, state === "all")), line, el("span", "map-count", `×${total}`));
-      li.title = `${k.name}: ${total} spots on this map`;
-      li.addEventListener("click", () => setHidden(names, state === "all"));
+      const box = showBox(state, `${state === "all" ? "Hide" : "Show"} every one of ${k.name} on the map`, flip);
+      box.dataset.key = `show-kind-${k.key}`;
+      li.append(box, dot(kindColour(k.key)), el("span", "main gk-label", k.name), el("span", "gk-count", total.toLocaleString("en-US")));
+      li.title = `${k.name}: ${plural(total, "spot")} on this map`;
       rows.push(li);
     }
     for (const [it, pts] of items) {
       const off = hidden.has(it.name);
-      const li = el("li", "map-pet map-item" + (items.length > 1 ? " sub" : "") + (off ? " off" : ""));
-      li.setAttribute("aria-selected", String(it.name === picked));
-      li.dataset.key = it.name;
-      const box = showBox(off ? "none" : "all", off ? "Show it on the map" : "Hide it on the map", () => setHidden([it.name], !off));
-      const line = el("span", "pet-line");
-      const swatch = el("span", "genus-dot");
-      swatch.style.background = kindColour(it.kind);
-      line.append(swatch, el("span", "pet-name", it.name));
-      li.append(box, icon(it), line, el("span", "map-count", `×${pts.length}`));
-      li.title = `${it.name} (${kindName(it.kind)}): ${pts.length} spots on this map` + (off ? "\nhidden on the map" : "");
-      li.addEventListener("click", () => select(it.name));
+      const li = row(it.name, `pm-item${items.length > 1 ? "" : " pm-first"}${off ? " pm-back" : ""}`, () => select(it.name));
+      li.setAttribute("aria-current", String(it.name === picked));
+      const box = showBox(off ? "none" : "all", `${off ? "Show" : "Hide"} ${it.name} on the map`, () => setHidden([it.name], !off));
+      box.dataset.key = `show-${it.name}`;
+      li.append(box, items.length > 1 ? el("span", "pm-nodot") : dot(kindColour(it.kind)), icon(it), el("span", "main gk-cut", it.name), el("span", "gk-count", pts.length.toLocaleString("en-US")));
+      li.title = `${it.name}, ${kindName(it.kind)}: ${plural(pts.length, "spot")} on this map${off ? "\nHidden on the map" : ""}`;
+      li.setAttribute("aria-label", `${it.name}, ${plural(pts.length, "spot")}${off ? ", hidden" : ""}`);
       rows.push(li);
     }
   }
-  $("pets").replaceChildren(...rows);
-  if (!rows.length) $("pets").append(el("li", "empty", !gather ? "no gathering data" : q ? "nothing matches" : "nothing to gather on this map"));
-  const areas = $("areas");
-  const it = picked != null ? itemsOn(m).find(([i]) => i.name === picked) : null;
-  areas.hidden = !it;
-  if (it) {
-    const [item, pts] = it;
-    const most = mostlyIn(m, item.name, pts);
-    areas.replaceChildren(el("b", "", item.name), ` · ${kindName(item.kind)} · ${pts.length} spots here`);
-    if (most.length) areas.append(` · most in ${most.join(", ")}`);
-  }
+  if (rows.length) return rows;
+  if (!gather) return [none("No gathering data", "What's gathered where couldn't be read from the game's data.")];
+  if (!m) return [none("No map data", "Without the maps there's nothing to list.")];
+  if (search.trim()) return [none("Nothing matches", `No material on ${mapName(m)} is called that.`, { text: "Clear search", act: clearSearch })];
+  return [none("Nothing to gather here", `No spots are known on ${mapName(m)}.`)];
 }
 
 function drawTabs() {
   if (!data) return;
-  $("tabs").replaceChildren(
-    ...data.maps.map((m, i) => {
-      const b = el("button", "", `[${m.name}${onMap(m) ? " •" : ""}]`);
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(i === mapIndex));
-      if (onMap(m)) b.title = "You're here";
-      b.addEventListener("click", () => switchMap(i));
-      return b;
-    }),
-  );
+  const tabs = data.maps.map((m, i) => {
+    const b = el("button", "", m.name);
+    b.type = "button";
+    b.dataset.key = m.key;
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(i === mapIndex));
+    if (onMap(m)) {
+      b.append(el("span", "pm-on"));
+      b.title = "You're here";
+    }
+    b.addEventListener("click", () => {
+      try {
+        sessionStorage.setItem(PICKED_KEY, m.key);
+      } catch {
+        // Not remembered, then.
+      }
+      switchMap(i);
+    });
+    return b;
+  });
+  GCKit.keep($("tabs"), () => $("tabs").replaceChildren(...tabs));
   const here = data.maps.find(onMap);
-  $("where").textContent = here ? `· you're in ${here.name}` : "";
+  $("where").textContent = here ? `You're in ${here.name}` : "";
 }
 
 // Shows another map, all of it.
@@ -844,6 +1280,7 @@ function switchMap(i) {
   fitView();
   drawTabs();
   drawList();
+  showPicked();
   draw();
 }
 
@@ -851,8 +1288,9 @@ function switchMap(i) {
 function drawMode() {
   for (const b of $("mode").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.mode === mode));
   $("pet-filters").hidden = mode !== "pets";
+  if (mode === "pets") $("gather-tools").hidden = true; // (else as gatherRows() finds)
   const s = $("search");
-  s.placeholder = mode === "gather" ? "search a material" : "search a pet";
+  s.placeholder = mode === "gather" ? "Search a material" : "Search a pet";
   s.title = mode === "gather" ? "A material, by name or kind" : "Any pet, by name, genus or area (not only this map's)";
   $("map").setAttribute("aria-label", mode === "gather" ? "Where each material is gathered" : "Where the mobs that give pet souls spawn");
 }
@@ -861,39 +1299,67 @@ for (const b of $("mode").querySelectorAll("button")) {
     if (mode === b.dataset.mode) return;
     mode = b.dataset.mode;
     remember(MODE_KEY, mode);
-    search = "";
     $("search").value = "";
     $("tip").hidden = true;
+    $("track-said").hidden = true;
+    $("pets").scrollTop = 0;
     drawMode();
-    drawList();
-    draw();
+    find("");
   });
 }
 drawMode();
 
-$("search").addEventListener("input", (e) => {
-  search = e.target.value;
+// What's searched for, in the list and on the map.
+function find(what) {
+  search = what;
+  $("search-clear").hidden = !what;
   drawList();
+  if (!what) showPicked();
   draw();
-});
+}
+function clearSearch() {
+  $("search").value = "";
+  find("");
+  $("search").focus();
+}
+$("search").addEventListener("input", (e) => find(e.target.value));
+$("search-clear").addEventListener("click", clearSearch);
+
+$("gather-show").addEventListener("click", () => setHidden(listedItems().flatMap(([, items]) => items.map(([it]) => it.name)), false));
+$("gather-hide").addEventListener("click", () => setHidden(listedItems().flatMap(([, items]) => items.map(([it]) => it.name)), true));
+
 function drawFilters() {
   for (const b of document.querySelectorAll("#pet-filters [data-show]")) b.setAttribute("aria-checked", String(b.dataset.show === show));
   for (const b of document.querySelectorAll("#pet-filters [data-genus]")) {
     b.setAttribute("aria-pressed", String(!generaOff.has(b.dataset.genus)));
-    b.title = `${b.dataset.genus} pets: ${generaOff.has(b.dataset.genus) ? "hidden · click to show" : "shown · click to hide"}`;
+    b.title = `${b.dataset.genus} pets are ${generaOff.has(b.dataset.genus) ? "hidden. Click to show them" : "shown. Click to hide them"}`;
   }
   // Levels unknown: missing and needed can't tell yet.
-  $("pets-unknown").hidden = petsKnown || show === "all" || show === "tracked";
+  $("pets-unknown").hidden = !petsAsked || petsKnown || show === "all" || show === "tracked";
+  // Whose they are, and how far along with them all.
+  const top = [...pets.values()].filter((p) => p.level != null && p.need == null).length;
+  $("whose").hidden = !petsKnown || !pets.size;
+  const far = el("span", "", `${top} of ${pets.size} at level 3`);
+  far.title = "At the highest level: nothing left to get for them";
+  $("whose").replaceChildren(cut(character ? `${character}'s pets` : "Your pets"), far);
 }
-for (const b of document.querySelectorAll("#pet-filters [data-show]")) {
-  b.addEventListener("click", () => {
-    show = b.dataset.show;
-    remember(SHOW_KEY, show);
-    drawFilters();
-    drawList();
-    draw();
-  });
+function filtered() {
+  drawFilters();
+  drawList();
+  draw();
 }
+function setShow(which) {
+  show = which;
+  remember(SHOW_KEY, show);
+  filtered();
+  showPicked();
+}
+function allGenera() {
+  generaOff.clear();
+  remember(GENERA_KEY, "[]");
+  filtered();
+}
+for (const b of document.querySelectorAll("#pet-filters [data-show]")) b.addEventListener("click", () => setShow(b.dataset.show));
 for (const b of document.querySelectorAll("#pet-filters [data-genus]")) {
   b.querySelector(".genus-dot").style.background = GENUS[b.dataset.genus];
   b.addEventListener("click", () => {
@@ -901,48 +1367,47 @@ for (const b of document.querySelectorAll("#pet-filters [data-genus]")) {
     if (generaOff.has(g)) generaOff.delete(g);
     else generaOff.add(g);
     remember(GENERA_KEY, JSON.stringify([...generaOff]));
-    drawFilters();
-    drawList();
-    draw();
+    filtered();
   });
 }
 drawFilters();
 
-// The window grows to what the list and the map need at the font size.
-function fitWindow() {
-  requestAnimationFrame(() => {
-    const fs = parseFloat(getComputedStyle(document.documentElement).fontSize) || 13;
-    const side = document.querySelector(".pet-side").offsetWidth;
-    invoke("fit_pet_map", { width: Math.ceil(side + 22 * fs), height: Math.ceil(26 * fs) }).catch(() => {});
-  });
-}
-fitWindow();
-tauri.event.listen("appearance", fitWindow);
-
 // --- Data ------------------------------------------------------------------
 
+let petsRead = "";
 async function loadPets() {
+  const first = !petsAsked;
   try {
     const t = await invoke("pet_tracker");
+    petsAsked = true;
+    // (Nothing new: nothing is drawn again, and the keyboard stays where it is.)
+    const read = JSON.stringify(t);
+    if (read === petsRead) return;
+    petsRead = read;
     pets = new Map(t.pets.map((p) => [p.id, p]));
     petsKnown = !!t.synced;
+    character = t.character || null;
     drawFilters();
   } catch {
+    petsAsked = true;
+    if (first) drawFilters();
     return;
   }
   if (mode !== "pets") return;
-  drawList();
+  GCKit.redraw(drawList);
   draw();
 }
 
 async function loadMe() {
-  const was = me ? `${me.map}` : "";
+  const was = me;
   try {
     me = await invoke("pet_map_me");
   } catch {
     return;
   }
-  if (`${me.map}` !== was) drawTabs();
+  // (Standing still, nothing is drawn again.)
+  if (JSON.stringify(me) === JSON.stringify(was)) return;
+  if (!was || me.map !== was.map) GCKit.redraw(drawTabs);
   draw();
 }
 
@@ -971,12 +1436,21 @@ async function loadGather() {
   await loadGather();
   if (!data || !data.maps || !data.maps.length) {
     data = null;
+    mapsMissing = true;
+    sayOnMap();
     drawList();
     return;
   }
   await Promise.all([loadPets(), loadMe()]);
-  // Start on the map you're on, if it's one of these.
-  const here = data.maps.findIndex(onMap);
+  // Start on the map picked before, or on the one you're on, if it's one of these.
+  let before = null;
+  try {
+    before = sessionStorage.getItem(PICKED_KEY);
+  } catch {
+    // None, then.
+  }
+  const at = data.maps.findIndex((m) => m.key === before);
+  const here = at >= 0 ? at : data.maps.findIndex(onMap);
   if (here >= 0) mapIndex = here;
   loadPicture(current());
   fitView();
@@ -991,3 +1465,44 @@ setInterval(() => {
 setInterval(() => {
   if (!document.hidden && data) loadPets();
 }, PETS_POLL_MS);
+
+// Left and shown again, inside the launcher (inshell.js). Left, the map's picture is let go
+// (tens of megabytes) and nothing moves; shown, it's read again, and you and your pets with
+// it, without waiting for the next poll.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopGlide();
+    drag = null;
+    wrap.classList.remove("dragging");
+    $("tip").hidden = true;
+    dropPicture();
+    sayOnMap();
+    return;
+  }
+  if (!data) return;
+  loadPicture(current());
+  draw();
+  loadMe();
+  loadPets();
+});
+
+(() => {
+  if (!document.documentElement.classList.contains("in-shell")) return;
+  // Esc clears the search first (the browser does that); with none it's panel.js's, back a page.
+  $("search").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && e.target.value) e.stopPropagation();
+  });
+  // With a card over the map (or beside it) Esc lets go of what's picked, before panel.js
+  // hears it.
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || (e.target === $("search") && e.target.value)) return;
+    const close = document.querySelector('[data-key="let-go"]');
+    if (!close || (close.checkVisibility && !close.checkVisibility())) return;
+    e.stopImmediatePropagation();
+    close.click();
+  }, true);
+  // The title bar is the shell's: where you are goes to the end of the maps' row.
+  const top = el("div", "gk-tabbar map-top");
+  $("tabs").before(top);
+  top.append($("tabs"), $("where"));
+})();

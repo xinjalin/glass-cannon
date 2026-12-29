@@ -1,15 +1,14 @@
-/* The battles window (battles.html): where you are across the top (a server's battles, or
-   one of them), then either the list of battles or one battle laid out round its map:
-   its score in a strip, the map with what's picked and its tools floating over it, the
-   clock that plays it back over kills a minute, and beside them the legions, the
-   players, who beat whom and the kills themselves.
+/* The battles page (battles.html), a page of the launcher. Its look is pagekit.css's: here is
+   how the parts stand on it (the server's battles in one table; or one battle, its score
+   across the top, the map with its clock, and the lists beside it) and what it alone has:
+   the charts' colours, the split bars, the map and what floats on it, who beat whom.
 
    The charts' colours are their own, the same in every theme (a side keeps its colour
-   whatever accent you chose): the first side blue, the second orange, the map's count of
-   deaths in one aqua running from dim (few) to bright (many), "who won here" from one
+   whatever scene is behind the page): the first side blue, the second orange, the map's count
+   of deaths in one aqua running from dim (few) to bright (many), "who won here" from one
    side's colour through grey to the other's, and three colours (each with a shape of its
    own) for legions pinned to the map. Each set was checked for telling apart with and
-   without colour vision, on every theme's window. Words stay in the theme's own text
+   without colour vision, on every theme's window. Words stay in the page's own text
    colours: a coloured mark beside them says whose they are. */
 
 html {
@@ -52,10 +51,9 @@ html {
   --bt-fog: rgba(0, 0, 0, 0.55);
   --bt-grid: color-mix(in srgb, var(--text) 10%, transparent);
   --bt-axis: color-mix(in srgb, var(--text) 26%, transparent);
-  --bt-ease: cubic-bezier(0.22, 0.8, 0.26, 1);
 }
-/* On a light window (the light theme, or a light colour of your own: battles.js says
-   which): the same hues a step darker, the count from pale to deep. */
+/* On a light window (a light colour of your own: battles.js says which): the same hues a
+   step darker, the count from pale to deep. */
 html.bt-light {
   --bt-a: #257de0;
   --bt-b: #f47230;
@@ -89,292 +87,318 @@ html.bt-light {
   --bt-fog: rgba(38, 65, 126, 0.34);
 }
 
-@keyframes bt-in {
-  from { opacity: 0; transform: translateY(0.35em); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes bt-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes bt-wait {
-  50% { opacity: 0.45; }
-}
+/* ---------------------------------------------------------------- in the launcher */
 
-.bt-top { display: flex; flex: none; align-items: baseline; gap: 0.6em; }
-.bt-crumbs { flex: 1; min-width: 0; }
-.bt-top .lg-again { margin-bottom: 0.4em; transition: transform 0.3s var(--bt-ease); }
-.bt-top .lg-again:hover:not(:disabled) { transform: rotate(90deg); }
-.bt-top :disabled { opacity: 0.45; cursor: default; }
-body[data-panel="battles"] #empty.waiting { animation: bt-wait 1.4s ease-in-out infinite; }
+/* The title and the window's controls are the launcher's. */
+html.in-shell body[data-panel="battles"] #bar { display: none; }
+/* (All of the frame, so what's fixed in it stands where it would without.) */
+html.in-shell body[data-panel="battles"] #panel { container: page / inline-size; }
 
-/* Another server: the regions, then the region's servers. */
-.bt-picker { flex: none; margin-bottom: 0.5em; padding: 0.45em 0.6em; border: 1px solid var(--line-faint); border-radius: 0.4em; animation: bt-in 0.2s var(--bt-ease); }
-.bt-picker .tabs { margin-bottom: 0.3em; }
-.bt-servers { display: flex; flex-wrap: wrap; gap: 0.15em 0.5em; }
-.bt-servers button { color: var(--accent); }
-.bt-servers button:hover { background: var(--line-faint); }
-.bt-servers button.yours { font-weight: 700; }
-.bt-servers button[aria-pressed="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
+/* A mark in a side's colour (or a pinned legion's, in its shape), before a name. */
+html.in-shell .bt-dot { --m: var(--t-off); display: inline-block; flex: none; width: calc(8 * var(--u)); height: calc(8 * var(--u)); border-radius: 2px; background: var(--m); }
+html.in-shell .bt-dot.s0 { --m: var(--bt-a); }
+html.in-shell .bt-dot.s1 { --m: var(--bt-b); }
+html.in-shell .bt-dot.p0 { --m: var(--bt-p1); border-radius: 50%; }
+html.in-shell .bt-dot.p1 { --m: var(--bt-p2); border-radius: 0; transform: rotate(45deg) scale(0.9); }
+html.in-shell .bt-dot.p2 { --m: var(--bt-p3); border-radius: 0; }
+html.in-shell .bt-dot.p3 { --m: var(--t2); border-radius: 50%; transform: scale(0.85); }
+html.in-shell .bt-dot.hollow { border-radius: 50%; background: none; box-shadow: inset 0 0 0 1.5px var(--t2); }
 
-/* A mark in a side's colour (or a pinned legion's, in its shape), before a name or a number. */
-.bt-dot { display: inline-block; flex: none; width: 0.62em; height: 0.62em; border-radius: 0.14em; background: var(--faint); }
-.bt-dot.s0 { background: var(--bt-a); }
-.bt-dot.s1 { background: var(--bt-b); }
-.bt-dot.p0 { background: var(--bt-p1); border-radius: 50%; }
-.bt-dot.p1 { background: var(--bt-p2); border-radius: 0; transform: rotate(45deg) scale(0.86); }
-.bt-dot.p2 { background: var(--bt-p3); border-radius: 0; }
-.bt-dot.p3 { background: var(--muted); border-radius: 50%; transform: scale(0.8); }
-.bt-dot.hollow { background: none; box-shadow: inset 0 0 0 0.14em var(--muted); border-radius: 50%; }
+/* One side's kills against the other's, in one bar. */
+html.in-shell .bt-split { display: flex; gap: 2px; min-width: 0; height: 6px; }
+html.in-shell .bt-split > i { min-width: 2px; border-radius: 1px; }
+html.in-shell .bt-split > .s0 { background: var(--bt-a); }
+html.in-shell .bt-split > .s1 { background: var(--bt-b); }
+
+/* ---------------------------------------------------------------- the top: where you are, the score */
+
+/* (Over what's under it: the servers to pick from and whose figures they are open over that.) */
+html.in-shell .bt-top { z-index: 3; flex: none; padding: 8px 8px 8px 16px; }
+html.in-shell .bt-crumbs { display: flex; flex: 1; align-items: center; gap: 4px 12px; min-width: 0; }
+html.in-shell .bt-crumbs > .gk-title { flex: 0 1 auto; min-width: calc(60 * var(--u)); }
+html.in-shell .bt-crumbs > .gk-note { flex: 0 1 auto; padding-top: 3px; }
+html.in-shell .bt-of { flex: none; color: var(--t2); font-size: var(--f-text); }
+html.in-shell .bt-back + .gk-title { flex: none; max-width: 45%; }
+
+html.in-shell .bt-picker { z-index: 5; }
+html.in-shell .bt-picker.gk-pop { position: absolute; top: calc(43 * var(--u) + 2px); left: var(--left, 100px); width: min(calc(560 * var(--u)), calc(100% - 120px)); max-height: calc(100vh - 70px); overflow: hidden auto; padding: 12px; }
+html.in-shell .bt-picker.first { padding: 8px 0 8px; }
+html.in-shell .bt-picker.first > .gk-text { margin-bottom: 8px; }
+html.in-shell .bt-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(230 * var(--u)), 1fr)); gap: 12px 20px; margin-top: 12px; }
+html.in-shell .bt-picker.first > .bt-sides { max-width: calc(760 * var(--u)); }
+html.in-shell .bt-servers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+html.in-shell .bt-servers > .gk-item { min-height: calc(30 * var(--u)); padding: 2px 9px; }
+
+html.in-shell .bt-score { display: flex; flex-direction: column; gap: 5px; padding: 2px 8px 3px 0; }
+html.in-shell .bt-duel { display: grid; grid-template-columns: auto minmax(60px, 1fr) auto; align-items: center; gap: 14px; }
+html.in-shell .bt-side { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--t1); font-size: var(--f-lead); font-weight: 600; }
+html.in-shell .bt-side > .gk-cut { max-width: calc(200 * var(--u)); }
+html.in-shell .bt-side > b { min-width: 5ch; color: var(--t2); font-size: var(--f-big); font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
+html.in-shell .bt-side > b.won { color: var(--t0); }
+html.in-shell .bt-side:last-child > b { text-align: right; }
+html.in-shell .bt-duel > .bt-split { height: 10px; }
+html.in-shell .bt-sums { display: flex; align-items: center; gap: 2px 16px; min-height: calc(22 * var(--u)); }
+html.in-shell .bt-facts { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 2px 20px; min-width: 0; color: var(--t2); font-size: var(--f-text); }
+html.in-shell .bt-fact { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+html.in-shell .bt-fact > b { color: var(--t1); font-weight: 600; }
+html.in-shell .bt-about { position: relative; flex: none; }
+html.in-shell .bt-about > summary { min-height: calc(22 * var(--u)); color: var(--t3); }
+html.in-shell .bt-about > p { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; width: calc(360 * var(--u)); max-width: 80vw; padding: 10px 13px; }
+
+/* ---------------------------------------------------------------- under it */
+
+html.in-shell .bt-main { display: grid; flex: 1; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+html.in-shell .bt-main > * { min-width: 0; }
+html.in-shell .bt-main > :not(.gk-empty) { min-height: 0; }
+/* The server's other battles, where there's room for them beside the map and the lists. */
+html.in-shell .bt-rail { display: none; align-self: start; max-height: 100%; padding: 0 0 6px; }
+@container page (min-width: 1400px) and (min-width: 88rem) {
+  html.in-shell .bt-rail:not([hidden]) { display: flex; }
+  html.in-shell .bt-main:has(> .bt-rail:not([hidden])) { grid-template-columns: calc(250 * var(--u)) minmax(0, 1fr); }
+}
+html.in-shell .bt-rail > .gk-scroll { padding: 0 6px; }
+html.in-shell .bt-rail .gk-label { flex: none; padding: 12px 10px 5px; }
+html.in-shell .bt-rail .gk-item { flex: none; min-height: calc(46 * var(--u)); padding: 5px 10px; }
+html.in-shell .bt-rail-name { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+html.in-shell .bt-rail-name > small { flex: none; }
+html.in-shell .bt-rail .bt-rail-score { display: grid; grid-template-columns: 5ch minmax(0, 1fr) 5ch; align-items: center; gap: 8px; }
+html.in-shell .bt-rail-score > :last-child { text-align: right; }
+html.in-shell .bt-rail-score > .bt-split { height: 4px; }
+
+/* As tall as the message, no taller: the scene shows under it. */
+html.in-shell .bt-empty { flex: none; align-self: start; }
 
 /* ---------------------------------------------------------------- a server's battles */
 
-#list-view { animation: bt-fade 0.22s ease-out; }
-.bt-day { padding: 0.6em 0.4em 0.2em; border-bottom: 1px solid var(--line-faint); font-weight: 700; letter-spacing: 0.04em; }
-.bt-day:not(:first-child) { margin-top: 0.5em; }
-.bt-battle { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15em, 26em); align-items: center; column-gap: 1.2em; width: 100%; padding: 0.5em 0.4em; text-align: left; border-radius: 0.35em; transition: background 0.15s, transform 0.2s var(--bt-ease); }
-.bt-battle:hover { background: var(--line-faint); transform: translateX(0.2em); }
-.bt-what { display: flex; flex-direction: column; gap: 0.1em; min-width: 0; }
-.bt-what b { color: var(--accent); }
-.bt-what .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bt-versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: baseline; column-gap: 0.6em; font-variant-numeric: tabular-nums; }
-.bt-versus .bt-side { display: flex; align-items: baseline; gap: 0.4em; min-width: 0; white-space: nowrap; }
-.bt-versus .bt-side.right { justify-content: flex-end; }
-.bt-versus .bt-side span { overflow: hidden; text-overflow: ellipsis; }
-.bt-versus b { font-size: 1.1em; }
-.bt-split { grid-column: 1 / -1; display: flex; gap: 2px; height: 0.4em; margin-top: 0.25em; }
-.bt-split i { min-width: 2px; border-radius: 0.15em; transition: flex-grow 0.45s var(--bt-ease); }
-.bt-split .s0 { background: var(--bt-a); }
-.bt-split .s1 { background: var(--bt-b); }
+/* (Maximised too: past this the two scores of a battle are too far apart to compare.) */
+html.in-shell .bt-list { align-self: start; width: 100%; max-width: calc(1200 * var(--u)); max-height: 100%; }
+html.in-shell .bt-scroll { flex: 0 1 auto; }
+html.in-shell .bt-battle, html.in-shell .bt-battle-cols { --cols: calc(68 * var(--u)) minmax(calc(200 * var(--u)), calc(300 * var(--u))) calc(56 * var(--u)) calc(56 * var(--u)) calc(56 * var(--u)) minmax(calc(260 * var(--u)), 1fr); gap: 0 16px; }
+html.in-shell .bt-battle { min-height: calc(52 * var(--u)); padding-top: 5px; padding-bottom: 5px; }
+/* (Maximised there's room to spare.) */
+@media (min-width: 1400px) and (min-height: 900px) { html.in-shell .bt-battle { min-height: calc(62 * var(--u)); } }
+html.in-shell .bt-battle:focus-visible { outline-offset: -2px; }
+html.in-shell .bt-battle > .gk-num { color: var(--t2); }
+html.in-shell .bt-battle > .bt-hour { text-align: left; }
+html.in-shell .bt-what { display: flex; flex-direction: column; gap: 1px; }
+html.in-shell .bt-battle > .bt-versus, html.in-shell .bt-battle-cols > :last-child { margin-left: 12px; }
+html.in-shell .bt-versus { display: grid; grid-template-columns: minmax(5ch, max-content) minmax(0, 1fr) minmax(5ch, max-content); align-items: center; gap: 3px 12px; }
+html.in-shell .bt-versus > .gk-num { color: var(--t2); font-size: var(--f-name); }
+html.in-shell .bt-versus > .main { color: var(--t0); }
+html.in-shell .bt-versus > .gk-num:first-child { text-align: left; }
+html.in-shell .bt-names { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 12px; color: var(--t2); font-size: var(--f-note); }
+html.in-shell .bt-names > .gk-with { gap: 6px; }
+html.in-shell .bt-source { flex: none; padding: 5px 14px; border-top: 1px solid var(--edge); }
 
 /* ---------------------------------------------------------------- one battle */
 
-.bt-dash { display: flex; flex: 1; flex-direction: column; min-height: 0; animation: bt-in 0.28s var(--bt-ease); }
+html.in-shell .bt-dash { display: flex; }
+html.in-shell .bt-body { display: grid; flex: 1; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) clamp(400px, 36cqw, 480px); gap: var(--gap); min-width: 0; min-height: 0; }
+/* Who beat whom is read across and down: it takes half while it's open. */
+html.in-shell .bt-body:has(> .t-matchups) { grid-template-columns: minmax(0, 1fr) clamp(400px, 50cqw, 700px); }
+/* The lists folded away. */
+html.in-shell .bt-body.wide { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .bt-body.wide > .bt-lists { display: none; }
 
-/* Its score, in a strip: what and when with the figures beside, then each side's kills
-   either end of a bar split between them. */
-.bt-score { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 0.3em; margin-bottom: 0.5em; }
-.bt-headline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 1.4em; }
-.bt-title { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: 0.1em 0.8em; min-width: 0; }
-.bt-title h1 { margin: 0; font-size: 1.2em; font-weight: 700; color: var(--accent); }
-.bt-title .note { font-size: 0.9em; }
-.bt-duel { display: grid; grid-template-columns: auto minmax(4em, 1fr) auto; align-items: center; column-gap: 0.9em; font-variant-numeric: tabular-nums; }
-.bt-duel .bt-side { display: flex; align-items: baseline; gap: 0.5em; white-space: nowrap; }
-.bt-duel .bt-side b { min-width: 2.6em; font-size: 1.55em; line-height: 1.05; }
-.bt-duel .bt-side:first-child b { text-align: left; }
-.bt-duel .bt-side:last-child b { text-align: right; }
-.bt-duel .bt-split { grid-column: auto; height: 0.6em; margin: 0; }
-.bt-tiles { display: flex; flex: none; flex-wrap: wrap; gap: 0.2em 1.5em; }
-.bt-tile { display: flex; align-items: baseline; gap: 0.4em; white-space: nowrap; }
-.bt-tile b { font-variant-numeric: tabular-nums; }
-.bt-tile span { color: var(--faint); font-size: 0.85em; }
+html.in-shell .bt-stage { container: stage / inline-size; }
+/* The map's choices, over it: none of the map is under them. */
+html.in-shell .bt-tools { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 16px 4px; }
+html.in-shell .bt-tools > .gk-btn { margin-left: auto; }
+@container stage (max-width: 38rem) {
+  html.in-shell .bt-tools { gap: 4px 6px; padding: 6px 10px 4px; }
+  html.in-shell .bt-tools > .gk-seg { gap: 0; }
+  html.in-shell .bt-tools > .gk-seg > button { padding: 0 7px; }
+}
+/* What's picked, in one line that goes by sideways, with Clear all standing still at its end. */
+html.in-shell .bt-picks { display: flex; flex: none; align-items: center; gap: 8px; height: calc(34 * var(--u)); padding: 0 16px 4px 14px; }
+html.in-shell .bt-chips { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 2px; overflow: auto hidden; scrollbar-width: none; }
+html.in-shell .bt-chips.before { mask-image: linear-gradient(to right, transparent, #000 28px); }
+html.in-shell .bt-chips.after { mask-image: linear-gradient(to left, transparent, #000 28px); }
+html.in-shell .bt-chips.before.after { mask-image: linear-gradient(to right, transparent, #000 28px calc(100% - 28px), transparent); }
+html.in-shell .bt-chip { flex: none; min-height: calc(24 * var(--u)); }
+html.in-shell .bt-chip > .gk-cut { max-width: calc(190 * var(--u)); }
+html.in-shell .bt-chip > .gk-count { color: var(--t1); }
 
-/* The map and its clock, and the lists beside them (which fold away). */
-.bt-body { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) clamp(23em, 33%, 31em); column-gap: 0.6em; min-height: 0; transition: grid-template-columns 0.32s var(--bt-ease), column-gap 0.32s var(--bt-ease); }
-.bt-body.wide { grid-template-columns: minmax(0, 1fr) 0em; column-gap: 0em; }
-.bt-stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; row-gap: 0.5em; min-width: 0; min-height: 0; }
-.bt-lists { container: lists / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 0.45em 0.6em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.4em; transition: opacity 0.22s, padding 0.32s var(--bt-ease), border-color 0.22s; }
-.bt-body.wide .bt-lists { padding-left: 0; padding-right: 0; border-color: transparent; opacity: 0; pointer-events: none; }
-.bt-lists > * { min-width: 20em; }
-
-/* The map: its picture, what the pointer is on over it, and its tools floating on it. */
-.bt-map { position: relative; min-height: 10em; overflow: hidden; border: 1px solid var(--line-faint); border-radius: 0.4em; background: var(--bt-surface); }
-.bt-map canvas, .bt-time canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#map-over { cursor: grab; touch-action: none; }
-.bt-map.dragging #map-over { cursor: grabbing; }
-.bt-map.aim #map-over { cursor: pointer; }
-.bt-float { position: absolute; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em 0.4em; pointer-events: none; }
-.bt-float > * { pointer-events: auto; }
-.bt-float.tl { top: 0.5em; left: 0.5em; max-width: calc(100% - 25em); }
-.bt-float.tr { top: 0.5em; right: 0.5em; justify-content: flex-end; }
-.bt-float.bl { bottom: 0.5em; left: 0.5em; max-width: calc(100% - 9em); }
-
-/* A row of choices, one of them on (the map's modes, the speeds), or of tools. */
-.bt-seg { display: inline-flex; flex: none; align-items: stretch; padding: 0.12em; border: 1px solid var(--line-faint); border-radius: 0.45em; background: var(--bt-glass); backdrop-filter: blur(8px); }
-.bt-seg button { padding: 0.12em 0.5em; border-radius: 0.34em; color: var(--muted); white-space: nowrap; transition: background 0.16s, color 0.16s; }
-.bt-seg button:hover { color: var(--text); background: var(--line-faint); }
-.bt-seg button[aria-selected="true"], .bt-seg button[aria-pressed="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
-.bt-seg button .bt-dot { margin-right: 0.35em; }
-.bt-controls .bt-seg { background: none; backdrop-filter: none; }
-
-/* What's picked: a chip for each thing narrowing the battle. */
-.bt-chip { display: inline-flex; align-items: center; gap: 0.4em; max-width: 100%; padding: 0.14em 0.15em 0.14em 0.55em; border: 1px solid var(--line); border-radius: 0.45em; background: var(--bt-glass); backdrop-filter: blur(8px); animation: bt-in 0.2s var(--bt-ease); }
-.bt-chip > span { min-width: 0; overflow-wrap: anywhere; }
-.bt-chip .bt-dot { flex: none; }
-.bt-chip button { padding: 0 0.35em; border-radius: 0.3em; color: var(--accent); }
-.bt-chip button:hover { background: var(--line-faint); }
-.bt-chip.all { padding: 0; border-color: var(--line-faint); }
-.bt-chip.all button { padding: 0.14em 0.55em; }
+/* The map keeps its solid ground: its colours were measured on it. */
+html.in-shell .bt-map { position: relative; flex: 1; min-height: 0; overflow: hidden; border: solid var(--edge); border-width: 1px 0; background: var(--bt-surface); }
+html.in-shell .bt-map > canvas, html.in-shell .bt-time > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+html.in-shell #map-over { cursor: grab; touch-action: none; }
+html.in-shell .bt-map.dragging > #map-over { cursor: grabbing; }
+html.in-shell .bt-map.aim > #map-over { cursor: pointer; }
+/* (What lies on the map is 86% solid, with no blur: it moves when you move it.) */
+html.in-shell .bt-float { position: absolute; z-index: 2; display: flex; align-items: center; gap: 6px; }
+html.in-shell .bt-float.tr { top: 8px; right: 8px; }
+html.in-shell .bt-float.bl { bottom: 8px; left: 8px; max-width: calc(100% - 160px); pointer-events: none; }
+html.in-shell .bt-zoom { display: flex; border: 1px solid var(--edge-low); }
+html.in-shell .bt-zoom > .gk-btn { min-height: calc(24 * var(--u)); color: var(--t1); }
 
 /* What the colours stand for. */
-.bt-legend { color: var(--muted); font-size: 0.85em; }
-#map-legend { gap: 0.15em 0.8em; padding: 0.25em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.45em; background: var(--bt-glass); backdrop-filter: blur(8px); }
-#map-legend:empty { display: none; }
-.bt-key { display: inline-flex; align-items: center; gap: 0.35em; white-space: nowrap; }
-#map-legend .bt-key { white-space: normal; }
-.bt-swatch { display: inline-block; flex: none; width: 0.9em; height: 0.9em; border-radius: 0.14em; box-shadow: inset 0 0 0 1px var(--line-faint); }
-.bt-steps { display: inline-flex; align-items: center; gap: 2px; }
-.bt-steps .bt-key { gap: 0.25em; margin-right: 0.45em; }
-.bt-legend .note { font-size: 1em; }
+html.in-shell .bt-legend { color: var(--t2); font-size: var(--f-note); }
+html.in-shell #map-legend { flex-wrap: wrap; gap: 2px 14px; padding: 4px 9px; }
+html.in-shell #map-legend:empty { display: none; }
+html.in-shell .bt-key { display: inline-flex; align-items: center; gap: 6px; }
+html.in-shell .bt-key > .gk-n { font-size: var(--f-head); }
+html.in-shell .bt-key > .gk-cut { max-width: calc(110 * var(--u)); }
+html.in-shell .bt-swatch { display: inline-block; flex: none; width: calc(11 * var(--u)); height: calc(11 * var(--u)); border-radius: 2px; box-shadow: inset 0 0 0 1px var(--edge-low); }
+html.in-shell .bt-steps { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 
 /* The clock: play, the time, how fast; then kills a minute with the clock's line on it. */
-.bt-transport { display: flex; flex-direction: column; min-width: 0; padding: 0.4em 0.6em 0.35em; border: 1px solid var(--line-faint); border-radius: 0.4em; }
-.bt-controls { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0.3em 0.7em; margin-bottom: 0.25em; }
-.bt-round { display: grid; flex: none; place-items: center; width: 2.1em; height: 2.1em; padding: 0; border-radius: 50%; color: var(--ink); background: var(--accent-fill); text-shadow: none; transition: transform 0.14s var(--bt-ease), filter 0.14s; }
-.bt-round:hover { transform: scale(1.08); filter: brightness(1.08); }
-.bt-round:active { transform: scale(0.94); }
-.bt-round.small { width: 1.6em; height: 1.6em; color: var(--muted); background: var(--line-faint); }
-.bt-round svg { width: 1.05em; height: 1.05em; fill: currentColor; stroke: none; }
-.bt-round.small svg { width: 0.9em; height: 0.9em; }
-.bt-clock { display: inline-flex; flex: none; flex-direction: column; min-width: 8.4em; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.bt-clock b { font-size: 1.1em; }
-.bt-clock span { color: var(--faint); font-size: 0.8em; }
-.bt-link { color: var(--accent); padding: 0.1em 0.4em; border-radius: 0.3em; }
-.bt-link:hover { background: var(--line-faint); }
-.bt-time-legend { display: flex; gap: 0.15em 0.9em; margin-left: auto; }
-.bt-time { position: relative; flex: none; height: 6.4em; cursor: crosshair; touch-action: none; }
-.bt-time.scrub { cursor: ew-resize; }
+html.in-shell .bt-transport { flex: none; padding: 7px 10px 6px; }
+html.in-shell .bt-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+html.in-shell .bt-clock { display: flex; flex: none; flex-direction: column; min-width: calc(150 * var(--u)); padding-left: 4px; line-height: 1.25; white-space: nowrap; }
+html.in-shell .bt-clock > b { color: var(--t0); font-size: var(--f-name); font-weight: 600; }
+html.in-shell .bt-clock > small { color: var(--t3); font-size: var(--f-note); }
+html.in-shell .bt-controls > .gk-seg > button { padding: 0 8px; }
+html.in-shell .bt-time-legend { display: flex; flex-wrap: wrap; gap: 0 14px; margin-left: auto; }
+html.in-shell .bt-time { position: relative; height: max(66px, calc(74 * var(--u))); margin-top: 2px; cursor: crosshair; touch-action: none; }
+@media (min-height: 800px) { html.in-shell .bt-time { height: calc(104 * var(--u)); } }
+html.in-shell .bt-time.scrub { cursor: ew-resize; }
 
-/* The lists: a heading to sort by over rows of a mark, a name and its numbers. */
-.bt-tabs { flex: none; margin-bottom: 0.35em; }
-.bt-list-tools { min-height: 1.9em; margin-bottom: 0.3em; }
-.bt-list-tools .lg-filter { flex-basis: 24ch; }
-.bt-table { animation: bt-fade 0.18s ease-out; }
-.bt-cols, .bt-row { display: grid; align-items: baseline; column-gap: 0.5em; }
-/* (The heading stops short of the rows' buttons, and stays at the top as the list scrolls.) */
-.bt-cols { position: sticky; top: 0; z-index: 1; padding: 0.1em calc(0.4em + 1.6em) 0.2em 0.4em; border-bottom: 1px solid var(--line-faint); background: var(--bt-surface); color: var(--faint); }
-.t-legions .bt-cols { padding-right: calc(0.4em + 3.2em); }
-.t-kills .bt-cols { padding-right: 0.4em; }
-.bt-cols > * { font-size: 0.85em; }
-/* (A row's share of the most in its list, as a wash behind it.) */
-.bt-row { --share: 0%; width: 100%; padding: 0.22em 0.4em; text-align: left; border-radius: 0.3em; font-variant-numeric: tabular-nums; background: linear-gradient(to right, var(--bt-wash, transparent) var(--share), transparent var(--share)); transition: box-shadow 0.15s, filter 0.15s; }
-.bt-row.w0 { --bt-wash: color-mix(in srgb, var(--bt-a) 13%, transparent); }
-.bt-row.w1 { --bt-wash: color-mix(in srgb, var(--bt-b) 13%, transparent); }
-.bt-row:hover { box-shadow: inset 0 0 0 1px var(--line); }
-.bt-row.on { box-shadow: inset 0.2em 0 0 var(--accent), inset 0 0 0 1px var(--line); }
-.bt-row.on .bt-who > span:first-child { color: var(--accent); font-weight: 700; }
-.t-legions .bt-cols, .t-legions .bt-row { grid-template-columns: 1.9em minmax(0, 1fr) 3.1em 3.3em 4.3em; }
-.t-players .bt-cols, .t-players .bt-row { grid-template-columns: 1.9em minmax(0, 1fr) 2.7em 3em 3.1em 4.3em; }
-/* A name is never cut short: it wraps, and what it's of (a player's legion) goes under it
-   when there's no room beside. */
-.bt-name { display: flex; align-items: baseline; gap: 0.45em; min-width: 0; }
-.bt-who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.45em; min-width: 0; }
-.bt-who > span { min-width: 0; overflow-wrap: anywhere; }
-.bt-name .bt-dot { position: relative; top: -0.05em; align-self: baseline; }
-.bt-of { flex: 0 1 auto; color: var(--faint); font-size: 0.85em; }
-.bt-whole { opacity: 0.55; }
-.bt-line { display: flex; align-items: center; }
-.bt-line > .bt-row { flex: 1; min-width: 0; }
-.bt-go { display: grid; flex: none; place-items: center; width: 1.6em; padding: 0; color: inherit; opacity: 0.5; transition: opacity 0.15s, color 0.15s, transform 0.2s var(--bt-ease); }
-.bt-go:hover { opacity: 1; color: var(--accent); }
-.bt-go svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
-.bt-go.open { opacity: 1; transform: rotate(90deg); }
-.bt-go[disabled] { visibility: hidden; }
-.bt-table > .note { margin: 0.5em 0.4em 0.2em; }
-.bt-table .empty { padding: 1.2em 0.5em; }
-/* A legion's own players, under its row. */
-.bt-members { margin: 0.1em 0 0.5em 1em; padding: 0.15em 0 0.15em 0.4em; border-left: 1px solid var(--line); animation: bt-in 0.2s var(--bt-ease); }
-.bt-members .bt-row { grid-template-columns: minmax(0, 1fr) 2.7em 3em 3.1em 4.3em; }
-.bt-members .bt-row.head { color: var(--faint); font-size: 0.85em; }
-.bt-members .bt-row.head:hover { box-shadow: none; }
+/* ---------------------------------------------------------------- the lists beside the map */
 
-/* A narrow box of lists: a row's name has a line to itself, its numbers under it (so the
-   numbers never take the name's room). */
-@container lists (max-width: 29em) {
-  .t-legions .bt-cols, .t-legions .bt-row { grid-template-columns: 1.9em repeat(3, minmax(0, 1fr)); }
-  .t-players .bt-cols, .t-players .bt-row { grid-template-columns: 1.9em repeat(4, minmax(0, 1fr)); }
-  .bt-members .bt-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .bt-row > .bt-name, .bt-cols > :nth-child(2) { grid-column: 2 / -1; }
-  .bt-row > .bt-name + .bt-num, .bt-cols > :nth-child(3) { grid-column-start: 2; }
-  .bt-members .bt-row > .bt-name, .bt-members .bt-row.head > :first-child { grid-column: 1 / -1; }
-  .bt-members .bt-row > .bt-name + .bt-num, .bt-members .bt-row.head > :nth-child(2) { grid-column-start: 1; }
-  .bt-row { row-gap: 0.05em; }
-  .bt-row > .bt-num { color: var(--muted); }
+html.in-shell .bt-lists { container: lists / inline-size; overflow: hidden; }
+/* (As tall as it is: its ten rows are all there are.) */
+html.in-shell .bt-lists.t-matchups { align-self: start; max-height: 100%; }
+html.in-shell .bt-tabbar { padding: 5px 16px; }
+html.in-shell .bt-find { flex: none; padding: 9px 16px; }
+html.in-shell .bt-find .gk-count { flex: none; color: var(--t2); }
+
+/* The columns, the same for the heads and the rows. */
+html.in-shell .bt-row, html.in-shell .bt-cols { gap: 0 8px; padding: 0 10px 0 12px; }
+html.in-shell .t-legions { --cols: calc(18 * var(--u)) minmax(0, 1fr) calc(32 * var(--u)) calc(32 * var(--u)) calc(64 * var(--u)) calc(24 * var(--u)); }
+html.in-shell .t-players { --cols: calc(24 * var(--u)) minmax(0, 1fr) calc(28 * var(--u)) calc(28 * var(--u)) calc(30 * var(--u)) calc(64 * var(--u)) calc(24 * var(--u)); }
+html.in-shell .t-kills { --cols: calc(62 * var(--u)) minmax(0, 1fr) calc(13 * var(--u)) minmax(0, 1fr); }
+html.in-shell .bt-long { display: none; }
+html.in-shell .bt-rank { color: var(--t3); }
+html.in-shell .bt-row .gk-with { gap: 6px; }
+/* A row's share of the most in its list: a wash behind it, in its side's colour. */
+html.in-shell .bt-row { --share: 0%; position: relative; isolation: isolate; }
+html.in-shell .bt-row.w0, html.in-shell .bt-row.w1 { --m: var(--bt-a); }
+html.in-shell .bt-row.w1 { --m: var(--bt-b); }
+html.in-shell .bt-row::before { content: ""; position: absolute; z-index: -1; inset: 0 auto 0 0; width: var(--share); background: color-mix(in srgb, var(--m, transparent) 20%, transparent); }
+html.in-shell .bt-name { display: flex; align-items: center; gap: 7px; min-width: 0; }
+html.in-shell .bt-words { display: block; flex: 1; min-width: 0; }
+html.in-shell .bt-words > .gk-note { line-height: 1.25; }
+html.in-shell .bt-end { display: flex; justify-content: flex-end; }
+html.in-shell .bt-row .gk-btn { color: var(--t2); }
+html.in-shell .bt-row .gk-btn:hover { color: var(--t0); }
+html.in-shell .t-players .bt-row, html.in-shell .t-kills .bt-row { min-height: calc(40 * var(--u)); }
+/* (Two lines: the mark is the name's.) */
+html.in-shell .bt-name:has(.gk-note) > .bt-dot { align-self: flex-start; margin-top: calc(5 * var(--u)); }
+/* (What's for the whole battle, while something is picked.) */
+html.in-shell .bt-row .bt-whole { color: var(--t3); }
+html.in-shell .bt-none { margin: 0; padding: 26px 16px; color: var(--t2); font-size: var(--f-text); text-align: center; }
+html.in-shell .bt-remark { margin: 0; padding: 8px 12px; }
+
+/* With the room, heads in whole words and columns to match. */
+@container lists (min-width: 31rem) {
+  html.in-shell .bt-long { display: inline; }
+  html.in-shell .bt-short { display: none; }
+  html.in-shell .bt-row, html.in-shell .bt-cols { gap: 0 10px; }
+  html.in-shell .t-legions .gk-r, html.in-shell .t-legions .bt-cols { --cols: calc(18 * var(--u)) minmax(0, 1fr) calc(44 * var(--u)) calc(46 * var(--u)) calc(64 * var(--u)) calc(24 * var(--u)); }
+  html.in-shell .t-players .gk-r, html.in-shell .t-players .bt-cols { --cols: calc(24 * var(--u)) minmax(0, 1fr) calc(44 * var(--u)) calc(46 * var(--u)) calc(48 * var(--u)) calc(64 * var(--u)) calc(24 * var(--u)); }
+}
+/* Without it (large text), a name has a line to itself and its numbers stand under it. */
+@container lists (max-width: 24rem) {
+  html.in-shell .t-legions .gk-r, html.in-shell .t-legions .bt-cols { --cols: calc(18 * var(--u)) repeat(3, minmax(0, 1fr)) calc(24 * var(--u)); }
+  html.in-shell .t-players .gk-r, html.in-shell .t-players .bt-cols { --cols: calc(24 * var(--u)) repeat(4, minmax(0, 1fr)) calc(24 * var(--u)); }
+  html.in-shell .t-legions .bt-row, html.in-shell .t-players .bt-row { padding-top: 4px; padding-bottom: 4px; }
+  html.in-shell .t-legions .bt-cols > :nth-child(2), html.in-shell .t-legions .gk-r > .bt-name { grid-column: 2 / -2; }
+  html.in-shell .t-players .bt-cols > :nth-child(2), html.in-shell .t-players .gk-r > .bt-name { grid-column: 2 / -2; }
+  html.in-shell .t-legions .bt-cols > :nth-child(3), html.in-shell .t-legions .gk-r > .bt-name + .gk-num { grid-column-start: 2; }
+  html.in-shell .t-players .bt-cols > :nth-child(3), html.in-shell .t-players .gk-r > .bt-name + .gk-num { grid-column-start: 2; }
+  html.in-shell .t-legions .gk-r > :last-child, html.in-shell .t-players .gk-r > :last-child { grid-row: 1; grid-column: -2; }
+  html.in-shell .t-legions .bt-cols, html.in-shell .t-players .bt-cols { height: auto; padding-top: 3px; padding-bottom: 3px; }
+  html.in-shell .t-players .bt-words { display: flex; align-items: baseline; gap: 8px; }
+  html.in-shell .t-players .bt-words > .who { flex: none; max-width: 60%; }
+  html.in-shell .t-players .bt-name > .bt-dot { align-self: center; margin-top: 0; }
 }
 
-/* Who beat whom: the first side's legions down, the second's across; in each square
-   which of the two killed more of the other. */
-.bt-matrix { display: grid; gap: 2px; align-items: stretch; margin: 0.2em 0 0.4em; font-variant-numeric: tabular-nums; }
-.bt-mx-corner { align-self: end; padding-bottom: 0.2em; color: var(--faint); font-size: 0.8em; }
-.bt-mx-col { display: flex; align-items: flex-end; justify-content: center; padding: 0 0 0.2em; color: var(--muted); }
-.bt-mx-col span { white-space: nowrap; writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.85em; }
-.bt-mx-row { padding: 0 0.3em 0 0; color: var(--muted); font-size: 0.85em; text-align: right; white-space: nowrap; }
-.t-matchups #table-view { overflow-x: auto; }
-.bt-mx-col:hover, .bt-mx-row:hover, .bt-mx-col.on, .bt-mx-row.on { color: var(--accent); }
-.bt-mx-cell { display: grid; place-items: center; min-height: 2em; padding: 0; border-radius: 0.2em; background: var(--line-faint); color: var(--text); font-size: 0.78em; text-shadow: none; transition: box-shadow 0.15s, transform 0.15s var(--bt-ease); }
-.bt-mx-cell.strong { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
-.bt-mx-cell.none { background: transparent; box-shadow: inset 0 0 0 1px var(--line-faint); cursor: default; }
-.bt-mx-cell.on { box-shadow: 0 0 0 2px var(--text); }
-.bt-mx-cell:not(.none):hover { box-shadow: 0 0 0 2px var(--accent); transform: scale(1.08); }
+/* A legion's own players, under its row. */
+html.in-shell .bt-members { margin-left: calc(20 * var(--u)); border-bottom: 1px solid var(--rule); border-left: 1px solid var(--edge-low); }
+html.in-shell .bt-members-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 6px 10px 4px; }
+html.in-shell .bt-members .bt-row { --cols: minmax(0, 1fr) calc(28 * var(--u)) calc(28 * var(--u)) calc(30 * var(--u)) calc(56 * var(--u)) calc(24 * var(--u)); gap: 0 6px; min-height: calc(28 * var(--u)); padding: 0 10px; }
+html.in-shell .bt-members .bt-members-cols { display: grid; grid-template-columns: var(--cols); align-items: center; min-height: calc(22 * var(--u)); color: var(--t3); font-size: var(--f-head); }
+html.in-shell .bt-members-cols > .gk-num { font: inherit; }
+html.in-shell .bt-members .gk-r > .bt-name, html.in-shell .bt-members .gk-r > .bt-name + .gk-num { grid-column: auto; }
+
+/* Who beat whom: the first side's legions down, the second's across; in each square which of
+   the two killed more of the other. */
+html.in-shell .t-matchups > #table-view { overflow: auto; }
+html.in-shell .bt-matrix { --mx-name: calc(70 * var(--u)); --mx-least: calc(30 * var(--u)); display: grid; gap: 2px; align-items: stretch; padding: 10px 10px 4px; }
+html.in-shell .bt-mx-corner { display: flex; flex-direction: column; align-items: flex-end; align-self: end; gap: 2px; min-width: 0; padding: 0 4px 4px 0; color: var(--t3); font-size: var(--f-note); }
+html.in-shell .bt-mx-corner > .gk-with { gap: 5px; max-width: 100%; }
+html.in-shell .bt-mx-col, html.in-shell .bt-mx-row { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border-radius: 3px; color: var(--t2); font: 400 var(--f-note)/1.2 var(--sans); }
+html.in-shell .bt-mx-col { flex-direction: column; justify-content: flex-end; padding-bottom: 4px; }
+html.in-shell .bt-mx-col > .gk-cut { order: -1; max-height: calc(118 * var(--u)); writing-mode: vertical-rl; transform: rotate(180deg); }
+html.in-shell .bt-mx-row { justify-content: flex-end; padding-right: 6px; }
+html.in-shell .bt-mx-row > .gk-cut { max-width: calc(126 * var(--u)); }
+html.in-shell .bt-mx-col:hover, html.in-shell .bt-mx-row:hover { background: var(--over); color: var(--t0); }
+html.in-shell .bt-mx-col.on, html.in-shell .bt-mx-row.on { color: var(--t0); font-weight: 600; }
+html.in-shell .bt-mx-cell { display: grid; place-items: center; min-width: 0; min-height: calc(30 * var(--u)); padding: 0; border-radius: 2px; background: var(--wash); color: var(--t1); font: 500 var(--f-label)/1.15 var(--code); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; text-align: center; }
+html.in-shell .bt-mx-cell.strong { color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+html.in-shell .bt-mx-cell.none { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); cursor: default; }
+html.in-shell .bt-mx-cell:not(.none):hover { box-shadow: 0 0 0 1px var(--t0); }
+html.in-shell .bt-mx-cell.on { box-shadow: 0 0 0 2px var(--t0); }
+/* (Maximised there's room for squares nearer to square.) */
+@media (min-height: 900px) {
+  @container lists (min-width: 40rem) { html.in-shell .bt-mx-cell { min-height: calc(44 * var(--u)); font-size: var(--f-note); } }
+}
+html.in-shell .bt-legend.bt-remark { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-bottom: 0; color: var(--t2); }
 
 /* The kills: when, who killed whom; a row opens to the damage that did it. */
-/* (Two lines a kill: who, then whom, each name with the line's whole width.) */
-.t-kills .bt-row { grid-template-columns: 4.3em minmax(0, 1fr); row-gap: 0.05em; }
-.bt-kill-time { color: var(--muted); }
-.bt-arrow { justify-self: end; color: var(--faint); font-size: 0.85em; }
-.bt-kill-more { margin: 0.1em 0 0.5em 1em; padding: 0.2em 0 0.2em 0.6em; border-left: 1px solid var(--line); animation: bt-in 0.2s var(--bt-ease); }
-.bt-hurt { display: grid; grid-template-columns: minmax(0, 11em) minmax(2em, 1fr) 4.2em; align-items: center; column-gap: 0.6em; padding: 0.08em 0; font-variant-numeric: tabular-nums; }
-.bt-hurt .bt-name { font-size: 0.9em; }
-.bt-hurt > span:nth-child(2) { display: block; }
-.bt-hurt-bar { display: block; height: 0.5em; border-radius: 0 0.25em 0.25em 0; background: var(--faint); }
-.bt-hurt-bar.s0 { background: var(--bt-a); }
-.bt-hurt-bar.s1 { background: var(--bt-b); }
-.bt-hurt-num { color: var(--muted); text-align: right; }
-.bt-kill-more .note { margin: 0.3em 0 0; }
-.bt-kill-more .note button { color: var(--accent); }
-.bt-kill-more .note button:hover { background: var(--line-faint); }
-.bt-kill-who { display: flex; flex-wrap: wrap; gap: 0.2em 1.2em; margin-bottom: 0.3em; }
-.bt-kill-who > span { display: inline-flex; align-items: center; gap: 0.3em; }
-
-.bt-num { justify-self: end; text-align: right; white-space: nowrap; }
-.bt-rank { color: var(--faint); }
-.bt-colhead { justify-self: end; padding: 0; color: var(--muted); white-space: nowrap; }
-.bt-colhead:nth-child(2) { justify-self: start; }
-.bt-colhead:hover, .bt-colhead.on { color: var(--accent); }
-
-/* What the pointer is on: a small card beside it. */
-.bt-tip {
-  position: fixed;
-  z-index: 10;
-  top: 0;
-  left: 0;
-  max-width: 24em;
-  padding: 0.4em 0.6em;
-  border: 1px solid var(--line);
-  border-radius: 0.4em;
-  background: var(--raised);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
-  text-shadow: none;
-  font-size: 0.9em;
-  font-variant-numeric: tabular-nums;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.12s, visibility 0.12s;
+html.in-shell .bt-row > .bt-kill-time { color: var(--t2); text-align: left; }
+html.in-shell .bt-row > .bt-killed { color: var(--t3); }
+html.in-shell .bt-kill-more { display: flex; flex-direction: column; gap: 6px; margin-left: calc(20 * var(--u)); padding: 8px 12px 10px; border-bottom: 1px solid var(--rule); border-left: 1px solid var(--edge-low); }
+html.in-shell .bt-one { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+html.in-shell .bt-one .gk-cut { max-width: calc(130 * var(--u)); }
+html.in-shell .bt-hurt { display: grid; grid-template-columns: minmax(0, 5fr) minmax(40px, 5fr) calc(56 * var(--u)); align-items: center; gap: 0 10px; min-height: calc(20 * var(--u)); color: var(--t1); font-size: var(--f-note); }
+html.in-shell .bt-hurt .gk-meter > i { --m: var(--t-off); }
+html.in-shell .bt-hurt .gk-meter > .s0 { --m: var(--bt-a); }
+html.in-shell .bt-hurt .gk-meter > .s1 { --m: var(--bt-b); }
+html.in-shell .bt-kill-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 2px; }
+@container lists (max-width: 24rem) {
+  html.in-shell .t-kills .gk-r, html.in-shell .t-kills .bt-cols { --cols: calc(62 * var(--u)) minmax(0, 1fr); }
+  html.in-shell .t-kills .gk-r > :nth-child(4), html.in-shell .t-kills .bt-cols > :nth-child(4) { grid-column: 2; }
+  html.in-shell .t-kills .bt-killed { display: none; }
+  html.in-shell .t-kills .bt-row { padding-top: 3px; padding-bottom: 3px; }
+  html.in-shell .t-kills .bt-cols { height: auto; }
+  html.in-shell .t-kills .gk-r .bt-words { display: flex; align-items: baseline; gap: 8px; }
+  html.in-shell .t-kills .gk-r .bt-words > .who { flex: none; max-width: 60%; }
+  html.in-shell .t-kills .gk-r .bt-name > .bt-dot { align-self: center; margin-top: 0; }
 }
-.bt-tip.on { opacity: 1; visibility: visible; }
-.bt-tip b { font-weight: 700; }
-.bt-tip-line { display: flex; align-items: baseline; gap: 0.4em; }
-.bt-tip-line span:last-child { white-space: nowrap; }
-.bt-tip-line .bt-dot { align-self: center; }
-.bt-tip-line span:last-child { margin-left: auto; padding-left: 1em; }
-.bt-tip .note { display: block; margin-top: 0.15em; white-space: normal; }
 
+/* ---------------------------------------------------------------- under the pointer */
+
+/* (Fixed, so right in the page: a panel would hold it.) */
+html.in-shell .bt-tip { position: fixed; z-index: 10; top: 0; left: 0; max-width: calc(340 * var(--u)); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s, visibility 0.12s; }
+html.in-shell .bt-tip.on { opacity: 1; visibility: visible; }
+
+/* ---------------------------------------------------------------- less room */
+
+/* Large text beside the open menu: signs without their words. */
+@container page (max-width: 62rem) {
+  html.in-shell .bt-top .bt-word { display: none; }
+  html.in-shell .bt-facts { gap: 2px 14px; }
+  html.in-shell .bt-tabbar { padding: 5px 6px; }
+  html.in-shell .bt-tabbar > .gk-tabs > button { padding: 0 7px; }
+  html.in-shell .bt-body:has(> .t-matchups) { grid-template-columns: minmax(0, 1fr) 44cqw; }
+  html.in-shell .bt-matrix { --mx-name: calc(60 * var(--u)); --mx-least: calc(25 * var(--u)); padding: 8px 8px 4px; }
+}
 /* A narrow window: the lists under the map, the whole battle scrolling. */
-@media (max-width: 900px) {
-  .bt-dash { overflow-y: auto; }
-  .bt-body, .bt-body.wide { display: flex; flex: none; flex-direction: column; row-gap: 0.6em; }
-  .bt-stage { display: flex; flex: none; flex-direction: column; }
-  .bt-map { flex: none; height: 56vh; min-height: 15em; }
-  .bt-lists { flex: none; height: 30em; }
-  .bt-body.wide .bt-lists { display: none; }
-  .bt-float.tl { max-width: 100%; top: 2.9em; }
-  .bt-time-legend { display: none; }
+@container page (max-width: 820px) {
+  html.in-shell .bt-dash { display: block; overflow: hidden auto; }
+  html.in-shell .bt-body, html.in-shell .bt-body:has(> .t-matchups), html.in-shell .bt-body.wide { display: flex; flex-direction: column; }
+  html.in-shell .bt-stage { flex: none; }
+  html.in-shell .bt-map { flex: none; height: 50vh; min-height: 220px; }
+  html.in-shell .bt-lists { flex: none; height: calc(460 * var(--u)); }
+  html.in-shell .bt-lists.t-matchups { align-self: auto; height: auto; max-height: none; }
+  html.in-shell .bt-sums { align-items: flex-start; }
+  html.in-shell .bt-crumbs { flex-wrap: wrap; }
 }
-
-/* Asked for less motion: nothing slides, grows or fades in. */
-@media (prefers-reduced-motion: reduce) {
-  .bt-dash, #list-view, .bt-table, .bt-chip, .bt-members, .bt-kill-more, .bt-picker, body[data-panel="battles"] #empty.waiting { animation: none; }
-  .bt-body, .bt-lists, .bt-split i, .bt-battle, .bt-round, .bt-go, .bt-mx-cell, .bt-tip, .bt-top .lg-again { transition: none; }
-  .bt-battle:hover, .bt-round:hover, .bt-mx-cell:not(.none):hover { transform: none; }
+/* The battles' own columns go by the letters too: with large ones all six need more. */
+@container page (max-width: 820px) or (max-width: 56.7rem) {
+  html.in-shell .bt-battle, html.in-shell .bt-battle-cols { --cols: calc(68 * var(--u)) minmax(0, 1fr) minmax(0, 1fr); }
+  html.in-shell .bt-battle > .gk-num:not(.bt-hour), html.in-shell .bt-battle-cols > .gk-num { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { html.in-shell .bt-tip { transition: none; } }

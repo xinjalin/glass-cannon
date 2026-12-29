@@ -1,0 +1,221 @@
+/* Arranging, in the launcher's look: the arrange menu, the frame round a widget's settings, and
+   what lies on the widgets to move them by. The app's own furniture, no widget: it takes the
+   launcher's colours (--acc, --acc2, --acc-ink and --ground, set on the root by hud.js as
+   arranging starts) and its fonts, whatever the overlay's theme.
+
+   hud.js adds this sheet as arranging starts and takes it out as it ends: in play the overlay
+   has neither it nor a font of the launcher's. Its measures are pagekit.css's and
+   shellpages.css's (its Widgets page), under names of its own: those sheets' rules are for
+   pages with the class kit, and this page is the widgets' too.
+
+   The game is behind the window, where a blur in it can't reach: so a solid ground, as a page
+   in a window of its own has (popout.css). */
+
+@font-face {
+  font-family: "Sora";
+  src: url("fonts/sora/sora.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+  ascent-override: 104%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+html.editing {
+  --u: calc(var(--fs, 14px) / 14);
+  --sans: "Sora", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --code: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --lab: color-mix(in srgb, var(--acc2) 80%, #fff);
+}
+
+/* ---------------------------------------------------------------- the two panels' own parts */
+
+.ar { box-sizing: border-box; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px; background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 9%, var(--ground)), var(--ground) 45%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 36px rgba(0, 0, 0, 0.55); color: #f4f5fb; font: 400 calc(12.5 * var(--u))/1.35 var(--sans); text-shadow: none; user-select: none; }
+.ar * { box-sizing: border-box; }
+.ar [hidden], .ar[hidden] { display: none !important; }
+.ar button { margin: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.ar button:focus-visible { outline: 2px solid var(--acc2); outline-offset: 1px; }
+
+/* The strip each is moved by: its name, and what's done with it. */
+.ar-strip { display: flex; flex: none; align-items: center; gap: 8px; min-height: calc(42 * var(--u)); padding: 0 6px 0 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); cursor: move; }
+.ar-strip > .menu-name { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: calc(15 * var(--u)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ar-strip > .menu-name::first-letter { text-transform: uppercase; }
+.ar-strip > .ar-note { flex: none; }
+.ar-strip > :is(.ar-btn, .ar-sign):first-of-type { margin-left: auto; }
+
+.ar-note { margin: 0; color: rgba(255, 255, 255, 0.76); font-size: max(9px, calc(11.5 * var(--u))); line-height: 1.45; }
+.ar-label { color: var(--lab); font: 400 max(9px, calc(11 * var(--u)))/1.3 var(--code); letter-spacing: 0.12em; text-transform: uppercase; }
+
+/* Signs: pagekit's, drawn as masks. */
+.ar-i { display: block; flex: none; width: calc(16 * var(--u)); height: calc(16 * var(--u)); background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+.ar-i.small { width: max(11px, calc(12 * var(--u))); height: max(11px, calc(12 * var(--u))); }
+.i-cross { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 6.5 11 11M17.5 6.5l-11 11'/%3E%3C/svg%3E"); }
+.i-plus { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5.5v13M5.5 12h13'/%3E%3C/svg%3E"); }
+.i-right { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E"); }
+.i-left { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m14.5 6-6 6 6 6'/%3E%3C/svg%3E"); }
+.i-down { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E"); }
+.i-up { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 14.5 6-6 6 6'/%3E%3C/svg%3E"); }
+.i-gear { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h9M17.5 8H20M4 16h2.5M11 16h9'/%3E%3Ccircle cx='15' cy='8' r='2.3'/%3E%3Ccircle cx='8.7' cy='16' r='2.3'/%3E%3C/svg%3E"); }
+
+/* A sign alone, as the controls of a window. */
+.ar .ar-sign { display: grid; flex: none; place-items: center; width: calc(32 * var(--u)); height: calc(30 * var(--u)); padding: 0; border-radius: 4px; color: rgba(255, 255, 255, 0.84); }
+.ar .ar-sign:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.ar-sign[aria-expanded="true"] > .ar-i { transform: rotate(180deg); }
+
+.ar .ar-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; min-height: calc(26 * var(--u)); padding: 0 9px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 4px; color: #f4f5fb; font-size: max(9px, calc(12 * var(--u))); font-weight: 600; white-space: nowrap; }
+.ar .ar-btn:hover { background: rgba(255, 255, 255, 0.09); }
+.ar .ar-btn.primary { padding: 0 14px; border-color: transparent; background: var(--acc); color: var(--acc-ink); }
+.ar .ar-btn.primary:hover { filter: brightness(1.1); }
+.ar .ar-btn.quiet { border-color: transparent; color: rgba(255, 255, 255, 0.84); font-weight: 500; }
+.ar .ar-btn.quiet:hover { color: #fff; }
+.ar .ar-btn.danger { border-color: color-mix(in srgb, #ffabab 55%, transparent); color: #ffbaba; }
+/* The second press, once it has asked. */
+.ar .ar-btn.danger.sure { border-color: transparent; background: #ffabab; color: #16070a; }
+.ar .ar-btn.danger.sure:hover { filter: brightness(1.1); }
+.ar .ar-btn:disabled { border-color: rgba(255, 255, 255, 0.1); background: none; color: rgba(255, 255, 255, 0.45); cursor: default; }
+
+/* On or off: the launcher's. */
+.ar .menu-switch { position: relative; flex: none; width: 40px; height: 22px; padding: 0; border-radius: 4px; background: rgba(255, 255, 255, 0.26); }
+.ar .menu-switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 3px; background: #fff; transition: transform 0.12s; }
+.ar .menu-switch:hover { background: rgba(255, 255, 255, 0.34); }
+.ar :is(.menu-switch[aria-checked="true"], [aria-checked="true"] > .menu-switch) { background: var(--acc); }
+.ar :is(.menu-switch[aria-checked="true"], [aria-checked="true"] > .menu-switch)::before { background: var(--acc-ink); transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) { .ar .menu-switch::before { transition: none; } }
+
+/* One of a few. */
+.ar-seg { display: flex; gap: 2px; }
+.ar .ar-seg > button { min-width: calc(32 * var(--u)); min-height: calc(26 * var(--u)); padding: 0 7px; border-radius: 4px; color: rgba(255, 255, 255, 0.84); text-align: center; }
+.ar .ar-seg > button:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.ar .ar-seg > button[aria-pressed="true"] { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 -2px 0 var(--acc); color: #fff; font-weight: 600; }
+
+/* ---------------------------------------------------------------- the arrange menu */
+
+#arrange-menu { position: absolute; top: 14px; left: 50%; z-index: 20; display: flex; flex-direction: column; width: max(300px, calc(348 * var(--u))); max-width: 100vw; max-height: calc(100vh - 28px); transform: translateX(-50%); }
+#menu-body { display: flex; flex-direction: column; min-height: 0; padding: 8px 0 10px; }
+#menu-body > * { flex: none; }
+#menu-body > .ar-note { padding: 0 14px; }
+/* Folded to its strip: what's under it can be seen and dragged. */
+#arrange-menu.small #menu-body { display: none; }
+#arrange-menu.small .ar-strip { border-bottom: 0; }
+
+.menu-folds { display: flex; align-items: center; gap: 2px; padding: 4px 8px 2px 14px; }
+.menu-folds > .ar-label { margin-right: auto; color: rgba(255, 255, 255, 0.76); }
+
+/* The list: it alone gives way and scrolls. */
+#menu-body > #menu-widgets { flex: 0 1 auto; min-height: calc(60 * var(--u)); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.28) transparent; scrollbar-gutter: stable; }
+/* (The bar's room is always kept, so nothing moves as it comes.) */
+#menu-widgets :is(.menu-group, .menu-line) { padding-right: 4px !important; }
+/* A group's head: the launcher's label, with how many are on; the whole of it folds. */
+.ar .menu-group { display: flex; align-items: center; gap: 7px; width: 100%; min-height: calc(28 * var(--u)); padding: 0 14px 0 10px; border-top: 1px solid rgba(255, 255, 255, 0.09); color: var(--lab); }
+.ar .menu-group:hover { background: rgba(255, 255, 255, 0.07); }
+.ar .menu-group:focus-visible { outline-offset: -2px; }
+.menu-group > .ar-i { transition: transform 0.12s; color: rgba(255, 255, 255, 0.7); }
+.menu-group[aria-expanded="true"] > .ar-i { transform: rotate(90deg); }
+.menu-group-name { flex: 1; min-width: 0; font: 400 max(9px, calc(11 * var(--u)))/1.3 var(--code); letter-spacing: 0.12em; text-transform: uppercase; }
+.menu-count { color: #f4f5fb; font: 400 max(9px, calc(11 * var(--u)))/1 var(--code); }
+.menu-count::first-letter { text-transform: uppercase; }
+.menu-count.none { color: rgba(255, 255, 255, 0.74); }
+.menu-list { padding: 0 0 5px; }
+
+/* A row: its name (a click picks the widget, as one on the widget does), fades or stays, on. */
+.menu-line { display: flex; align-items: center; gap: 8px; min-height: max(26px, calc(28 * var(--u))); padding: 0 14px 0 20px; }
+.menu-line:hover { background: rgba(255, 255, 255, 0.05); }
+.menu-line.picked { background: rgba(255, 255, 255, 0.14); box-shadow: inset 2px 0 0 var(--acc); }
+.menu-label { flex: 1; align-self: stretch; min-width: 0; overflow: hidden; padding: 0; font-size: calc(12.5 * var(--u)); line-height: max(26px, calc(28 * var(--u))); text-overflow: ellipsis; white-space: nowrap; }
+.menu-label::first-letter { text-transform: uppercase; }
+.ar button.menu-label { font-weight: 600; }
+.ar button.menu-label:focus-visible { outline-offset: -2px; }
+.menu-line.off > button.menu-label { color: rgba(255, 255, 255, 0.84); font-weight: 400; }
+.ar .menu-fade { flex: none; width: calc(48 * var(--u)); min-height: calc(22 * var(--u)); padding: 0; border: 1px solid transparent; border-radius: 4px; color: rgba(255, 255, 255, 0.76); font-size: max(9px, calc(11.5 * var(--u))); text-align: center; }
+.ar .menu-fade:hover { background: rgba(255, 255, 255, 0.09); color: #fff; }
+.ar .menu-fade[aria-pressed="true"] { border-color: rgba(255, 255, 255, 0.28); color: #fff; }
+.menu-line.off .menu-fade[aria-pressed="true"] { border-color: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.8); }
+
+.menu-snap { display: flex; align-items: center; justify-content: space-between; min-height: calc(36 * var(--u)); padding: 0 8px 0 14px; border-top: 1px solid rgba(255, 255, 255, 0.09); }
+
+/* The guides, as a group; then your own lines, and the widget last touched. */
+.menu-guides { padding-bottom: 4px; }
+/* Two to a line: the whole of each is its switch. */
+.menu-two { display: grid; grid-template-columns: 1.35fr 1fr; gap: 0 8px; padding: 0 10px 4px 20px; }
+.ar .menu-switched { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: max(26px, calc(28 * var(--u))); padding: 0; border-radius: 4px; white-space: nowrap; }
+.ar .menu-switched:hover > .menu-switch { background: rgba(255, 255, 255, 0.34); }
+.ar .menu-switched[aria-checked="true"]:hover > .menu-switch { background: var(--acc); }
+.menu-guide::first-letter { text-transform: uppercase; }
+.menu-guide { display: block; }
+.menu-lines, .menu-steps { display: flex; align-items: center; gap: 6px; padding: 5px 14px 0 20px; }
+.menu-lines > .ar-label, .menu-steps > .menu-step { flex: none; }
+.menu-lines > .ar-btn:last-child { margin-left: auto; }
+.menu-touched { padding: 9px 14px 0 20px; font-weight: 600; }
+.menu-touched::first-letter { text-transform: uppercase; }
+.menu-at { padding: 1px 14px 0 20px; color: rgba(255, 255, 255, 0.8); font: 400 max(9px, calc(11.5 * var(--u)))/1.45 var(--code); }
+.menu-at:not(.set) { font-family: var(--sans); }
+.menu-steps { justify-content: space-between; }
+.menu-nudge { display: inline-flex; align-items: center; gap: 7px; }
+.menu-step { color: rgba(255, 255, 255, 0.84); font: 400 max(9px, calc(11.5 * var(--u)))/1 var(--code); white-space: nowrap; }
+.menu-pad { display: inline-flex; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 4px; }
+.ar .menu-pad > button { display: grid; place-items: center; width: calc(24 * var(--u)); height: calc(24 * var(--u)); padding: 0; border-radius: 3px; }
+.ar .menu-pad > button + button { border-left: 1px solid rgba(255, 255, 255, 0.12); border-radius: 0 3px 3px 0; }
+.ar .menu-pad > button:hover { background: rgba(255, 255, 255, 0.12); }
+.ar .menu-pad > button:disabled { background: none; color: rgba(255, 255, 255, 0.4); cursor: default; }
+#menu-guides .menu-hint { padding: 8px 14px 2px 20px; }
+.ar-key { padding: 1px 5px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 3px; background: rgba(255, 255, 255, 0.05); color: #f4f5fb; font: 400 max(9px, calc(10.5 * var(--u)))/1.2 var(--code); }
+
+.menu-actions { display: flex; align-items: center; gap: 6px; padding: 9px 14px 0; border-top: 1px solid rgba(255, 255, 255, 0.09); }
+.menu-actions > .ar-btn:nth-of-type(2) { margin-left: auto; }
+#menu-body > .menu-said { padding-top: 7px; color: #f4f5fb; overflow-wrap: anywhere; }
+.menu-said.bad { color: #ffbaba; }
+/* Reset layout asks first: a sheet over the menu's foot, so nothing moves as it comes. Its
+   answers are at the right, clear of the button that asked: a double click answers nothing. */
+.menu-ask { position: absolute; right: 0; bottom: 0; left: 0; padding: 12px 14px; border-top: 1px solid color-mix(in srgb, #ffabab 55%, transparent); border-radius: 0 0 5px 5px; background: color-mix(in srgb, #fff 7%, var(--ground)); box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.5); }
+.menu-ask-what { margin: 0 0 4px; font-size: calc(13.5 * var(--u)); font-weight: 600; }
+.menu-ask-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+/* (The keys land on the one that keeps the layout, after a mouse's press too: that's shown.) */
+.ar .menu-ask .ar-btn:focus { outline: 2px solid var(--acc2); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- a widget's settings */
+
+/* As the Widgets page's right side: one page after another in the same frame, each as tall
+   as it says. One width for all of them. */
+#widget-panel { position: fixed; z-index: 60; display: flex; flex-direction: column; width: calc(340px + 120 * var(--u)); max-width: 100vw; height: min(640px, 90vh); overflow: hidden; pointer-events: auto; }
+#widget-panel.sizing { visibility: hidden; }
+#widget-panel-frame { flex: 1; width: calc(100% - 20px); min-height: 0; margin: 10px 6px 8px 14px; border: 0; background: transparent; }
+
+/* ---------------------------------------------------------------- on the widgets */
+
+html.editing body { background: rgba(0, 0, 0, 0.25); }
+html.gridded body {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--acc) 17%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--acc) 17%, transparent) 1px, transparent 1px);
+  background-size: var(--grid) var(--grid);
+}
+.editing .widget { outline: 1px dashed color-mix(in srgb, var(--acc) 85%, transparent); }
+.editing .widget.touched { outline: 2px solid var(--acc); }
+/* Its row in the menu is pointed at. */
+.editing .widget.pointed:not(.touched) { outline: 2px solid #fff; }
+/* While a widget, its corner or a line of yours is dragged, the menu and the panel step back:
+   what's under them is seen, and the pointer goes through. */
+#arrange-menu, #widget-panel { transition: opacity 0.12s; }
+html.dragging :is(#arrange-menu, #widget-panel) { opacity: 0.14; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #arrange-menu, #widget-panel { transition: none; } }
+/* Its name, and the sign for its settings: two dark tabs on its upper edge. */
+.editing .widget::before { content: attr(data-tag); position: absolute; top: calc(-20 * var(--u) - 1px); left: -1px; box-sizing: border-box; max-width: calc(100% - 28 * var(--u)); height: calc(20 * var(--u)); padding: 0 7px; overflow: hidden; text-overflow: ellipsis; border: 1px solid color-mix(in srgb, var(--acc) 55%, transparent); border-bottom: 0; border-radius: 4px 4px 0 0; background: var(--ground); color: #f4f5fb; font: 600 max(9px, calc(11 * var(--u)))/calc(19 * var(--u)) var(--sans); text-shadow: none; white-space: nowrap; }
+.editing .widget.touched::before { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+.editing .gear { display: grid; position: absolute; top: calc(-20 * var(--u) - 1px); right: -1px; z-index: 2; place-items: center; box-sizing: border-box; width: calc(26 * var(--u)); height: calc(20 * var(--u)); margin: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--acc) 55%, transparent); border-bottom: 0; border-radius: 4px 4px 0 0; background: var(--ground); color: #f4f5fb; font-size: 0; cursor: pointer; }
+.editing .gear::before { content: ""; width: calc(14 * var(--u)); height: calc(14 * var(--u)); background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+.editing .gear { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h9M17.5 8H20M4 16h2.5M11 16h9'/%3E%3Ccircle cx='15' cy='8' r='2.3'/%3E%3Ccircle cx='8.7' cy='16' r='2.3'/%3E%3C/svg%3E"); }
+.editing .gear:is(:hover, [aria-expanded="true"]) { border-color: var(--acc); background: var(--acc); color: var(--acc-ink); }
+.editing .gear:focus-visible { outline: 2px solid var(--acc2); }
+.editing .grip { display: block; position: absolute; right: -5px; bottom: -5px; z-index: 2; box-sizing: border-box; width: 12px; height: 12px; border: 1px solid rgba(0, 0, 0, 0.65); border-radius: 3px; background: var(--acc); cursor: nwse-resize; }
+
+.guide.v { border-left-color: color-mix(in srgb, var(--acc) 50%, transparent); }
+.guide.h { border-top-color: color-mix(in srgb, var(--acc) 50%, transparent); }
+.guide.met:not(.own) { border-color: var(--acc); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 6px var(--acc); }
+.guide-dot { background: var(--acc); }
+.guide-label { background: color-mix(in srgb, var(--ground) 90%, transparent); font: 400 max(9px, calc(11.5 * var(--u)))/1.45 var(--code); }

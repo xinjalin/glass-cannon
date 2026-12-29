@@ -61,7 +61,8 @@ pub fn toggle_widget(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Str
     s.save(&app.config_dir);
     let list = s.widgets.clone();
     drop(s);
-    handle.emit_to(hud::HUD, "hud-widgets", list).map_err(|e| e.to_string())
+    // (To all: the launcher's Widgets page shows them too, and hears only what's said to it.)
+    handle.emit("hud-widgets", list).map_err(|e| e.to_string())
 }
 
 /// The widgets that show.
@@ -91,7 +92,7 @@ pub fn toggle_widget_fade(handle: AppHandle, app: State<'_, Arc<AppState>>, name
     s.save(&app.config_dir);
     let list = s.fading.clone();
     drop(s);
-    handle.emit_to(hud::HUD, "hud-fading", list).map_err(|e| e.to_string())
+    handle.emit("hud-fading", list).map_err(|e| e.to_string())
 }
 
 /// Shows a saved fight on the meter (picked in the history window).

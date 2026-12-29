@@ -1,10 +1,10 @@
-// What the arcana window works out by itself (ui/arcanaplan.js):
+// What the arcana page works out by itself (ui/arcanaplan.js):
 // node crates/glass-cannon/ui-tests/arcana.test.mjs (exits non-zero on a failure).
 // Made-up skills and cards only.
 //
 // What it holds it to: a stepper goes from one reachable level to the next, over the gaps,
 // and never off the set; a typed number goes to the nearest; what's asked of the planner has
-// [keep] only where a card is worn; a change never touches the plan it came from; every
+// keep only where a card is worn; a change never touches the plan it came from; every
 // row, card and set effect has its sign and its word; a card's face (its enchants, item level
 // and main stat) says what's known and no more; and a skill's own level goes by what all six
 // planned cards give it, less what the worn ones do.
@@ -106,7 +106,7 @@ check("a change gives a new plan and leaves the old one", () => {
   assert.equal(JSON.stringify(plan), before);
   assert.deepEqual(A.copy(null), { targets: {}, keep: [], new_card: [], families: {} });
   assert.deepEqual([A.anyTarget(plan), A.anyTarget(A.EMPTY)], [true, false]);
-  // What a plan asks to change: [keep] alone, nothing.
+  // What a plan asks to change: a kept card alone, nothing.
   assert.deepEqual([{ targets: { 101: 1 } }, { new_card: [4] }, { families: { 6: 5 } }, { keep: [2] }, {}].map((p) => A.anyWish(A.copy(p))), [true, true, true, false, false]);
 });
 
@@ -132,11 +132,11 @@ check("a row's level and mark", () => {
     gone: { old: l(1, 2), new: null, change: "gone" },
   };
   const text = Object.fromEntries(Object.entries(rows).map(([k, r]) => [k, [A.signed(A.levels(r)), A.levels(r).cls].join(" ")]));
-  assert.deepEqual(text, { same: "+3 ", up: "+2→4 up", down: "+4→1 down", changed: "+3 ", added: "+1 ", gone: "+2 " });
+  assert.deepEqual(text, { same: "+3 ", up: "+2 → +4 up", down: "+4 → +1 down", changed: "+3 ", added: "+1 ", gone: "+2 " });
   assert.equal(A.rowMark(rows.same, "enchant"), null);
   const marks = ["up", "down", "changed", "added", "gone"].map((k) => A.rowMark(rows[k], "change_skills"));
   // Each told apart without its colour.
-  assert.deepEqual(marks.map((m) => [m.sign, m.cls]), [["▲", "up"], ["▼", "down"], ["new", "changed"], ["new", "added"], ["gone", "gone"]]);
+  assert.deepEqual(marks.map((m) => [m.sign || "", m.short || "", m.cls]), [["up", "", "up"], ["down", "", "down"], ["", "new", "changed"], ["", "new", "added"], ["", "gone", "gone"]]);
   assert.ok(marks.every((m) => m.word));
   assert.equal(A.rowMark(rows.same, "kept"), null, "the card says it's kept");
   assert.equal(A.rowMark(rows.added, "add"), null, "on a card that's all new, the card says it");
@@ -150,7 +150,7 @@ check("a number and what it was", () => {
   assert.deepEqual(A.move(5, 3), { now: 3, was: 5, cls: "down" });
   assert.deepEqual([A.move(4, 4), A.move(null, 4)], [{ now: 4, was: null, cls: "" }, { now: 4, was: null, cls: "" }]);
   // From 0 is a change like any other.
-  assert.deepEqual([A.signed(A.move(0, 2)), A.signed(A.move(3, 5), true), A.signed(A.move(5, 5), true)], ["+0→2", "+3 → +5", "+5"]);
+  assert.deepEqual([A.signed(A.move(0, 2)), A.signed(A.move(3, 5)), A.signed(A.move(5, 5))], ["+0 → +2", "+3 → +5", "+5"]);
 });
 
 check("the enchants: those done, those the plan adds, those open", () => {
@@ -194,12 +194,12 @@ check("a worn card's face: as the index has it", () => {
 check("a planned card's stat: grown only where the data says how, and the worn card agrees", () => {
   const face = (view, card, plan) => A.face(view, card, plan, DATA);
   const grown = [on(5, 3, "6"), to(1, 5, 5, "enchant")];
-  assert.deepEqual(stats(face("changes", ...grown)), ["20|+6→10|up|"]);
+  assert.deepEqual(stats(face("changes", ...grown)), ["20|+6 → +10|up|"]);
   assert.deepEqual(stats(face("planned", ...grown)), ["20|+10||"]);
-  assert.deepEqual(stats(face("changes", on(1, 0, ""), to(1, 1, 2, "change_skills"))), ["20|+0→2|up|"]);
+  assert.deepEqual(stats(face("changes", on(1, 0, ""), to(1, 1, 2, "change_skills"))), ["20|+0 → +2|up|"]);
   // Two stats, each by itself.
   const two = on(5, 1, "1", { stats: [{ name: "a", value: "10", extra: "1" }, { name: "b", value: "10", extra: "1" }] });
-  assert.deepEqual(stats(face("changes", two, to(6, 5, 3, "redistribute"))), ["10|+1→3|up|", "10|+1→3|up|"]);
+  assert.deepEqual(stats(face("changes", two, to(6, 5, 3, "redistribute"))), ["10|+1 → +3|up|", "10|+1 → +3|up|"]);
   // Nothing in the data on how it grows; a card the data doesn't have; a worn card that shows
   // something else: what it gives now, said to be that.
   for (const [card, plan] of [[on(5, 1, "2"), to(2, 5, 4, "enchant")], [on(8, 1, "2"), to(1, 8, 4, "enchant")], [on(5, 1, "1"), to(1, 5, 4, "enchant")]]) {
@@ -232,43 +232,43 @@ check("a kept card's face is the worn one's, and a kept empty place has none", (
 check("a card's action in words", () => {
   const card = (action, more) => ({ action, enchants_to_do: 0, rows: [], new_because: null, ...more });
   const say = (c, known) => A.action(c, known).text;
-  assert.equal(say(card("kept")), "kept");
-  assert.equal(say(card("unchanged")), "no change");
-  assert.equal(say(card("enchant", { enchants_to_do: 2 })), "enchant +2");
-  assert.equal(say(card("redistribute")), "move levels");
-  assert.equal(say(card("redistribute", { enchants_to_do: 1 })), "move levels, enchant +1");
-  assert.equal(say(card("change_skills", { rows: [{ change: "changed" }, { change: "same" }] })), "change 1 skill");
-  assert.equal(say(card("change_skills", { enchants_to_do: 3, rows: [{ change: "changed" }, { change: "changed" }] })), "change 2 skills, enchant +3");
-  assert.equal(say(card("add")), "add a card");
+  assert.equal(say(card("kept")), "Kept");
+  assert.equal(say(card("unchanged")), "No change");
+  assert.equal(say(card("enchant", { enchants_to_do: 2 })), "Enchant +2");
+  assert.equal(say(card("redistribute")), "Move levels");
+  assert.equal(say(card("redistribute", { enchants_to_do: 1 })), "Move levels, enchant +1");
+  assert.equal(say(card("change_skills", { rows: [{ change: "changed" }, { change: "same" }] })), "Change 1 skill");
+  assert.equal(say(card("change_skills", { enchants_to_do: 3, rows: [{ change: "changed" }, { change: "changed" }] })), "Change 2 skills, enchant +3");
+  assert.equal(say(card("add")), "Add a card");
   // With your cards not known, an empty place isn't said to be empty.
-  assert.deepEqual([A.action(card("add"), false).text, A.action(card("add"), false).why], ["a card", ""]);
+  assert.deepEqual([A.action(card("add"), false).text, A.action(card("add"), false).why], ["A card", ""]);
   for (const why of ["asked", "family", "grade", "skills", "rules"]) assert.ok(A.action(card("new_card", { new_because: why })).why, why);
   assert.equal(A.action(card(null)), null);
 });
 
-check("the plan's work in a line", () => {
+check("the plan's work in figures", () => {
   const plan = (actions, cost) => ({ feasible: true, cards: actions.map((action) => ({ action })), cost });
-  assert.equal(A.todo(plan(["kept", "unchanged"], { skill_changes: 0, enchants: 0 })), "nothing to do: your cards already give this");
-  assert.equal(A.todo(plan(["kept", "enchant"], { skill_changes: 0, enchants: 1 })), "1 card to work on · 1 enchant to do");
-  assert.equal(A.todo(plan(["change_skills", "enchant", "add"], { skill_changes: 2, enchants: 4 })), "3 cards to work on · 2 skills to change · 4 enchants to do");
-  assert.equal(A.todo({ feasible: false, cards: [], cost: null }), "");
+  assert.deepEqual(A.todo(plan(["kept", "unchanged"], { skill_changes: 0, enchants: 0 })), [], "nothing to do");
+  assert.deepEqual(A.todo(plan(["kept", "enchant"], { skill_changes: 0, enchants: 1 })), [{ n: 1, word: "card to work on" }, { n: 1, word: "enchant to do" }]);
+  assert.deepEqual(A.todo(plan(["change_skills", "enchant", "add"], { skill_changes: 2, enchants: 4 })), [{ n: 3, word: "cards to work on" }, { n: 2, word: "skills to change" }, { n: 4, word: "enchants to do" }]);
+  assert.equal(A.todo({ feasible: false, cards: [], cost: null }), null);
 });
 
 check("a set effect: on now, in the plan, both or neither", () => {
   const of = (now, planned, works = true) => A.effectMark({ now, planned }, works);
   const all = [of(true, true), of(true, false), of(false, true), of(false, false)];
-  assert.deepEqual(all.map((m) => m.word), ["active now and in the plan", "active now, lost in the plan", "active in the plan", "not active"]);
+  assert.deepEqual(all.map((m) => m.word), ["Active now and in the plan", "Active now, lost in the plan", "Active in the plan", "Not active"]);
   assert.equal(new Set(all.map((m) => m.sign)).size, 4);
   // With no plan that works, only what's worn is spoken of.
-  assert.deepEqual([of(true, false, false).word, of(false, true, false).word], ["active now", "not active"]);
+  assert.deepEqual([of(true, false, false).word, of(false, true, false).word], ["Active now", "Not active"]);
   // With the worn cards not known, nothing is said of now.
   const unknown = [[true, true], [false, true], [false, false]].map(([planned, works]) => A.effectMark({ now: false, planned }, works, false).word);
-  assert.deepEqual(unknown, ["active in the plan", "not active in the plan", "not known"]);
+  assert.deepEqual(unknown, ["Active in the plan", "Not active in the plan", "Not known"]);
 });
 
 check("whether the worn cards meet a target", () => {
-  assert.equal(A.metMark({ now: 4 }, 4, true).word, "met");
-  assert.equal(A.metMark({ now: 5 }, 4, true).word, "not yet", "exactly, not at least");
+  assert.equal(A.metMark({ now: 4 }, 4, true).word, "Met");
+  assert.equal(A.metMark({ now: 5 }, 4, true).word, "Not yet", "exactly, not at least");
   assert.equal(A.metMark({ now: 4 }, 0, true), null);
   assert.equal(A.metMark({ now: 0 }, 4, false), null, "cards not known: nothing said");
 });
@@ -294,28 +294,28 @@ check("a skill's own level, now and with the plan", () => {
     return [r.now, r.to, r.mark ? `${r.mark.sign} ${r.mark.word}` : "", r.cls].join("|");
   };
   // The level has the worn cards' levels in it: they go, the planned ones come.
-  assert.equal(say(16, 3, 5), "16|→ 18|▲ +2|up");
-  assert.equal(say(16, 5, 3), "16|→ 14|▼ −2|down");
+  assert.equal(say(16, 3, 5), "16|→ 18|up +2|up");
+  assert.equal(say(16, 5, 3), "16|→ 14|down −2|down");
   assert.equal(say(16, 5, 5), "16|||same");
   // One nobody asked for: comes onto a card, or drops off them all.
-  assert.equal(say(10, 0, 1), "10|→ 11|▲ +1|up");
-  assert.equal(say(12, 2, 0), "12|→ 10|▼ −2|down");
+  assert.equal(say(10, 0, 1), "10|→ 11|up +1|up");
+  assert.equal(say(12, 2, 0), "12|→ 10|down −2|down");
   // No largest level is known, so none is made up.
-  assert.equal(say(26, 8, 12), "26|→ 30|▲ +4|up");
+  assert.equal(say(26, 8, 12), "26|→ 30|up +4|up");
   // No plan: the level now, and nothing said of another.
   assert.equal(say(16, 3, null), "16|||");
   // Not learned, and not known, are two things, and neither gets a level.
-  assert.equal(say(0, 0, 4), "not learned|||unlearned");
+  assert.equal(say(0, 0, 4), "Not learned|||unlearned");
   assert.equal(say(undefined, 0, 4), "–|||unknown");
   // The cards give all of the level, or more: they're from another moment than the level.
   assert.equal(say(4, 4, 6), "4|→ ?||unknown");
-  assert.equal(say(4, 3, 6), "4|→ 7|▲ +3|up");
+  assert.equal(say(4, 3, 6), "4|→ 7|up +3|up");
   for (const of of [[16, 3, 5], [16, 5, 5], [16, 3, null], [0, 0, 4], [undefined, 0, 4], [4, 4, 6]]) assert.ok(A.ownLevel(...of).title, String(of));
 });
 
 check("how many levels go up and down, in a line", () => {
   const of = (up, down) => A.levelsSaid([...Array(up).fill({ cls: "up" }), ...Array(down).fill({ cls: "down" }), { cls: "same" }, { cls: "unlearned" }]);
-  assert.deepEqual([of(0, 0), of(1, 0), of(5, 3), of(2, 1), of(0, 1), of(0, 2)], ["no skill's level changes", "1 skill goes up", "5 skills go up, 3 go down", "2 skills go up, 1 goes down", "1 skill goes down", "2 skills go down"]);
+  assert.deepEqual([of(0, 0), of(1, 0), of(5, 3), of(2, 1), of(0, 1), of(0, 2)], ["No skill's level changes", "1 skill goes up", "5 skills go up, 3 go down", "2 skills go up, 1 goes down", "1 skill goes down", "2 skills go down"]);
 });
 
 if (failed.length) {

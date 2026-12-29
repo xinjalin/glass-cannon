@@ -1,4 +1,4 @@
-// Tests for crits.js, the [crits] tab's maths: node crates/glass-cannon/ui-tests/crits.test.mjs
+// Tests for crits.js, the Crits tab's maths: node crates/glass-cannon/ui-tests/crits.test.mjs
 // (no test runner needed; it exits non-zero on the first failure). Made-up fights only.
 
 import { createRequire } from "node:module";

@@ -1,9 +1,9 @@
 // The attack direction widget's settings (attackdirection.rs → attack_direction_setup),
-// beside it while the overlay's arranged. Each change is saved and shows on the widget at
-// once; a word a moment after you stop typing it.
+// beside it while the overlay's arranged and in the launcher's Widgets page. Each change is
+// saved and shows on the widget at once; a word a moment after you stop typing it.
 
 // The colours a word can have: the theme's own (attackdirection.css has what each is).
-const TONES = { good: "good (the theme's green)", warn: "warning (the theme's yellow)", bad: "bad (the theme's red)", accent: "the theme's accent", plain: "plain text" };
+const TONES = { good: "The overlay theme's green (good)", warn: "The overlay theme's yellow (warning)", bad: "The overlay theme's red (bad)", accent: "The overlay theme's accent", plain: "Plain text" };
 const TYPED_MS = 300;
 
 let view = null;
@@ -37,13 +37,9 @@ function draw() {
     if (document.activeElement !== i && !(i.dataset.word in typed)) i.value = view[i.dataset.word];
   }
   for (const s of document.querySelectorAll("[data-tone-of]")) {
-    for (const b of s.children) b.setAttribute("aria-pressed", String(view[s.dataset.toneOf] === b.dataset.tone));
+    for (const b of s.children) b.setAttribute("aria-checked", String(view[s.dataset.toneOf] === b.dataset.tone));
   }
-  for (const b of document.querySelectorAll("[data-toggle]")) {
-    const on = !!view[b.dataset.toggle];
-    b.setAttribute("aria-pressed", String(on));
-    setText(b, on ? "[on]" : "[off]");
-  }
+  for (const b of document.querySelectorAll("[data-toggle]")) b.setAttribute("aria-pressed", String(!!view[b.dataset.toggle]));
   for (const r of document.querySelectorAll("input[data-key]")) {
     // (Not while it's being dragged: the answer to an earlier step would pull it back.)
     if (document.activeElement !== r) r.value = view[r.dataset.key];
@@ -54,8 +50,9 @@ function draw() {
 for (const s of document.querySelectorAll("[data-tone-of]")) {
   s.append(
     ...Object.entries(TONES).map(([tone, name]) => {
-      const b = el("button", "bs-swatch");
+      const b = el("button", "bs-swatch gk-swatch");
       b.type = "button";
+      b.setAttribute("role", "radio");
       b.dataset.tone = tone;
       b.title = name;
       b.setAttribute("aria-label", name);
@@ -63,6 +60,28 @@ for (const s of document.querySelectorAll("[data-tone-of]")) {
       return b;
     }),
   );
+}
+// In the launcher this page has the scene's colours, and the widget the overlay's: those are put
+// on the colours to pick, as theme.js puts them on a whole page (a theme, or your own accent and
+// text). They pass by here as the page takes the launcher's (inshell.js); until then, the first
+// theme's.
+function overlayColours(a) {
+  for (const s of document.querySelectorAll("[data-tone-of]")) {
+    s.dataset.theme = isHexColor(a.theme) ? "custom" : a.theme;
+    s.style.removeProperty("--accent");
+    if (isHexColor(a.theme)) customTheme(s, a.theme);
+    applyParts(s, a);
+    applyText(s, a);
+  }
+}
+const shell = globalThis.GCInShell;
+if (shell) {
+  overlayColours((shell.saved && shell.saved()) || { theme: "night" });
+  const dress = shell.dress;
+  shell.dress = (a) => {
+    overlayColours(a);
+    return dress(a);
+  };
 }
 for (const i of document.querySelectorAll("input[data-word]")) {
   i.addEventListener("input", () => {

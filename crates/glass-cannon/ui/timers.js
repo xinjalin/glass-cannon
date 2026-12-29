@@ -1,12 +1,12 @@
 // World timers: the events' schedule (schedule.js) for your region, field bosses from the
 // world map, and which of them to be alerted about (the bell; the meter shows the alert).
-// The region and how long before an alert shows are chosen in the settings (alerts tab);
-// only [★ only] is here. The Dimensional Invasion, once the game says one is on (settings
+// The region and how long before an alert shows are chosen in the widget's own settings;
+// only “★ only” is here. The Dimensional Invasion, once the game says one is on (settings
 // → invasions from the game), shows which one where that's known and its entry's time.
 
 let region = "as";
 let alerts = new Set();
-// Starred events and field bosses, and whether only they show ([★ only]).
+// Starred events and field bosses, and whether only they show (“★ only”).
 let favourites = new Set();
 let favouritesOnly = false;
 const shown = (id) => !favouritesOnly || favourites.has(id);
@@ -42,17 +42,17 @@ function upcomingText(name, e, timeZone, now) {
   return `${name}, next:\n${lines.join("\n")}`;
 }
 
-// The top line: the region shown (chosen in the settings) and [★ only].
+// The top line: the region shown (chosen in the settings) and “★ only”.
 function drawRegions() {
   const nav = $("regions");
   nav.replaceChildren();
   const r = REGIONS[region];
   const where = el("span", "note region-note", `${r.label} schedule · alerts ${lead}m before`);
-  where.title = `${r.timeZone.replace("_", " ")} · change the region and alert time in the settings (alerts tab)`;
+  where.title = `${r.timeZone.replace("_", " ")} · change the region and alert time in the world timers' own settings: on the launcher's Widgets page, or arrange the overlay and open them from this widget`;
   nav.append(where);
-  const only = el("button", "fav-filter", "[★ only]");
+  const only = el("button", "fav-filter w-switch", "★ only");
   only.type = "button";
-  only.setAttribute("aria-selected", String(favouritesOnly));
+  only.setAttribute("aria-pressed", String(favouritesOnly));
   only.title = favouritesOnly ? "Showing your starred events and bosses · click for all" : "Show only the events and bosses you starred";
   only.addEventListener("click", () => {
     favouritesOnly = !favouritesOnly;
@@ -67,7 +67,7 @@ function star(id, name) {
   const on = favourites.has(id);
   const b = el("button", "star" + (on ? " on" : ""), on ? "★" : "☆");
   b.type = "button";
-  b.title = on ? `${name} is starred · click to unstar` : `Star ${name} ([★ only] shows just the starred)`;
+  b.title = on ? `${name} is starred · click to unstar` : `Star ${name} (“★ only” at the top shows just the starred)`;
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     if (on) favourites.delete(id);
@@ -316,7 +316,7 @@ function drawContents() {
   const unnamed = c.tickets.filter((t) => !t.name).length;
   const more = $("all-tickets");
   more.hidden = unnamed === 0;
-  more.textContent = allTickets ? "[hide unnamed tickets]" : `[show all ${c.tickets.length} tickets to name them]`;
+  more.textContent = allTickets ? "hide unnamed tickets" : `show all ${c.tickets.length} tickets to name them`;
   for (const t of c.tickets.filter((t) => allTickets || t.name)) {
     let left = fmt(t.count) + (t.charged ? ` + ${fmt(t.charged)}` : "");
     if (t.time_ms != null) left = `${Math.floor(t.time_ms / 3600000)}h ${Math.floor((t.time_ms % 3600000) / 60000)}m`;

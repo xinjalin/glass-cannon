@@ -1,24 +1,21 @@
-//! The analysis window: one fight in full (every player and skill, the rotation, buffs
+//! The analysis page: one fight in full (every player and skill, the rotation, buffs
 //! and debuffs) for the live fight or a saved one. Opened from the launcher, or by
 //! right-clicking a player on the meter.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use meter_core::meter::Analysis;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State, WebviewWindow};
 
-use crate::settings::{anchor_monitor, fully_on_screen, outer_rect, place_beside, SIDES};
+use crate::shell::{self, Page, Word};
 use crate::store::Appearance;
-use crate::{lock, AppState, ANALYSIS};
+use crate::{lock, AppState};
 
-/// Default window size in logical pixels; smaller screens get less.
-const WIDTH: f64 = 1200.0;
-const HEIGHT: f64 = 780.0;
-/// As in tauri.conf.json: the smallest the window can be.
-const MIN: (f64, f64) = (760.0, 480.0);
+/// The event the page takes its selection by.
+const SELECT: &str = "analysis-select";
 
 /// Which fight (or dungeon run) and player the window shows.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -152,57 +149,28 @@ fn killers(here: &[meter_core::meter::DeathView], others: &[&[meter_core::meter:
     Killers { fights: 1 + others.len(), deaths: rows.iter().map(|r| r.deaths).sum(), rows }
 }
 
-/// Shows the window on a fight and (optionally) a player, or hides it when it's already
-/// showing that: the meter's right-click and menu button open and close it.
+/// Shows the page on a fight and (optionally) a player. From the overlay (the meter's
+/// right-click and menu button), again on what it's already showing puts the launcher away.
 #[tauri::command]
 pub fn open_analysis(
     handle: AppHandle,
     app: State<'_, Arc<AppState>>,
+    from: WebviewWindow,
     fight: Option<usize>,
     run: Option<(usize, usize)>,
     player: Option<u64>,
 ) -> Result<(), String> {
-    let w = handle.get_webview_window(ANALYSIS).ok_or("no analysis window")?;
-    let now = *lock(&app.analysis_selection);
-    let showing = w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false);
-    if showing && now.fight == fight && now.run == run && player.is_none_or(|p| now.player == Some(p)) {
-        return w.hide().map_err(|e| e.to_string());
-    }
-    let selection = Selection { fight, run, player: player.or(now.player) };
-    *lock(&app.analysis_selection) = selection;
-    place(&handle, &w, !app.analysis_placed.swap(true, Ordering::SeqCst));
-    w.show().map_err(|e| e.to_string())?;
-    let _ = w.unminimize();
-    let _ = w.set_focus();
-    let _ = w.emit("analysis-select", selection);
-    Ok(())
-}
-
-/// The first time: where you left it last time, else beside the launcher (in game, in the
-/// middle of the game's screen) at the default size. Later it stays where you put it, at
-/// the size you gave it, unless it isn't fully on a screen any more (a monitor was
-/// unplugged): then it's placed again, keeping a size bigger than the default.
-fn place(handle: &AppHandle, w: &tauri::WebviewWindow, first: bool) {
-    if first {
-        let saved = lock(&handle.state::<Arc<AppState>>().placements).get(ANALYSIS);
-        if saved.is_some_and(|p| crate::placement::restore(w, p, true)) {
-            return;
-        }
-    }
-    let (Some(mon), Some(now)) = (anchor_monitor(handle), outer_rect(w)) else {
-        return;
+    let (selection, same) = {
+        let mut s = lock(&app.analysis_selection);
+        let same = s.fight == fight && s.run == run && player.is_none_or(|p| s.player == Some(p));
+        *s = Selection { fight, run, player: player.or(s.player) };
+        (*s, same)
     };
-    if !first && fully_on_screen(w) {
-        return;
-    }
-    let scale = mon.scale_factor();
-    let default = ((WIDTH * scale) as i32, (HEIGHT * scale) as i32);
-    let size = if first { default } else { (now.w.max(default.0), now.h.max(default.1)) };
-    place_beside(handle, w, size, MIN, &SIDES);
+    shell::open(&handle, &app, &from, Page::Analysis, Some(Word::new(SELECT, selection)), same)
 }
 
-/// The meter is showing another fight (a saved one, or the live one again): an open
-/// analysis window follows it.
+/// The meter is showing another fight (a saved one, or the live one again): the analysis
+/// follows it, now if its page can be seen, else when it's next shown. Never opens it.
 #[tauri::command]
 pub fn follow_fight(handle: AppHandle, app: State<'_, Arc<AppState>>, fight: Option<usize>) {
     let selection = {
@@ -214,11 +182,7 @@ pub fn follow_fight(handle: AppHandle, app: State<'_, Arc<AppState>>, fight: Opt
         s.run = None;
         *s
     };
-    if let Some(w) = handle.get_webview_window(ANALYSIS) {
-        if w.is_visible().unwrap_or(false) {
-            let _ = w.emit("analysis-select", selection);
-        }
-    }
+    shell::say(&handle, &app, Page::Analysis, Word::new(SELECT, selection));
 }
 
 /// The player picked in the window, so a right-click on them in the meter closes it.
@@ -227,23 +191,36 @@ pub fn analysis_pick(app: State<'_, Arc<AppState>>, player: Option<u64>) {
     lock(&app.analysis_selection).player = player;
 }
 
-/// What the window should show (it asks when it first loads).
+/// What the page should show (it asks when it first loads, and then needn't be told).
 #[tauri::command]
 pub fn analysis_selection(app: State<'_, Arc<AppState>>) -> Selection {
+    app.shown.told(Page::Analysis, SELECT);
     *lock(&app.analysis_selection)
 }
 
-/// Changes whenever the fight's data does, so the page only refetches then.
+/// Changes whenever the fight's data does, or what it's shown with (your names for things,
+/// and which casts are warned of), so the page only refetches then.
 #[tauri::command]
 pub fn analysis_stamp(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: Option<(usize, usize)>) -> String {
-    match (run, fight) {
+    let what = match (run, fight) {
         (Some((a, b)), _) => format!("run-{a}-{b}"),
         (None, Some(i)) => format!("saved-{i}"),
         (None, None) => {
             let (finished, hits) = app.engine.meter().analysis_stamp();
             format!("live-{finished}-{hits}")
         }
-    }
+    };
+    // (One lock at a time.)
+    let read = lock(&app.data).times_read();
+    let warned = lock(&app.settings).boss_skill_alerts.clone();
+    stamp(&what, read, &warned)
+}
+
+/// `read`: how often the names have been read; `warned`: your choices of what's warned of.
+fn stamp(what: &str, read: u64, warned: &BTreeMap<u32, bool>) -> String {
+    let mut h = DefaultHasher::new();
+    warned.hash(&mut h);
+    format!("{what}-{read}-{:x}", h.finish())
 }
 
 /// The fight in full, with names filled in.
@@ -431,6 +408,17 @@ mod tests {
             r#"{{"entity":1,"name":"x","at_s":1.0,"killer":null,"killer_type":null,"skill":{skill},"skill_name":null,"time_to_death_s":1.0,"direct":1,"over_time":0,"healed":0,"hits":[],"last_heal":null}}"#
         );
         serde_json::from_str(&json).unwrap()
+    }
+
+    /// A fight opened again is read again only if something about it can differ.
+    #[test]
+    fn a_stamp_changes_with_the_fight_the_names_and_the_warnings() {
+        let warned = BTreeMap::from([(7, true)]);
+        let first = stamp("saved-3", 1, &warned);
+        assert_eq!(stamp("saved-3", 1, &warned.clone()), first);
+        for other in [stamp("saved-4", 1, &warned), stamp("saved-3", 2, &warned), stamp("saved-3", 1, &BTreeMap::from([(7, false)])), stamp("saved-3", 1, &BTreeMap::new())] {
+            assert_ne!(other, first);
+        }
     }
 
     #[test]

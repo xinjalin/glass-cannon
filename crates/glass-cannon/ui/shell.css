@@ -1,0 +1,411 @@
+/* The launcher: a window of 1280 x 780 or as much larger as you make it (always at least
+   that much is laid out: src/shell.rs) with a scene behind everything and glass panels over
+   it. The scene gives its colours, which skin.js sets: --acc (fills, with --acc-ink for the
+   text on them), --acc2 (labels) and --ground (the darkest). Sora is for text, and JetBrains
+   Mono for numbers and small capital labels. */
+
+/* One variable file each. Only the launcher's own page has them: a page in a frame has them
+   from pagekit.css once it's in the launcher's look, and the overlay never loads them. */
+@font-face {
+  font-family: "Sora";
+  src: url("fonts/sora/sora.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+  /* Its own height covers scripts nobody sees here (184% of the size) and has the letters
+     some 9% of it above the middle of a line, off their icons: the middle of its capitals
+     (73%) to the middle of the line. (As high together as the page's lines, 135%: with less
+     the browser's rounding took them a pixel up again.) */
+  ascent-override: 104%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+:root {
+  /* The first look's (looks.js's DEFAULT, Flare), until skin.js knows the one there is. */
+  --acc: #ff9a45;
+  --acc2: #fff0dc;
+  --acc-ink: #1b0f11;
+  --ground: #07080f;
+  --sans: "Sora", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --code: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --ok: #5fe0a0;
+  --warn: #ffd27a;
+  --bad: #ff8080;
+  --off: rgba(255, 255, 255, 0.45);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* (No color-scheme here: a frame whose page has another one gets a solid ground.) */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  color: #f4f5fb;
+  font: 14px/1.35 var(--sans);
+  user-select: none;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button:hover { background: rgba(255, 255, 255, 0.1); }
+button:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+button:disabled { cursor: default; }
+
+svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.k { font: 400 11px/1.3 var(--code); letter-spacing: 0.14em; text-transform: uppercase; }
+.k.small { font-size: 10px; color: rgba(255, 255, 255, 0.92); }
+.n { font-family: var(--code); font-variant-numeric: tabular-nums; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--off); }
+.is-ok > .dot { background: var(--ok); }
+.is-warn > .dot { background: var(--warn); }
+.is-bad > .dot { background: var(--bad); }
+
+/* ---------------------------------------------------------------- the window */
+
+/* The window is see-through: these corners are its corners, and the line its edge. Under
+   the scene lies a still gradient, for before the look is known and for when the scene can't
+   be drawn: Flare's bands, much darker, so that the text reads on it whichever scene was
+   chosen. */
+#win {
+  position: relative;
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #2c0b08, #33190a 15%, #2b2521 30%, #0a1536 45%, #04040f 62%, #02020f);
+}
+#win::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: inherit;
+  pointer-events: none;
+}
+#win.maximized { border-radius: 0; }
+#win.maximized::after { display: none; }
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The scene that matches the overlay: no canvas, a still ground in its theme's colours. */
+#win.match { background: radial-gradient(120% 90% at 72% 0%, color-mix(in srgb, var(--acc) 20%, var(--ground)), transparent 62%), var(--ground); }
+#win.match #scene { display: none; }
+#rail, #main { position: relative; z-index: 1; }
+/* What the window is resized by. (Tauri has a strip of its own over the outermost 4 pixels;
+   these make it wide enough to hit, the corners above all.) They lie in the space there is
+   round everything, so they cover no button: 8 pixels over the strip's, 10 under the
+   menu's, 12 and more at the sides. */
+#edges > * { position: absolute; z-index: 2; }
+[data-edge="North"], [data-edge="South"] { inset: 0; height: 7px; cursor: ns-resize; }
+[data-edge="South"] { top: auto; }
+[data-edge="East"], [data-edge="West"] { inset: 0; width: 7px; cursor: ew-resize; }
+[data-edge="East"] { left: auto; }
+[data-edge="NorthWest"], [data-edge="NorthEast"], [data-edge="SouthWest"], [data-edge="SouthEast"] { width: 12px; height: 12px; }
+[data-edge="NorthWest"] { top: 0; left: 0; cursor: nwse-resize; }
+[data-edge="NorthEast"] { top: 0; right: 0; cursor: nesw-resize; }
+[data-edge="SouthWest"] { bottom: 0; left: 0; cursor: nesw-resize; }
+[data-edge="SouthEast"] { bottom: 0; right: 0; cursor: nwse-resize; }
+.maximized #edges { display: none; }
+
+/* ---------------------------------------------------------------- glass */
+
+/* How dark the scrims and the glass are (Home has no scrims, and a glass of its own: below).
+   A scene that's light behind the text (skin.js puts .bright on #win) has more of both: with
+   these, white text at .8 and .64 is at least 4.5 to 1 on the glass over every scene as it
+   comes. */
+#win { --glass: 0.58; --scrim-top: 0.6; --scrim-low: 0.9; --scrim-mid: 0.6; }
+#win.bright { --glass: 0.7; --scrim-top: 0.75; --scrim-low: 0.96; --scrim-mid: 0.75; }
+
+/* Each panel of the launcher's own pages blurs what's behind it. */
+.g {
+  background: rgba(10, 11, 20, var(--glass));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.glass-panels .g { backdrop-filter: blur(18px) saturate(140%); }
+button.g:hover { background: rgba(38, 39, 50, 0.62); }
+/* Behind the pages in frames there's one sheet, that stays where it is from one of them to
+   the next while their own blocks come in. */
+#sheet {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 11, 20, var(--glass));
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  transition: opacity 0.2s;
+}
+#pages:not(.on-frame) #sheet { visibility: hidden; opacity: 0; }
+/* A page in the launcher's look has panels of its own: no sheet behind it. */
+#pages:has(> .framed.kit:not(.away)) #sheet { visibility: hidden; opacity: 0; }
+
+/* ---------------------------------------------------------------- the menu */
+
+#rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 224px;
+  padding: 14px 12px 10px;
+  overflow: hidden;
+  background: linear-gradient(90deg, rgba(6, 7, 12, 0.84), rgba(6, 7, 12, 0.5));
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.shut #rail { width: 68px; }
+.shut #rail .label { display: none; }
+
+.mark { display: flex; flex: none; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px 6px; }
+.gem { width: 24px; height: 24px; color: var(--acc); stroke-width: 1.6; }
+.names { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+.name { font-size: 13px; font-weight: 700; letter-spacing: 0.14em; }
+
+#menu {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+}
+.shut #menu { scrollbar-width: none; }
+#menu button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  padding: 0 13px;
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+#menu button svg { stroke-width: 1.25; }
+#menu button:focus-visible { outline-offset: -2px; }
+#menu button[aria-current="page"] { background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 600; }
+.group {
+  flex: none;
+  height: 18px;
+  padding: 7px 12px 0;
+  color: rgba(255, 255, 255, 0.72);
+  font: 500 10px/11px var(--code);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.shut .group { height: 1px; margin: 4px 10px; padding: 0; background: rgba(255, 255, 255, 0.16); }
+/* A page that's in a window of its own has a small window at the end of its entry; Inspect,
+   how many it has. (Drawn, not written: an entry's text is its name.) */
+#menu button { position: relative; }
+#menu button.out::after { content: ""; width: 13px; height: 10px; margin-left: auto; border: 1px solid var(--acc2); border-top-width: 3px; border-radius: 2px; }
+#menu button[data-windows]::after { content: attr(data-windows); min-width: 17px; margin-left: auto; padding: 1px 4px; border: 1px solid var(--acc2); border-radius: 3px; color: #fff; font: 500 10px/13px var(--code); text-align: center; }
+.shut #menu button:is(.out, [data-windows])::after { position: absolute; top: 2px; right: 3px; margin: 0; }
+.shut #menu button.out::after { width: 9px; height: 8px; }
+.shut #menu button[data-windows]::after { min-width: 0; padding: 0 2px; font-size: 9px; line-height: 10px; background: rgba(6, 7, 12, 0.84); }
+/* An entry's own few choices (the right button, the Menu key). */
+#entry-menu { position: absolute; z-index: 4; display: flex; flex-direction: column; min-width: 210px; padding: 4px; background: rgba(10, 11, 20, 0.92); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
+#entry-menu button { min-height: 32px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+#entry-menu button:focus { background: rgba(255, 255, 255, 0.14); outline-offset: -2px; }
+
+.overlay-card { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 4px 4px 12px; }
+.shut .overlay-card { width: 44px; padding: 0; }
+.overlay-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.overlay-state { display: flex; align-items: center; gap: 8px; overflow: hidden; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#card-state { overflow: hidden; text-overflow: ellipsis; }
+#card-widgets { color: rgba(255, 255, 255, 0.78); font-size: 11px; white-space: nowrap; }
+#card-toggle { position: relative; display: grid; flex: none; place-items: center; width: 44px; height: 44px; }
+.shut #card-toggle { width: 42px; height: 42px; }
+#card-toggle svg { fill: currentColor; stroke: none; }
+/* Folded, the button is all there is of the card: its sign says what it does, and the dot in
+   its corner how the overlay stands. */
+.shut #card-toggle svg { width: 24px; height: 24px; }
+#card-toggle .dot { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; }
+#win:not(.shut) #card-toggle .dot { display: none; }
+#win:not(.overlay-on) #card-toggle .stop,
+.overlay-on #card-toggle .play { display: none; }
+
+#collapse {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  margin-top: 5px;
+  padding: 0 13px;
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 13px;
+  white-space: nowrap;
+}
+#win:not(.shut) #collapse .open,
+.shut #collapse .shut { display: none; }
+
+/* ---------------------------------------------------------------- the main area */
+
+#main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 14px 14px;
+}
+/* Two scrims between the scene and any page but Home, so text reads. They end softly: two that
+   just stopped left a bright line across a light sky. */
+#main::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, rgba(6, 7, 12, var(--scrim-top)), rgba(6, 7, 12, calc(var(--scrim-top) * 0.33)) 15%, rgba(6, 7, 12, calc(var(--scrim-top) * 0.09)) 22%, rgba(6, 7, 12, 0) 28%),
+    linear-gradient(0deg, rgba(6, 7, 12, var(--scrim-low)), rgba(6, 7, 12, var(--scrim-mid)) 40%, rgba(6, 7, 12, calc(var(--scrim-mid) * 0.3)) 64%, rgba(6, 7, 12, calc(var(--scrim-mid) * 0.08)) 74%, rgba(6, 7, 12, 0) 82%);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+#main:has(.page:not(#page-home, .away))::before { opacity: 1; }
+#strip { display: flex; flex: none; align-items: center; gap: 12px; }
+.where { display: flex; flex: none; align-items: center; gap: 6px; height: 36px; }
+#back { display: grid; place-items: center; width: 36px; height: 36px; color: rgba(255, 255, 255, 0.82); }
+.crumb { color: rgba(255, 255, 255, 0.82); white-space: nowrap; }
+.spacer { flex: 1; align-self: stretch; }
+.controls { display: flex; align-items: center; gap: 2px; }
+.controls button { display: grid; place-items: center; width: 40px; height: 36px; }
+/* The page you're on, to a window of its own. */
+#pop { display: grid; flex: none; place-items: center; width: 40px; height: 36px; }
+/* What the strip has to say for a moment. (On a ground of its own: Home has the bare scene there.) */
+.strip-said { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--warn); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+/* (What the app refuses with begins small.) */
+.strip-said::first-letter { text-transform: uppercase; }
+.strip-said:not(:empty) { padding: 5px 10px; border-radius: 4px; background: rgba(10, 11, 20, 0.8); }
+/* A newer release: filled with the scene's colour, which its ink reads on over any scene. */
+#update { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px 0 8px; background: var(--acc); color: var(--acc-ink); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+#update:hover { background: var(--acc); filter: brightness(1.1); }
+#update svg { width: 16px; height: 16px; stroke-width: 2; }
+#pin[aria-pressed="true"] { background: var(--acc); color: var(--acc-ink); }
+#exit:hover { background: #c42b1c; }
+#win:not(.maximized) #max .shrink,
+.maximized #max .grow { display: none; }
+
+/* The pages lie on one another, and the one you're on shows. Away, a page keeps its place
+   and its layout, and takes no clicks or keys. */
+#pages { position: relative; flex: 1; min-height: 0; }
+.page { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px; }
+.page.away { visibility: hidden; }
+
+/* A page comes in: its panels rise and fade in, one after another. `backwards`, so that
+   nothing of it stays: a transform left on would hold what's fixed inside to the panel.
+   (A page in a frame has its own blocks do it: inshell.css.) */
+.enter .g, .enter .rise { animation: rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.enter .tiles .tile { animation-delay: 0.07s; }
+.enter .tiles .tile:nth-child(2) { animation-delay: 0.14s; }
+.enter .tiles .tile:nth-child(3) { animation-delay: 0.21s; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@media (prefers-reduced-motion: reduce) {
+  .enter .g, .enter .rise { animation: none; }
+  #rail, #sheet, #main::before { transition: none; }
+}
+
+/* ---------------------------------------------------------------- home */
+
+/* Home shows the scene as it is, from edge to edge: nothing lies over it but the grounds of
+   what's written, each just its own size. With no scrim under it this glass is denser than the
+   other pages', and one for every scene. (Measured: its words are at least 4.5 to 1 even on a
+   white spot of the scene. The red ones are lighter than --bad for that.) */
+#win { --home: rgba(10, 11, 20, 0.72); --home-over: rgba(32, 33, 44, 0.82); --bad-words: #ffabab; }
+#page-home { gap: 12px; }
+#page-home .g { background: var(--home); }
+#page-home button.g:hover { background: var(--home-over); }
+/* The strip's words and the window's buttons stand on glass there too. (Its edge is a shadow:
+   a border would move them as you go to another page.) */
+#main:has(#page-home:not(.away)) :is(.where, .controls) {
+  border-radius: 4px;
+  background: var(--home);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.glass-panels #main:has(#page-home:not(.away)) :is(.where, .controls) { backdrop-filter: blur(18px) saturate(140%); }
+#main:has(#page-home:not(.away)) .where { padding-right: 14px; }
+#main:has(#page-home:not(.away)) .where:has(#back[hidden]) { padding-left: 14px; }
+
+#hero { display: flex; flex: 1; flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: 0; }
+/* (No wider than the tile under it, in a window that's not large: they stand as one column.) */
+.standing { display: flex; flex-direction: column; gap: 8px; max-width: max(334px, calc((100% - 24px) / 3)); padding: 12px 16px 14px; }
+.standing .actions { gap: 8px; margin-top: 2px; }
+.standing .actions button { flex: 1 1 auto; min-height: 36px; padding: 0 12px; text-align: center; white-space: nowrap; }
+#hero h1 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--acc2); }
+.signs { display: flex; flex-wrap: wrap; gap: 6px 24px; color: rgba(255, 255, 255, 0.9); }
+.sign { display: flex; align-items: center; gap: 8px; }
+.sign.warn { color: var(--warn); }
+.sign.warn .dot { background: var(--warn); }
+#ping { color: rgba(255, 255, 255, 0.76); letter-spacing: 0; text-transform: none; }
+#problem { max-width: 640px; margin: 0; color: var(--bad-words); font-size: 13px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.actions button { min-height: 44px; padding: 0 20px; font-weight: 600; }
+.primary { background: var(--acc); color: var(--acc-ink); text-shadow: none; }
+.primary:hover { background: var(--acc); filter: brightness(1.1); }
+.plain { border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(8, 9, 16, 0.5); }
+.plain:hover { background: rgba(38, 39, 50, 0.6); }
+.plain:disabled { background: rgba(8, 9, 16, 0.5); color: rgba(255, 255, 255, 0.52); }
+.plain[aria-pressed="true"] { border-color: var(--acc2); }
+
+#shugo { position: absolute; top: 4px; right: 0; display: grid; place-items: center; width: 40px; height: 36px; background: radial-gradient(closest-side, rgba(6, 7, 12, 0.7) 45%, transparent); color: rgba(255, 255, 255, 0.76); }
+#shugo:hover { background: rgba(38, 39, 50, 0.62); }
+#shugo svg { stroke-width: 1.25; }
+#shugo .solid { fill: currentColor; stroke: none; }
+#shugo.nyerk svg { animation: nyerk 0.45s ease-in-out; }
+@keyframes nyerk {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-14deg) scale(1.1); }
+  45% { transform: rotate(11deg) scale(1.1); }
+  70% { transform: rotate(-6deg); }
+}
+
+.tiles { display: flex; flex: none; gap: 12px; }
+.tile { display: flex; flex: 1 1 160px; flex-direction: column; gap: 3px; min-width: 0; padding: 11px 16px 12px; }
+.tile .k { color: var(--acc2); }
+.big { font-size: 16px; font-weight: 600; }
+.line { min-height: 17px; color: rgba(255, 255, 255, 0.8); font-size: 12.5px; }
+#fight-end.is-ok { color: var(--ok); }
+#fight-end.is-bad { color: var(--bad-words); }
+.big, .line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (A tile says all of it, on a second line where it has to: a long adapter's or boss's name
+   was cut short.) */
+.tile .big, .tile .line { overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
+
+/* ---------------------------------------------------------------- the pages in frames */
+
+/* The glass is the one sheet, behind the frame. (The pixel round it is the sheet's edge.) */
+.framed { overflow: hidden; padding: 1px; border-radius: 4px; }
+.framed iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; background: transparent; transition: opacity 0.2s; }
+.framed iframe.loading { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .framed iframe { transition: none; } }

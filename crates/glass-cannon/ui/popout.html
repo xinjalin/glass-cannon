@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon</title>
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="popout.css">
+</head>
+<body>
+  <!-- One of the launcher's pages in a window of its own: a slim strip, a plain ground and the
+       page itself in one frame, made by popout.js once the app has said which it is. No scene:
+       scene.js is here for its list of colours. -->
+  <div id="win" class="popout">
+    <main id="main">
+      <header id="strip" data-tauri-drag-region="deep">
+        <span class="k crumb"><span id="crumb"></span><span id="about"></span></span>
+        <span id="said" class="strip-said" role="status"></span>
+        <span class="spacer"></span>
+        <div class="controls" role="group" aria-label="Window">
+          <button id="put-back" type="button" title="Put it back in the launcher" aria-label="Put it back in the launcher"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6H6v12h12v-4M19 5l-8 8M11 7.5V13h5.5"/></svg></button>
+          <button id="min" type="button" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18h12"/></svg></button>
+          <button id="exit" type="button" title="Close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+      </header>
+      <div id="pages"></div>
+    </main>
+    <!-- What it's resized by, as the launcher's. -->
+    <div id="edges" aria-hidden="true">
+      <span data-edge="North"></span><span data-edge="South"></span><span data-edge="East"></span><span data-edge="West"></span>
+      <span data-edge="NorthWest"></span><span data-edge="NorthEast"></span><span data-edge="SouthWest"></span><span data-edge="SouthEast"></span>
+    </div>
+  </div>
+  <script src="scene.js"></script>
+  <script src="theme.js"></script>
+  <script src="looks.js"></script>
+  <script src="skin.js"></script>
+  <script src="carry.js"></script>
+  <script src="popout.js"></script>
+</body>
+</html>

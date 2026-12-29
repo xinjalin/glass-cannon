@@ -1,85 +1,188 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit index-grades">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Glass Cannon inspect</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
-  <link rel="stylesheet" href="inspect.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="inspect.css">
+  <script src="inshell.js"></script>
 </head>
 <!-- A character, as the official Aion 2 character index shows them: who, what they wear
-     (each piece with its lines, stones and skills, and a grade for how its lines compare
-     with top players'), stats, titles, Daevanion, pet, wings and skills. Asked of the
-     index when you look someone up, never by itself. -->
+     (the whole set at once, the piece picked beside it with its lines, stones and skills, and
+     a grade for how its lines compare with top players'), stats, titles, Daevanion, pet, wings
+     and skills. Asked of the index when you look someone up, never by itself. -->
 <body data-panel="inspect">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>inspect</span>
-      <span id="when" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
+    </div>
+
+    <!-- Whom to look up, who they are, and what's shown of them. -->
+    <header class="gk-panel ip-top">
+      <div class="ip-asks">
+        <form id="search" class="ip-search" autocomplete="off">
+          <label class="gk-search ip-name"><span class="gk-i i-search" aria-hidden="true"></span><input id="name" type="search" placeholder="Character name" title="A character's exact name" aria-label="Character name" autocomplete="off" spellcheck="false" maxlength="32"></label>
+          <select id="server" class="gk-select ip-server" title="Their server" aria-label="Server"></select>
+          <button id="go" type="submit" class="gk-btn primary">Look up</button>
+          <button id="find" type="button" class="gk-btn" aria-pressed="false" title="List the server's characters by combat power, of one class or of all, to look up or compare (from aion2index.com's rankings)">Browse ranking</button>
+        </form>
+        <div class="ip-when">
+          <span id="when" class="gk-note" role="status"></span>
+          <button id="again" type="button" class="gk-btn square quiet" title="Refresh: the character index is asked (a look is kept for 5 minutes)" aria-label="Refresh" hidden><span class="gk-i i-again" aria-hidden="true"></span></button>
+        </div>
+      </div>
+      <!-- Your group, and the characters you've starred, to look up again with a click: one line
+           of them, or all of them (where each can be taken off). Dragged into order. -->
+      <div class="ip-people">
+        <div id="party" class="ip-group" hidden></div>
+        <div id="favs" class="in-favs" hidden></div>
+      </div>
+      <section id="who" class="ip-who" aria-label="Character" hidden></section>
+      <div id="views" class="ip-views" hidden>
+        <!-- The character as they are, or what would raise their gear's grades. (The arrow keys
+             only go from one to the next: the Daevanion asks the index as it's opened.) -->
+        <nav id="tabs" class="gk-tabs" role="tablist" data-arrows="go" aria-label="View">
+          <button type="button" role="tab" data-tab="sheet">Character</button>
+          <button type="button" role="tab" data-tab="upgrades" title="The pieces with the most to gain, and what to do to each: lines to reroll and what to hope for, binding, room for more lines, empty stone slots">Upgrades</button>
+          <button type="button" role="tab" data-tab="daevanion" title="Their Daevanion boards node by node: which are open, what each gives, and what the boards give together">Daevanion</button>
+          <button type="button" role="tab" data-tab="compare" title="Set them beside another character: combat power and gear score, each slot's piece, Daevanion, attributes and skills">Compare</button>
+        </nav>
+        <!-- Gear grades: whose way of grading, and whose gear a piece is held against. -->
+        <div id="grading" class="ip-grading" hidden>
+          <span class="gk-note ip-by">Grade by</span>
+          <div id="systems" class="gk-seg" role="radiogroup" aria-label="Grade by"></div>
+          <div id="modes" class="gk-seg" role="radiogroup" aria-label="Grade against"></div>
+        </div>
+      </div>
     </header>
-    <form id="search" class="in-search" autocomplete="off">
-      <input id="name" class="side-search" type="search" placeholder="character name" title="A character's exact name" autocomplete="off" spellcheck="false" maxlength="32">
-      <select id="server" class="in-server" title="Their server" aria-label="Server"></select>
-      <button id="go" type="submit" class="in-go">[look up]</button>
-      <button id="find" type="button" class="in-go" aria-pressed="false" title="List the server's characters by combat power, of one class or of all, to look up or compare (from aion2index.com's rankings)">[find]</button>
-      <button id="again" type="button" class="in-go" title="Ask the index again (a look is kept for five minutes)" hidden>↻</button>
-    </form>
-    <div id="party" class="in-party" hidden></div>
-    <!-- The characters you've starred, to look up again with a click: one line of
-         them, or all of them (where each can be taken off). Dragged into order. -->
-    <div id="favs" class="in-favs" hidden></div>
-    <!-- The character search: a server's characters by combat power (find.js). -->
-    <div id="finder" class="scroll fd" hidden></div>
-    <div class="scroll" id="view" hidden>
-      <section id="who" class="in-who"></section>
+
+    <!-- The character search: a server's characters by combat power (find.js). It takes the
+         character's place while it's open. -->
+    <div id="finder" class="gk-cols ends fd" hidden>
+      <section class="gk-panel fd-side">
+        <h2 class="gk-label">Class</h2>
+        <div id="fd-classes" class="gk-list gk-scroll"></div>
+      </section>
+      <section class="gk-panel fd-main">
+        <div class="gk-tabbar fd-head">
+          <div id="fd-what" class="fd-what"></div>
+          <div id="fd-tools" class="end"></div>
+        </div>
+        <p id="fd-said" class="gk-said bad" role="status" hidden></p>
+        <div id="fd-list" class="gk-scroll fd-list"></div>
+        <div class="gk-foot fd-foot">
+          <div id="fd-more" class="fd-more"></div>
+          <details class="gk-more">
+            <summary><span class="gk-i i-right small turns" aria-hidden="true"></span>From aion2index.com's rankings</summary>
+            <p>The characters it has read from the official pages, by combat power. It reads the strongest again hourly, the rest less often. One page is read when you ask, and kept 15 minutes.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+
+    <div id="view" class="ip-view gk-thin" hidden>
       <!-- While the index is asked about someone new: where their sheet will be. -->
-      <div id="ahead" class="in-ahead" aria-hidden="true">
-        <div class="in-ahead-col"><span></span><span></span><span></span><span></span></div>
-        <div class="in-ahead-col"><span class="grid"></span><span></span><span></span></div>
+      <div id="ahead" class="gk-cols ends ip-sheet" aria-hidden="true">
+        <section class="gk-panel gk-pad"><div class="ip-coming"><span class="gk-wait w1"></span><span class="gk-wait"></span><span class="gk-wait"></span><span class="gk-wait"></span><span class="gk-wait"></span><span class="gk-wait"></span><span class="gk-wait"></span><span class="gk-wait"></span></div></section>
+        <section class="gk-panel gk-pad"><div class="ip-coming"><span class="gk-wait w2"></span><span class="gk-wait"></span><span class="gk-wait w3"></span><span class="gk-wait"></span><span class="gk-wait w2"></span></div></section>
       </div>
-      <!-- Gear grades: whose gear a piece is held against, and the switch between them. -->
-      <div id="grading" class="in-grading" hidden>
-        <span id="against" class="note"></span>
-        <nav id="systems" class="tabs" role="tablist" aria-label="Grade by"></nav>
-        <nav id="modes" class="tabs" role="tablist" aria-label="Grade against"></nav>
+
+      <!-- The whole set at once, and beside it the piece picked, their stats or their skills
+           (a wide window has room for all three). -->
+      <div id="sheet" class="gk-cols ends ip-sheet">
+        <section class="gk-panel ip-gear">
+          <div id="gear" class="gk-scroll ip-gear-in"></div>
+        </section>
+        <section class="gk-panel ip-side">
+          <div class="gk-tabbar ruled ip-side-bar">
+            <div id="parts" class="gk-seg" role="radiogroup" aria-label="Beside their gear">
+              <button type="button" role="radio" data-value="piece">Piece</button>
+              <button type="button" role="radio" data-value="stats">Stats</button>
+              <button type="button" role="radio" data-value="skills">Skills</button>
+            </div>
+          </div>
+          <div id="rest" class="gk-scroll ip-parts" data-part="piece">
+            <div id="piece" class="ip-part-piece"></div>
+            <div id="stats" class="ip-part-stats"></div>
+            <div id="skills" class="ip-part-skills"></div>
+          </div>
+        </section>
       </div>
-      <!-- The character as they are, or what would raise their gear's grades. -->
-      <nav id="tabs" class="tabs" role="tablist" aria-label="View">
-        <button type="button" role="tab" data-tab="sheet">[character]</button>
-        <button type="button" role="tab" data-tab="upgrades" title="The pieces with the most to gain, and what to do to each: lines to reroll and what to hope for, binding, room for more lines, empty stone slots">[upgrades]</button>
-        <button type="button" role="tab" data-tab="daevanion" title="Their Daevanion boards node by node: which are open, what each gives, and what the boards give together">[daevanion]</button>
-        <button type="button" role="tab" data-tab="compare" title="Set them beside another character: combat power and gear score, each slot's piece, Daevanion, attributes and skills">[compare]</button>
-      </nav>
-      <div id="sheet" class="in-cols">
-        <div id="gear" class="in-col"></div>
-        <div id="rest" class="in-col"></div>
+
+      <!-- The pieces with the most to gain first, and what to do to the one picked. -->
+      <div id="upgrades" class="gk-cols ends ip-ups" hidden>
+        <section class="gk-panel ip-up-side">
+          <p id="up-said" class="gk-note ip-up-said" role="status" hidden></p>
+          <div id="up-list" class="gk-list gk-scroll ip-up-list"></div>
+        </section>
+        <section id="up-panel" class="gk-panel ip-up-main">
+          <div id="up-plan" class="gk-scroll ip-up-plan"></div>
+        </section>
       </div>
-      <div id="upgrades" class="in-upgrades" hidden></div>
-      <!-- The Daevanion boards: the list, the board picked node by node, what it gives,
-           and what they all give together. -->
-      <div id="daevanion" class="dv" hidden>
-        <div id="dv-boards" class="dv-boards"></div>
-        <div id="dv-board" class="dv-board"></div>
-        <div id="dv-gives" class="dv-gives"></div>
-        <div id="dv-all" class="dv-all"></div>
+
+      <!-- The Daevanion boards: the list, the board picked node by node; and what it gives, or
+           what they all give together. -->
+      <div id="daevanion" class="gk-cols ends dv" hidden>
+        <section class="gk-panel dv-main">
+          <div id="dv-boards" class="gk-list gk-thin dv-boards"></div>
+          <div id="dv-board" class="dv-board"></div>
+        </section>
+        <section class="gk-panel dv-side">
+          <div class="gk-tabbar ruled dv-side-bar">
+            <div id="dv-what" class="gk-seg" role="radiogroup" aria-label="What's given by">
+              <button type="button" role="radio" data-value="one">This board</button>
+              <button type="button" role="radio" data-value="all">All boards</button>
+            </div>
+          </div>
+          <div id="dv-lists" class="gk-scroll dv-lists" data-part="one">
+            <div id="dv-gives" class="dv-gives"></div>
+            <div id="dv-all" class="dv-all"></div>
+          </div>
+        </section>
       </div>
+
       <!-- The character beside another: who is ahead and where (compare.js). -->
-      <div id="compare" class="cmp" hidden></div>
+      <div id="compare" class="gk-cols ends cmp" hidden>
+        <section id="cmp-picker" class="gk-panel gk-pad cmp-picker"></section>
+        <section id="cmp-board" class="gk-panel cmp-board" hidden></section>
+        <section id="cmp-detail" class="gk-panel cmp-detail" data-view="summary" hidden>
+          <div class="gk-tabbar ruled">
+            <div id="cmp-views" class="gk-seg cmp-views" role="radiogroup" aria-label="Compare their">
+              <button type="button" role="radio" data-value="summary">Summary<span class="cmp-and"> and equipment</span></button>
+              <button type="button" role="radio" data-value="equipment">Equipment</button>
+              <button type="button" role="radio" data-value="attributes">Attributes<span class="cmp-and"> and skills</span></button>
+              <button type="button" role="radio" data-value="skills">Skills</button>
+            </div>
+            <div class="end">
+              <button id="cmp-diff" type="button" class="gk-switched" role="switch" aria-checked="false" title="Only the boards, attributes and skills where one is ahead"><span class="gk-switch"></span><span>Only what differs</span></button>
+            </div>
+          </div>
+          <div id="cmp-list" class="gk-scroll cmp-list"></div>
+        </section>
+      </div>
     </div>
-    <p id="empty" class="empty"></p>
-    <div class="history-foot">
-      <p id="hint" class="note">from the official Aion 2 character index (aion2.plaync.com), asked when you look someone up · what they wear there can be a few minutes behind the game<span id="credit"></span></p>
-    </div>
+
+    <!-- Nobody to show: why, and what to do about it. -->
+    <section id="empty" class="gk-panel ip-empty"></section>
+
+    <!-- Whose data it is, in one line; the rest of it opens. -->
+    <footer class="gk-panel ip-foot">
+      <details class="gk-more">
+        <summary><span class="gk-i i-right small turns" aria-hidden="true"></span><span id="sources" class="gk-cut">From the official character index, aion2.plaync.com.<span id="credit"></span><span id="against"></span></span></summary>
+        <p id="hint">The index is asked when you look someone up, never by itself. What they wear there can be a few minutes behind the game.<span id="graded"></span></p>
+      </details>
+    </footer>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="eager.js"></script>
   <script src="compare.js"></script>
   <script src="find.js"></script>

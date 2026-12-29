@@ -232,7 +232,7 @@ const WIDGET_SETTINGS = {
   party: "partysettings.html",
 };
 const settingsOf = (id) => (SIDE_WIDGETS[id] && SIDE_WIDGETS[id].settings) || WIDGET_SETTINGS[id];
-// Every widget's name in the arrange menu, in the settings' order.
+// Every widget's name while arranging (the menu, its tab, its settings), in the settings' order.
 const LABELS = [
   ["meter", "meter"],
   ["boss-warnings", "boss warnings"],
@@ -244,10 +244,10 @@ const LABELS = [
   ["player", "player bars"],
   ["vitals", "vitals arcs"],
   ["cast-bar", "cast bar"],
-  ["combat-text", "combat text: dealt"],
-  ["combat-text-taken", "combat text: taken"],
-  ["combat-text-healed", "combat text: healing in"],
-  ["combat-text-heals", "combat text: healing out"],
+  ["combat-text", "combat text: damage dealt"],
+  ["combat-text-taken", "combat text: damage taken"],
+  ["combat-text-healed", "combat text: healing received"],
+  ["combat-text-heals", "combat text: healing done"],
   ["party", "party frames"],
   ["cooldowns", "cooldowns"],
   ["action-bar", "action bar 1"],
@@ -434,17 +434,148 @@ function setEditing(on) {
   // Done in the middle of a drag (the hotkey): it ends where it is.
   if (!on && endDrag) endDrag();
   editing = on;
+  // (Not answered by then: the layout stays.)
+  askReset(false);
+  if (on) {
+    say("");
+    dressUp();
+  } else undress();
+  pointAt(null);
   document.documentElement.classList.toggle("editing", on);
   // The widgets that show a hint while arranging (an empty action bar) are told.
   for (const f of document.querySelectorAll(".widget iframe")) f.contentWindow?.postMessage({ type: "gc-editing", on }, "*");
   if (!on) closeWidgetPanel();
-  $("arrange-menu").hidden = !on;
+  // (It shows once it has its look: showMenu.)
+  if (!on) $("arrange-menu").hidden = true;
   drawMenu();
   // On or off with arranging (drawMenu only draws while arranging).
   drawGrid();
   drawLines();
   place();
 }
+
+// ---- the launcher's look, for as long as arranging lasts
+//
+// The menu and the panel are the app's furniture and wear the launcher's look, not the
+// overlay's theme. All it takes comes as arranging starts and goes with it: a sheet with the
+// launcher's fonts (arrange.css), and a frame nobody sees that has the launcher's colours
+// (arrangelook.html: skin.js, as a page's own window has it). The menu shows once both are
+// there, or after LOOK_WAIT_MS as it is: Done is never missing for want of a colour.
+const LOOK_WAIT_MS = 600;
+const late = () => new Promise((ok) => setTimeout(ok, LOOK_WAIT_MS));
+const LOOK_VARS = ["--acc", "--acc2", "--acc-ink", "--ground"];
+// (Eclipse's, for a menu shown before its colours have come: it has no ground without any.)
+const FIRST_COLOURS = ["#b8a8ff", "#ffb072", "#1b0f11", "#07080f"];
+let look = null;
+let undressing = 0;
+// The colours of the last time, so that nothing changes colour as the menu comes a second time.
+let lastColours = null;
+function dressUp() {
+  clearTimeout(undressing);
+  if (look) return void Promise.all([look.ready, look.skin && Promise.race([look.again(), late()])]).catch(() => {}).then(showMenu);
+  const mine = (look = { sheet: document.createElement("link"), frame: document.createElement("iframe"), stops: [], skin: null, page: null, ready: null, settled: false, again: null });
+  const root = document.documentElement;
+  const colour = (colours) => LOOK_VARS.forEach((v, i) => root.style.setProperty(v, colours[i]));
+  if (lastColours) colour(lastColours);
+  // The frame's colours, on this page too.
+  const wear = () => {
+    if (look !== mine) return;
+    const from = mine.frame.contentDocument.documentElement.style;
+    colour((lastColours = LOOK_VARS.map((v) => from.getPropertyValue(v))));
+  };
+  // The panel's page follows the look too. (It takes its colours from this page: so they're
+  // here before it's told.)
+  const follow = () => {
+    const { w, tell, redress } = mine.page;
+    mine.skin.join(w, (a) => (wear(), redress(a)), () => panelTell === tell);
+  };
+  // Arranged again before it went: the app tells the overlay of a change of look only while it's
+  // arranged, so the one there may be an old one. Read again, and handed to the skin as the app
+  // would have. (One it was told meanwhile is the newer.)
+  let told = 0;
+  let hear = null;
+  mine.again = async () => {
+    const before = told;
+    const its = await invoke("launcher_look").catch(() => null);
+    if (its && hear && told === before && look === mine) hear({ payload: its });
+  };
+  const loads = (el) => new Promise((ok) => ["load", "error"].forEach((t) => el.addEventListener(t, ok, { once: true })));
+  Object.assign(mine.sheet, { rel: "stylesheet", href: "arrange.css" });
+  mine.frame.src = "arrangelook.html";
+  mine.frame.style.display = "none";
+  const dressed = Promise.all([
+    loads(mine.sheet).then(() => document.fonts && document.fonts.load && Promise.all(['600 13px "Sora"', '400 11px "JetBrains Mono"'].map((f) => document.fonts.load(f)))),
+    loads(mine.frame).then(async () => {
+      const skin = look === mine && mine.frame.contentWindow.GCSkin;
+      if (!skin) return;
+      mine.skin = skin;
+      // (Late, with a panel open already.)
+      if (mine.page) follow();
+      skin.follow(wear);
+      skin.start(invoke, (name, fn) => {
+        const its = name === "launcher-look";
+        if (its) hear = fn;
+        mine.stops.push(listenToApp(name, its ? (e) => ((told += 1), fn(e)) : fn));
+      });
+      await skin.stands({ showing: true });
+    }),
+  ]).catch(() => {});
+  mine.ready = Promise.race([dressed, late()]);
+  mine.ready.then(() => {
+    mine.settled = true;
+    if (look === mine && !lastColours) colour(FIRST_COLOURS);
+    showMenu();
+  });
+  document.head.append(mine.sheet);
+  document.body.append(mine.frame);
+  // What a settings page asks of the page it's in when that has the launcher's look
+  // (inshell.js; popout.js is the other small one of these).
+  window.GCShell = {
+    popped: true,
+    app: tauri,
+    join(w, tell, redress) {
+      if (w !== $("widget-panel-frame").contentWindow) return { shown: false, part: false };
+      panelTell = tell;
+      mine.page = { w, tell, redress };
+      if (mine.skin) follow();
+      return { shown: true, part: true };
+    },
+    ready() {},
+    wrong() {},
+    counts: () => false,
+    errorOf: String,
+    back: () => closeWidgetPanel(),
+    dress: (a) => (mine.skin ? mine.skin.page(a) : a),
+    listen: (from, event, handler, options) => tauri.event.listen(event, handler, options),
+  };
+}
+// Gone a moment after the panel's page (it's still saving).
+function undress() {
+  const mine = look;
+  clearTimeout(undressing);
+  if (!mine) return;
+  undressing = setTimeout(() => {
+    if (editing || look !== mine) return;
+    look = null;
+    delete window.GCShell;
+    for (const s of mine.stops) s.then((stop) => stop()).catch(() => {});
+    mine.sheet.remove();
+    mine.frame.remove();
+    LOOK_VARS.forEach((v) => document.documentElement.style.removeProperty(v));
+  }, PANEL_GONE_MS + 100);
+}
+function showMenu() {
+  if (!editing) return;
+  $("arrange-menu").hidden = false;
+  keepMenuOnScreen();
+}
+// Folded to its strip, to see and drag what's under it; open again the next time the overlay
+// starts.
+$("menu-small").addEventListener("click", () => {
+  const small = $("arrange-menu").classList.toggle("small");
+  $("menu-small").setAttribute("aria-expanded", String(!small));
+  keepMenuOnScreen();
+});
 
 // ---- the arrange menu
 //
@@ -501,16 +632,17 @@ function setFolded(ids, folded) {
   drawMenu();
 }
 
-// The menu's groups on the page: each one's header, list and rows.
+// The menu's groups on the page: each one's header, list and rows; and the grid's choices.
 let menuParts = null;
+let gridParts = null;
 function makeMenu() {
   const make = (tag, className, textContent = "") => Object.assign(document.createElement(tag), { className, textContent });
   const button = (className) => Object.assign(make("button", className), { type: "button" });
   const labels = new Map(LABELS);
   menuParts = menuGroups().map((g) => {
     const head = button("menu-group");
-    const mark = make("span", "menu-mark");
-    // aria-expanded says it already; the mark is for the eye.
+    const mark = make("span", "ar-i small i-right");
+    // aria-expanded says it already (and turns it); the mark is for the eye.
     mark.setAttribute("aria-hidden", "true");
     const count = make("span", "menu-count");
     head.append(mark, make("span", "menu-group-name", g.name), count);
@@ -519,18 +651,23 @@ function makeMenu() {
     head.setAttribute("aria-controls", list.id);
     const rows = g.widgets.map((id) => {
       const label = labels.get(id);
-      const name = make("span", "menu-label", SHORT_LABELS[id] || label);
+      const line = make("div", "menu-line");
+      for (const [type, over] of [["pointerenter", id], ["pointerleave", null]]) line.addEventListener(type, () => pointAt(over));
+      const name = Object.assign(button("menu-label"), { textContent: SHORT_LABELS[id] || label });
+      name.title = settingsOf(id) ? `The ${label}: pick it, and open its settings` : `The ${label}: pick it`;
+      name.addEventListener("click", (e) => meant(name, e) && pick(id));
       const on = button("menu-switch");
-      const state = make("span", "state");
-      on.append(state);
+      on.setAttribute("role", "switch");
+      on.setAttribute("aria-label", `${label} on the overlay`);
       on.title = `Show or hide the ${label}`;
       on.addEventListener("click", (e) => meant(on, e) && invoke("toggle_widget", { name: id }).catch(() => {}));
       const fade = button("menu-fade");
       fade.addEventListener("click", (e) => meant(fade, e) && invoke("toggle_widget_fade", { name: id }).catch(() => {}));
-      list.append(name, on, fade);
-      return { id, label, name, on, state, fade };
+      line.append(name, fade, on);
+      list.append(line);
+      return { id, label, line, on, fade };
     });
-    const part = { id: g.id, folded: false, head, mark, count, list, rows };
+    const part = { id: g.id, folded: false, head, count, list, rows };
     head.addEventListener("click", (e) => meant(head, e) && setFolded([g.id], !part.folded));
     return part;
   });
@@ -560,37 +697,33 @@ function drawMenu() {
     const on = listed.filter((r) => shown.has(r.id)).length;
     g.folded = isFolded(g.id);
     g.head.setAttribute("aria-expanded", String(!g.folded));
-    g.mark.textContent = g.folded ? "▸" : "▾";
     g.count.textContent = on ? `${on} of ${listed.length} on` : "none on";
     g.count.classList.toggle("none", !on);
     g.list.hidden = g.folded;
     for (const r of g.rows) {
-      for (const el of [r.name, r.on, r.fade]) el.hidden = !listed.includes(r);
-      r.on.setAttribute("aria-pressed", String(shown.has(r.id)));
-      r.state.textContent = shown.has(r.id) ? "[on]" : "[off]";
+      r.line.hidden = !listed.includes(r);
+      r.line.classList.toggle("off", !shown.has(r.id));
+      r.on.setAttribute("aria-checked", String(shown.has(r.id)));
       const fades = fading.has(r.id);
       r.fade.setAttribute("aria-pressed", String(fades));
-      r.fade.textContent = fades ? "[fades]" : "[stays]";
+      r.fade.textContent = fades ? "Fades" : "Stays";
       r.fade.title = fades ? `The ${r.label} fades outside combat: click to keep it shown` : `The ${r.label} always shows: click to have it fade outside combat`;
     }
   }
-  $("arrange-menu").classList.toggle("all-folded", menuParts.every((g) => g.folded));
-  $("menu-grid").replaceChildren(
-    ...GRIDS.map((g) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = g ? `[${g}]` : "[off]";
-      b.setAttribute("aria-pressed", String(g === grid()));
-      b.title = g ? `Widgets snap to a ${g} px grid` : "Widgets move freely";
+  $("widget-panel-off").hidden = !panelFor || shown.has(panelFor);
+  if (!gridParts) {
+    gridParts = GRIDS.map((g) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: g ? String(g) : "Off", title: g ? `Widgets snap to a ${g} px grid` : "Widgets move freely" });
       b.addEventListener("click", () => {
         layout._grid = g;
         saveLayout();
-        drawGrid();
         drawMenu();
       });
-      return b;
-    }),
-  );
+      return { g, b };
+    });
+    $("menu-grid").replaceChildren(...gridParts.map((p) => p.b));
+  }
+  for (const { g, b } of gridParts) b.setAttribute("aria-pressed", String(g === grid()));
   drawGrid();
   drawGuidesMenu();
   keepMenuOnScreen();
@@ -615,13 +748,24 @@ function drawGrid() {
   document.documentElement.style.setProperty("--grid", `${g}px`);
 }
 
-// A widget's settings beside it (⚙ while arranging): its own page in a panel, next to it
-// on whichever side has room when opened (where there's room for that, clear of what it
-// shows past its box: a combat text area's sample numbers are there to be seen as its
-// settings change), and there until moved by its title, closed, or arranging's done (it
-// doesn't follow the widget as it grows or shrinks, which would move a slider out from under
-// the mouse). Every change shows on the widget at once. A widget's ⚙ closes its panel again.
+// A widget's settings beside it (⚙ while arranging, or its name in the menu): its own page in
+// a panel, next to it on whichever side has room when opened (where there's room for that,
+// clear of what it shows past its box: a combat text area's sample numbers are there to be
+// seen as its settings change), and there until moved by its title, its widget dragged, closed,
+// or arranging's done (it doesn't follow the widget as it grows or shrinks, which would move a
+// slider out from under the mouse). Every change shows on the widget at once. A widget's ⚙
+// closes its panel again.
 let panelFor = null;
+// Where the keyboard was as it opened (its ⚙, its name in the menu): there again when it's
+// closed from within (its x, Esc), or the keys would go to a page nobody sees.
+let panelFrom = null;
+// How its page is told that it's seen no longer (inshell.js): it then leaves the field being
+// typed in, saves, and stops asking.
+let panelTell = null;
+function leavePanelPage() {
+  if (panelTell) panelTell(false);
+  panelTell = null;
+}
 // The panel waits, unseen, for its page to say how tall it is (it would show at its most
 // and then jump to that: a flicker, the worst for a short page like the hidden cubes'); not
 // for long, should a page never say.
@@ -641,16 +785,21 @@ function toggleWidgetPanel(id) {
 // the widgets hold, and one of them still asking for its data.
 let panelGone = 0;
 const PANEL_GONE_MS = 2000;
-function openWidgetPanel(id) {
+// `fromList`: from a row of the menu, which then stays under the mouse.
+function openWidgetPanel(id, fromList = false) {
   const page = settingsOf(id);
-  if (!page) return;
+  if (!page || !editing) return;
+  // (Asked for before the launcher's look is there: its page would come without it.)
+  if (look && !look.settled) return void look.ready.then(() => openWidgetPanel(id, fromList));
   clearTimeout(panelGone);
   panelFor = id;
   const box = $("widget-panel");
   const frame = $("widget-panel-frame");
+  if (!box.contains(document.activeElement)) panelFrom = document.activeElement;
   // Read afresh each time it opens: what it showed last may have changed since (another
   // character, a setup taken in), and a change made in it saves all it shows.
   if (box.hidden || !frame.src.endsWith(page)) {
+    leavePanelPage();
     frame.src = page;
     // At its most until the page says how tall it is, and not seen until then.
     box.style.height = "";
@@ -658,41 +807,87 @@ function openWidgetPanel(id) {
     clearTimeout(panelWait);
     panelWait = setTimeout(showWidgetPanel, PANEL_WAIT_MS);
   }
-  const named = LABELS.find(([k]) => k === id);
-  $("widget-panel-title").textContent = named ? named[1] : id;
-  // The settings page's sections are wider than a widget's own page.
-  box.classList.toggle("wide", page.startsWith("settings.html"));
+  $("widget-panel-title").textContent = nameOf(id);
+  if (touched !== id) touch(id);
+  $("widget-panel-off").hidden = shown.has(id);
+  for (const g of document.querySelectorAll(".gear")) g.setAttribute("aria-expanded", String(g.parentElement.dataset.widget === id));
   box.hidden = false;
-  box.dataset.moved = "";
   delete box.dataset.moved;
-  placeWidgetPanel();
+  placeWidgetPanel(true, fromList);
 }
-function closeWidgetPanel() {
+function closeWidgetPanel(fromList = false) {
   panelFor = null;
   showWidgetPanel();
+  for (const g of document.querySelectorAll(".gear")) g.setAttribute("aria-expanded", "false");
   if ($("widget-panel").hidden) return;
+  const hadKeys = $("widget-panel").contains(document.activeElement);
   $("widget-panel").hidden = true;
+  if (!fromList) menuHome();
+  leavePanelPage();
+  if (editing && hadKeys && panelFrom) panelFrom.focus({ preventScroll: true });
   clearTimeout(panelGone);
   panelGone = setTimeout(() => ($("widget-panel-frame").src = "about:blank"), PANEL_GONE_MS);
 }
-function placeWidgetPanel() {
+// `anew`: opened, or its widget let go somewhere else. Otherwise (its page is taller or shorter
+// now) it keeps its side and its top, and moves only as far up as it must to stay on the screen.
+let panelTop = 0;
+// (Larger letters make it wider: then it's put beside its widget again, not left lying on it.)
+let panelWide = 0;
+function placeWidgetPanel(anew = false, fromList = false) {
   const box = $("widget-panel");
   if (box.hidden || box.dataset.moved !== undefined) return;
-  const el = panelFor && document.querySelector(`.widget[data-widget="${panelFor}"]`);
-  if (!el) return;
-  const r = el.getBoundingClientRect();
+  // (Off, it isn't there to stand beside: beside the menu, then.)
+  const its = panelFor && document.querySelector(`.widget[data-widget="${panelFor}"]:not([hidden])`);
+  const r = (its || $("arrange-menu")).getBoundingClientRect();
   const w = box.offsetWidth;
   const h = box.offsetHeight;
   const gap = 12;
-  const clear = gap + ((SIDE_WIDGETS[panelFor] && SIDE_WIDGETS[panelFor].bleed) || 0);
-  let left = r.right + clear;
-  if (left + w > innerWidth) left = r.left - clear - w;
-  // (No room for that on either side: right beside the box.)
-  if (left < 0) left = r.right + gap + w <= innerWidth ? r.right + gap : Math.max(0, r.left - gap - w);
-  const top = Math.min(Math.max(0, r.top), Math.max(0, innerHeight - h));
+  const clear = gap + ((its && SIDE_WIDGETS[panelFor] && SIDE_WIDGETS[panelFor].bleed) || 0);
+  // Opened at the widget, or let go with it: the panel goes beside it, and the menu makes way.
+  const makesWay = anew && !fromList && !!its && $("arrange-menu").dataset.moved === undefined;
+  if (anew) box.dataset.way = makesWay ? "menu" : "";
+  if (makesWay) menuHome();
+  const menu = $("arrange-menu").getBoundingClientRect();
+  const placing = anew || box.classList.contains("sizing") || w !== panelWide;
+  panelWide = w;
+  if (placing) panelTop = Math.max(0, r.top);
+  const topAt = Math.min(panelTop, Math.max(0, innerHeight - h));
+  const fits = (at) => at >= 0 && at + w <= innerWidth;
+  const over = (at, o) => o.width && at < o.right && at + w > o.left && topAt < o.bottom && topAt + h > o.top;
+  // Right of it, or left; clear of what it draws past its box, or else right at the box; on no
+  // side free of the menu: beside the menu, as long as that's not on the widget.
+  const beside = [r.right + clear, r.left - clear - w, r.right + gap, r.left - gap - w].filter(fits);
+  const byMenu = [menu.right + gap, menu.left - gap - w].filter(fits);
+  const best = box.dataset.way === "menu" && $("arrange-menu").dataset.moved === undefined && beside.length ? beside[0] : beside.find((at) => !over(at, menu)) ?? byMenu.find((at) => !over(at, r)) ?? beside[0] ?? Math.max(0, Math.min(r.right + gap, innerWidth - w));
+  const left = placing ? best : box.offsetLeft;
+  if (box.dataset.way === "menu") menuAside(r, { left, right: left + w, top: topAt, bottom: topAt + h });
+  // On the menu for want of room, it's never on its strip: Done is there.
+  let top = topAt;
+  const strip = $("menu-head").getBoundingClientRect();
+  if (strip.width && left < strip.right && left + w > strip.left && top < strip.bottom && top + h > strip.top) top = Math.min(strip.bottom + 8, Math.max(0, innerHeight - h));
   Object.assign(box.style, { left: `${left}px`, top: `${top}px` });
 }
-$("widget-panel-close").addEventListener("click", closeWidgetPanel);
+// The menu where it opens, unless you've moved it.
+function menuHome() {
+  const menu = $("arrange-menu");
+  if (menu.dataset.moved === undefined) Object.assign(menu.style, { left: "", top: "", transform: "" });
+}
+// The menu off the panel, and off the widget it's for: to the nearest place that's free. (None:
+// it stays, and the panel goes under its strip.)
+function menuAside(widget, panel) {
+  const menu = $("arrange-menu");
+  if (menu.dataset.moved !== undefined) return;
+  menuHome();
+  const m = menu.getBoundingClientRect();
+  const on = (at, o) => at < o.right && at + m.width > o.left && m.top < o.bottom && m.bottom > o.top;
+  if (!m.width || !on(m.left, panel)) return;
+  const gap = 12;
+  const at = [panel, widget].flatMap((o) => [o.left - gap - m.width, o.right + gap]).filter((x) => x >= 0 && x + m.width <= innerWidth && !on(x, panel) && !on(x, widget));
+  if (!at.length) return;
+  at.sort((a, b) => Math.abs(a - m.left) - Math.abs(b - m.left));
+  Object.assign(menu.style, { left: `${at[0]}px`, top: `${m.top}px`, transform: "none" });
+}
+$("widget-panel-close").addEventListener("click", () => closeWidgetPanel());
 $("widget-panel-head").addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("button")) return;
   const box = $("widget-panel");
@@ -715,12 +910,14 @@ $("widget-panel-head").addEventListener("pointerdown", (e) => {
 
 // The menu moves by its title.
 $("menu-head").addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || e.target.closest("button")) return;
   const menu = $("arrange-menu");
   const r = menu.getBoundingClientRect();
   const start = { x: e.clientX, y: e.clientY, left: r.left, top: r.top };
   $("menu-head").setPointerCapture(e.pointerId);
   const move = (m) => {
+    // (Where you've put it, it stays: it makes way for no panel.)
+    menu.dataset.moved = "";
     const left = Math.min(Math.max(0, start.left + m.clientX - start.x), innerWidth - r.width);
     const top = Math.min(Math.max(0, start.top + m.clientY - start.y), innerHeight - r.height);
     Object.assign(menu.style, { left: `${left}px`, top: `${top}px`, transform: "none" });
@@ -832,16 +1029,29 @@ const DRAG_ENDS = ["pointerup", "pointercancel", "lostpointercapture"];
 function dragFrom(el, e, move) {
   if (endDrag) endDrag();
   el.setPointerCapture(e.pointerId);
+  // The menu and the panel step back from the first move: a click only touches it, and
+  // nothing blinks.
+  let moved = false;
+  const began = (m) => {
+    if (moved || Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 3) return;
+    moved = true;
+    document.documentElement.classList.add("dragging");
+  };
   const end = () => {
     if (endDrag !== end) return;
     endDrag = null;
     el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointermove", began);
     for (const type of DRAG_ENDS) el.removeEventListener(type, end);
+    document.documentElement.classList.remove("dragging");
+    // Its settings beside it again.
+    if (moved && el.dataset.widget === panelFor) placeWidgetPanel(true);
     drawGuides(null);
     saveLayout();
   };
   endDrag = end;
   el.addEventListener("pointermove", move);
+  el.addEventListener("pointermove", began);
   for (const type of DRAG_ENDS) el.addEventListener(type, end);
 }
 
@@ -852,8 +1062,13 @@ function dragFrom(el, e, move) {
 const isFree = (m) => m.ctrlKey;
 const stillAxis = (m, dx, dy) => (m.shiftKey ? (Math.abs(dx) >= Math.abs(dy) ? "y" : "x") : null);
 
+// A widget's whole name, as the arrange menu, its tab and its settings have it.
+const nameOf = (id) => (LABELS.find(([k]) => k === id) || [id, id])[1];
+
 // A widget can be moved (and resized by its corner) while arranging.
 function setUp(el) {
+  const said = nameOf(el.dataset.widget);
+  el.dataset.tag = said[0].toUpperCase() + said.slice(1);
   const grip = document.createElement("span");
   grip.className = "grip";
   el.append(grip);
@@ -862,8 +1077,10 @@ function setUp(el) {
     const gear = document.createElement("button");
     gear.type = "button";
     gear.className = "gear";
-    gear.textContent = "⚙";
-    gear.title = `The ${el.dataset.label || el.dataset.widget}'s settings`;
+    // (Its sign is drawn: arrange.css.)
+    gear.title = `The ${said}'s settings`;
+    gear.setAttribute("aria-label", gear.title);
+    gear.setAttribute("aria-expanded", String(panelFor === el.dataset.widget));
     gear.addEventListener("pointerdown", (e) => e.stopPropagation());
     gear.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -973,7 +1190,20 @@ const touchedEl = () => [...document.querySelectorAll(".widget")].find((el) => e
 function touch(id) {
   touched = id;
   for (const el of document.querySelectorAll(".widget")) el.classList.toggle("touched", el.dataset.widget === id);
+  for (const r of (menuParts || []).flatMap((g) => g.rows)) r.line.classList.toggle("picked", r.id === id);
   drawNudge();
+}
+// The widget whose row in the menu's list the mouse is on (null: none).
+function pointAt(id) {
+  for (const el of document.querySelectorAll(".widget")) el.classList.toggle("pointed", el.dataset.widget === id);
+}
+// Picked in the menu's list, as on the launcher's Widgets page: it's the one touched, and its
+// settings open (beside it, or beside the menu when it's off). One without any: another's
+// don't stay open beside it.
+function pick(id) {
+  touch(id);
+  if (!settingsOf(id)) closeWidgetPanel(true);
+  else if (panelFor !== id) openWidgetPanel(id, true);
 }
 function nudge(dx, dy) {
   // (A button's pressed: no drag's still going, whatever the page was told.)
@@ -1003,10 +1233,10 @@ const GUIDE_ROWS = [
   ["measure", "measurements", "Show where a dragged widget is, how big, and how far from what's beside it"],
 ];
 const NUDGES = [
-  ["←", "left", -1, 0],
-  ["→", "right", 1, 0],
-  ["↑", "up", 0, -1],
-  ["↓", "down", 0, 1],
+  ["left", -1, 0],
+  ["right", 1, 0],
+  ["up", 0, -1],
+  ["down", 0, 1],
 ];
 const GUIDES_KEY = "arrange-guides";
 let guideParts = null;
@@ -1032,64 +1262,77 @@ function makeGuidesMenu() {
     }
     drawMenu();
   });
-  const mark = make("span", "menu-mark");
-  mark.setAttribute("aria-hidden", "true");
+  // A drawn sign: for the eye, what it's on says the same.
+  const sign = (name) => {
+    const el = make("span", `ar-i small i-${name}`);
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  };
   const count = make("span", "menu-count");
-  head.append(mark, make("span", "menu-group-name", "guides"), count);
+  head.append(sign("right"), make("span", "menu-group-name", "guides"), count);
   const body = make("div", "menu-guides");
   body.id = "menu-guides-body";
   head.setAttribute("aria-controls", body.id);
-  const list = make("div", "menu-list");
+  // The whole of each, its words too, is its switch.
+  const list = make("div", "menu-two");
   const rows = GUIDE_ROWS.map(([kind, label, title]) => {
-    const name = make("span", "menu-label", label);
-    name.title = title;
-    const state = make("span", "state");
-    const on = button("menu-switch", "", title, () => {
+    const on = button("menu-switched", "", title, () => {
       layout._guides = Object.fromEntries(LineUps.KINDS.map((k) => [k, k === kind ? !guideOn(k) : guideOn(k)]));
       saveLayout();
       drawMenu();
     });
-    on.append(state);
-    list.append(name, on);
-    return { kind, on, state };
+    on.setAttribute("role", "switch");
+    on.append(make("span", "menu-switch"), make("span", "menu-guide", label));
+    list.append(on);
+    return { kind, on };
   });
-  const lines = make("div", "menu-row");
-  const add = { x: button("", "[+ vertical line]", "", () => addLine("x")), y: button("", "[+ horizontal line]", "", () => addLine("y")) };
-  const clear = button("", "[clear lines]", "Remove every guide line of your own", () => {
+  const lines = make("div", "menu-lines");
+  const adds = (axis, word, name) => {
+    const b = button("ar-btn", "", "", () => addLine(axis));
+    b.append(sign("plus"), make("span", "", word));
+    b.setAttribute("aria-label", name);
+    return b;
+  };
+  const add = { x: adds("x", "Vertical", "Add a vertical line"), y: adds("y", "Horizontal", "Add a horizontal line") };
+  const clear = button("ar-btn", "Clear", "Remove every guide line of your own", () => {
     delete layout._lines;
     saveLayout();
     drawLines();
     drawMenu();
   });
-  lines.append(add.x, add.y, clear);
+  lines.append(make("span", "", "Lines"), add.x, add.y, clear);
   // The widget last touched: its name, where it is, and a row of arrows a step.
   const name = make("div", "menu-touched");
   const at = make("div", "menu-at");
   const steps = [false, true].map((byGrid) => {
-    const row = make("div", "menu-row menu-nudge");
+    const row = make("div", "menu-nudge");
     const label = make("span", "menu-step");
+    const pad = make("span", "menu-pad");
     const step = () => (byGrid ? grid() : 1);
-    const arrows = NUDGES.map(([text, way, dx, dy]) => [button("", `[${text}]`, "", () => nudge(dx * step(), dy * step())), way]);
-    row.append(label, ...arrows.map(([b]) => b));
+    const arrows = NUDGES.map(([way, dx, dy]) => [button("", "", "", () => nudge(dx * step(), dy * step())), way]);
+    for (const [b, way] of arrows) b.append(sign(way));
+    pad.append(...arrows.map(([b]) => b));
+    row.append(label, pad);
     return { row, label, step, arrows };
   });
-  body.append(list, lines, name, at, ...steps.map((s) => s.row), make("div", "menu-hint", "hold Ctrl to move freely, Shift to keep to one way · double-click a line to remove it"));
-  guideParts = { folded, head, mark, count, body, rows, add, clear, name, at, steps };
+  const both = make("div", "menu-steps");
+  both.append(...steps.map((s) => s.row));
+  const hint = make("div", "menu-hint ar-note");
+  const said = (text) => make("span", "", text);
+  hint.append(make("span", "ar-key", "Ctrl"), said(" moves freely, "), make("span", "ar-key", "Shift"), said(" keeps to one way. Double-click a line of yours to remove it."));
+  body.append(list, lines, name, at, both, hint);
+  guideParts = { folded, head, count, body, rows, add, clear, name, at, steps };
   $("menu-guides").replaceChildren(head, body);
 }
 function drawGuidesMenu() {
   if (!guideParts) makeGuidesMenu();
   const g = guideParts;
   g.head.setAttribute("aria-expanded", String(!g.folded));
-  g.mark.textContent = g.folded ? "▸" : "▾";
   const on = g.rows.filter((r) => guideOn(r.kind)).length;
   g.count.textContent = on ? `${on} of ${g.rows.length} on` : "none on";
   g.count.classList.toggle("none", !on);
   g.body.hidden = g.folded;
-  for (const r of g.rows) {
-    r.on.setAttribute("aria-pressed", String(guideOn(r.kind)));
-    r.state.textContent = guideOn(r.kind) ? "[on]" : "[off]";
-  }
+  for (const r of g.rows) r.on.setAttribute("aria-checked", String(guideOn(r.kind)));
   for (const [axis, way] of [["x", "vertical"], ["y", "horizontal"]]) {
     const full = ownLines(axis).length >= MAX_LINES;
     g.add[axis].disabled = full;
@@ -1102,10 +1345,11 @@ function drawNudge() {
   if (!editing || !guideParts) return;
   const g = guideParts;
   const el = touchedEl();
-  const label = (LABELS.find(([id]) => id === touched) || [null, touched])[1];
+  const label = nameOf(touched);
   setText(g.name, el ? label : "move by a pixel");
   const box = el && boxOf(el);
-  setText(g.at, el ? `left ${inPx(box.left)} · top ${inPx(box.top)} · ${inPx(box.w)} × ${inPx(box.h)}` : "click a widget first");
+  g.at.classList.toggle("set", !!el);
+  setText(g.at, el ? `Left ${inPx(box.left)}, top ${inPx(box.top)}, ${inPx(box.w)} × ${inPx(box.h)}` : "Click a widget first");
   for (const s of g.steps) {
     s.row.hidden = !s.step();
     setText(s.label, `${s.step()} px`);
@@ -1186,12 +1430,43 @@ tauri.event.listen("hud-map", (e) => document.documentElement.classList.toggle("
 tauri.event.listen("hud-keep-meter", (e) => document.documentElement.classList.toggle("keep-meter", !!e.payload));
 
 $("edit-done").addEventListener("click", () => invoke("hud_edit", { on: false }));
-$("edit-reset").addEventListener("click", () => {
-  // The widgets' places: the grid, the guides and your own lines stay.
-  layout = { _grid: layout._grid, _guides: layout._guides, _lines: layout._lines };
-  saveLayout();
-  place();
-});
+// Reset layout asks first. Only its red button resets; anything else keeps the layout: the
+// other one (where the keyboard is as it opens), Esc, a press or the keyboard anywhere else,
+// and done. (A press in a page's frame isn't heard here, but takes the focus off this page.)
+function askReset(on) {
+  $("menu-ask").hidden = !on;
+  if (on) $("edit-reset-no").focus();
+}
+const asksReset = () => !$("menu-ask").hidden;
+const resets = $("edit-reset");
+resets.addEventListener("click", (e) => meant(resets, e) && askReset(true));
+// Answered, or left with Esc: back at the button that asked.
+function answered() {
+  askReset(false);
+  resets.focus();
+}
+for (const [id, does] of [
+  ["edit-reset-no", () => {}],
+  ["edit-reset-yes", () => {
+    // The widgets' places: the grid, the guides and your own lines stay.
+    layout = { _grid: layout._grid, _guides: layout._guides, _lines: layout._lines };
+    saveLayout();
+    place();
+  }],
+]) {
+  const button = $(id);
+  // (Not by the second click of a double click that asked.)
+  button.addEventListener("click", (e) => {
+    if (!meant(button, e) || !asksReset()) return;
+    answered();
+    does();
+  });
+}
+for (const type of ["pointerdown", "focusin"]) document.addEventListener(type, (e) => asksReset() && !$("menu-ask").contains(e.target) && askReset(false), true);
+document.addEventListener("keydown", (e) => e.key === "Escape" && asksReset() && answered());
+window.addEventListener("blur", () => askReset(false));
+// (A press on its words would take the keyboard off its buttons.)
+$("menu-ask").addEventListener("mousedown", (e) => e.target.closest("button") || e.preventDefault());
 tauri.event.listen("hud-edit", (e) => setEditing(!!e.payload));
 
 // ---------------------------------------------------------------- from the meter widget
@@ -1222,11 +1497,12 @@ window.addEventListener("message", (e) => {
     // The panel as tall as what it shows, up to the most it may take.
     const box = $("widget-panel");
     const most = Math.min(640, innerHeight * 0.9);
-    box.style.height = `${Math.min(most, Math.ceil(m.height) + $("widget-panel-head").offsetHeight + 2)}px`;
+    const around = box.offsetHeight - $("widget-panel-frame").offsetHeight;
+    box.style.height = `${Math.min(most, Math.ceil(m.height) + around)}px`;
     placeWidgetPanel();
     showWidgetPanel();
   } else if (m.type === "gc-open-settings" && m.widget) {
-    // The panel's [+ add a bar]: the new bar's panel, beside it once it's there.
+    // The panel's “Add a bar”: the new bar's panel, beside it once it's there.
     setTimeout(() => openWidgetPanel(m.widget), 150);
   } else if (m.type === "gc-close-settings") {
     closeWidgetPanel();
@@ -1263,8 +1539,8 @@ window.addEventListener("message", (e) => {
 
 const PRE_WARN_S = 5;
 const TIMER_SPAN_S = 30;
-// A cast's name; most boss skills have none in any data we have (name one in the analysis
-// window's [boss] tab), so then the boss's name. With `long`, how long it takes to cast
+// A cast's name; most boss skills have none in any data we have (name one on Analysis's
+// Boss tab), so then the boss's name. With `long`, how long it takes to cast
 // too (the timers' bars; the warnings count it down instead).
 function castName(c, long = true) {
   if (c.skill_name) return c.skill_name;
@@ -1497,9 +1773,10 @@ function frame() {
 // Sharing a setup from the arrange menu: all of it out, and in, what a file has (setup.rs).
 $("setup-export").addEventListener("click", async () => {
   try {
-    await invoke("export_setup", { parts: ["layout", "theme", "settings"] });
-  } catch {
-    // Nothing to say it with here; the settings window's share says why.
+    const path = String(await invoke("export_setup", { parts: ["layout", "theme", "settings"] }));
+    say(`Saved as ${path.split(/[\\/]/).pop()}, in the exports folder`, false, path);
+  } catch (e) {
+    say(sentence(e), true);
   }
 });
 $("setup-import").addEventListener("click", () => $("setup-file").click());
@@ -1507,8 +1784,24 @@ $("setup-file").addEventListener("change", async () => {
   const file = $("setup-file").files[0];
   $("setup-file").value = "";
   if (!file) return;
-  await invoke("import_setup", { json: await file.text(), parts: ["layout", "theme", "settings"] }).catch(() => {});
+  try {
+    const took = await invoke("import_setup", { json: await file.text(), parts: ["layout", "theme", "settings"] });
+    say(`Took in its ${took.join(", ")}`);
+  } catch (e) {
+    say(sentence(e), true);
+  }
 });
+const sentence = (e) => String((e && e.message) || e).replace(/^./, (c) => c.toUpperCase());
+// What came of it, in a line under the buttons.
+function say(text, bad = false, title = "") {
+  $("menu-said").textContent = text;
+  $("menu-said").title = title;
+  $("menu-said").classList.toggle("bad", bad);
+  $("menu-said").hidden = !text;
+  // (Seen, on a screen too small for the whole menu too: it's the last of it.)
+  if (text) $("menu-body").scrollTop = $("menu-body").scrollHeight;
+  keepMenuOnScreen();
+}
 // A setup taken in: its layout, widgets and theme, each widget's page again (for its
 // settings); arranging goes on.
 tauri.event.listen("setup-imported", async () => {

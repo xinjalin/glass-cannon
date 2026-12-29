@@ -21,6 +21,10 @@
 //! - a piece of gear's detail (its lines, stones and skills), asked piece by piece as the
 //!   window fills in, a few at a time (see [`AT_ONCE`]).
 //!
+//! Whether what's asked for is still wanted (its page there to be seen, lookups on) is asked
+//! again as each request's turn comes, just before it goes out ([`Still`]): the rest of a
+//! lookup whose page was left isn't made.
+//!
 //! Connections are kept between requests (a new one costs about half a second). A request
 //! that fails at once because the index had closed the kept connection under us, unsent,
 //! is made once more straight away on a new one, in its own place among the few at a time
@@ -32,7 +36,7 @@
 //! addresses on NC's two image hosts (a portrait's sends the page on to a third, which
 //! the pages' image sources allow as well); any other address is dropped.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -40,10 +44,15 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
-use crate::connection::Connection;
-use crate::{lock, AppState, INSPECT};
+use crate::connection::{Connection, Still};
+use crate::popout;
+use crate::shell::{self, Page, Shown, Word, NOT_SHOWING};
+use crate::{hud, lock, AppState, LAUNCHER};
+
+/// The event the page is told by whom to show.
+pub(crate) const SELECT: &str = "inspect-select";
 
 const INDEX: &str = "https://aion2.plaync.com/api/character";
 const SEARCH: &str = "https://api-search.plaync.com/aion2global/search/v2/character";
@@ -70,8 +79,6 @@ const ANSWER_LIMIT: u64 = 1 << 20;
 const NAME_MOST: usize = 32;
 /// A line of text from the index is shown as it is, but never longer than this.
 const TEXT_MOST: usize = 240;
-/// The inspect window's smallest size.
-const MIN_INSPECT: (f64, f64) = (560.0, 420.0);
 
 /// A server's region, as the index names it and as we show it. The game's server IDs say
 /// it: the thousands are the side (1 Elyos, 2 Asmodian), the hundreds the region.
@@ -870,10 +877,23 @@ fn piece_url(key: &str, server: u16, region: &str, piece: &Piece) -> String {
 // ---------------------------------------------------------------- asking the index
 
 /// Why an answer didn't come.
+#[derive(Debug, Clone, PartialEq)]
 enum Failed {
     /// The index knows no such thing (a 404).
     Missing,
+    /// It wasn't asked: whoever wanted it no longer may, in the words of that check.
+    Held(String),
     Other(String),
+}
+
+impl Failed {
+    /// In words: `missing` where the index knows no such thing.
+    fn said(self, missing: &str) -> String {
+        match self {
+            Failed::Missing => missing.to_string(),
+            Failed::Held(why) | Failed::Other(why) => why,
+        }
+    }
 }
 
 struct Kept {
@@ -917,12 +937,12 @@ impl Drop for Pass<'_> {
 /// A lookup under way, for the others who want the same character to wait on.
 #[derive(Default)]
 struct Flight {
-    said: Mutex<Option<Result<Character, String>>>,
+    said: Mutex<Option<Result<Character, Failed>>>,
     landed: Condvar,
 }
 
 impl Flight {
-    fn wait(&self) -> Result<Character, String> {
+    fn wait(&self) -> Result<Character, Failed> {
         let mut said = lock(&self.said);
         loop {
             if let Some(answer) = said.as_ref() {
@@ -942,14 +962,14 @@ struct Landing<'a> {
 }
 
 impl Landing<'_> {
-    fn land(self, answer: Result<Character, String>) {
+    fn land(self, answer: Result<Character, Failed>) {
         *lock(&self.flight.said) = Some(answer);
     }
 }
 
 impl Drop for Landing<'_> {
     fn drop(&mut self) {
-        lock(&self.flight.said).get_or_insert_with(|| Err("the lookup didn't finish".into()));
+        lock(&self.flight.said).get_or_insert_with(|| Err(Failed::Other("the lookup didn't finish".into())));
         lock(&self.inspect.flying).remove(self.who);
         self.flight.landed.notify_all();
     }
@@ -969,8 +989,18 @@ pub struct Inspect {
     /// A few requests at a time ([`AT_ONCE`]): a party looked through piece by piece is
     /// a trickle, not a burst.
     gate: Gate,
-    /// Who the window was last opened on (a party row's eye), for a page that loads late.
-    target: Mutex<Option<Target>>,
+    /// Who the page is on, whatever way they came to be: for a page that loads late or again,
+    /// and to tell a second click on the same eye from one on someone else's. By the window
+    /// it's in: the launcher, and each of its own (popout.rs), every one on its own character.
+    targets: Mutex<BTreeMap<String, OnPage>>,
+}
+
+/// Who the inspect page is on.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct OnPage {
+    who: Target,
+    /// It was opened on them as your own character, with nobody named.
+    yours: bool,
 }
 
 /// What the list someone was clicked in already says of them (a legion's members, the
@@ -1010,6 +1040,14 @@ pub struct Target {
     server: u16,
 }
 
+impl Target {
+    /// The same character, whatever the letters' case (a name typed isn't always as the index
+    /// writes it).
+    fn is(&self, other: &Target) -> bool {
+        self.server == other.server && self.name.to_lowercase() == other.name.to_lowercase()
+    }
+}
+
 /// The index's connections' agent: its time limits, how many connections it keeps, and the
 /// app's own name.
 fn agent() -> ureq::Agent {
@@ -1025,13 +1063,14 @@ fn agent() -> ureq::Agent {
 
 impl Default for Inspect {
     fn default() -> Self {
-        Self { line: Connection::new(agent), kept: Mutex::new(Vec::new()), keys: Mutex::new(HashMap::new()), flying: Mutex::new(HashMap::new()), ahead: AtomicBool::new(false), gate: Gate::new(AT_ONCE), target: Mutex::new(None) }
+        Self { line: Connection::new(agent), kept: Mutex::new(Vec::new()), keys: Mutex::new(HashMap::new()), flying: Mutex::new(HashMap::new()), ahead: AtomicBool::new(false), gate: Gate::new(AT_ONCE), targets: Mutex::new(BTreeMap::new()) }
     }
 }
 
 impl Inspect {
-    fn get(&self, url: &str) -> Result<Value, Failed> {
+    fn get(&self, url: &str, still: Still) -> Result<Value, Failed> {
         let _pass = self.gate.enter();
+        still().map_err(Failed::Held)?;
         // Uncompressed (the answers are a few kilobytes): a compressed one's connection
         // wasn't kept for the next request, and each piece then cost a new handshake. Made
         // once more, at once and still inside this pass, only if it failed on a kept
@@ -1049,62 +1088,72 @@ impl Inspect {
     }
 
     /// The character of this name on this server: as last asked, if that was a moment ago
-    /// (and `fresh` isn't wanted), else from the index.
-    pub fn lookup(&self, name: &str, server: u16, fresh: bool) -> Result<Character, String> {
+    /// (and `fresh` isn't wanted), else from the index, if they're `still` wanted as each
+    /// request's turn comes.
+    pub(crate) fn lookup(&self, name: &str, server: u16, fresh: bool, still: Still) -> Result<Character, String> {
         let name = asked_name(name)?;
         let Some((code, _)) = region(server) else {
             return Err("pick a server".into());
         };
-        if !fresh {
-            let kept = lock(&self.kept);
-            if let Some(k) = kept.iter().find(|k| k.character.server == server && k.character.name.to_lowercase() == name.to_lowercase() && k.at.elapsed() < KEEP) {
-                return Ok(k.character.clone());
-            }
-        }
-        // Someone already being asked about (a look ahead, a click straight after another)
-        // is waited for, not asked about twice.
         let who = (name.to_lowercase(), server);
-        let (flight, ours) = {
-            let mut flying = lock(&self.flying);
-            match flying.get(&who) {
-                Some(f) => (Arc::clone(f), false),
-                None => {
-                    let f = Arc::new(Flight::default());
-                    flying.insert(who.clone(), Arc::clone(&f));
-                    (f, true)
+        loop {
+            if !fresh {
+                let kept = lock(&self.kept);
+                if let Some(k) = kept.iter().find(|k| k.character.server == server && k.character.name.to_lowercase() == who.0 && k.at.elapsed() < KEEP) {
+                    return Ok(k.character.clone());
                 }
             }
-        };
-        if !ours {
-            return flight.wait();
+            // Someone already being asked about (a look ahead, a click straight after another)
+            // is waited for, not asked about twice.
+            let (flight, ours) = {
+                let mut flying = lock(&self.flying);
+                match flying.get(&who) {
+                    Some(f) => (Arc::clone(f), false),
+                    None => {
+                        let f = Arc::new(Flight::default());
+                        flying.insert(who.clone(), Arc::clone(&f));
+                        (f, true)
+                    }
+                }
+            };
+            let said = if ours {
+                // (Landed whatever happens, a panic included: nobody is left waiting.)
+                let landing = Landing { inspect: self, who: &who, flight: &flight };
+                let said = self.ask(name, server, code, still);
+                landing.land(said.clone());
+                said
+            } else {
+                flight.wait()
+            };
+            // Held back by the page of whoever began it (a look ahead, another page that was
+            // left), and still wanted here: then it's this one's to ask.
+            if !ours && matches!(said, Err(Failed::Held(_))) && still().is_ok() {
+                continue;
+            }
+            return said.map_err(|f| f.said("the index knows no such character"));
         }
-        // (Landed whatever happens, a panic included: nobody is left waiting.)
-        let landing = Landing { inspect: self, who: &who, flight: &flight };
-        let said = self.ask(name, server, code);
-        landing.land(said.clone());
-        said
     }
 
     /// Asks the index about a character: the search for their ID (skipped when a look
     /// earlier this session found it), then their two answers.
-    fn ask(&self, name: &str, server: u16, code: &str) -> Result<Character, String> {
-        let nobody = || format!("no character named {name} on {}", server_name(server).unwrap_or("that server"));
+    fn ask(&self, name: &str, server: u16, code: &str, still: Still) -> Result<Character, Failed> {
+        let nobody = || Failed::Other(format!("no character named {name} on {}", server_name(server).unwrap_or("that server")));
         let say = |f: Failed| match f {
             Failed::Missing => nobody(),
-            Failed::Other(why) => why,
+            f => f,
         };
         let who = (name.to_lowercase(), server);
         let known = lock(&self.keys).get(&who).cloned();
-        let character = match known.map(|key| self.character(&key, server, code)) {
+        let character = match known.map(|key| self.character(&key, server, code, still)) {
             Some(Ok(Some(c))) if c.name.to_lowercase() == who.0 => c,
-            // Couldn't be reached: the search wouldn't be either.
-            Some(Err(Failed::Other(why))) => return Err(why),
+            // Couldn't be reached, or no longer wanted: the search wouldn't be either.
+            Some(Err(f @ (Failed::Other(_) | Failed::Held(_)))) => return Err(f),
             // No ID known, or it's no longer theirs (deleted, renamed, moved): the search.
             _ => {
                 lock(&self.keys).remove(&who);
-                let found = self.get(&search_url(name, server, code)).map_err(say)?;
+                let found = self.get(&search_url(name, server, code), still).map_err(say)?;
                 let key = pick(&found, name, server).ok_or_else(nobody)?;
-                let c = self.character(&key, server, code).map_err(say)?.ok_or_else(nobody)?;
+                let c = self.character(&key, server, code, still).map_err(say)?.ok_or_else(nobody)?;
                 let mut keys = lock(&self.keys);
                 if keys.len() >= KEYS_MOST {
                     keys.clear();
@@ -1124,10 +1173,10 @@ impl Inspect {
 
     /// The character with this ID: their two answers, asked for together (neither waits on
     /// the other). `None`: the answers aren't a character's.
-    fn character(&self, key: &str, server: u16, code: &str) -> Result<Option<Character>, Failed> {
+    fn character(&self, key: &str, server: u16, code: &str, still: Still) -> Result<Option<Character>, Failed> {
         let (info, equipment) = std::thread::scope(|s| {
-            let worn = s.spawn(|| self.get(&character_url("equipment", key, server, code)));
-            let info = self.get(&character_url("info", key, server, code));
+            let worn = s.spawn(|| self.get(&character_url("equipment", key, server, code), still));
+            let info = self.get(&character_url("info", key, server, code), still);
             (info, worn.join().unwrap_or_else(|_| Err(Failed::Other("couldn't read the character index's answer".into()))))
         });
         Ok(character_from(&info?, &equipment?, crate::hotkeys::now_ms()))
@@ -1135,7 +1184,7 @@ impl Inspect {
 
     /// What's on a piece a character looked up is wearing (the page only names the
     /// character and the slot: what's asked of the index comes from what it said).
-    pub fn piece(&self, key: &str, server: u16, slot: u64) -> Result<(String, PieceDetail), String> {
+    pub(crate) fn piece(&self, key: &str, server: u16, slot: u64, still: Still) -> Result<(String, PieceDetail), String> {
         let (url, code_slot, class) = {
             let kept = lock(&self.kept);
             let k = kept.iter().find(|k| k.character.server == server && k.character.key == key).ok_or("look the character up again")?;
@@ -1147,10 +1196,7 @@ impl Inspect {
             (piece_url(key, server, code, piece), slot, k.character.class.clone())
         };
         let detail = piece_from(
-            &self.get(&url).map_err(|f| match f {
-                Failed::Missing => "the index has no detail for this piece".to_string(),
-                Failed::Other(why) => why,
-            })?,
+            &self.get(&url, still).map_err(|f| f.said("the index has no detail for this piece"))?,
             code_slot,
         );
         if let Some(k) = lock(&self.kept).iter_mut().find(|k| k.character.server == server && k.character.key == key) {
@@ -1162,19 +1208,18 @@ impl Inspect {
     /// A character's Arcana with what's on each, for the arcana window: a lookup as any,
     /// then the Arcana pieces only, a few at a time. All of them, or why one couldn't be
     /// read: those that could are kept, so asking again (not `fresh`) asks only for the
-    /// rest. `still`: whether they're still wanted, or why not; asked before every piece,
-    /// so that nothing more goes out once lookups are turned off or the window is closed.
-    pub(crate) fn arcana(&self, who: &Target, fresh: bool, still: &(dyn Fn() -> Result<(), String> + Sync)) -> Result<crate::arcana::Worn, String> {
+    /// rest. `still`: whether they're still wanted, or why not; asked before every request,
+    /// so that nothing more goes out once lookups are turned off or the page is left.
+    pub(crate) fn arcana(&self, who: &Target, fresh: bool, still: Still) -> Result<crate::arcana::Worn, String> {
         use crate::arcana::{class_of, Bonus, Card, CardSet, CardSkill, CardStat, Worn};
-        let c = self.lookup(&who.name, who.server, fresh)?;
+        let c = self.lookup(&who.name, who.server, fresh, still)?;
         let pieces: Vec<&Piece> = c.gear.iter().filter(|p| p.group == "arcana").take(ARCANA_MOST).collect();
-        // No more threads than the gate lets through: a piece waiting its turn there would go
-        // out whatever `still` says by then.
+        // (No more threads than the gate lets through: the others would only wait there.)
         let next = AtomicUsize::new(0);
         let read_on = || {
             let mut read = Vec::new();
             while let Some(p) = pieces.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let detail = still().and_then(|()| self.piece(&c.key, c.server, p.slot));
+                let detail = self.piece(&c.key, c.server, p.slot, still);
                 read.push((p.slot, detail.map(|(_, d)| d)));
             }
             read
@@ -1187,7 +1232,9 @@ impl Inspect {
         let mut cards = Vec::with_capacity(pieces.len());
         for p in pieces {
             let detail = details.remove(&p.slot).unwrap_or_else(|| Err("couldn't read the character index's answer".into()));
-            let d = detail.map_err(|why| format!("couldn't read your {}: {why}", p.name))?;
+            // (Not asked for as the page was left, and it's there again by now: in those words,
+            // which have the page ask once more.)
+            let d = detail.map_err(|why| if why == NOT_SHOWING { why } else { format!("couldn't read your {}: {why}", p.name) })?;
             let lines = d.lines.into_iter().map(|l| CardStat { name: l.name, value: l.value, extra: String::new() });
             cards.push(Card {
                 slot: p.slot,
@@ -1214,7 +1261,7 @@ impl Inspect {
 
     /// One of the Daevanion boards of a character looked up, node by node (only a board
     /// the index listed for them is asked for).
-    pub fn board(&self, key: &str, server: u16, board: u64) -> Result<BoardDetail, String> {
+    pub(crate) fn board(&self, key: &str, server: u16, board: u64, still: Still) -> Result<BoardDetail, String> {
         let url = {
             let kept = lock(&self.kept);
             let k = kept.iter().find(|k| k.character.server == server && k.character.key == key).ok_or("look the character up again")?;
@@ -1228,16 +1275,65 @@ impl Inspect {
             board_url(key, server, code, board)
         };
         let detail = board_from(
-            &self.get(&url).map_err(|f| match f {
-                Failed::Missing => "the index has no detail for this board".to_string(),
-                Failed::Other(why) => why,
-            })?,
+            &self.get(&url, still).map_err(|f| f.said("the index has no detail for this board"))?,
             board,
         );
         if let Some(k) = lock(&self.kept).iter_mut().find(|k| k.character.server == server && k.character.key == key) {
             k.boards.insert(board, detail.clone());
         }
         Ok(detail)
+    }
+
+    /// The page in the window `at` is on this character now. True if it was already.
+    fn turn_to(&self, at: &str, who: &Target) -> bool {
+        let mut all = lock(&self.targets);
+        let same = all.get(at).is_some_and(|on| on.who.is(who));
+        if !same {
+            all.insert(at.into(), OnPage { who: who.clone(), yours: false });
+        }
+        same
+    }
+
+    /// What came of looking them up for the page at `at`: under the name the index has for
+    /// them, or nobody, if there was no such character to show. (Only put off as the page was
+    /// left, they're still who it's on.)
+    fn looked_up(&self, at: &str, who: &Target, said: &Result<Character, String>) {
+        let mut all = lock(&self.targets);
+        // (Someone else has been asked for since: the page is on them. Or its window is gone.)
+        let Some(on) = all.get_mut(at).filter(|on| on.who.is(who)) else { return };
+        match said {
+            Ok(c) => on.who.name.clone_from(&c.name),
+            Err(why) if why == NOT_SHOWING => {}
+            Err(_) => {
+                all.remove(at);
+            }
+        }
+    }
+
+    /// Who the page at `at` is on.
+    fn on_page(&self, at: &str) -> Option<OnPage> {
+        lock(&self.targets).get(at).cloned()
+    }
+
+    /// The page at `at` is on them now, or on nobody.
+    pub(crate) fn put_back(&self, at: &str, on: Option<OnPage>) {
+        let mut all = lock(&self.targets);
+        match on {
+            Some(on) => all.insert(at.into(), on),
+            None => all.remove(at),
+        };
+    }
+
+    /// The window is gone: who it was on.
+    pub(crate) fn forget(&self, at: &str) -> Option<OnPage> {
+        lock(&self.targets).remove(at)
+    }
+
+    /// The page's own window that's on this character, if one is (the launcher doesn't count,
+    /// nor does a window that went as the character was being asked for, or is on its way out).
+    fn window_on(&self, shown: &Shown, who: &Target) -> Option<String> {
+        let on: Vec<String> = lock(&self.targets).iter().filter(|(_, on)| on.who.is(who)).map(|(at, _)| at.clone()).collect();
+        on.into_iter().find(|at| shown.outs.stays(at))
     }
 }
 
@@ -1248,7 +1344,7 @@ impl Inspect {
 pub struct Setup {
     /// Lookups are on (settings → general).
     enabled: bool,
-    /// Who the window was opened on, if anyone.
+    /// Who the page is on, if anyone.
     target: Option<Target>,
     /// Your own server, when you're in a party (the search starts there).
     your_server: Option<u16>,
@@ -1338,35 +1434,58 @@ pub(crate) fn own(app: &AppState) -> Option<Target> {
     Some(Target { name, server })
 }
 
-/// The window was just opened with nobody named: with that setting on, it's opened on
-/// your own character (a lookup as any, asked for by opening the window), or told
-/// that the meter doesn't know who you are yet.
-fn open_on_own(handle: &AppHandle, app: &AppState) {
-    let Some(w) = handle.get_webview_window(INSPECT) else { return };
-    // (The toggle may have hidden it.)
-    if !crate::settings::showing(&w) {
-        return;
+/// Whom the page opens on when it's made with nobody named, with that setting on.
+#[derive(Debug, PartialEq)]
+enum OpensOn {
+    /// Whoever it was on.
+    AsItWas,
+    You(Target),
+    /// You, if the meter knew who that is.
+    Unknown,
+}
+
+/// Your own character (`you`, as far as the meter knows them) the first time, and again when
+/// you play another one by now; but someone you looked up since is who it was on, and stays.
+fn opens_on(on: Option<&OnPage>, you: Option<Target>) -> OpensOn {
+    match (on, you) {
+        (Some(on), _) if !on.yours => OpensOn::AsItWas,
+        (Some(on), Some(you)) if !on.who.is(&you) => OpensOn::You(you),
+        (Some(_), _) => OpensOn::AsItWas,
+        (None, Some(you)) => OpensOn::You(you),
+        (None, None) => OpensOn::Unknown,
     }
+}
+
+fn opens_on_now(app: &AppState, at: &str) -> OpensOn {
     let wanted = {
         let s = lock(&app.settings);
         s.inspect_own && s.inspect_lookups
     };
     if !wanted {
-        return;
+        return OpensOn::AsItWas;
     }
-    match own(app) {
-        Some(target) => {
-            let _ = w.emit("inspect-select", selected(&target, None));
-            *lock(&app.inspect.target) = Some(target);
+    let you = own(app);
+    opens_on(app.inspect.on_page(at).as_ref(), you)
+}
+
+/// The page is about to be made in the window `at` (the launcher, or one of its own) with
+/// nobody named: with that setting on, it's opened on your own character (a lookup as any,
+/// asked for by opening the page), or told that the meter doesn't know who you are yet.
+pub(crate) fn opened_on_nobody(handle: &AppHandle, app: &AppState, at: &str) {
+    let word = match opens_on_now(app, at) {
+        OpensOn::AsItWas => return,
+        OpensOn::You(you) => {
+            let word = Word::new(SELECT, selected(&you, None));
+            app.inspect.put_back(at, Some(OnPage { who: you, yours: true }));
+            word
         }
-        None => {
-            let _ = w.emit("inspect-own-unknown", ());
-        }
-    }
+        OpensOn::Unknown => Word::new("inspect-own-unknown", ()),
+    };
+    shell::say_at(handle, app, at, Page::Inspect, word);
 }
 
 #[tauri::command]
-pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
+pub fn inspect_setup(app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Setup {
     let your_server = your_server(&app);
     let party: Vec<Target> = {
         let meter = app.engine.meter();
@@ -1389,7 +1508,9 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
         let s = lock(&app.settings);
         (s.inspect_lookups, s.legion_lookups, s.search_lookups, s.inspect_favourites.clone())
     };
-    let target = lock(&app.inspect.target).clone();
+    // (Someone it's about to be told of is left to that, which says more of them.)
+    let on_page = app.inspect.on_page(from.label()).map(|on| on.who);
+    let target = on_page.filter(|_| !app.shown.waits_at(from.label(), Page::Inspect, SELECT));
     Setup {
         grades,
         enabled,
@@ -1404,52 +1525,108 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>) -> Setup {
     }
 }
 
-/// Shows the inspect window on a character (a party row's eye), or with nobody named
-/// shows it (on your own character, with that setting on), or hides it if it's already
-/// showing (as the history).
+/// Shows the inspect page on a character (a party row's eye, a legion's or a battle's), or
+/// with nobody named shows it as it is (on your own character the first time, with that
+/// setting on). From the overlay, the same character again puts the launcher away.
 ///
-/// `hint`: what the list they were clicked in says of them, for the window to show at once.
-/// `from`: the window that asked. A list of people (the legions window, a battle) keeps the focus,
-/// so the next eye down the list is one click: with the focus gone to the inspect window,
-/// the next click only took the list's window back.
+/// `hint`: what the list they were clicked in says of them, for the page to show at once.
+///
+/// `window`: in a window of their own beside the launcher's page. Someone who has one already
+/// is shown there, asked for or not.
 #[tauri::command]
-pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: tauri::WebviewWindow, name: Option<String>, server: Option<u16>, hint: Option<Hint>) -> Result<(), String> {
+pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow, name: Option<String>, server: Option<u16>, hint: Option<Hint>, window: Option<bool>) -> Result<(), String> {
+    let window = window == Some(true);
     let (Some(name), Some(server)) = (name, server) else {
-        crate::settings::toggle_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
-        open_on_own(&handle, &app);
-        return Ok(());
+        if window {
+            return open_window(&handle, &app, None, popout::Keys::new());
+        }
+        if !app.shown.holds(Page::Inspect) {
+            opened_on_nobody(&handle, &app, LAUNCHER);
+        }
+        return shell::open(&handle, &app, &from, Page::Inspect, None, true);
     };
     let target = Target { name: asked_name(&name)?.to_string(), server };
-    *lock(&app.inspect.target) = Some(target.clone());
-    crate::settings::show_window(&handle, &app, INSPECT, &app.inspect_placed, MIN_INSPECT)?;
-    if let Some(w) = handle.get_webview_window(INSPECT) {
-        let _ = w.emit("inspect-select", selected(&target, hint));
+    if window {
+        return open_window(&handle, &app, Some((target, hint)), popout::Keys::new());
     }
-    if from.label() == crate::LEGIONS || from.label() == crate::BATTLES {
-        let _ = from.set_focus();
+    if let Some(at) = app.inspect.window_on(&app.shown, &target) {
+        return popout::open(&handle, &app, from.label(), &at, None, true);
     }
+    let same = app.inspect.turn_to(LAUNCHER, &target);
+    shell::open(&handle, &app, &from, Page::Inspect, Some(Word::new(SELECT, selected(&target, hint))), same)
+}
+
+/// Why there's no window more (as many as `popout::INSPECTS`).
+const SIX_OPEN: &str = "six Inspect windows are open: close one first";
+
+/// The inspect page in one more window of its own: on `who`, or with nobody named on whoever
+/// the launcher's page is on, with how that shows them (`carried`), or on nobody. The
+/// launcher's stays as it is. Someone who has a window already: that one comes forward.
+pub(crate) fn open_window(handle: &AppHandle, app: &AppState, who: Option<(Target, Option<Hint>)>, carried: popout::Keys) -> Result<(), String> {
+    let (on, words) = match who {
+        Some((who, hint)) => {
+            let word = Word::new(SELECT, selected(&who, hint));
+            (Some(OnPage { who, yours: false }), vec![word])
+        }
+        None => (app.inspect.on_page(LAUNCHER), Vec::new()),
+    };
+    if let Some(at) = on.as_ref().and_then(|on| app.inspect.window_on(&app.shown, &on.who)) {
+        popout::forward(handle, app, &at);
+        return Ok(());
+    }
+    let full = || SIX_OPEN.to_string();
+    let slot = app.shown.outs.free_slot().ok_or_else(full)?;
+    let id = app.shown.outs.claim(Page::Inspect, slot, carried, words, None).ok_or_else(full)?;
+    let at = popout::label(Page::Inspect, slot);
+    let nobody = on.is_none();
+    app.inspect.put_back(&at, on);
+    if nobody {
+        opened_on_nobody(handle, app, &at);
+    }
+    shell::tell(handle);
+    popout::make(handle, app, at, id);
     Ok(())
 }
 
-/// Looks a character up. `fresh` asks the index even if it was asked a moment ago.
-#[tauri::command]
-pub async fn inspect_lookup(app: State<'_, Arc<AppState>>, name: String, server: u16, fresh: bool) -> Result<Character, String> {
-    let app = Arc::clone(&app);
+/// Whether the index may be asked for the page: lookups on, and the page there to be seen.
+/// Asked by each command as it starts, and again just before a request of its goes out.
+fn may_ask(app: &AppState) -> Result<(), String> {
     if !lock(&app.settings).inspect_lookups {
         return Err("character lookups are off (settings → general)".into());
     }
-    tauri::async_runtime::spawn_blocking(move || app.inspect.lookup(&name, server, fresh)).await.map_err(|e| e.to_string())?
+    app.shown.must_show(Page::Inspect)
+}
+
+/// Looks a character up. `fresh` asks the index even if it was asked a moment ago. `shown`:
+/// they're who the asking window's page is on from now, not someone to compare with (left out:
+/// not said).
+#[tauri::command]
+pub async fn inspect_lookup(app: State<'_, Arc<AppState>>, from: WebviewWindow, name: String, server: u16, fresh: bool, shown: Option<bool>) -> Result<Character, String> {
+    let app = Arc::clone(&app);
+    may_ask(&app)?;
+    let who = Target { name: asked_name(&name)?.to_string(), server };
+    let at = Some(from.label().to_string()).filter(|_| shown == Some(true));
+    if let Some(at) = &at {
+        app.inspect.turn_to(at, &who);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let said = app.inspect.lookup(&who.name, who.server, fresh, &|| may_ask(&app));
+        if let Some(at) = &at {
+            app.inspect.looked_up(at, &who, &said);
+        }
+        said
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// What's on one piece of a character already looked up.
 #[tauri::command]
 pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u16, slot: u64) -> Result<PieceDetail, String> {
     let app = Arc::clone(&app);
-    if !lock(&app.settings).inspect_lookups {
-        return Err("character lookups are off (settings → general)".into());
-    }
+    may_ask(&app)?;
     let asked = Arc::clone(&app);
-    let (class, piece) = tauri::async_runtime::spawn_blocking(move || asked.inspect.piece(&key, server, slot)).await.map_err(|e| e.to_string())??;
+    let (class, piece) = tauri::async_runtime::spawn_blocking(move || asked.inspect.piece(&key, server, slot, &|| may_ask(&asked))).await.map_err(|e| e.to_string())??;
     let (mode, system) = {
         let s = lock(&app.settings);
         (s.inspect_grades.clone(), s.inspect_grading.clone())
@@ -1463,10 +1640,8 @@ pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u
 #[tauri::command]
 pub async fn inspect_board(app: State<'_, Arc<AppState>>, key: String, server: u16, board: u64) -> Result<BoardDetail, String> {
     let app = Arc::clone(&app);
-    if !lock(&app.settings).inspect_lookups {
-        return Err("character lookups are off (settings → general)".into());
-    }
-    tauri::async_runtime::spawn_blocking(move || app.inspect.board(&key, server, board)).await.map_err(|e| e.to_string())?
+    may_ask(&app)?;
+    tauri::async_runtime::spawn_blocking(move || app.inspect.board(&key, server, board, &|| may_ask(&app))).await.map_err(|e| e.to_string())?
 }
 
 /// How many favourites the inspect window keeps.
@@ -1566,36 +1741,39 @@ pub fn inspect_against(app: State<'_, Arc<AppState>>, class: String) -> Option<c
     lock(&app.data).line_shares().against(&mode, &class)
 }
 
-/// Looks a character up ahead of a click: the pointer rested on their eye or name, or
-/// pressed it (the pages' eager.js). With nobody named, your own character, when the
-/// inspect window opens on you and isn't up. Nothing is asked with lookups off, or with
-/// looking ahead off.
-#[tauri::command]
-pub fn inspect_look_ahead(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Option<String>, server: Option<u16>) {
-    let (on, own_too) = {
-        let s = lock(&app.settings);
-        (s.inspect_lookups && s.inspect_ahead, s.inspect_own)
-    };
+/// Whether a look ahead may be made: lookups and looking ahead on, and for one from a page
+/// (`page`: in the launcher or a window of its own), a page with characters in it to click to
+/// be seen. (The overlay's are on the overlay, whatever else shows.)
+fn may_look_ahead(on: bool, shown: &Shown, page: bool) -> Result<(), String> {
     if !on {
-        return;
+        return Err("looking ahead is off (settings → general)".into());
     }
-    let target = match (name, server) {
-        (Some(name), Some(server)) => match asked_name(&name) {
-            Ok(name) => Target { name: name.to_string(), server },
-            Err(_) => return,
-        },
-        _ => {
-            // (The launcher's eye: about to open the window on you, not to hide it.)
-            let up = handle.get_webview_window(INSPECT).is_some_and(|w| crate::settings::showing(&w));
-            match own(&app).filter(|_| own_too && !up) {
-                Some(you) => you,
-                None => return,
-            }
-        }
+    if page && ![Page::Inspect, Page::Legions, Page::Battles].into_iter().any(|p| shown.page_showing(p)) {
+        return Err(NOT_SHOWING.into());
+    }
+    Ok(())
+}
+
+/// Looks a character up ahead of a click: the pointer rested on their eye or name, or
+/// pressed it (the pages' eager.js). Nothing is asked with lookups off, or with looking
+/// ahead off, or for a page nobody can see.
+#[tauri::command]
+pub fn inspect_look_ahead(app: State<'_, Arc<AppState>>, from: WebviewWindow, name: String, server: u16) {
+    let page = from.label() != hud::HUD;
+    let may = move |app: &AppState| {
+        let on = {
+            let s = lock(&app.settings);
+            s.inspect_lookups && s.inspect_ahead
+        };
+        may_look_ahead(on, &app.shown, page)
     };
-    if region(target.server).is_none() {
+    if may(&app).is_err() {
         return;
     }
+    let target = match asked_name(&name) {
+        Ok(name) if region(server).is_some() => Target { name: name.to_string(), server },
+        _ => return,
+    };
     // Kept as any look is, so the click finds them here or on their way. One at a time: a
     // pointer run down a list starts one lookup, not one a row.
     if app.inspect.ahead.swap(true, Ordering::SeqCst) {
@@ -1603,7 +1781,7 @@ pub fn inspect_look_ahead(handle: AppHandle, app: State<'_, Arc<AppState>>, name
     }
     let app = Arc::clone(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        let _ = app.inspect.lookup(&target.name, target.server, false);
+        let _ = app.inspect.lookup(&target.name, target.server, false, &|| may(&app));
         app.inspect.ahead.store(false, Ordering::SeqCst);
     });
 }
@@ -1634,7 +1812,7 @@ pub fn set_inspect_lookups(handle: AppHandle, app: State<'_, Arc<AppState>>, on:
     }
     if !on {
         lock(&app.inspect.kept).clear();
-        *lock(&app.inspect.target) = None;
+        lock(&app.inspect.targets).clear();
     }
     let _ = handle.emit("inspect-changed", on);
 }
@@ -1804,6 +1982,205 @@ mod tests {
         assert!(lock(&inspect.kept)[0].pieces.is_empty());
     }
 
+    /// Whether they're still wanted is asked before every request, whichever it is: a page
+    /// that was left gets nothing more, in the words that have it ask again once it shows.
+    /// (Were one of these asked for, the test would be asking the index.)
+    #[test]
+    fn nothing_is_asked_of_the_index_for_a_page_that_was_left() {
+        let times = AtomicUsize::new(0);
+        let left = || {
+            times.fetch_add(1, Ordering::SeqCst);
+            Err(NOT_SHOWING.to_string())
+        };
+        let asks = |n: usize| assert_eq!(times.swap(0, Ordering::SeqCst), n);
+        let inspect = Inspect::default();
+        // Never looked up: the search.
+        assert_eq!(inspect.lookup("Testchanter", 2503, false, &left).err().as_deref(), Some(NOT_SHOWING));
+        asks(1);
+        // Their ID known: the two answers, neither of them asked for, nor the search instead.
+        lock(&inspect.keys).insert(("testchanter".into(), 2503), "AbC_dEf-123=".into());
+        assert_eq!(inspect.lookup("Testchanter", 2503, false, &left).err().as_deref(), Some(NOT_SHOWING));
+        asks(2);
+        assert!(lock(&inspect.keys).len() == 1 && lock(&inspect.flying).is_empty());
+        let you = Target { name: "Testchanter".into(), server: 2503 };
+        assert_eq!(inspect.arcana(&you, false, &left).err().as_deref(), Some(NOT_SHOWING));
+        asks(2);
+        // A piece and a board of someone who's kept; what was read of them is there all the same.
+        let (info, equipment) = answers();
+        let character = character_from(&info, &equipment, 7).unwrap();
+        let piece = piece_from(&json!({ "level": 86 }), 1);
+        lock(&inspect.kept).push(Kept { at: Instant::now(), character, pieces: HashMap::from([(1, piece)]), boards: HashMap::new() });
+        assert_eq!(inspect.piece("AbC_dEf-123=", 2503, 8, &left).err().as_deref(), Some(NOT_SHOWING));
+        assert_eq!(inspect.board("AbC_dEf-123=", 2503, 81, &left).err().as_deref(), Some(NOT_SHOWING));
+        asks(2);
+        assert!(inspect.lookup("Testchanter", 2503, false, &left).is_ok() && inspect.piece("AbC_dEf-123=", 2503, 1, &left).is_ok());
+        asks(0);
+        // Wanted again by the time the cards are put together, it's still in those words.
+        let turns = AtomicUsize::new(0);
+        let back_soon = || if turns.fetch_add(1, Ordering::SeqCst) < 3 { Err(NOT_SHOWING.to_string()) } else { Ok(()) };
+        assert_eq!(inspect.arcana(&you, false, &back_soon).err().as_deref(), Some(NOT_SHOWING));
+    }
+
+    /// A request that waited its turn while its page was left isn't made: only the ones
+    /// already on their way are.
+    #[test]
+    fn what_waits_at_the_gate_isnt_asked_for_once_its_page_is_left() {
+        use std::io::Write;
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = site.local_addr().unwrap();
+        let inspect = Inspect::default();
+        let shown = AtomicBool::new(true);
+        let still = || if shown.load(Ordering::SeqCst) { Ok(()) } else { Err(NOT_SHOWING.to_string()) };
+        let ask = || inspect.get(&format!("http://{at}/piece"), &still);
+        std::thread::scope(|s| {
+            let gone: Vec<_> = (0..AT_ONCE).map(|_| s.spawn(ask)).collect();
+            let doors: Vec<_> = (0..AT_ONCE).map(|_| site.accept().unwrap().0).collect();
+            let waiting: Vec<_> = (0..2).map(|_| s.spawn(ask)).collect();
+            shown.store(false, Ordering::SeqCst);
+            for mut to in doors {
+                let _ = to.read(&mut [0; 4096]).unwrap();
+                to.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
+            }
+            assert!(gone.into_iter().all(|t| t.join().unwrap() == Ok(json!({}))));
+            assert!(waiting.into_iter().all(|t| t.join().unwrap() == Err(Failed::Held(NOT_SHOWING.into()))));
+        });
+        site.set_nonblocking(true).unwrap();
+        assert!(site.accept().is_err(), "one more came");
+    }
+
+    /// A look ahead given up as its page was left isn't the answer for a click that was
+    /// waiting on it: that one asks for itself, by its own page.
+    #[test]
+    fn a_click_isnt_refused_for_the_look_ahead_it_waited_on() {
+        let inspect = Inspect::default();
+        let who = ("testchanter".to_string(), 2503u16);
+        let asked = AtomicUsize::new(0);
+        // (Still wanted when it's told the look ahead was given up; then not, or this would
+        // ask the index.)
+        let still = || if asked.fetch_add(1, Ordering::SeqCst) == 0 { Ok(()) } else { Err("its own page was left".to_string()) };
+        let refused = |still: Still| {
+            let ahead = Arc::new(Flight::default());
+            lock(&inspect.flying).insert(who.clone(), Arc::clone(&ahead));
+            std::thread::scope(|s| {
+                let click = s.spawn(|| inspect.lookup("Testchanter", 2503, false, still));
+                // (Till it has found the look ahead under way: here, in the list, and there.)
+                while Arc::strong_count(&ahead) < 3 {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Landing { inspect: &inspect, who: &who, flight: &ahead }.land(Err(Failed::Held("the look ahead's was left".into())));
+                click.join().unwrap().err()
+            })
+        };
+        assert_eq!(refused(&still).as_deref(), Some("its own page was left"));
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        // Not wanted any more either: that's the end of it.
+        assert_eq!(refused(&|| Err("left too".into())).as_deref(), Some("the look ahead's was left"));
+        assert!(lock(&inspect.flying).is_empty());
+    }
+
+    /// The overlay's eye puts the launcher away only when the page is on that character: not
+    /// after someone else was looked up in the page itself.
+    #[test]
+    fn the_app_knows_who_the_page_is_on() {
+        let t = |name: &str, server: u16| Target { name: name.into(), server };
+        let on = |i: &Inspect| i.on_page(LAUNCHER).map(|on| (on.who.name.clone(), on.yours));
+        let (info, equipment) = answers();
+        let found = Ok(character_from(&info, &equipment, 7).unwrap());
+        let inspect = Inspect::default();
+        let turn_to = |who: &Target| inspect.turn_to(LAUNCHER, who);
+        let looked_up = |who: &Target, said: &Result<Character, String>| inspect.looked_up(LAUNCHER, who, said);
+        // An eye, someone else typed in the page, and the first eye again: shown again.
+        assert!(!turn_to(&t("Testsorc", 2503)));
+        assert!(!turn_to(&t("testchanter", 2503)));
+        looked_up(&t("testchanter", 2503), &found);
+        assert_eq!(on(&inspect), Some(("Testchanter".into(), false)));
+        assert!(!turn_to(&t("Testsorc", 2503)));
+        assert!(turn_to(&t("Testsorc", 2503)) && !turn_to(&t("Testsorc", 1203)));
+        // An answer for someone the page has turned from changes nothing.
+        looked_up(&t("testchanter", 2503), &Err("no such character".into()));
+        assert_eq!(on(&inspect), Some(("Testsorc".into(), false)));
+        // Put off as the page was left, it's still on them; found to be nobody, it's on nobody.
+        looked_up(&t("Testsorc", 1203), &Err(NOT_SHOWING.into()));
+        assert!(on(&inspect).is_some());
+        looked_up(&t("Testsorc", 1203), &Err("no such character".into()));
+        assert_eq!(on(&inspect), None);
+        // Your own character, looked up by the page as it opens on them, is still that.
+        inspect.put_back(LAUNCHER, Some(OnPage { who: t("Testchanter", 2503), yours: true }));
+        assert!(turn_to(&t("Testchanter", 2503)));
+        looked_up(&t("Testchanter", 2503), &found);
+        assert_eq!(on(&inspect), Some(("Testchanter".into(), true)));
+    }
+
+    /// The launcher's page and each window of its own are on a character each: what's looked up
+    /// in one is nothing to the others.
+    #[test]
+    fn every_inspect_window_keeps_its_own_character() {
+        let t = |name: &str| Target { name: name.into(), server: 2503 };
+        let inspect = Inspect::default();
+        let shown = Shown::default();
+        let open = |slot: u8| {
+            shown.outs.claim(Page::Inspect, slot, popout::Keys::new(), Vec::new(), None).unwrap();
+            popout::label(Page::Inspect, slot)
+        };
+        let (first, second) = (open(1), open(2));
+        for (at, name) in [(LAUNCHER, "Testchanter"), (first.as_str(), "Testsorc"), (second.as_str(), "Testranger")] {
+            assert!(!inspect.turn_to(at, &t(name)));
+        }
+        let on = |at: &str| inspect.on_page(at).map(|on| on.who.name);
+        inspect.turn_to(LAUNCHER, &t("Testcleric"));
+        inspect.looked_up(&second, &t("Testranger"), &Err("no such character".into()));
+        assert_eq!((on(LAUNCHER), on(&first), on(&second)), (Some("Testcleric".into()), Some("Testsorc".into()), None));
+        // Whose window someone has already: never the launcher's, nor one that's gone.
+        assert_eq!(inspect.window_on(&shown, &t("testsorc")), Some(first.clone()));
+        assert_eq!((inspect.window_on(&shown, &t("Testcleric")), inspect.window_on(&shown, &t("Testranger"))), (None, None));
+        assert_eq!(inspect.forget(&first).map(|on| on.who), Some(t("Testsorc")));
+        assert_eq!((on(&first), on(LAUNCHER)), (None, Some("Testcleric".into())));
+        shown.outs.close(&first);
+        inspect.turn_to(&first, &t("Testsorc"));
+        assert_eq!(inspect.window_on(&shown, &t("Testsorc")), None);
+        // Put back into the launcher's page, or with nobody on it.
+        inspect.put_back(LAUNCHER, Some(OnPage { who: t("Testsorc"), yours: false }));
+        assert_eq!(on(LAUNCHER), Some("Testsorc".into()));
+        inspect.put_back(LAUNCHER, None);
+        assert_eq!(on(LAUNCHER), None);
+        // (What it says at the limit names it.)
+        assert!(SIX_OPEN.starts_with("six ") && popout::INSPECTS == 6);
+    }
+
+    #[test]
+    fn a_page_made_anew_opens_on_the_character_youre_playing() {
+        let t = |name: &str| Target { name: name.into(), server: 2503 };
+        let on = |name: &str, yours: bool| OnPage { who: t(name), yours };
+        assert_eq!(opens_on(None, Some(t("Testchanter"))), OpensOn::You(t("Testchanter")));
+        assert_eq!(opens_on(None, None), OpensOn::Unknown);
+        // The same one: the page has them. Another by now: on that one.
+        assert_eq!(opens_on(Some(&on("Testchanter", true)), Some(t("Testchanter"))), OpensOn::AsItWas);
+        assert_eq!(opens_on(Some(&on("Testchanter", true)), Some(t("Testsorc"))), OpensOn::You(t("Testsorc")));
+        assert_eq!(opens_on(Some(&on("Testchanter", true)), None), OpensOn::AsItWas);
+        // Someone you looked up isn't taken from you.
+        assert_eq!(opens_on(Some(&on("Testranger", false)), Some(t("Testchanter"))), OpensOn::AsItWas);
+    }
+
+    #[test]
+    fn a_look_ahead_is_only_for_what_can_be_seen() {
+        let shown = Shown::default();
+        let may = |on, launcher| may_look_ahead(on, &shown, launcher).is_ok();
+        // The launcher out of sight: only the overlay's.
+        assert!(!may(true, true) && may(true, false));
+        // Up: on the pages that have characters in them.
+        for page in Page::ALL {
+            shown.see(page);
+            assert_eq!(may(true, true), matches!(page, Page::Inspect | Page::Legions | Page::Battles), "{page:?}");
+            assert!(may(true, false) && !may(false, true) && !may(false, false));
+        }
+        // On a page in a window of its own, whatever the launcher shows.
+        shown.see(Page::Home);
+        let id = shown.outs.claim(Page::Battles, 0, popout::Keys::new(), Vec::new(), None).unwrap();
+        assert!(!may(true, true));
+        shown.outs.see("pop-battles", id);
+        assert!(may(true, true));
+    }
+
     #[test]
     fn a_boards_nodes_and_sums_are_read() {
         let answer = json!({
@@ -1960,12 +2337,12 @@ mod tests {
             let waiter = s.spawn(|| flight.wait());
             std::thread::sleep(Duration::from_millis(30));
             drop(Landing { inspect: &inspect, who: &who, flight: &flight });
-            assert_eq!(waiter.join().unwrap().err().as_deref(), Some("the lookup didn't finish"));
+            assert_eq!(waiter.join().unwrap().err(), Some(Failed::Other("the lookup didn't finish".into())));
         });
         assert!(lock(&inspect.flying).is_empty());
         // Landed with an answer, that's what a late waiter hears too.
         let flight = Flight::default();
-        Landing { inspect: &inspect, who: &who, flight: &flight }.land(Err("no such character".into()));
-        assert_eq!(flight.wait().err().as_deref(), Some("no such character"));
+        Landing { inspect: &inspect, who: &who, flight: &flight }.land(Err(Failed::Other("no such character".into())));
+        assert_eq!(flight.wait().err(), Some(Failed::Other("no such character".into())));
     }
 }

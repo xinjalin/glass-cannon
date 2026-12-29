@@ -9,13 +9,14 @@
 
 use std::ffi::c_void;
 
-use tauri::{Runtime, WebviewWindow};
+use tauri::{Runtime, WebviewWindow, Window};
 
 use crate::store::Appearance;
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 const DWMWA_BORDER_COLOR: u32 = 34;
 const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+const DWMWCP_DONOTROUND: u32 = 1;
 const DWMWCP_ROUNDSMALL: u32 = 3;
 const DWMSBT_NONE: u32 = 1;
 const DWMSBT_TRANSIENTWINDOW: u32 = 3;
@@ -60,11 +61,39 @@ extern "system" {
 extern "system" {
     fn GetModuleHandleA(name: *const u8) -> isize;
     fn GetProcAddress(module: isize, name: *const u8) -> *const c_void;
+    fn GetCurrentThreadId() -> u32;
+}
+
+/// A place on screen, in physical pixels (Win32's POINT).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+/// What a thread's windows are at (Win32's GUITHREADINFO).
+#[repr(C)]
+struct ThreadInfo {
+    size: u32,
+    flags: u32,
+    active: isize,
+    focus: isize,
+    capture: isize,
+    menu_owner: isize,
+    move_size: isize,
+    caret: isize,
+    caret_at: [i32; 4],
 }
 
 #[link(name = "user32")]
 extern "system" {
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    fn GetForegroundWindow() -> isize;
+    fn IsZoomed(hwnd: isize) -> i32;
+    fn WindowFromPoint(at: Point) -> isize;
+    fn GetAncestor(hwnd: isize, which: u32) -> isize;
+    fn GetGUIThreadInfo(thread: u32, info: *mut ThreadInfo) -> i32;
 }
 
 /// Shows a window over the others without taking the focus (the game keeps its keys), where
@@ -84,6 +113,67 @@ pub fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
         unsafe { SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE) };
     }
     let _ = window.set_focusable(true);
+}
+
+/// The window is the one in front.
+pub fn in_front<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    // SAFETY: a plain question; the handle is only compared.
+    window.hwnd().is_ok_and(|h| h.0 as isize == unsafe { GetForegroundWindow() })
+}
+
+/// Nothing lies over the window's middle: it's there to be seen, whatever is in front. (What
+/// clicks go through, as the overlay where it has no widget, is nothing.)
+pub fn uncovered<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    const GA_ROOT: u32 = 2;
+    let (Ok(hwnd), Some(r)) = (window.hwnd(), crate::settings::outer_rect(window)) else { return false };
+    // SAFETY: plain questions; the handles are only compared.
+    let there = unsafe { GetAncestor(WindowFromPoint(Point { x: r.x + r.w / 2, y: r.y + r.h / 2 }), GA_ROOT) };
+    there == hwnd.0 as isize
+}
+
+/// The window is being dragged now. (Asked on the main thread, whose windows they are.)
+pub fn being_moved<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    let mut info = ThreadInfo { size: std::mem::size_of::<ThreadInfo>() as u32, flags: 0, active: 0, focus: 0, capture: 0, menu_owner: 0, move_size: 0, caret: 0, caret_at: [0; 4] };
+    // SAFETY: a plain question about our own thread; the struct is laid out as Windows has it
+    // and says its size.
+    let known = unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut info) } != 0;
+    known && window.hwnd().is_ok_and(|h| h.0 as isize == info.move_size)
+}
+
+/// The window fills its screen, as Windows has it now.
+pub fn zoomed<R: Runtime>(window: &Window<R>) -> bool {
+    // SAFETY: a plain question about our own window.
+    window.hwnd().is_ok_and(|h| unsafe { IsZoomed(h.0 as isize) } != 0)
+}
+
+/// Puts a window that's kept on top over the others that are (the overlay, come up since).
+pub fn to_top<R: Runtime>(window: &WebviewWindow<R>) {
+    const HWND_TOPMOST: isize = -1;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    let Ok(hwnd) = window.hwnd() else { return };
+    // SAFETY: a plain z-order change on our own window.
+    unsafe {
+        SetWindowPos(hwnd.0 as isize, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+    }
+}
+
+/// Puts the window just behind the one in front (the game, when it comes back to it).
+pub fn behind_front<R: Runtime>(window: &WebviewWindow<R>) {
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    let Ok(hwnd) = window.hwnd() else { return };
+    let hwnd = hwnd.0 as isize;
+    // SAFETY: a plain z-order change on our own window; the one in front is only named, as
+    // the place to go, and nothing is done to it.
+    unsafe {
+        let front = GetForegroundWindow();
+        if front != 0 && front != hwnd {
+            SetWindowPos(hwnd, front, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        }
+    }
 }
 
 /// Keeps the window's frame (and so its acrylic) in the active state.
@@ -192,9 +282,9 @@ fn darker(rgb: u32) -> u32 {
     to(rgb >> 16 & 0xff) << 16 | to(rgb >> 8 & 0xff) << 8 | to(rgb & 0xff)
 }
 
-/// Styles a window (settings, history, analysis…) for the given appearance: solid (its
-/// page has its own background, as the launcher's, whatever the background chosen for the
-/// overlay), small rounded corners, a shadow, and a border in the theme's colour.
+/// Styles the black market's small window for the given appearance: solid (its page has its
+/// own background, whatever the background chosen for the overlay), small rounded corners, a
+/// shadow, and a border in the theme's colour.
 pub fn apply<R: Runtime>(window: &WebviewWindow<R>, a: &Appearance) {
     let _ = window.set_shadow(true);
     // Lines of your own colour make the frame too.
@@ -216,15 +306,13 @@ pub fn plate<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window.run_on_main_thread(move || set_accent_tinted(hwnd, ACCENT_ENABLE_BLURBEHIND, 0));
 }
 
-/// The launcher keeps its own look whatever the theme: solid, small corners, a quiet
-/// border (its page has the colours).
+/// The launcher draws its own corners (6 px: Windows only has about 4 or 8) and edge in its
+/// see-through window, so Windows' own are off; its shadow goes with them, as it would
+/// follow the window's square and not what's drawn.
 pub fn launcher<R: Runtime>(window: &WebviewWindow<R>) {
-    let _ = window.set_shadow(true);
-    frame(window, false, DWMWCP_ROUNDSMALL, colorref(LAUNCHER_BORDER));
+    let _ = window.set_shadow(false);
+    frame(window, false, DWMWCP_DONOTROUND, NO_BORDER);
 }
-
-/// The launcher's border, as its panels' edges.
-const LAUNCHER_BORDER: u32 = 0x272a31;
 
 /// 0xRRGGBB as Windows' COLORREF (0x00BBGGRR).
 fn colorref(rgb: u32) -> u32 {
@@ -254,6 +342,16 @@ fn frame<R: Runtime>(window: &WebviewWindow<R>, frosted: bool, corners: u32, bor
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows refuses the question for a struct of any other size.
+    #[test]
+    fn what_a_threads_windows_are_at_is_asked_as_windows_has_it() {
+        assert_eq!(std::mem::size_of::<ThreadInfo>(), 72);
+        let mut info = ThreadInfo { size: 72, flags: 0, active: 0, focus: 0, capture: 0, menu_owner: 0, move_size: 0, caret: 0, caret_at: [0; 4] };
+        // SAFETY: as in `being_moved`; this thread has no windows.
+        unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut info) };
+        assert_eq!(info.move_size, 0);
+    }
 
     #[test]
     fn picked_colours_frame_the_window_readably() {
