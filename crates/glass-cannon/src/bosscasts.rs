@@ -245,7 +245,7 @@ pub struct ResetDone {
 
 /// Puts every boss cast back to the defaults: your names for them and your warning and
 /// timer choices go (the app's defaults and the general rule decide again). Your mapping
-/// is saved to the `exports` folder first, as [export] would, so [import] brings it back.
+/// is saved to the `exports` folder first, as Export would, so Import brings it back.
 /// The sounds you gave casts aren't part of a mapping: they stay.
 #[tauri::command]
 pub fn reset_boss_casts(app: State<'_, Arc<AppState>>) -> Result<ResetDone, String> {
@@ -274,7 +274,7 @@ pub struct Imported {
 /// Takes in a boss cast mapping (a file's text): its names and choices go over yours.
 #[tauri::command]
 pub fn import_boss_casts(app: State<'_, Arc<AppState>>, json: String) -> Result<Imported, String> {
-    let m: CastMapping = serde_json::from_str(&json).map_err(|_| "that isn't a boss cast mapping (a file exported from this window)".to_string())?;
+    let m: CastMapping = serde_json::from_str(&json).map_err(|_| "that isn't a boss cast mapping (a file exported from this page)".to_string())?;
     // Boss and mob skills only (players' skills are 11xxxxxx and up).
     let casts: Vec<(u32, CastChoice)> = m.casts.into_iter().filter(|(id, _)| *id < 10_000_000).collect();
     if casts.is_empty() {

@@ -28,7 +28,7 @@ let lastKey = "";
 const before = new Map();
 const glowing = new Map();
 
-// The bar's sounds (its ⚙ → preferences): a skill ready again, an effect coming on you,
+// The bar's sounds (its settings → preferences): a skill ready again, an effect coming on you,
 // an effect about to end, an effect ending. Heard from one look to the next at everything
 // on the bar (shown or not), and played by the overlay; one sound a look, the first of
 // those that's set ("about to end" before the rest: later it's no use). Not on the first
@@ -217,7 +217,7 @@ async function refresh() {
     return;
   }
   if (!content) {
-    const hint = view.class == null ? "use a skill in game first" : view.exists ? "⚙ to choose what it shows" : "not set up for this class · ⚙";
+    const hint = view.class == null ? "use a skill in game first" : view.exists ? "open its settings to choose what it shows" : "not set up for this class: open its settings";
     p.replaceChildren(el("div", "bar-hint", `action bar ${BAR} · ${hint}`));
     return;
   }

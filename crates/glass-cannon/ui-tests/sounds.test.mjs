@@ -30,7 +30,7 @@ function element(tag) {
   };
   return node;
 }
-const document = { createElement: element, activeElement: null, documentElement: {} };
+const document = { createElement: element, activeElement: null, documentElement: { classList: { contains: () => false } } };
 
 // A context that says what it was asked to make: a chime's notes, or a sound's bytes played.
 const played = [];
@@ -101,15 +101,15 @@ await test("a list: the chime and none, the built-in sounds, your files, then on
   assert.deepEqual(shape(sel), [
     ["chime", "chime"],
     ["none", "none"],
-    { "built in": BUILT_IN.map((b) => [b.id, b.name]) },
-    { "your files": [["Air Horn.wav", "Air Horn.wav"], ["sound-06.ogg", "sound-06.ogg"]] },
-    [theme.SOUND_ADD, "add a sound file…"],
+    { "Built in": BUILT_IN.map((b) => [b.id, b.name]) },
+    { "Your files": [["Air Horn.wav", "Air Horn.wav"], ["sound-06.ogg", "sound-06.ogg"]] },
+    [theme.SOUND_ADD, "Add a sound file…"],
   ]);
   assert.equal(sel.value, "chime");
 });
 
 await test("no files of yours: no group for them; no adding where a list hasn't it", () => {
-  assert.deepEqual(shape(filled("chime", CHIME, BUILT_IN, [], false)), [["chime", "chime"], { "built in": BUILT_IN.map((b) => [b.id, b.name]) }]);
+  assert.deepEqual(shape(filled("chime", CHIME, BUILT_IN, [], false)), [["chime", "chime"], { "Built in": BUILT_IN.map((b) => [b.id, b.name]) }]);
   // The app not asked yet: the chime alone.
   assert.deepEqual(shape(filled("chime", CHIME, undefined, [], false)), [["chime", "chime"]]);
 });
@@ -217,11 +217,12 @@ await test("the market pins widget's settings: the list, the choice sent, and �
     fillSounds: theme.fillSounds,
     hearChoice: (...a) => sent.push(["hear", ...a]),
     CHIMES: theme.CHIMES,
+    GCKit: { keep: (box, draw) => draw(), redraw: (draw) => draw() },
   };
   const volume = new Function(...Object.keys(page), `let soundVolume = 1;\n${read("marketpinssettings.js")}\nreturn () => soundVolume;`)(...Object.values(page));
   await new Promise((r) => setTimeout(r, 0));
   const sel = $("mps-sound");
-  assert.deepEqual(shape(sel).map((x) => (Array.isArray(x) ? x[0] : Object.keys(x)[0])), ["chime", "built in", "your files"]);
+  assert.deepEqual(shape(sel).map((x) => (Array.isArray(x) ? x[0] : Object.keys(x)[0])), ["chime", "Built in", "Your files"]);
   assert.equal(sel.value, "builtin:sound-06");
   assert.equal(volume(), 0.4);
   sel.value = "builtin:sound-10";
@@ -236,7 +237,7 @@ await test("a boss cast's sound: as the boss warnings go, the chime whatever the
   const els = new Map();
   const sent = [];
   const make = (tag = "div", cls = "", text = "") => {
-    const e = { ...element(tag), className: cls, textContent: text, on: {}, dataset: {}, title: "", setAttribute() {}, classList: { toggle() {} } };
+    const e = { ...element(tag), className: cls, textContent: text, on: {}, dataset: {}, title: "", setAttribute() {}, classList: { toggle() {} }, get children() { return e.kids; } };
     e.addEventListener = (type, fn) => (e.on[type] = fn);
     return e;
   };
@@ -252,7 +253,9 @@ await test("a boss cast's sound: as the boss warnings go, the chime whatever the
   const page = {
     $: (id) => els.get(id) || (els.set(id, make()), els.get(id)),
     el: make,
-    document: { ...document, querySelectorAll: () => [] },
+    document: { ...document, querySelectorAll: () => [], addEventListener() {} },
+    window: {},
+    GCKit: { icon: () => make("span"), keep: (_, draw) => draw(), redraw: (draw) => draw(), show() {} },
     localStorage: { getItem: () => null, setItem() {} },
     setInterval() {},
     invoke: async (cmd, args) => {
@@ -269,17 +272,16 @@ await test("a boss cast's sound: as the boss warnings go, the chime whatever the
   new Function(...Object.keys(page), `let soundVolume = 1;\n${read("bosscasts.js")}`)(...Object.values(page));
   const settled = () => new Promise((r) => setTimeout(r, 0));
   await settled();
-  page.$("unfold-all").on.click();
   const all = (node) => [node, ...node.kids.flatMap((k) => (typeof k === "object" ? all(k) : []))];
   const box = () => all(page.$("list")).find((n) => /bc-sound/.test(n.className));
   const list = () => box().kids.find((k) => k.tag === "select");
-  const hear = () => box().kids.find((k) => k.textContent === "[▶]").on.click();
+  const hear = () => box().kids.find((k) => k.title === "Hear it").on.click();
   assert.deepEqual(shape(list()), [
-    ["", "default"],
-    ["chime", "chime"],
-    { "built in": BUILT_IN.map((b) => [b.id, b.name]) },
-    { "your files": [["Air Horn.wav", "Air Horn.wav"]] },
-    [theme.SOUND_ADD, "add a sound file…"],
+    ["", "Default"],
+    ["chime", "Chime"],
+    { "Built in": BUILT_IN.map((b) => [b.id, b.name]) },
+    { "Your files": [["Air Horn.wav", "Air Horn.wav"]] },
+    [theme.SOUND_ADD, "Add a sound file…"],
   ]);
   // None of its own: what the boss warnings play.
   assert.equal(list().value, "");

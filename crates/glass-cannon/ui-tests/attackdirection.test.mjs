@@ -291,7 +291,7 @@ async function settingsPage() {
   };
   const all = [...html.matchAll(/<(\w+)((?: [\w-]+(?:="[^"]*")?)*)>/g)].map(([, tag, attributes]) => Object.assign(made(tag, attributes), { source: attributes }));
   const matching = (selector) => {
-    if (selector === ".ad-line") return all.filter((n) => n.source.includes('class="ad-line"'));
+    if (selector === ".ad-line") return all.filter((n) => / class="ad-line[ "]/.test(n.source));
     const m = selector.match(/^(?:input|\.bs-value)?\[data-([\w-]+)(?:="([^"]+)")?\]$/);
     assert.ok(m, `a selector this test doesn't know: ${selector}`);
     return all.filter((n) => n.source.includes(m[2] ? ` data-${m[1]}="${m[2]}"` : ` data-${m[1]}="`));
@@ -386,7 +386,7 @@ test("a word is saved once you stop typing it, and never written over meanwhile"
   p.on(1000);
   assert.equal(p.sent.length, 3);
   assert.equal(input.value, "BEHIND");
-  assert.equal(p.find('[data-toggle="side"]').textContent, "[on]");
+  assert.equal(p.find('[data-toggle="side"]').attributes["aria-pressed"], "true");
 });
 
 test("Enter or leaving a word saves it at once, and the old one doesn't come back meanwhile", async () => {
@@ -424,7 +424,7 @@ test("a change made elsewhere shows in the panel, but not under your hand", asyn
   size.value = "150";
   p.elsewhere({ back_word: "BACK", side_word: "flank", front: false, size: 120, stays: 4 });
   assert.equal(p.find('[data-word="side_word"]').value, "flank");
-  assert.equal(p.find('[data-toggle="front"]').textContent, "[off]");
+  assert.equal(p.find('[data-toggle="front"]').attributes["aria-pressed"], "false");
   assert.equal(p.find('input[data-key="stays"]').value, 4);
   assert.equal(typed.value, "fl", "a word on its way");
   assert.equal(size.value, "150", "a slider being dragged");

@@ -1,0 +1,84 @@
+/* The attempts, a page of the launcher. Its look is pagekit.css's: here is only how its parts
+   stand, the columns of its one list, and which of them there's room for. */
+
+/* ---------------------------------------------------------------- how you stand */
+
+html.in-shell .at-top { flex: none; container: top / inline-size; }
+html.in-shell .at-who { max-width: calc(260 * var(--u)); field-sizing: content; }
+html.in-shell .at-tab { max-width: calc(130 * var(--u)); }
+html.in-shell .at-figs { grid-template-columns: 1.35fr repeat(4, minmax(0, 1fr)); margin: 4px 16px 12px; }
+/* (Figures of one row stand on one line, the leading one taller.) */
+@container top (max-width: 64rem) { html.in-shell .at-figs { grid-template-columns: 1.2fr repeat(4, minmax(0, 1fr)); } html.in-shell .at-figs > .gk-fig { padding-right: 8px; } }
+
+/* ---------------------------------------------------------------- the list */
+
+/* No taller than what's in it; the list scrolls, what's under it stays. */
+html.in-shell .at-places { flex: 0 1 auto; container: places / inline-size; }
+html.in-shell .at-places > .gk-scroll { flex: 0 1 auto; }
+
+/* The boss, kills and wipes with their bar between them, the best, tries, time, last. Each its
+   width, and what's over is the name's. */
+html.in-shell .at-list :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) var(--both) calc(130 * var(--u)) calc(50 * var(--u)) calc(76 * var(--u)) calc(84 * var(--u)); --both: calc(206 * var(--u)); --hp: calc(44 * var(--u)); }
+html.in-shell .at-list :is(.at-first, .at-first-kill) { display: none; }
+html.in-shell .at-list .gk-rhead > .gk-num { text-align: right; }
+html.in-shell .at-both { display: grid; grid-template-columns: calc(41 * var(--u)) minmax(0, 1fr) calc(41 * var(--u)); align-items: center; gap: 8px; }
+html.in-shell .at-both > :last-child { text-align: left; }
+html.in-shell .at-best { display: flex; align-items: center; justify-content: flex-end; }
+/* (Every bar of one length and from one line, so that they compare: what's left of the column
+   beside "<0.1% left", the longest there is, or a little less.) */
+html.in-shell .at-best > .gk-meter { flex: none; width: var(--hp); margin-right: auto; }
+html.in-shell .at-best > .at-none { color: var(--t3); font: 400 var(--f-note)/1.3 var(--sans); }
+
+/* A place over its bosses: its name, and what it is beside it (under it where that's too long).
+   The bosses stand in from it. */
+html.in-shell .at-place { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 4px 0; }
+html.in-shell .at-place > .gk-cut { max-width: 100%; }
+html.in-shell .at-in > .at-boss { padding-left: 14px; }
+/* What's still to kill leads: a row of two lines each. */
+html.in-shell .at-left { min-height: calc(42 * var(--u)); }
+html.in-shell .at-where { display: flex; }
+html.in-shell .at-where > .at-mode { flex: none; max-width: 65%; white-space: pre; }
+html.in-shell .at-label { display: flex; align-items: baseline; gap: 9px; }
+/* (The kit's hover is for rows to pick. In a long row the eye wants it here as well.) */
+html.in-shell .at-list :is(.at-in, .at-left):hover { background: var(--wash); }
+html.in-shell .at-list .at-again { display: none; }
+
+/* ---------------------------------------------------------------- what's under it */
+
+html.in-shell .at-places > .gk-foot { min-height: calc(43 * var(--u)); }
+html.in-shell .at-places > .gk-foot > .end:has(> #clear[hidden]) { display: none; }
+html.in-shell .at-clear { max-width: calc(260 * var(--u)); }
+/* (As tall as the foot it stands in for.) */
+html.in-shell .at-ask { min-height: calc(43 * var(--u)); border-top: 1px solid var(--edge); border-bottom: 0; }
+
+/* ---------------------------------------------------------------- less room, and more */
+
+@container places (max-width: 64rem) {
+  html.in-shell .at-list :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) var(--both) calc(116 * var(--u)) calc(44 * var(--u)) calc(76 * var(--u)); --both: calc(166 * var(--u)); --hp: calc(30 * var(--u)); }
+  html.in-shell .at-list .at-time { display: none; }
+}
+/* (The menu folded. What's over is the name's and the bar's: a name isn't far from its figures.) */
+@container places (min-width: 80rem) {
+  html.in-shell .at-list :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1.15fr) minmax(var(--both), 1fr) calc(130 * var(--u)) calc(56 * var(--u)) calc(80 * var(--u)) calc(84 * var(--u)) calc(84 * var(--u)); --both: calc(236 * var(--u)); }
+  html.in-shell .at-list .at-first-kill { display: block; }
+}
+/* One group alone: no wider than a row can be read across, and all there is in columns. */
+html.in-shell .at-places:has(> .gk-scroll > .at-list:not(.two, [hidden])) { max-width: calc(1240 * var(--u)); }
+@container places (min-width: 87rem) {
+  html.in-shell .at-list :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1.15fr) minmax(var(--both), 1fr) calc(130 * var(--u)) calc(56 * var(--u)) calc(80 * var(--u)) calc(84 * var(--u)) calc(84 * var(--u)) calc(84 * var(--u)); }
+  html.in-shell .at-list .at-first { display: block; }
+}
+/* A wide window: the two halves beside each other, each with its heads. */
+@container places (min-width: 100rem) and (min-width: 1300px) {
+  html.in-shell .at-list.two { display: grid; grid-template-rows: calc(26 * var(--u)) auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  html.in-shell .at-list.two :is(.gk-r, .gk-rhead) { --cols: minmax(0, 2fr) minmax(var(--both), 1fr) calc(114 * var(--u)) calc(40 * var(--u)) calc(76 * var(--u)); --both: calc(146 * var(--u)); --hp: calc(30 * var(--u)); }
+  html.in-shell .at-list.two :is(.at-time, .at-first, .at-first-kill) { display: none; }
+  /* (Each may go as far down as its half does.) */
+  html.in-shell .at-list.two > .gk-rhead { display: grid; grid-area: 1 / 1 / 3 / 2; align-self: start; }
+  html.in-shell .at-list.two > .at-half { grid-area: 2 / 1; }
+  html.in-shell .at-list.two > :is(.at-again, .at-half ~ .at-half) { grid-column: 2; border-left: 1px solid var(--edge); }
+}
+@container places (min-width: 114rem) and (min-width: 1300px) {
+  html.in-shell .at-list.two :is(.gk-r, .gk-rhead) { --cols: minmax(0, 2fr) minmax(var(--both), 1fr) calc(114 * var(--u)) calc(40 * var(--u)) calc(72 * var(--u)) calc(76 * var(--u)); }
+  html.in-shell .at-list.two .at-time { display: block; }
+}

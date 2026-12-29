@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,58 +7,96 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
   <link rel="stylesheet" href="petmap.css">
+  <script src="inshell.js"></script>
 </head>
 <body data-panel="petmap">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>map</span>
-      <span id="where" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar">
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
+    </div>
+
+    <!-- The maps, and the one you're on (petmap.js puts the two in a line of their own). -->
+    <header class="gk-panel pm-top">
+      <h2 class="gk-title pm-title">Map</h2>
+      <nav id="tabs" class="gk-tabs" role="tablist" aria-label="Map"></nav>
+      <span id="where" class="gk-state ok"></span>
     </header>
-    <nav id="tabs" class="tabs" role="tablist" aria-label="Map"></nav>
-    <div class="petmap-body">
-      <div id="map-wrap" class="map-wrap">
-        <canvas id="map" aria-label="Where the mobs that give pet souls spawn"></canvas>
-        <div id="tip" class="map-tip" hidden></div>
-        <p class="map-key note">scroll: zoom · drag: move · double-click: whole map · click a dot: pick it · click the map: none</p>
+
+    <div class="pm-body">
+      <div class="gk-cols pm-cols">
+        <aside class="gk-panel pm-side" aria-label="Pets or materials">
+          <div class="gk-tabbar ruled">
+            <nav id="mode" class="gk-tabs" role="tablist" aria-label="What the map shows">
+              <button type="button" role="tab" data-mode="pets" title="Where the mobs that give each pet's souls spawn">Pets</button>
+              <button type="button" role="tab" data-mode="gather" title="Where to gather ore, gems, herbs, logs, food and Odyle, and the collectables">Gathering</button>
+            </nav>
+          </div>
+          <div class="pm-find">
+            <label class="gk-search">
+              <span class="gk-i i-search" aria-hidden="true"></span>
+              <input id="search" type="search" placeholder="Search a pet" aria-label="Search" title="Any pet, by name, genus or area (not only this map's)" autocomplete="off" spellcheck="false">
+              <span id="search-count" class="gk-count"></span>
+              <button id="search-clear" type="button" class="gk-btn square row" title="Clear the search" aria-label="Clear the search" hidden><span class="gk-i i-cross small" aria-hidden="true"></span></button>
+            </label>
+          </div>
+          <!-- Which pets the list and the map show: by how far you've got with them, and by genus. -->
+          <div id="pet-filters" class="pm-filters">
+            <div class="gk-seg" role="radiogroup" aria-label="Which pets">
+              <button type="button" role="radio" data-show="needed" title="Pets you still need: not summoned, or below the highest level">Needed</button>
+              <button type="button" role="radio" data-show="all" title="Every pet">All</button>
+              <button type="button" role="radio" data-show="missing" title="Pets you have no copies of: never summoned">Missing</button>
+              <button type="button" role="radio" data-show="tracked" title="The pets you track (the pet tracker widget shows them)">Tracked</button>
+            </div>
+            <div class="gk-chips pm-genera" role="group" aria-label="Genus">
+              <button type="button" class="gk-chip" data-genus="Fera" aria-pressed="true"><span class="genus-dot"></span>Fera</button>
+              <button type="button" class="gk-chip" data-genus="Natura" aria-pressed="true"><span class="genus-dot"></span>Natura</button>
+              <button type="button" class="gk-chip" data-genus="Cogni" aria-pressed="true"><span class="genus-dot"></span>Cogni</button>
+              <button type="button" class="gk-chip" data-genus="Varian" aria-pressed="true"><span class="genus-dot"></span>Varian</button>
+              <button type="button" class="gk-chip" data-genus="Special" aria-pressed="true"><span class="genus-dot"></span>Special</button>
+            </div>
+            <p id="whose" class="gk-note pm-whose" hidden></p>
+            <p id="pets-unknown" class="gk-said warn" hidden><span class="gk-state warn">Your pets aren't known yet. Log in (or change character) with the meter open, or enter a dungeon.</span></p>
+          </div>
+          <!-- How many of the map's materials show, and all of them at once. -->
+          <div id="gather-tools" class="pm-gather" hidden>
+            <span id="gather-count" class="gk-note"></span>
+            <button id="gather-show" type="button" class="gk-btn small quiet">Show all</button>
+            <button id="gather-hide" type="button" class="gk-btn small quiet">Hide all</button>
+          </div>
+          <p id="track-said" class="gk-said bad" role="status" hidden><span id="track-why" class="gk-state bad"></span></p>
+          <ul id="pets" class="gk-list gk-scroll pm-list" aria-label="On this map"></ul>
+        </aside>
+
+        <section class="gk-panel pm-map" aria-label="The map">
+          <div id="map-wrap" class="map-wrap">
+            <canvas id="map" aria-label="Where the mobs that give pet souls spawn"></canvas>
+            <div id="tip" class="gk-pop gk-tip" hidden></div>
+          </div>
+          <div id="map-tools" class="pm-tools" role="group" aria-label="Zoom">
+            <button id="zoom-in" type="button" class="gk-btn square gk-on-map" title="Zoom in" aria-label="Zoom in"><span class="gk-i i-plus" aria-hidden="true"></span></button>
+            <button id="zoom-out" type="button" class="gk-btn square gk-on-map" title="Zoom out" aria-label="Zoom out"><span class="gk-i i-minus" aria-hidden="true"></span></button>
+            <button id="whole" type="button" class="gk-btn square gk-on-map" title="The whole map" aria-label="The whole map"><span class="gk-i i-whole" aria-hidden="true"></span></button>
+          </div>
+          <p id="map-said" class="gk-pop pm-said" role="status" hidden></p>
+        </section>
+
+        <!-- What's picked: a card on the map's foot, or where there's room a panel beside the
+             map, with the pets you track (or the areas with the most) under it. -->
+        <aside class="gk-panel gk-thin pm-more" aria-label="What's picked">
+          <div id="areas" class="gk-pop pm-card" hidden></div>
+          <div id="beside" class="pm-beside"></div>
+        </aside>
       </div>
-      <aside class="pet-side">
-        <nav id="mode" class="tabs side-mode" role="tablist" aria-label="What the map shows">
-          <button type="button" role="tab" data-mode="pets" title="Where the mobs that give each pet's souls spawn">[pets]</button>
-          <button type="button" role="tab" data-mode="gather" title="Where to gather ore, gems, herbs, logs, food and Odyle, and the collectables">[gathering]</button>
-        </nav>
-        <div class="side-head">
-          <input id="search" class="side-search" type="search" placeholder="search a pet" title="Any pet, by name, genus or area (not only this map's)" autocomplete="off" spellcheck="false">
-        </div>
-        <!-- Which pets the list and the map show: by how far you've got with them, and by genus. -->
-        <div id="pet-filters" class="side-filters">
-          <span class="choice" role="radiogroup" aria-label="Which pets">
-            <button type="button" role="radio" data-show="all" title="Every pet">[all]</button>
-            <button type="button" role="radio" data-show="missing" title="Pets you have no copies of: never summoned">[missing]</button>
-            <button type="button" role="radio" data-show="needed" title="Pets you still need: not summoned, or below max level">[needed]</button>
-            <button type="button" role="radio" data-show="tracked" title="The pets you track (the pet tracker widget shows them)">[tracked]</button>
-          </span>
-          <span class="genus-filter" role="group" aria-label="Genus">
-            <button type="button" data-genus="Fera" aria-pressed="true"><span class="genus-dot"></span>Fera</button>
-            <button type="button" data-genus="Natura" aria-pressed="true"><span class="genus-dot"></span>Natura</button>
-            <button type="button" data-genus="Cogni" aria-pressed="true"><span class="genus-dot"></span>Cogni</button>
-            <button type="button" data-genus="Varian" aria-pressed="true"><span class="genus-dot"></span>Varian</button>
-            <button type="button" data-genus="Special" aria-pressed="true"><span class="genus-dot"></span>Special</button>
-          </span>
-          <p id="pets-unknown" class="note" hidden>Your pets aren't known yet: log in (or change character) with the meter open, or enter a dungeon.</p>
-        </div>
-        <ul id="pets" class="scroll side-list"></ul>
-        <div id="areas" class="side-areas note" hidden></div>
-      </aside>
     </div>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="petmap.js"></script>
 </body>
 </html>

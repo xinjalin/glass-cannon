@@ -1,5 +1,6 @@
-// Glass Cannon settings, in tabs (appearance, overlay, alerts, meter, keybinds, general),
-// with a fuzzy search over all of them.
+// Glass Cannon settings, in tabs (appearance, overlay, alerts, keybinds, general), with a fuzzy
+// search over all of them. A widget's own settings are in the same page, and show only in its
+// frame (framemode.js): in the launcher's Widgets page, and beside the widget on the overlay.
 
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
@@ -10,48 +11,31 @@ const FONT_MAX = 18;
 const OPACITY_MIN = 0;
 const OPACITY_MAX = 100;
 const OPACITY_STEP = 5;
-// Window width in em: one column of settings and the margins (wide enough for the tabs on
-// one line).
-const WIDTH_EM = 40;
 
 const SCOPE_HINTS = {
-  mine: "just you: your damage on the targets you hit",
-  party: "your party's targets, and only your party's damage",
-  everyone: "every player fighting nearby",
+  mine: "Just you: your damage on the targets you hit",
+  party: "Your party's targets, and only your party's damage",
+  everyone: "Every player fighting nearby",
 };
 
 let state = null;
-let fitted = "";
 const DEFAULT_FONT = "Cascadia Mono";
-let fitQueued = false;
 
 function setCheck(id, check) {
   const row = $(id);
-  row.className = `check ${check.level}`;
+  row.classList.remove("ok", "warn", "bad");
+  row.classList.add(check.level);
   const value = row.querySelector(".value");
   value.textContent = check.text;
   value.title = check.text;
 }
 
+// (A switch is drawn by its row's aria-pressed: the word in it isn't seen.)
 function setToggle(id, on) {
   $(id).setAttribute("aria-pressed", String(on));
-  $(id).querySelector(".state").textContent = on ? "[on]" : "[off]";
+  $(id).querySelector(".state").textContent = on ? "on" : "off";
 }
 
-// Sizes the window to its content (asked of the app, which also keeps it on screen).
-// Runs when the font size changes and whenever the content's height does (hints change
-// length), at most once a frame.
-function fitWindow() {
-  if (fitQueued) return;
-  fitQueued = true;
-  requestAnimationFrame(() => {
-    fitQueued = false;
-    measureAndFit();
-  });
-}
-
-// The window fits the tab shown (the others take no room), and fits again as you change
-// tabs; search results scroll in the size it had instead.
 // A tab with nothing left but widget settings (those are on the overlay now) has no button.
 function hideEmptyTabs() {
   if (typeof FRAME !== "undefined" && FRAME) return;
@@ -62,36 +46,6 @@ function hideEmptyTabs() {
   }
 }
 
-function measureAndFit() {
-  // In a widget's panel on the overlay there's no window of ours to size.
-  if (typeof FRAME !== "undefined" && FRAME) return;
-  if (searching()) return;
-  const fs = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const width = Math.ceil(WIDTH_EM * fs);
-  const panels = $("panels");
-  // Measure the tabs at the width they'll have once the window is resized.
-  panels.style.width = `${width - 2.2 * fs}px`;
-  const outer = (el) => {
-    const cs = getComputedStyle(el);
-    return el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
-  };
-  const height = Math.ceil(
-    outer($("bar")) +
-      outer($("search-row")) +
-      outer($("tabs")) +
-      panels.offsetHeight +
-      outer($("message")) +
-      outer($("footer")) +
-      parseFloat(getComputedStyle($("panel")).paddingBottom) +
-      0.6 * fs,
-  );
-  panels.style.width = "";
-  const size = `${width}x${height}`;
-  if (size === fitted) return;
-  fitted = size;
-  invoke("fit_settings", { width, height }).catch(() => {});
-}
-
 function el(tag, className, text) {
   const e = document.createElement(tag);
   if (className) e.className = className;
@@ -99,15 +53,65 @@ function el(tag, className, text) {
   return e;
 }
 
+// (What the app says of itself begins small, and may be all of a line here.)
+const cap = (text) => String(text ?? "").replace(/^./, (c) => c.toUpperCase());
+
+// A line at the foot of the page. `kind`: "ok", "error", or neither.
 function say(text, kind = "") {
-  $("message").className = `message ${kind}`;
-  $("message").textContent = text;
+  const how = { ok: " gk-state ok", error: " bad gk-state bad" }[kind] || "";
+  $("message").className = `message gk-said${how}`;
+  $("message").textContent = cap(text);
+}
+
+// What the picked one of a box of tiles is, under it: its title.
+function sayPicked(box) {
+  const on = box.querySelector('[aria-checked="true"]');
+  const line = box.parentElement.querySelector(".st-picked");
+  if (line) setText(line, on ? on.title : "");
+}
+
+// The overlay's look on the box beside its themes, as it's saved: its colours, glass, font, edge
+// and bars, by the same sums as the overlay's own pages (theme.js), which put them on the page
+// and here on the box alone. (The page itself has the launcher's.)
+let previewed = "";
+const PREVIEW_VARS = ["--accent", "--accent-2", "--tint-rgb", "--accent-fill", "--ink", "--line-base", "--win-rgb", "--raised", "--bar", "--bar-ink"];
+function drawPreview(a) {
+  const key = JSON.stringify(a);
+  if (key === previewed) return;
+  previewed = key;
+  const box = $("preview");
+  const own = isHexColor(a.theme);
+  box.dataset.theme = own ? "custom" : a.theme;
+  box.dataset.backdrop = a.backdrop;
+  box.dataset.highlight = a.highlight;
+  box.dataset.bars = isHexColor(a.bar_color) ? "custom" : a.bar_color;
+  for (const v of PREVIEW_VARS) box.style.removeProperty(v);
+  if (own) customTheme(box, a.theme);
+  applyParts(box, a);
+  if (isHexColor(a.bar_color)) {
+    box.style.setProperty("--bar", a.bar_color);
+    box.style.setProperty("--bar-ink", inkOn(a.bar_color));
+  }
+  box.style.setProperty("--alpha", (a.opacity / 100).toFixed(2));
+  // (A name with anything of CSS in it isn't a font's: as theme.js has it.)
+  box.style.setProperty("--mono", `${a.font && !/["'\\;{}<>]/.test(a.font) ? `"${a.font}", ` : ""}"Cascadia Mono", "Cascadia Code", Consolas, monospace`);
+  applyText(box, a);
+  // What says "the theme's" beside a colour has this theme's now.
+  if (vitals) drawArcColours(vitals.colours || {});
+  if (castBar) drawCastColour(castBar.colour);
+}
+// The overlay theme's own fill, which a cast has till it's given a colour (castbar.js, panel.css).
+// Off the preview: the page's own colours are the launcher's, and not even set at first.
+function themeFill() {
+  const css = getComputedStyle($("preview"));
+  return ["--accent-fill", "--accent"].map((v) => css.getPropertyValue(v).trim()).find(isHexColor) || "#f2a8a4";
 }
 
 function drawAppearance(a) {
   // While a colour is being picked, what's saved may be a moment behind the picker.
   if (picking && picking.changed) a = { ...a, [picking.field]: pickedValue() };
   applyAppearance(a);
+  drawPreview(a);
   for (const b of document.querySelectorAll("[data-theme-choice]")) {
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(b.dataset.themeChoice === a.theme));
@@ -127,13 +131,13 @@ function drawAppearance(a) {
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(b.dataset.backdropChoice === a.backdrop));
   }
-  $("font-value").textContent = `${a.font_size}px`;
+  $("font-value").textContent = `${a.font_size} px`;
   $("font-name").textContent = a.font || DEFAULT_FONT;
   $("font-down").disabled = a.font_size <= FONT_MIN;
   $("font-up").disabled = a.font_size >= FONT_MAX;
   // "clear" has no tint to adjust.
   const clear = a.backdrop === "clear";
-  $("opacity-value").textContent = clear ? "none" : `${a.opacity}%`;
+  $("opacity-value").textContent = clear ? "None" : `${a.opacity}%`;
   $("opacity-down").disabled = clear || a.opacity <= OPACITY_MIN;
   $("opacity-up").disabled = clear || a.opacity >= OPACITY_MAX;
   drawClassColours(a.class_palette || {});
@@ -148,7 +152,7 @@ function drawAppearance(a) {
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(b.dataset.rowStyleChoice === (a.row_style || "blocks")));
   }
-  fitWindow();
+  sayPicked(document.querySelector("[data-row-style-choice]").parentElement);
 }
 
 function drawScope(scope, partySize, auto) {
@@ -158,16 +162,21 @@ function drawScope(scope, partySize, auto) {
   }
   let hint = SCOPE_HINTS[scope] || "";
   if (auto) {
-    hint = partySize > 1 ? `follows your party · now your party of ${partySize}` : "follows your party · now just you (not in a party)";
+    hint = partySize > 1 ? `Follows your party: now your party of ${partySize}` : "Follows your party: now just you, as you're not in one";
   } else if (scope === "party") {
-    hint += partySize > 1 ? ` · ${partySize} in your party` : " · not in a party";
+    hint += partySize > 1 ? ` (${partySize} in it now)` : " (you're not in one now)";
   }
   $("scope-hint").textContent = hint;
 }
 
+// What the message line says of the settings that couldn't be read: it goes once they are (what
+// was said since stays).
+let unread = "";
 async function refresh() {
   try {
     state = await invoke("settings_status");
+    if (unread && $("message").textContent === unread) say("");
+    unread = "";
     $("version").textContent = `v${state.version}`;
     setCheck("check-npcap", state.npcap);
     setCheck("check-data", state.data);
@@ -209,6 +218,7 @@ async function refresh() {
     setToggle("battle-lookups", state.battle_lookups);
     setToggle("search-lookups", state.search_lookups);
     setToggle("market-prices", state.market_prices);
+    setToggle("update-lookups", state.update_lookups);
     setToggle("faction-artifacts", state.faction_artifacts);
     setToggle("checklist-daily", state.checklist_daily);
     setToggle("invasion-from-game", state.invasion_from_game);
@@ -216,6 +226,7 @@ async function refresh() {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.legionMembers === state.legion_members));
     }
+    drawMarketFrom();
     for (const b of document.querySelectorAll("[data-inspect-grades]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.inspectGrades === state.inspect_grades));
@@ -255,12 +266,12 @@ async function refresh() {
         : "") +
       (winText ? `\n\nLast look for a window: ${winText}` : "");
     drawHotkeys();
-    $("arrange-overlay").querySelector(".state").textContent = state.arranging ? "[ done ]" : "[ arrange ]";
+    $("arrange-overlay").querySelector(".state").textContent = state.arranging ? "Done" : "Arrange";
     $("arrange-overlay").setAttribute("aria-pressed", String(state.arranging));
     for (const b of document.querySelectorAll("[data-widget]")) {
       const on = state.widgets.includes(b.dataset.widget);
       b.setAttribute("aria-pressed", String(on));
-      b.querySelector(".state").textContent = on ? "[on]" : "[off]";
+      b.querySelector(".state").textContent = on ? "on" : "off";
     }
     for (const b of document.querySelectorAll("[data-party-cd-choice]")) {
       b.setAttribute("role", "radio");
@@ -278,6 +289,10 @@ async function refresh() {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(Number(b.dataset.fadeChoice) === state.hide_after_s));
     }
+    for (const b of document.querySelectorAll("[data-launcher-close]")) {
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(b.dataset.launcherClose === state.launcher_close));
+    }
     for (const b of document.querySelectorAll("[data-meter-fade]")) {
       b.setAttribute("role", "radio");
       const own = state.meter_hide_after_s;
@@ -286,11 +301,12 @@ async function refresh() {
     // Capture is already running, so a changed choice applies next time.
     const pending = state.record !== state.recording_now;
     $("record-hint").textContent = pending
-      ? `applies next time you open the meter (now ${state.recording_now ? "recording" : "not recording"})`
-      : "save packets to the captures folder";
-    $("record-hint").className = pending ? "hint warn" : "hint";
+      ? `Applies next time you open the meter (now ${state.recording_now ? "recording" : "not recording"})`
+      : "Saves packets to the captures folder";
+    $("record-hint").className = pending ? "hint gk-note warn" : "hint gk-note";
   } catch (e) {
-    say(String(e), "error");
+    unread = cap(String(e));
+    say(unread, "error");
   }
 }
 
@@ -338,7 +354,7 @@ $("opacity-up").addEventListener("click", () => {
 });
 // The last swatch of each row: a colour of your own, picked in the system's colour dialog.
 // Each class's colour (wherever class colours show: the meter's rows with class bars, the
-// party frames…): the built-in one, or one picked; [reset] puts the built-in ones back.
+// party frames…): the built-in one, or one picked; Reset puts the built-in ones back.
 const CLASSES = [
   [11, "Gladiator", "#f2b27c"],
   [12, "Templar", "#f2908a"],
@@ -385,33 +401,39 @@ function showPicked(input, colour) {
 let classPalette = {};
 let classSwatches = null;
 
-function makeClassColours() {
-  const items = CLASSES.map(([code, name]) => {
-    const item = el("span", "class-swatch");
-    const b = el("button", "swatch");
-    b.type = "button";
-    const input = el("input");
-    input.type = "color";
-    input.tabIndex = -1;
-    input.setAttribute("aria-label", `${name}'s colour`);
-    // Picked (the picker closes with it): saved.
-    savePicks(input, (colour) => setAppearance({ classPalette: { ...classPalette, [code]: colour } }));
-    b.append(input);
-    b.addEventListener("click", () => {
-      try {
-        input.showPicker();
-      } catch {
-        input.click();
-      }
-    });
-    item.append(b, el("span", "class-swatch-name", name.slice(0, 3)));
-    return { code, name, b, input, item };
+// A colour with its name beside it, the whole of it a button that opens the picker.
+function makeNamed(name, label, save) {
+  const b = el("button", "st-colour");
+  b.type = "button";
+  const input = el("input");
+  input.type = "color";
+  input.tabIndex = -1;
+  input.setAttribute("aria-label", label);
+  // Picked (the picker closes with it): saved.
+  savePicks(input, save);
+  b.append(el("span", "st-colour-face"), el("span", "gk-cut", name), input);
+  b.addEventListener("click", () => {
+    try {
+      input.showPicker();
+    } catch {
+      input.click();
+    }
   });
-  const reset = el("button", "chip", "[reset]");
+  return { b, input };
+}
+// The button after them that takes yours away again.
+function makeReset(text, title, act) {
+  const reset = el("button", "gk-btn small st-colours-reset", text);
   reset.type = "button";
-  reset.title = "Every class back to its built-in colour";
-  reset.addEventListener("click", () => setAppearance({ classPalette: {} }));
-  $("class-colours").replaceChildren(...items.map((i) => i.item), reset);
+  reset.title = title;
+  reset.addEventListener("click", act);
+  return reset;
+}
+
+function makeClassColours() {
+  const items = CLASSES.map(([code, name]) => ({ code, name, ...makeNamed(name, `${name}'s colour`, (colour) => setAppearance({ classPalette: { ...classPalette, [code]: colour } })) }));
+  const reset = makeReset("Reset", "Every class back to its built-in colour", () => setAppearance({ classPalette: {} }));
+  $("class-colours").replaceChildren(...items.map((i) => i.b), reset);
   return { items, reset };
 }
 
@@ -423,7 +445,7 @@ function drawClassColours(palette) {
     const own = isHexColor(palette[code]);
     const colour = own ? palette[code] : builtIn;
     b.style.setProperty("--swatch", colour);
-    b.classList.toggle("own", own);
+    b.classList.toggle("yours", own);
     b.title = `${name}: ${colour}${own ? " (yours)" : ""} · click to pick another colour`;
     showPicked(input, colour);
   }
@@ -465,28 +487,28 @@ function drawParts(a) {
 }
 const colourRows = {};
 
-// A row of colour swatches (with [theme] first when `theme` is given) and a picker.
+// A row of colour swatches (with the theme's own first when `theme` is given) and a picker.
 function makeColourRow(boxId, presets, theme, set) {
   const items = [];
   if (theme) {
-    const t = el("button", "chip", "[theme]");
+    const t = el("button", "gk-chip", "Theme");
     t.type = "button";
-    t.title = "The theme's text colour";
+    t.title = "The theme's own colour";
     t.dataset.value = "theme";
     t.addEventListener("click", () => set("theme"));
     items.push(t);
   }
   for (const [name, hex] of presets) {
-    const b = el("button", "swatch");
+    const b = el("button", "gk-swatch");
     b.type = "button";
-    b.title = name;
+    b.title = cap(name);
+    b.setAttribute("aria-label", b.title);
     b.dataset.value = hex;
     b.style.setProperty("--swatch", hex);
-    b.style.boxShadow = "inset 0 0 0 1px rgba(127, 127, 127, 0.6)";
     b.addEventListener("click", () => set(hex));
     items.push(b);
   }
-  const custom = el("button", "swatch custom");
+  const custom = el("button", "gk-swatch own");
   custom.type = "button";
   const input = el("input");
   input.type = "color";
@@ -674,7 +696,7 @@ for (const b of document.querySelectorAll("[data-widget]")) {
   });
 }
 
-// Arrange the overlay; again (or [ done ] on the overlay) saves the layout and stops.
+// Arrange the overlay; again (or Done on the overlay) saves the layout and stops.
 $("arrange-overlay").addEventListener("click", async () => {
   await invoke("hud_edit", { on: !(state && state.arranging) }).catch((e) => say(String(e), "error"));
   refresh();
@@ -733,6 +755,42 @@ $("search-lookups").addEventListener("click", async () => {
 
 $("market-prices").addEventListener("click", async () => {
   await invoke("set_market_prices", { on: !(state && state.market_prices) });
+  refresh();
+});
+// Whose prices the Market page shows: a button for each source the app has (none told: no row).
+// Picking one doesn't touch the switch, and asks nobody anything.
+let marketFromDrawn = "";
+function drawMarketFrom() {
+  const sources = Array.isArray(state.market_price_sources) ? state.market_price_sources : [];
+  $("market-from-row").hidden = !sources.length;
+  const picked = sources.find((s) => s.id === state.market_price_source);
+  // (Beside the switch: who may be asked while it's on.)
+  $("market-site").textContent = !picked ? "A2-Tracker" : picked.online ? picked.name : "Your prices: no site";
+  const key = JSON.stringify(sources.map((s) => [s.id, s.name, s.credit]));
+  if (key !== marketFromDrawn) {
+    marketFromDrawn = key;
+    $("market-from").replaceChildren(
+      ...sources.map((s) => {
+        const b = el("button", "", s.name);
+        b.type = "button";
+        b.dataset.marketFrom = s.id;
+        b.title = s.online ? s.credit : `${cap(s.credit)}. Nobody is asked`;
+        b.setAttribute("role", "radio");
+        b.addEventListener("click", async () => {
+          await invoke("set_market_price_source", { source: s.id, on: null }).catch((e) => say(String(e), "error"));
+          refresh();
+        });
+        return b;
+      }),
+    );
+  }
+  for (const b of $("market-from").children) b.setAttribute("aria-checked", String(b.dataset.marketFrom === state.market_price_source));
+}
+// (The Market page can change both.)
+for (const event of ["market-prices", "market-price-source"]) tauri.event.listen(event, () => whenShown(refresh));
+
+$("update-lookups").addEventListener("click", async () => {
+  await invoke("set_update_lookups", { on: !(state && state.update_lookups) });
   refresh();
 });
 
@@ -800,18 +858,31 @@ function prettyKeys(keys) {
     .join("+");
 }
 
+// (Made anew only when they've changed: read every 2 s, one being clicked or with the keys on
+// it is to stay.)
+let hotkeysDrawn = "";
 function drawHotkeys() {
+  const now = JSON.stringify([state.hotkeys, bindingAction]);
+  if (now === hotkeysDrawn) return;
+  hotkeysDrawn = now;
   const rows = state.hotkeys.map((h) => {
-    const b = el("button", "opt");
+    const b = el("button", "opt gk-row");
     b.type = "button";
+    b.dataset.key = h.action;
     b.setAttribute("aria-pressed", String(bindingAction === h.action));
     b.title = `Works while the game is up · click, then press new keys: with Ctrl, Shift, Alt or Win, or an F key (default: ${prettyKeys(h.default)}) · now: ${h.state}`;
-    if (h.state.startsWith("taken")) b.classList.add("warn");
-    b.append(el("span", "key", h.what), el("span", "state", bindingAction === h.action ? "[press keys…]" : `[${prettyKeys(h.keys)}]${h.state.startsWith("taken") ? " taken" : ""}`));
+    const taken = h.state.startsWith("taken");
+    const name = el("span", "name");
+    name.append(el("span", "key", cap(h.what)));
+    if (taken) name.append(el("small", "gk-warn", cap(h.state)));
+    const keys = el("span", "state st-keycaps");
+    if (bindingAction === h.action) keys.append(el("span", "gk-tag fill", "Press the new keys"));
+    else keys.append(...prettyKeys(h.keys).split("+").map((k) => el("span", "gk-key", k)));
+    b.append(name, keys);
     b.addEventListener("click", () => (bindingAction === h.action ? stopPicking() : startPicking(h.action)));
     return b;
   });
-  $("hotkeys").replaceChildren(...rows);
+  GCKit.keep($("hotkeys"), () => $("hotkeys").replaceChildren(...rows));
   // New rows: filter them like the rest while searching.
   if (searching()) runSearch();
 }
@@ -820,8 +891,9 @@ function startPicking(action) {
   bindingAction = action;
   modsDown.clear();
   invoke("pause_hotkeys", { on: true }).catch(() => {});
-  $("hotkeys-hint").textContent = "press the new keys (with Ctrl, Shift, Alt or Win, or an F key) · Esc keeps the old ones · Delete puts back the default";
-  $("hotkeys-hint").hidden = false;
+  // How it's done stands beside them, but for a search, which shows the rows alone.
+  $("hotkeys-hint").textContent = "A key with Ctrl, Shift, Alt or Win, an F key by itself, or one of those four alone. Esc keeps the old ones, Delete puts back the default.";
+  $("hotkeys-hint").hidden = !searching();
   drawHotkeys();
 }
 
@@ -829,10 +901,10 @@ function stopPicking(error) {
   bindingAction = null;
   modsDown.clear();
   invoke("pause_hotkeys", { on: false }).catch(() => {});
-  // Only shown while picking, or to say why keys weren't taken.
-  $("hotkeys-hint").textContent = error || "";
+  // Only shown while picking from a search, or to say why keys weren't taken.
+  $("hotkeys-hint").textContent = error ? cap(error) : "";
   $("hotkeys-hint").hidden = !error;
-  refresh();
+  if (!document.hidden) refresh();
 }
 
 async function pickKeys(keys) {
@@ -919,15 +991,16 @@ $("alert-sound").addEventListener("click", async () => {
 // How loud, what each alert plays, the built-in sounds and your sound files (sounds.rs).
 let soundsView = null;
 // The alert a sound file is being picked for (none: just added to your sounds), and the
-// sound about to be deleted (its [×] asks once more).
+// sound about to be deleted (it asks once more).
 let soundFor = null;
 let soundDeleting = null;
+let soundAskTimer = null;
 // The widgets with a sound of their own to turn off, and their alerts (sounds.rs).
 const SOUND_WIDGETS = { "boss-warnings": ["boss", "on_you"], cubes: ["cube"], timers: ["timer"] };
 // What came of a sound being added or chosen: said in every sound box (the window's, and
 // the widget's own in its panel).
 function soundNote(text) {
-  for (const p of document.querySelectorAll("[data-sound-note]")) p.textContent = text;
+  for (const p of document.querySelectorAll("[data-sound-note]")) p.textContent = cap(text);
 }
 function drawSounds() {
   if (!soundsView) return;
@@ -940,67 +1013,93 @@ function drawSounds() {
   const off = soundsView.off || [];
   for (const sel of document.querySelectorAll("select[data-sound-alert]")) {
     // (Not under an open list: it would close.)
-    if (document.activeElement !== sel) fillSounds(sel, soundsView.alerts[sel.dataset.soundAlert] || "chime", [["chime", "chime"], ["none", "none"]], soundsView.built_in, files, true);
+    if (document.activeElement !== sel) fillSounds(sel, soundsView.alerts[sel.dataset.soundAlert] || "chime", [["chime", "Chime"], ["none", "None"]], soundsView.built_in, files, true);
     // An alert whose widget's own sound is off: said so.
     const widget = Object.keys(SOUND_WIDGETS).find((w) => SOUND_WIDGETS[w].includes(sel.dataset.soundAlert));
     const muted = off.includes(widget);
     const line = sel.closest(".line");
     line.classList.toggle("muted", muted);
     const key = line.querySelector(".key");
-    if (!key.dataset.text) key.dataset.text = key.title;
-    key.title = key.dataset.text + (muted ? " · its widget's own sound is off (its ⚙ panel on the overlay)" : "");
+    // (Not `text`: that's the name, for the search.)
+    if (!key.dataset.tip) key.dataset.tip = key.title;
+    const under = line.querySelector(".name small");
+    if (under) {
+      if (!under.dataset.tip) under.dataset.tip = under.textContent;
+      setText(under, muted ? "Its widget's own sound is off" : under.dataset.tip);
+    }
+    key.title = key.dataset.tip + (muted ? " · its widget's own sound is off (in its settings, on the Widgets page or beside it on the overlay)" : "");
   }
   // Each widget's own sound, in its panel.
   for (const b of document.querySelectorAll("[data-sound-widget]")) {
     const on = !off.includes(b.dataset.soundWidget);
     b.setAttribute("aria-pressed", String(on));
-    b.querySelector(".state").textContent = on ? "[on]" : "[off]";
+    b.querySelector(".state").textContent = on ? "on" : "off";
   }
   for (const p of document.querySelectorAll("[data-sound-master]")) p.hidden = soundsView.on !== false;
-  const chips = soundsView.files.map((f) => {
-    const chip = el("span", "sound-file");
-    const name = el("span", "", f.name);
-    name.title = f.uses ? `Played by ${f.uses} ${f.uses === 1 ? "thing" : "things"}` : "Nothing plays it yet";
-    const play = el("button", "", "[▶]");
-    play.type = "button";
-    play.title = "Hear it";
-    play.addEventListener("click", async () => {
-      if (!(await hearChoice(f.name))) soundNote(`couldn't play ${f.name}`);
-    });
-    const asking = soundDeleting === f.name;
-    const del = el("button", asking ? "danger" : "", asking ? "[delete?]" : "[×]");
-    del.type = "button";
-    del.title = asking ? "Click again to delete it" : f.uses ? `Delete it: what plays it (${f.uses}) goes back to its chime, an action bar to nothing` : "Delete it";
-    del.addEventListener("click", async () => {
-      if (soundDeleting !== f.name) {
-        soundDeleting = f.name;
-        drawSounds();
-        setTimeout(() => {
-          if (soundDeleting === f.name) {
-            soundDeleting = null;
-            drawSounds();
-          }
-        }, 4000);
-        return;
-      }
-      soundDeleting = null;
-      heardSounds.delete(f.name);
-      await invoke("delete_sound", { name: f.name }).catch((e) => soundNote(String(e)));
-      refreshSounds();
-    });
-    chip.append(name, play, del);
-    return chip;
+  GCKit.keep($("sound-files"), drawSoundFiles);
+  drawRageSound();
+  drawDeathSound();
+}
+// Your sound files, a row each: what plays it, hear it, delete it (which asks once more).
+const SOUND_ASK_MS = 4000;
+function askSound(name) {
+  clearTimeout(soundAskTimer);
+  soundDeleting = name;
+  soundAskTimer = name === null ? null : setTimeout(() => askSound(null), SOUND_ASK_MS);
+  drawSounds();
+}
+function soundButton(name, key, cls, title, icon, act, text) {
+  const b = el("button", `gk-btn small ${cls}`);
+  b.type = "button";
+  b.dataset.key = `${key} ${name}`;
+  b.title = title;
+  if (icon) b.append(GCKit.icon(icon, "small"));
+  if (text) b.append(text);
+  else b.setAttribute("aria-label", `${title}: ${name}`);
+  b.addEventListener("click", act);
+  return b;
+}
+function drawSoundFiles() {
+  const rows = soundsView.files.map((f) => {
+    const row = el("span", "st-file");
+    const name = el("span", "st-file-name");
+    const called = el("span", "gk-cut", f.name);
+    called.title = f.name;
+    name.append(called, el("small", "gk-note", f.uses ? `Played by ${f.uses} ${f.uses === 1 ? "thing" : "things"}` : "Nothing plays it yet"));
+    row.append(
+      name,
+      soundButton(f.name, "hear", "square", "Hear it", "sound", async () => {
+        if (!(await hearChoice(f.name))) soundNote(`couldn't play ${f.name}`);
+      }),
+    );
+    if (soundDeleting === f.name) {
+      row.append(
+        soundButton(f.name, "delete", "danger sure", "Click again to delete it", "", async () => {
+          clearTimeout(soundAskTimer);
+          soundDeleting = null;
+          heardSounds.delete(f.name);
+          await invoke("delete_sound", { name: f.name }).catch((e) => soundNote(String(e)));
+          refreshSounds();
+        }, "Delete"),
+        soundButton(f.name, "keep", "", "Keep it", "", () => askSound(null), "Keep"),
+      );
+    } else {
+      row.append(
+        soundButton(f.name, "delete", "square danger", f.uses ? `Delete it: what plays it (${f.uses}) goes back to its chime, an action bar to nothing` : "Delete it", "bin", () => askSound(f.name)),
+      );
+    }
+    return row;
   });
-  const add = el("button", "", "[add a sound]");
+  const add = el("button", "gk-btn st-add");
   add.type = "button";
+  add.dataset.key = "add";
+  add.append(GCKit.icon("plus", "small"), "Add a sound");
   add.title = "Pick a sound file (wav, mp3, ogg, flac or m4a, 2 MB at most): a copy is kept with your settings";
   add.addEventListener("click", () => {
     soundFor = null;
     $("sound-file").click();
   });
-  $("sound-files").replaceChildren(...(chips.length ? chips : [el("span", "sep", "none yet")]), add);
-  drawRageSound();
-  drawDeathSound();
+  $("sound-files").replaceChildren(...(rows.length ? rows : [el("span", "gk-note", "None yet: wav, mp3, ogg, flac or m4a, 2 MB at most.")]), add);
 }
 async function refreshSounds() {
   try {
@@ -1062,18 +1161,28 @@ $("sound-file").addEventListener("change", async () => {
   }
   refreshSounds();
 });
-tauri.event.listen("sounds-changed", () => refreshSounds());
+// What the app says while the page isn't shown (another page of the launcher's is, or the
+// launcher's hidden) is taken in as it's shown again: till then it asks nothing.
+const missed = new Set();
+const whenShown = (f) => void (document.hidden ? missed.add(f) : f());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  const now = [...missed];
+  missed.clear();
+  for (const f of now) f();
+});
+tauri.event.listen("sounds-changed", () => whenShown(refreshSounds));
 // A deleted sound file the Rage alert played is taken out of the vitals setup too.
-tauri.event.listen("sounds-changed", () =>
+const refreshRageSound = () =>
   invoke("vitals_setup")
     .then((v) => {
       if (v) vitals = v;
       drawRageSound();
     })
-    .catch(() => {}),
-);
+    .catch(() => {});
+tauri.event.listen("sounds-changed", () => whenShown(refreshRageSound));
 // And one the death popup played out of its look.
-tauri.event.listen("sounds-changed", () => loadDeathLook());
+tauri.event.listen("sounds-changed", () => whenShown(loadDeathLook));
 refreshSounds();
 
 $("pet-souls").addEventListener("click", async () => {
@@ -1111,6 +1220,7 @@ function drawCdLook() {
     b.setAttribute("aria-checked", String(b.dataset.cdScale === cdLook.scale));
     b.disabled = !timeline;
   }
+  for (const line of document.querySelectorAll(".cd-timeline")) line.classList.toggle("off", !timeline);
   setToggle("cd-bar-look", !!cdLook.bar);
   $("cd-size-value").textContent = `${cdLook.size}%`;
   $("cd-size-down").disabled = !timeline || cdLook.size <= CD_SIZE.min;
@@ -1161,7 +1271,7 @@ function drawTargetSetup() {
   for (const b of document.querySelectorAll("[data-tf-part]")) {
     const on = !hidden.has(b.dataset.tfPart);
     b.setAttribute("aria-pressed", String(on));
-    b.querySelector(".state").textContent = on ? "[on]" : "[off]";
+    b.querySelector(".state").textContent = on ? "on" : "off";
   }
 }
 
@@ -1243,7 +1353,8 @@ function drawVitals() {
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(v[b.dataset.vt] === b.dataset.vtValue));
   }
-  $("vt-round-value").textContent = v.roundness === 0 ? "straight" : `${v.roundness}%`;
+  sayPicked(document.querySelector('[data-vt="effect"]').parentElement);
+  $("vt-round-value").textContent = v.roundness === 0 ? "Straight" : `${v.roundness}%`;
   $("vt-round-down").disabled = v.roundness <= 0;
   $("vt-round-up").disabled = v.roundness >= 100;
   $("vt-text-value").textContent = `${v.text_size}%`;
@@ -1279,7 +1390,7 @@ function drawVitals() {
   for (const b of document.querySelectorAll("[data-vt-arc]")) {
     const on = !hiddenArcs.has(b.dataset.vtArc);
     b.setAttribute("aria-checked", String(on));
-    b.textContent = on ? "[on]" : "[off]";
+    b.textContent = on ? "on" : "off";
   }
   for (const b of document.querySelectorAll("[data-vt-spot]")) {
     const [side, layer] = (v.arc_spots || {})[b.dataset.vtSpot]?.split("-") || [];
@@ -1293,54 +1404,32 @@ function drawVitals() {
 // (making them again closes a picker that's open). The built-in ones are panel.css's.
 const ARC_COLOURS = [
   ["hp", "HP", "#ef6b4f"],
-  ["stamina", "stamina", "#6dd37b"],
+  ["stamina", "Stamina", "#6dd37b"],
   ["mp", "MP", "#4ea2e6"],
-  ["flight", "flight power", "#f2c84b"],
-  ["cast", "cast", null],
-  ["shield", "shield", "#ffffff"],
+  ["flight", "Flight power", "#f2c84b"],
+  ["cast", "Cast", null],
+  ["shield", "Shield", "#ffffff"],
   ["rage", "Rage", "#ff8c2e"],
 ];
 let arcSwatches = null;
 
 function makeArcColours() {
-  const items = ARC_COLOURS.map(([key, name]) => {
-    const item = el("span", "class-swatch");
-    const b = el("button", "swatch");
-    b.type = "button";
-    const input = el("input");
-    input.type = "color";
-    input.tabIndex = -1;
-    input.setAttribute("aria-label", `The ${name} arc's colour`);
-    savePicks(input, (colour) => vitals && setVitals({ colours: { ...(vitals.colours || {}), [key]: colour } }));
-    b.append(input);
-    b.addEventListener("click", () => {
-      try {
-        input.showPicker();
-      } catch {
-        input.click();
-      }
-    });
-    item.append(b, el("span", "class-swatch-name", key === "flight" ? "fly" : key === "stamina" ? "sta" : key === "shield" ? "shd" : name.toLowerCase()));
-    return { key, name, b, input, item };
-  });
-  const reset = el("button", "chip", "[reset]");
-  reset.type = "button";
-  reset.title = "Every arc back to its built-in colour";
-  reset.addEventListener("click", () => setVitals({ colours: {} }));
-  $("vt-colours").replaceChildren(...items.map((i) => i.item), reset);
+  const items = ARC_COLOURS.map(([key, name]) => ({ key, name, ...makeNamed(name, `${name}: the arc's colour`, (colour) => vitals && setVitals({ colours: { ...(vitals.colours || {}), [key]: colour } })) }));
+  const reset = makeReset("Reset", "Every arc back to its built-in colour", () => setVitals({ colours: {} }));
+  $("vt-colours").replaceChildren(...items.map((i) => i.b), reset);
   return { items, reset };
 }
 
 function drawArcColours(colours) {
   if (!arcSwatches) arcSwatches = makeArcColours();
   // The cast's built-in colour is the theme's.
-  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  const theme = themeFill();
   for (const { key, name, b, input } of arcSwatches.items) {
-    const builtIn = ARC_COLOURS.find(([k]) => k === key)[2] || (isHexColor(accent) ? accent : "#f2a8a4");
+    const builtIn = ARC_COLOURS.find(([k]) => k === key)[2] || theme;
     const own = isHexColor(colours[key]);
     const colour = own ? colours[key] : builtIn;
     b.style.setProperty("--swatch", colour);
-    b.classList.toggle("own", own);
+    b.classList.toggle("yours", own);
     b.title = `${name}: ${colour}${own ? " (yours)" : key === "cast" ? " (the theme's)" : ""} · click to pick another colour`;
     showPicked(input, colour);
   }
@@ -1383,7 +1472,7 @@ $("vt-rage-fight").addEventListener("click", () => vitals && setVitals({ rageInF
 function drawRageSound() {
   const sel = $("vt-rage-sound");
   if (!vitals || document.activeElement === sel) return;
-  fillSounds(sel, vitals.rage_sound || "none", [["none", "none"], ["chime", "chime"]], soundsView ? soundsView.built_in : [], soundsView ? soundsView.files.map((f) => f.name) : [], false);
+  fillSounds(sel, vitals.rage_sound || "none", [["none", "None"], ["chime", "Chime"]], soundsView ? soundsView.built_in : [], soundsView ? soundsView.files.map((f) => f.name) : [], false);
 }
 $("vt-rage-sound").addEventListener("change", () => {
   const sel = $("vt-rage-sound");
@@ -1459,39 +1548,20 @@ for (const b of document.querySelectorAll("[data-cb-tab]")) b.addEventListener("
   showCastBarTab(last);
 }
 
-// Its colour: one swatch (made once, see the class colours), and [theme's] to drop yours.
+// Its colour: one swatch (made once, see the class colours), and the theme's to drop yours.
 let castSwatch = null;
 function drawCastColour(own) {
   if (!castSwatch) {
-    const item = el("span", "class-swatch");
-    const b = el("button", "swatch");
-    b.type = "button";
-    const input = el("input");
-    input.type = "color";
-    input.tabIndex = -1;
-    input.setAttribute("aria-label", "The cast bar's colour");
-    savePicks(input, (colour) => setCastBar({ colour }));
-    b.append(input);
-    b.addEventListener("click", () => {
-      try {
-        input.showPicker();
-      } catch {
-        input.click();
-      }
-    });
-    item.append(b);
-    const reset = el("button", "chip", "[theme's]");
-    reset.type = "button";
-    reset.title = "The theme's colour again";
-    reset.addEventListener("click", () => setCastBar({ colour: "" }));
-    $("cb-colour").replaceChildren(item, reset);
+    const { b, input } = makeNamed("", "The cast bar's colour", (colour) => setCastBar({ colour }));
+    const reset = makeReset("The theme's", "The theme's colour again", () => setCastBar({ colour: "" }));
+    $("cb-colour").replaceChildren(reset, b);
     castSwatch = { b, input, reset };
   }
-  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
   const mine = isHexColor(own);
-  const colour = mine ? own : isHexColor(accent) ? accent : "#f2a8a4";
+  const colour = mine ? own : themeFill();
   castSwatch.b.style.setProperty("--swatch", colour);
-  castSwatch.b.classList.toggle("own", mine);
+  castSwatch.b.classList.toggle("yours", mine);
+  castSwatch.b.children[1].textContent = mine ? "Yours" : "The theme's";
   castSwatch.b.title = `${colour}${mine ? " (yours)" : " (the theme's)"} · click to pick another colour`;
   showPicked(castSwatch.input, colour);
   castSwatch.reset.hidden = !mine;
@@ -1504,6 +1574,7 @@ function drawCastBar() {
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(c[b.dataset.cb] === b.dataset.cbValue));
   }
+  sayPicked(document.querySelector('[data-cb="effect"]').parentElement);
   // The effect's own settings: the vitals arcs' with "as the vitals arcs", none with none.
   const own = c.effect !== "match" && c.effect !== "none";
   for (const [name, f] of Object.entries(CB_STEPS)) {
@@ -1572,9 +1643,46 @@ invoke("cast_bar_setup")
   })
   .catch(() => {});
 
+// Changed somewhere else (a widget's settings can be open on the overlay and in the launcher
+// at once): each comes as it's read above. The newest is taken in.
+function follow(event, take) {
+  let last = null;
+  const now = () => take(last);
+  tauri.event.listen(event, (e) => {
+    last = e.payload;
+    if (last) whenShown(now);
+  });
+}
+follow("cooldowns-look", (l) => {
+  cdLook = l;
+  drawCdLook();
+});
+follow("target-setup", (t) => {
+  targetSetup = t;
+  drawTargetSetup();
+});
+follow("vitals-setup", (v) => {
+  vitals = v;
+  drawVitals();
+});
+follow("cast-bar-setup", (c) => {
+  castBar = c;
+  drawCastBar();
+});
+
 for (const b of document.querySelectorAll("[data-party-cd-choice]")) {
   b.addEventListener("click", async () => {
     await invoke("set_party_cooldowns_by_class", { on: b.dataset.partyCdChoice === "class" });
+    refresh();
+  });
+}
+
+// The launcher's own: its Themes page (there only in the launcher), and what its x does.
+$("to-themes").hidden = !document.documentElement.classList.contains("in-shell");
+$("open-themes").addEventListener("click", () => invoke("visit_page", { page: "themes" }).catch(() => {}));
+for (const b of document.querySelectorAll("[data-launcher-close]")) {
+  b.addEventListener("click", async () => {
+    await invoke("set_launcher_close", { close: b.dataset.launcherClose }).catch((e) => say(String(e), "error"));
     refresh();
   });
 }
@@ -1612,6 +1720,8 @@ async function openFontMenu() {
   $("font-filter").value = "";
   drawFontList("");
   placeFontMenu();
+  // (Its list has its height by now: the one chosen is brought into it.)
+  setActive(activeIndex, true);
   $("font-filter").focus();
 }
 
@@ -1645,7 +1755,8 @@ function drawFontList(filter) {
   const q = filter.trim().toLowerCase();
   const current = state ? state.appearance.font : "";
   const add = (name, label) => {
-    const item = el("li", "menu-item", label);
+    const item = el("li", "st-font gk-cut", label);
+    item.title = label;
     item.setAttribute("role", "option");
     item.setAttribute("aria-selected", String(name === current));
     // Each font shows in itself (names come from Windows and are checked by the app).
@@ -1655,9 +1766,9 @@ function drawFontList(filter) {
     list.append(item);
     menuItems.push(item);
   };
-  const group = (title) => list.append(el("li", "menu-group", title));
+  const group = (title) => list.append(el("li", "gk-label", title));
   if (!q || DEFAULT_FONT.toLowerCase().includes(q)) {
-    group("default");
+    group("Default");
     add("", `${DEFAULT_FONT} (built in)`);
   }
   // The built-in default is listed once, above.
@@ -1667,14 +1778,14 @@ function drawFontList(filter) {
   const mono = matches.filter((f) => f.mono);
   const other = matches.filter((f) => !f.mono);
   if (mono.length) {
-    group("monospace");
+    group("Monospace");
     for (const f of mono) add(f.name, f.name);
   }
   if (other.length) {
-    group("other fonts");
+    group("Other fonts");
     for (const f of other) add(f.name, f.name);
   }
-  if (!menuItems.length) list.append(el("li", "menu-empty", "no fonts match"));
+  if (!menuItems.length) list.append(el("li", "gk-note", "No fonts match"));
   const selected = menuItems.findIndex((i) => i.getAttribute("aria-selected") === "true");
   setActive(selected >= 0 ? selected : 0, true);
 }
@@ -1682,7 +1793,7 @@ function drawFontList(filter) {
 function setActive(index, scroll) {
   activeIndex = index;
   menuItems.forEach((item, i) => item.classList.toggle("active", i === index));
-  if (scroll && menuItems[index]) menuItems[index].scrollIntoView({ block: "nearest" });
+  if (scroll && menuItems[index]) GCKit.show($("font-list"), menuItems[index]);
 }
 
 function chooseFont(name) {
@@ -1720,15 +1831,20 @@ window.addEventListener("resize", () => {
 // ---------------------------------------------------------------- reset
 
 // Two clicks: the first asks, the second (within a few seconds) resets.
+function askAgain(id, sure) {
+  const word = $(id).querySelector(".state");
+  word.textContent = sure ? "Sure? Reset" : "Reset";
+  word.classList.toggle("sure", sure);
+}
 let resetArmed = null;
 function disarmReset() {
   clearTimeout(resetArmed);
   resetArmed = null;
-  $("reset").querySelector(".state").textContent = "[ reset ]";
+  askAgain("reset", false);
 }
 $("reset").addEventListener("click", async () => {
   if (!resetArmed) {
-    $("reset").querySelector(".state").textContent = "[ sure? ]";
+    askAgain("reset", true);
     resetArmed = setTimeout(disarmReset, 3000);
     return;
   }
@@ -1737,7 +1853,7 @@ $("reset").addEventListener("click", async () => {
     const a = await invoke("reset_appearance");
     if (state) state.appearance = a;
     drawAppearance(a);
-    say("appearance back to the defaults", "ok");
+    say("The appearance is back to the defaults", "ok");
   } catch (e) {
     say(String(e), "error");
   }
@@ -1748,11 +1864,11 @@ let resetAllArmed = null;
 function disarmResetAll() {
   clearTimeout(resetAllArmed);
   resetAllArmed = null;
-  $("reset-all").querySelector(".state").textContent = "[ reset ]";
+  askAgain("reset-all", false);
 }
 $("reset-all").addEventListener("click", async () => {
   if (!resetAllArmed) {
-    $("reset-all").querySelector(".state").textContent = "[ sure? ]";
+    askAgain("reset-all", true);
     resetAllArmed = setTimeout(disarmResetAll, 3000);
     return;
   }
@@ -1760,7 +1876,7 @@ $("reset-all").addEventListener("click", async () => {
   try {
     await invoke("reset_settings");
     await refresh();
-    say("settings and keybinds back to the defaults", "ok");
+    say("Settings and keybinds are back to the defaults", "ok");
   } catch (e) {
     say(String(e), "error");
   }
@@ -1776,7 +1892,9 @@ $("shortcut").addEventListener("click", async () => {
 
 $("close").addEventListener("click", () => invoke("hide_settings"));
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !$("font-menu").hidden) return;
+  if (e.key !== "Escape") return;
+  // (The font menu open with the keys elsewhere: it closes, nothing else.)
+  if (!$("font-menu").hidden) return closeFontMenu();
   // A search first: Esc clears it, the next one closes.
   if (searching()) {
     e.preventDefault();
@@ -1791,6 +1909,14 @@ tauri.event.listen("appearance", (e) => {
   if (state) state.appearance = e.payload;
   drawAppearance(e.payload);
 });
+// Sent here for one of the tabs (Home's tiles, a page that says what's switched off): it, and
+// not what a search left in the box finds. (Not a widget's panel: it has no tabs.)
+if (!(typeof FRAME !== "undefined" && FRAME)) {
+  tauri.event.listen("settings-tab", (e) => {
+    clearSearch(false);
+    showTab(e.payload);
+  });
+}
 
 // ---------------------------------------------------------------- tabs
 
@@ -1806,8 +1932,13 @@ function storedTab() {
   }
 }
 
+// (A tab with nothing of its own but widgets' settings isn't one to go to.)
+const tabsShown = () => tabButtons.filter((b) => !b.hidden);
+
 function showTab(name, focus = false) {
-  if (!panels.some((p) => p.dataset.tab === name)) name = panels[0].dataset.tab;
+  if (!tabsShown().some((b) => b.dataset.tab === name)) name = panels[0].dataset.tab;
+  // What was said is of the tab it was said on.
+  if (name !== currentTab()) say("");
   for (const b of tabButtons) {
     const on = b.dataset.tab === name;
     b.setAttribute("aria-selected", String(on));
@@ -1868,8 +1999,9 @@ function currentTab() {
 }
 
 function stepTab(step, focus) {
-  const i = tabButtons.findIndex((b) => b.dataset.tab === currentTab());
-  showTab(tabButtons[(i + step + tabButtons.length) % tabButtons.length].dataset.tab, focus);
+  const all = tabsShown();
+  const i = all.findIndex((b) => b.dataset.tab === currentTab());
+  showTab(all[(i + step + all.length) % all.length].dataset.tab, focus);
 }
 
 for (const b of tabButtons) {
@@ -1885,12 +2017,20 @@ $("tabs").addEventListener("keydown", (e) => {
     stepTab(e.key === "ArrowRight" ? 1 : -1, true);
   } else if (e.key === "Home" || e.key === "End") {
     e.preventDefault();
-    const b = e.key === "Home" ? tabButtons[0] : tabButtons[tabButtons.length - 1];
-    showTab(b.dataset.tab, true);
+    showTab(tabsShown().at(e.key === "Home" ? 0 : -1).dataset.tab, true);
   }
 });
 
-// A dot on [general] when one of its status checks isn't ok.
+// Over a search's results, each tab's name opens it.
+for (const b of document.querySelectorAll("[data-to-tab]")) {
+  b.title = "Open this tab";
+  b.addEventListener("click", () => {
+    clearSearch(false);
+    showTab(b.dataset.toTab, true);
+  });
+}
+
+// A sign on General when one of its status checks isn't ok.
 function markGeneral() {
   const levels = [...document.querySelectorAll("#tab-general .check")].map((c) => c.className);
   const bad = levels.some((l) => l.includes("bad"));
@@ -1909,7 +2049,7 @@ function markGeneral() {
 // what's typed. A word of 4 letters or more may also be one slip off a word of its name,
 // keywords or section (a letter missing, extra, wrong or swapped: "aletr", "soudn").
 
-const norm = (t) => (t || "").toLowerCase().replace(/[\[\]]/g, " ").replace(/\s+/g, " ").trim();
+const norm = (t) => (t || "").toLowerCase().replace(/\s+/g, " ").trim();
 const isWordStart = (t, i) => i === 0 || !/[a-z0-9]/.test(t[i - 1]);
 
 // The letters of `q` in order in `t`, starting at a word start: their positions and a
@@ -1985,6 +2125,10 @@ function matchToken(token, item) {
   return null;
 }
 
+// A widget's own settings are found in its frame, not here: they don't show here, so they
+// aren't looked in or counted.
+const elsewhere = (e) => !(typeof FRAME !== "undefined" && FRAME) && !!e.closest(".st-framed");
+
 // Every setting's row, with what's searched: its name, then its description, keywords,
 // choices and where it is (section and tab). Read again each search, so the keybinds'
 // rows (redrawn every refresh) and changed descriptions count.
@@ -1993,14 +2137,15 @@ function searchItems() {
   for (const panel of panels) {
     for (const row of panel.querySelectorAll(".line, .opt, .check")) {
       const key = row.querySelector(".key");
-      if (!key) continue;
+      if (!key || elsewhere(row)) continue;
       if (!key.dataset.text) key.dataset.text = key.textContent;
       const box = row.closest(".box");
       const legend = box ? box.querySelector("legend").textContent : "";
       const extra = [...row.querySelectorAll("[title]")].map((b) => `${b.textContent} ${b.title}`).join(" ");
       const name = norm(key.dataset.text);
       const tags = norm(`${row.dataset.keywords || ""} ${legend} ${panel.dataset.tab}`);
-      const more = norm(`${row.title || ""} ${key.title || ""} ${extra} ${tags}`);
+      const line = [...row.querySelectorAll("small, .st-site")].map((e) => e.textContent).join(" ");
+      const more = norm(`${row.title || ""} ${key.title || ""} ${line} ${extra} ${tags}`);
       items.push({
         row,
         key,
@@ -2024,8 +2169,8 @@ function markKey(key, positions) {
     key.textContent = text;
     return;
   }
-  // Positions are in the normalised name; it keeps the original's length unless it had
-  // brackets or runs of spaces, which names don't.
+  // Positions are in the normalised name; it keeps the original's length unless it had runs
+  // of spaces, which names don't.
   const at = new Set(positions);
   const parts = [];
   let run = "";
@@ -2055,6 +2200,10 @@ function runSearch() {
   const on = tokens.length > 0;
   box.classList.toggle("searching", on);
   document.body.classList.toggle("searching", on);
+  // What's found, of every tab, stands in one panel.
+  $("scroll").classList.toggle("gk-panel", on);
+  $("scroll").classList.toggle("gk-pad", on);
+  $("search-clear").hidden = !on;
   if (bestRow) bestRow.classList.remove("found");
   bestRow = null;
   let shown = 0;
@@ -2089,13 +2238,12 @@ function runSearch() {
     hint.toggleAttribute("data-miss", !keep);
   }
   for (const b of document.querySelectorAll(".tab-panel .box")) {
-    b.toggleAttribute("data-miss", on && !b.querySelector(".line:not([data-miss]), .opt:not([data-miss]), .check:not([data-miss])"));
+    b.toggleAttribute("data-miss", on && (elsewhere(b) || !b.querySelector(".line:not([data-miss]), .opt:not([data-miss]), .check:not([data-miss])")));
   }
   for (const p of panels) p.toggleAttribute("data-miss", on && !p.querySelector(".box:not([data-miss])"));
   if (bestRow && on) bestRow.classList.add("found");
   $("no-results").hidden = !on || shown > 0;
   $("search-count").textContent = on ? (shown === 1 ? "1 setting" : `${shown} settings`) : "";
-  if (!on) fitWindow();
 }
 
 // Clears the search. With a setting focused in the results, its tab opens, so it stays in
@@ -2111,12 +2259,16 @@ function clearSearch(followFocus = true) {
 
 // The control to go to for a row: the row itself when it's a button, else its first one.
 function controlOf(row) {
-  return row.matches("button") ? row : row.querySelector("button, input");
+  return row.matches("button") ? row : row.querySelector("select, button, input");
 }
 
 $("search").addEventListener("input", () => {
   runSearch();
   $("scroll").scrollTop = 0;
+});
+$("search-clear").addEventListener("click", () => {
+  clearSearch();
+  $("search").focus();
 });
 $("search").addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === "ArrowDown") && bestRow) {
@@ -2124,8 +2276,8 @@ $("search").addEventListener("keydown", (e) => {
     e.preventDefault();
     const c = controlOf(bestRow);
     if (c) {
-      c.focus();
-      c.scrollIntoView({ block: "nearest" });
+      c.focus({ preventScroll: true });
+      GCKit.show($("scroll"), bestRow);
     }
   }
 });
@@ -2144,9 +2296,22 @@ document.addEventListener("keydown", (e) => {
 });
 
 showTab(storedTab() || "appearance");
-new ResizeObserver(fitWindow).observe($("panels"));
 refresh();
-setInterval(refresh, 2000);
+setInterval(() => {
+  if (!document.hidden) refresh();
+}, 2000);
+// The launcher's page left (or the launcher hidden): what waits for a key or a second click
+// is let go, as when a window loses the focus.
+// (The font menu is put away without the focus going to its button: it's another page's now.)
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return void refresh();
+  donePicking();
+  if (bindingAction) stopPicking();
+  $("font-menu").hidden = true;
+  $("font-button").setAttribute("aria-expanded", "false");
+  if (resetArmed) disarmReset();
+  if (resetAllArmed) disarmResetAll();
+});
 
 hideEmptyTabs();
 if ([...document.querySelectorAll("#tabs [data-tab]")].some((b) => b.hidden && b.getAttribute("aria-selected") === "true")) showTab("appearance");
@@ -2181,9 +2346,9 @@ drawShare();
 $("setup-export").addEventListener("click", async () => {
   try {
     const path = await invoke("export_setup", { parts: shareParts });
-    $("setup-note").textContent = `saved to ${path}`;
+    $("setup-note").textContent = `Saved to ${path}`;
   } catch (e) {
-    $("setup-note").textContent = String(e);
+    $("setup-note").textContent = cap(String(e));
   }
 });
 $("setup-import").addEventListener("click", () => $("setup-file").click());
@@ -2193,13 +2358,14 @@ $("setup-file").addEventListener("change", async () => {
   if (!file) return;
   try {
     const took = await invoke("import_setup", { json: await file.text(), parts: shareParts });
-    $("setup-note").textContent = `took in its ${took.join(", ")}`;
+    $("setup-note").textContent = `Took in its ${took.join(", ")}`;
   } catch (e) {
-    $("setup-note").textContent = String(e);
+    $("setup-note").textContent = cap(String(e));
   }
 });
 // A setup taken in (here or from the arrange menu): the page again, with it.
-tauri.event.listen("setup-imported", () => setTimeout(() => location.reload(), 300));
+const startAgain = () => location.reload();
+tauri.event.listen("setup-imported", () => setTimeout(() => whenShown(startAgain), 300));
 
 // ---------------------------------------------------------------- death popup
 
@@ -2234,7 +2400,7 @@ function drawDeathSound() {
   sel.closest(".line").classList.toggle("muted", !deathLook.sound);
   // (Not under an open list: it would close.)
   if (document.activeElement === sel) return;
-  fillSounds(sel, deathLook.sound_choice || "chime", [["chime", "chime"]], soundsView ? soundsView.built_in : [], soundsView ? soundsView.files.map((f) => f.name) : [], false);
+  fillSounds(sel, deathLook.sound_choice || "chime", [["chime", "Chime"]], soundsView ? soundsView.built_in : [], soundsView ? soundsView.files.map((f) => f.name) : [], false);
 }
 
 async function setDeathLook(change) {

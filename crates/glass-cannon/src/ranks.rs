@@ -21,6 +21,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
+use crate::connection::Still;
 use crate::inspect::region;
 use crate::legions::{between, encode, name_of, place, unescape};
 use crate::pages::{Miss, Pages};
@@ -209,16 +210,16 @@ impl Default for Ranks {
 }
 
 impl Ranks {
-    fn page(&self, url: &str, fresh: bool) -> Result<Arc<str>, String> {
-        self.pages.page(url, fresh).map_err(|miss| match miss {
+    fn page(&self, url: &str, fresh: bool, still: Still) -> Result<Arc<str>, String> {
+        self.pages.page(url, fresh, still).map_err(|miss| match miss {
             Miss::Missing => "aion2index.com has no such list".to_string(),
-            Miss::Other(why) => why,
+            Miss::Held(why) | Miss::Other(why) => why,
         })
     }
 
-    pub fn ranked(&self, server: u16, class: Option<&str>, page: u32, fresh: bool) -> Result<RankPage, String> {
+    pub(crate) fn ranked(&self, server: u16, class: Option<&str>, page: u32, fresh: bool, still: Still) -> Result<RankPage, String> {
         let page = page.clamp(1, PAGES_MOST);
-        let text = self.page(&address(server, class, page).ok_or("pick a server and a class")?, fresh)?;
+        let text = self.page(&address(server, class, page).ok_or("pick a server and a class")?, fresh, still)?;
         let rows = characters_from(&text, (page - 1) * PER_PAGE + 1);
         // A ranking with nobody in it still says how many it has: a page that says nothing
         // isn't laid out as it was.
@@ -233,14 +234,14 @@ impl Ranks {
     /// A legion's members as aion2index has read them (the legions window, when its
     /// members are asked of aion2index): the strongest first. The game
     /// publishes no rosters, so a member is on its page once it has read them.
-    pub fn legion(&self, server: u16, legion: &str, fresh: bool) -> Result<Vec<Ranked>, String> {
-        let text = self.pages.page(&legion_address(server, legion).ok_or("pick a server")?, fresh).map_err(|miss| match miss {
+    pub(crate) fn legion(&self, server: u16, legion: &str, fresh: bool, still: Still) -> Result<Vec<Ranked>, String> {
+        let text = self.pages.page(&legion_address(server, legion).ok_or("pick a server")?, fresh, still).map_err(|miss| match miss {
             Miss::Missing => "aion2index.com has no legion of that name there (it has read none of its members)".to_string(),
-            Miss::Other(why) => why,
+            Miss::Held(why) | Miss::Other(why) => why,
         })?;
         let rows = characters_from(&text, 1);
         if rows.is_empty() && !text.contains("Members") {
-            return Err("aion2index.com's page isn't laid out as it was: the window needs an update to read it".into());
+            return Err("aion2index.com's page isn't laid out as it was: the app needs an update to read it".into());
         }
         Ok(rows)
     }
@@ -256,12 +257,19 @@ fn allowed(app: &AppState) -> Result<(), String> {
     }
 }
 
+/// Whether aion2index may be asked for the search: it's on, and the page it's part of, the
+/// inspect page, is there to be seen.
+fn may_ask(app: &AppState) -> Result<(), String> {
+    allowed(app)?;
+    app.shown.must_show(crate::shell::Page::Inspect)
+}
+
 /// A page of a server's characters by combat power: of one class, or of all.
 #[tauri::command]
 pub async fn find_ranked(app: State<'_, Arc<AppState>>, server: u16, class: Option<String>, page: u32, fresh: bool) -> Result<RankPage, String> {
     let app = Arc::clone(&app);
-    allowed(&app)?;
-    tauri::async_runtime::spawn_blocking(move || app.ranks.ranked(server, class.as_deref().filter(|c| !c.is_empty()), page, fresh)).await.map_err(|e| e.to_string())?
+    may_ask(&app)?;
+    tauri::async_runtime::spawn_blocking(move || app.ranks.ranked(server, class.as_deref().filter(|c| !c.is_empty()), page, fresh, &|| may_ask(&app))).await.map_err(|e| e.to_string())?
 }
 
 /// Opens aion2index's own page for the ranking shown, or for a legion, in your browser:
@@ -273,7 +281,7 @@ pub fn open_aion2index(server: u16, class: Option<String>, page: u32, legion: Op
         None => address(server, class.as_deref().filter(|c| !c.is_empty()), page.max(1)),
     }
     .ok_or("no such page")?;
-    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::store::open_in_browser(&url)
 }
 
 /// Opens aion2index's own page for a server (or its list of servers) in your browser:
@@ -281,7 +289,7 @@ pub fn open_aion2index(server: u16, class: Option<String>, page: u32, legion: Op
 #[tauri::command]
 pub fn open_aion2index_servers(server: Option<u16>) -> Result<(), String> {
     let url = servers_address(server).ok_or("no such page")?;
-    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::store::open_in_browser(&url)
 }
 
 /// Whether the character search can ask for anything at all.

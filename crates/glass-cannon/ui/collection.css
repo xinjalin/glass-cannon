@@ -1,0 +1,67 @@
+/* The collection, a page of the launcher. Its look is pagekit.css's: here is only how the parts
+   stand on this page, and what it alone has (the tick on what you have, names in two lines).
+   The colours of the grades are panel.css's. */
+
+/* ---------------------------------------------------------------- how far along each kind is */
+
+html.in-shell .cl-top { flex: none; container: top / inline-size; }
+html.in-shell .cl-head { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 18px; padding: 8px 8px 8px 16px; }
+html.in-shell .cl-all { display: flex; flex-direction: column; min-width: calc(124 * var(--u)); }
+html.in-shell .cl-all > .gk-note { line-height: 1.25; }
+html.in-shell .cl-all > .gk-note:empty { display: none; }
+/* (As tall before what's in them has come.) */
+html.in-shell .cl-kinds { grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: calc(54 * var(--u)); }
+/* The name over the kinds, all in one line, where they need the width. */
+@container top (max-width: 60rem) {
+  html.in-shell .cl-head { grid-template-columns: minmax(0, 1fr); padding: 8px; }
+  html.in-shell .cl-all { flex-direction: row; align-items: baseline; gap: 14px; padding: 0 8px; }
+}
+/* (A small window of the page's own: two rows of them, or their names are cut.) */
+@container top (max-width: 44rem) { html.in-shell .cl-kinds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------------------------------------------------------------- its slots, and what's in them */
+
+html.in-shell .cl-cols { grid-template-columns: calc(170 * var(--u) + 30px) minmax(0, 1fr); }
+html.in-shell .cl-cols:has(> .cl-side[hidden]) { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .cl-cols .gk-scroll { flex: 0 1 auto; }
+
+html.in-shell .cl-side { gap: 6px; padding: 14px 6px 6px; }
+html.in-shell .cl-side > .gk-label { padding: 0 12px; }
+html.in-shell .cl-slot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+html.in-shell .cl-slot > .gk-count { flex: none; }
+html.in-shell .cl-side .gk-meter { height: 3px; margin-top: 5px; }
+
+html.in-shell .cl-shelf { container: shelf / inline-size; }
+html.in-shell .cl-search { flex: 1 1 calc(200 * var(--u)); max-width: calc(320 * var(--u)); }
+html.in-shell .cl-search:has(input:placeholder-shown) > .cl-clear { visibility: hidden; }
+html.in-shell .cl-list { padding: 0 16px 10px; }
+html.in-shell .cl-wait { padding: 14px 0; }
+
+/* A slot's name stays as its things run under it: on a solid ground then, as a table's heads. */
+html.in-shell .cl-group { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 11px 16px 5px; background: var(--solid); }
+@supports (container-type: scroll-state) {
+  html.in-shell .cl-group { container-type: scroll-state; background: none; }
+  html.in-shell .cl-group::before { content: ""; position: absolute; z-index: -1; inset: 0; }
+  @container scroll-state(stuck: top) { html.in-shell .cl-group::before { background: var(--solid); } }
+}
+/* (Outfits have no slots, and so no name over them.) */
+html.in-shell .cl-pics:first-child { padding-top: 10px; }
+html.in-shell .cl-pics { --pic: calc(188 * var(--u)); --tall: calc(56 * var(--u)); }
+/* (What a piece of the Pantheon gives is longer.) */
+html.in-shell .cl-pics.long { --pic: calc(236 * var(--u)); --tall: calc(62 * var(--u)); }
+/* (Laid out as it comes in sight: there are 727 pieces of armour, drawn again with every letter
+   of a search. All laid out at once, each took over a tenth of a second.) */
+html.in-shell .cl-pics > .gk-pic { min-height: var(--tall); content-visibility: auto; contain-intrinsic-height: auto var(--tall); }
+/* (But all of the Pantheon at once: its rows aren't of one height, and standing in for them by
+   one moved what you look at with every read. It has only 294.) */
+html.in-shell .cl-pics.long > .gk-pic { content-visibility: visible; }
+
+/* The picture, or a letter till it's come: both fill the frame. */
+html.in-shell .cl-pics .art > .icon { width: 100%; height: 100%; margin: 0; border-radius: 4px; background: none; object-fit: cover; }
+html.in-shell .cl-pics .art > .icon.blank { display: grid; place-items: center; color: var(--t2); font: 600 var(--f-name)/1 var(--sans); }
+/* Its name in two lines at most, and what's under it (what it gives, what it looks like) in
+   three. */
+html.in-shell .cl-words { flex: 1; min-width: 0; }
+html.in-shell .cl-name, html.in-shell .cl-pics small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; line-height: 1.25; white-space: normal; }
+html.in-shell .cl-pics small { -webkit-line-clamp: 3; }
+html.in-shell .cl-pics small b { color: var(--t1); font-weight: 600; }

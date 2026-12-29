@@ -1,12 +1,14 @@
 //! Sharing a setup: your overlay's layout (where each widget is, which show, which fade),
-//! your theme (the appearance), and your settings (each widget's, and the app's) saved to a
-//! file in the `exports` folder beside the app, and taken in from one, each part or not.
+//! your theme (the appearance, and the launcher's look), and your settings (each widget's, and
+//! the app's) saved to a file in the `exports` folder beside the app, and taken in from one,
+//! each part or not.
 //!
 //! What's yours alone never goes in a file: the pets you track (by character), hotkeys,
 //! recording, the dummy's label, how the launcher and the app start and stop, and the
-//! market window's world, favourites, pins and price alerts, and your Arcana plans. Nor do
-//! the files kept by character (tickets, checklist, your trades at the broker): they
-//! aren't settings.
+//! market window's world, favourites, pins and price alerts, whose prices it shows (a file
+//! mustn't have the app ask another site than the one you picked), and your Arcana plans.
+//! Nor do the files kept by character (tickets, checklist, your trades at the broker) or the
+//! prices you typed in: they aren't settings.
 //!
 //! The action bars are each class's own. A file has every class's bars its maker set up,
 //! and names the class they were on (the bars they saw). Taken in, the file's classes'
@@ -30,8 +32,9 @@ pub const PARTS: [&str; 3] = ["layout", "theme", "settings"];
 
 /// The settings that go with the layout: which widgets show, and which fade.
 const LAYOUT_KEYS: [&str; 2] = ["widgets", "fading"];
-/// The theme: the appearance.
-const THEME_KEYS: [&str; 1] = ["appearance"];
+/// The theme: the appearance, and the launcher's look. (Not the launcher's other settings:
+/// a file mustn't change what closing it does.)
+const THEME_KEYS: [&str; 2] = ["appearance", "launcher_look"];
 /// The settings shared: each widget's, and the app's, not what's yours alone.
 const SETTINGS_KEYS: &[&str] = &[
     "scope",
@@ -240,19 +243,22 @@ pub fn import_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, json: Stri
         loaded.save(&app.config_dir);
     }
     let appearance = loaded.appearance.clone();
-    // A2-Tracker's prices may come on or off with it: as the switch does (off, what was read
-    // is forgotten and asks waiting give up), and the market window told.
+    let look = loaded.launcher_look.clone();
+    // Market prices may come on or off with it (never whose: that stays your pick): as the
+    // switch does (off, what was read is forgotten and asks waiting give up), and the market
+    // window told.
     let prices_on = loaded.market_prices;
     let prices_were_on = lock(&app.settings).market_prices;
     *lock(&app.settings) = loaded;
-    // The reader, and the market pins widget (its look may have come with it; its pins and
-    // alerts never do): prices off, what each read is forgotten.
-    crate::marketpins::prices_switched(&handle, &app, prices_on);
+    // The price sources, and the market pins widget (its look may have come with it; its pins
+    // and alerts never do): prices off, what each read is forgotten.
+    crate::prices::settle(&handle, &app);
     if prices_on != prices_were_on {
         let _ = handle.emit("market-prices", prices_on);
     }
     // The windows' frames and every page's look, at once.
     crate::restyle_windows(&handle, &appearance);
+    let _ = handle.emit("launcher-look", look);
     if let Some(hud) = hud {
         crate::hud::write_layout(&app.config_dir, &crate::hud::clean_layout(&hud));
     }
@@ -268,6 +274,11 @@ mod tests {
     fn a_setup_shares_its_parts_and_not_whats_yours() {
         let mut mine = Settings::default();
         mine.appearance.theme = "mint".into();
+        mine.launcher_look.scene = "horizon".into();
+        mine.launcher_close = "end".into();
+        mine.launcher_page = crate::shell::Page::History;
+        mine.launcher_on_top = true;
+        mine.launcher_menu_shut = true;
         mine.widgets = vec!["meter".into(), "vitals".into()];
         mine.vitals.hp_warn = true;
         mine.hide_after_s = 30;
@@ -284,6 +295,10 @@ mod tests {
         assert!(!text.contains("Testmainchar"));
         assert!(!text.contains("market_world"));
         assert!(!text.contains("market_favourites") && !text.contains("610511014"));
+        // Nor how your launcher closes, starts and stands.
+        for own in ["launcher_close", "launcher_page", "launcher_on_top", "launcher_menu_shut"] {
+            assert!(!text.contains(own), "{own}");
+        }
         // Nor what you planned in the arcana window.
         assert!(!text.contains("arcana") && !text.contains("18010000"));
         assert_eq!(file.layout.as_ref().unwrap()["hud"]["meter"]["x"], 0.5);
@@ -293,6 +308,8 @@ mod tests {
         let (s, hud, taken) = merged(&theirs, &back, &["theme".into(), "layout".into()], None).unwrap();
         assert_eq!(taken, ["layout", "theme"]);
         assert_eq!(s.appearance.theme, "mint");
+        // The launcher's look comes with the theme.
+        assert_eq!((s.launcher_look.scene.as_str(), s.launcher_close.as_str()), ("horizon", "ask"));
         assert_eq!(s.widgets, ["meter", "vitals"]);
         assert!(hud.is_some());
         assert!(!s.vitals.hp_warn, "settings weren't picked");
@@ -316,6 +333,21 @@ mod tests {
         assert_eq!(s.market_favourites, [100000001, 100000002]);
         let (s, _, _) = merged(&theirs, &forged, &["settings".into()], None).unwrap();
         assert!(s.market_favourites.is_empty());
+        // Nor does whose prices the market window shows, forged in or not: each keeps their
+        // own pick, with the switch the file does carry.
+        assert!(!text.contains("price_source"));
+        let mut picked = Settings::default();
+        picked.market_price_source = crate::prices::NOBODY.into();
+        let theirs_text = serde_json::to_string(&shared(&picked, serde_json::json!({}), &PARTS.map(String::from), None)).unwrap();
+        assert!(!theirs_text.contains("price_source"), "{theirs_text}");
+        for (own, forged_in) in [(crate::prices::NOBODY, "a2-tracker"), ("a2-tracker", crate::prices::NOBODY), ("a2-tracker", "made-up")] {
+            let mut forged: SharedSetup = serde_json::from_str(&text).unwrap();
+            forged.settings.as_mut().unwrap().insert("market_price_source".into(), serde_json::json!(forged_in));
+            let mut mine = Settings::default();
+            mine.market_price_source = own.into();
+            let (s, _, _) = merged(&mine, &forged, &["settings".into()], None).unwrap();
+            assert_eq!((s.market_price_source.as_str(), s.market_prices), (own, false));
+        }
         // A file without what's picked.
         let only_theme = SharedSetup { theme: back.theme, ..SharedSetup::default() };
         assert!(merged(&theirs, &only_theme, &["layout".into()], None).is_err());

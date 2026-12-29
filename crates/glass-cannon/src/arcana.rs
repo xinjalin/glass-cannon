@@ -20,12 +20,11 @@ use std::sync::Arc;
 use arcana_plan as planner;
 use meter_core::classes::{class_code_of_skill, class_name};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, State, WebviewWindow};
 
-use crate::{lock, AppState, ARCANA};
+use crate::shell::{self, Page};
+use crate::{lock, AppState};
 
-/// The arcana window's smallest size (as `tauri.conf.json`'s).
-const MIN_ARCANA: (f64, f64) = (620.0, 480.0);
 /// The grade planned for; the others only as worn.
 const PLANNED: &str = "Unique";
 /// A skill's card target is never saved above this (the planner takes no more; the game's own
@@ -729,7 +728,7 @@ fn together(request: &planner::Request) -> String {
     let what = if one { "this level can't be had with your cards as they are" } else { "they don't fit on six cards together" };
     let mut ways = vec![if one { "ask for another" } else { "change one" }];
     if works_with(|k| k.keep = false) {
-        ways.push("take [keep] off a card");
+        ways.push("take keep off a card");
     }
     // (A kept card stays kept: keep wins.)
     if works_with(|k| k.new_card = true) {
@@ -839,11 +838,10 @@ fn unnamed(id: u32) -> String {
 /// What the window shows for a class (`class`: a tab clicked; none: whichever it opens on).
 /// Local and quick: nothing is asked of anyone.
 #[tauri::command]
-pub fn arcana_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, class: Option<u32>) -> Setup {
+pub fn arcana_setup(app: State<'_, Arc<AppState>>, class: Option<u32>) -> Setup {
     let you = crate::inspect::own(&app);
     let your_class = crate::actionbar::class(&app).filter(|c| class_name(*c).is_some());
-    // Asked of the window before the settings are locked, not while.
-    let showing = handle.get_webview_window(ARCANA).is_some_and(|w| crate::settings::showing(&w));
+    let showing = app.shown.page_showing(Page::Arcana);
     let (lookups, saved) = {
         let s = lock(&app.settings);
         (s.inspect_lookups, s.arcana.clone())
@@ -867,24 +865,18 @@ pub fn arcana_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, class: Opt
     }
 }
 
-/// Shows the arcana window, or hides it if it's showing (as the history).
+/// Shows the arcana page.
 #[tauri::command]
-pub fn open_arcana(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    crate::settings::toggle_window(&handle, &app, ARCANA, &app.arcana_placed, MIN_ARCANA)?;
-    // The page reads your cards now, if this is the first time it's up.
-    let _ = handle.emit_to(ARCANA, "arcana-shown", ());
-    Ok(())
+pub fn open_arcana(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Arcana, None, true)
 }
 
-/// Whether your cards may be read: with lookups on, while the window is up. If not, why.
-fn may_read(handle: &AppHandle, app: &AppState) -> Result<(), String> {
+/// Whether your cards may be read: with lookups on, while the page can be seen. If not, why.
+fn may_read(app: &AppState) -> Result<(), String> {
     if !lock(&app.settings).inspect_lookups {
         return Err("character lookups are off (settings → general)".into());
     }
-    if !handle.get_webview_window(ARCANA).is_some_and(|w| crate::settings::showing(&w)) {
-        return Err("the arcana window isn't open".into());
-    }
-    Ok(())
+    app.shown.must_show(Page::Arcana)
 }
 
 /// The cards your own character wears, from the official character index: a lookup as the
@@ -892,12 +884,12 @@ fn may_read(handle: &AppHandle, app: &AppState) -> Result<(), String> {
 /// moment ago ([reload my cards]). All of them or an error: a plan from half the cards would
 /// call the others missing.
 #[tauri::command]
-pub async fn arcana_cards(handle: AppHandle, app: State<'_, Arc<AppState>>, fresh: bool) -> Result<Worn, String> {
+pub async fn arcana_cards(app: State<'_, Arc<AppState>>, fresh: bool) -> Result<Worn, String> {
     let app = Arc::clone(&app);
-    may_read(&handle, &app)?;
+    may_read(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let you = crate::inspect::own(&app).ok_or("the meter doesn't know your character yet: it learns your name and server when you log in or load into a map with it running")?;
-        let mut worn = app.inspect.arcana(&you, fresh, &|| may_read(&handle, &app))?;
+        let mut worn = app.inspect.arcana(&you, fresh, &|| may_read(&app))?;
         let data = lock(&app.data);
         let book = data.arcana();
         book.own_levels(&mut worn);
@@ -1276,7 +1268,7 @@ mod tests {
         };
         // The kept Bell has 1 of the skill, and 4 and 4 on the Chalice and the Scales make 9.
         let bell = [card(4, 3, 5, &[(12, 1), (13, 4), (14, 3), (15, 1)])];
-        assert_eq!(text(json!({ "keep": [4], "targets": { "18130000": 12 } }), &bell), "this level can't be had with your cards as they are: ask for another, or take [keep] off a card");
+        assert_eq!(text(json!({ "keep": [4], "targets": { "18130000": 12 } }), &bell), "this level can't be had with your cards as they are: ask for another, or take keep off a card");
         // Six cards of 9 levels each can't go down to a 1 for 21 skills; new ones can.
         let full: Vec<Card> = [(1, 0), (2, 0), (3, 6), (4, 12), (5, 17), (6, 0)].map(|(kind, n)| card(kind, 3, 5, &[(n, 4), (n + 1, 3), (n + 2, 1), (n + 3, 1)])).to_vec();
         let ones = |keep: &[u8]| json!({ "keep": keep, "targets": (0..21).map(|n| (id(n).to_string(), 1)).collect::<BTreeMap<_, _>>() });
@@ -1338,17 +1330,6 @@ mod tests {
         // Only what a plan needs is enough.
         let short: Card = serde_json::from_value(json!({ "slot": 41, "id": 810_130_005, "skills": [{ "id": id(0), "level": 4 }] })).unwrap();
         assert_eq!((short.skills[0].level, short.set), (4, None));
-    }
-
-    /// The window is wired where a miss would say nothing.
-    #[test]
-    fn the_window_is_declared_as_the_app_expects_it() {
-        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        let window = conf["app"]["windows"].as_array().unwrap().iter().find(|w| w["label"] == ARCANA).expect("no arcana window");
-        assert_eq!((window["minWidth"].as_f64(), window["minHeight"].as_f64()), (Some(MIN_ARCANA.0), Some(MIN_ARCANA.1)));
-        assert_eq!(window["visible"], false);
-        let allowed: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
-        assert!(allowed["windows"].as_array().unwrap().iter().any(|w| w == ARCANA));
     }
 
     // ------------------------------------------------------------ the shipped data

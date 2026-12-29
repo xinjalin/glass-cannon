@@ -1,4 +1,4 @@
-// The market window's pure parts, with no page and no app in them: the sites it links to,
+// The market page's pure parts, with no page and no app in them: the sites it links to,
 // the rule that gives a server's region, the sums of your trade log, and how A2-Tracker's
 // prices are shown (figures, ages, the stale mark, its pages' addresses, the history's
 // chart). market.js draws with them; ui-tests/market.test.mjs runs them as they are.
@@ -239,7 +239,7 @@ function tradeSums(rows, fromMs) {
 
 // ---------------------------------------------------------------- A2-Tracker's prices
 
-// The prices the [market] tab shows are A2-Tracker's (read by the app, a2tracker.rs, under
+// The prices the Search tab shows are A2-Tracker's (read by the app, a2tracker.rs, under
 // its licence): these are the pure parts of showing them. Every figure is whole Kina, every
 // time Unix milliseconds; a price or a count that isn't there is "no data" in words, never 0.
 
@@ -295,16 +295,16 @@ function shortKina(n) {
   return `${cut(n / 1e9, 2)}B`;
 }
 
-// How long ago a time was, from `now`: "just now", "3 min ago", "2 h ago", "4 d ago" (short:
+// How long ago a time was, from `now`: "just now", "3m ago", "2h ago", "4d ago" (short:
 // without "ago", for a narrow column); null for no time.
 function agoText(ms, now, short) {
   if (typeof ms !== "number" || !Number.isFinite(ms) || typeof now !== "number" || !Number.isFinite(now)) return null;
   const s = Math.max(0, now - ms) / 1000;
   const ago = short ? "" : " ago";
   if (s < 60) return short ? "now" : "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min${ago}`;
-  if (s < 48 * 3600) return `${Math.floor(s / 3600)} h${ago}`;
-  return `${Math.floor(s / 86400)} d${ago}`;
+  if (s < 3600) return `${Math.floor(s / 60)}m${ago}`;
+  if (s < 48 * 3600) return `${Math.floor(s / 3600)}h${ago}`;
+  return `${Math.floor(s / 86400)}d${ago}`;
 }
 
 // A length of time ahead: "45 s", "12 min", "1 h" (a wait).
@@ -404,7 +404,7 @@ const historyRetryS = (waitS) => Math.min(60, Math.max(30, Math.ceil(isAmount(wa
 // Kina, or a Kina chest's) is met by an ask: one that's there (no data never meets one), not
 // stale at `atMs` (when the answer it's in was read: seen within A2-Tracker's stale time),
 // at or below `below` or at or above `above`. The one rule for it: the overlay's market pins
-// widget checks a refresh's asks with it (marketpins.js), and [favourites] its list's (market.js).
+// widget checks a refresh's asks with it (marketpins.js), and Favourites its list's (market.js).
 function priceAlertMet(a, price, observedMs, atMs, staleAfterS) {
   if (!a || !isAmount(price)) return false;
   if (isStale(price, observedMs, atMs, staleAfterS)) return false;
@@ -452,7 +452,7 @@ function listingSums(each, count, market) {
 
 // ---------------------------------------------------------------- recent searches
 
-// [market]'s last searches, kept on this PC only (the page's own storage: never in a setting,
+// Search's last searches, kept on this PC only (the page's own storage: never in a setting,
 // an export or a shared setup). What was kept, read leniently: texts only, trimmed, each once
 // (whatever its case), the newest first, at most RECENT_MOST.
 const RECENT_MOST = 8;
@@ -485,7 +485,7 @@ function recentWith(kept, text) {
 
 // ---------------------------------------------------------------- the World Market, the drops, the Kina chests
 
-// A2-Tracker's own pages for the [world market], [drops] and [kina] tabs.
+// A2-Tracker's own pages for the World Market, Drops and Kina tabs.
 const A2T_WORLD_MARKET = `${A2T_ORIGIN}/world-market`;
 const A2T_MARKET_DEALS = `${A2T_ORIGIN}/market-deals`;
 const A2T_KINA = `${A2T_ORIGIN}/kina-pricing`;
@@ -509,7 +509,7 @@ const ratePpm = (r) => (r && Number.isSafeInteger(r.ppm) && r.ppm >= 0 && r.ppm 
 // A rate as text: as given, and as a percentage ("0.25 (25%)").
 const rateText = (r) => (ratePpm(r) == null ? "not given" : `${r.given} (${Number(r.ppm) / 10_000}%)`);
 
-// [world market]'s estimate: the two formulas, here and nowhere else. `yours`: your world's
+// World Market's estimate: the two formulas, here and nowhere else. `yours`: your world's
 // lowest ask; `basis`: the World Market side's figure (its own lowest ask, or its pool's
 // median: boardBasis); `terms`: the board's World Market terms, whose rates are the fees.
 //   out (buy on your world, sell on the World Market, which keeps its fee, terms.fee_rate):
@@ -555,13 +555,13 @@ function placeInPool(yours, group) {
   return y < med ? 1 : y === med ? 2 : 3;
 }
 
-// A board row's figures as [world market] shows them (`o`: { direction, basis }): its asks
+// A board row's figures as World Market shows them (`o`: { direction, basis }): its asks
 // (yours, the World Market's, the pool's median and lowest, the region's and all worlds'
 // medians), the estimate on the basis picked, where it's cheaper to buy, its place in the
 // pool. A figure with nothing to go on is null (no data), never 0. A Kina chest's asks aren't
 // Kina: no estimate in Kina is made for one.
 // Stale (`o.now`, `o.staleAfterS`: the answer's stale time): your ask or the World Market's
-// seen longer ago than that, or not known when (isStale, as [market] has it). A stale ask is
+// seen longer ago than that, or not known when (isStale, as Search has it). A stale ask is
 // still shown and still counts (in the estimate, the sort and the filters, as A2-Tracker's
 // own board); an estimate resting on one is said to (estStale). No `now`: nothing stale.
 function boardFigures(row, terms, o) {
@@ -608,7 +608,7 @@ function boardFigures(row, terms, o) {
   };
 }
 
-// [world market]'s view of the board, all in the page (nothing asked): the rows kept by the
+// World Market's view of the board, all in the page (nothing asked): the rows kept by the
 // filters, sorted over all of them, then paged, 50 a page. `v`:
 //   direction "out" | "in"; basis "auto" | "world" | "median";
 //   least: the least of the pool's worlds with an ask (0: any, a row with no pool too);
@@ -669,7 +669,7 @@ function boardFacets(rows) {
 // A drop's size from its basis points (hundredths of a percent), exactly: 2053 is "20.53%".
 const dropPctText = (bp) => (Number.isSafeInteger(bp) && bp >= 0 ? `${Math.floor(bp / 100)}.${String(bp % 100).padStart(2, "0")}%` : "no data");
 
-// The drops as [drops] shows them: the newest alert first (as the feed sends them; one with no
+// The drops as Drops shows them: the newest alert first (as the feed sends them; one with no
 // time after those with one, in the feed's order), each once by its id, at most 100. Nothing
 // else is left out or worked out again: the feed's threshold and period are its own.
 const DROPS_MOST = 100;
@@ -710,7 +710,7 @@ function dropsPeriodParts(answer, time) {
   return parts;
 }
 
-// The Kina chests compared on a world (the [kina] tab): what a million Kina costs in each,
+// The Kina chests compared on a world (the Kina tab): what a million Kina costs in each,
 // by its lowest ask and the Kina it holds. `rows`: the list's rows (a chest's has
 // `chest_kinah`); `chests`: [{ item, kinah }], the chests to show, in that order (one the
 // list left out too), else the rows' own. An ask seen over `afterS` ago (or not known when)

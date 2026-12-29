@@ -1,4 +1,4 @@
-// The [deaths] tab's killing blow (killingBlow in ui/analysis.js), as the page gets a death
+// The Deaths tab's killing blow (killingBlow in ui/analysis.js), as the page gets a death
 // from the app: node crates/glass-cannon/ui-tests/deaths.test.mjs (exits non-zero on a
 // failure). Made-up deaths only.
 

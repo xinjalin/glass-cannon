@@ -1,34 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The launcher, the settings, analysis, history, map, attempts, checklist, black market, collection, boss casts, inspect, legions, battles, market and arcana windows, and the overlay over the game: our own commands, events, and moving, closing, minimising, maximising, hiding and pinning windows. No network, file system or shell access from the pages (the inspect window's lookups, the arcana window's of your own cards, the legions and battles windows' lists and the market window's A2-Tracker prices are asked for by the app; the market window's links are opened by the app in your browser, on the market sites only; and its pages may only show images from NC's image hosts).",
+  "description": "The launcher (every page of it: they run in frames that borrow its access), the black market's small window and the overlay over the game: our own commands, events, and moving, resizing, closing, minimising and maximising windows. No network, file system or shell access from the pages (the inspect page's lookups, the arcana page's of your own cards, the legions and battles pages' lists and the market page's A2-Tracker prices are asked for by the app; the market page's links are opened by the app in your browser, on the market sites only; whether there's a newer release is asked of GitHub by the app, and its page there opened by the app in your browser; and its pages may only show images from NC's image hosts). The launcher can't hide itself: closing it ends the app, and there would be no way back to a hidden one.",
   "windows": [
     "launcher",
-    "settings",
-    "analysis",
-    "history",
-    "petmap",
-    "attempts",
-    "checklist",
     "blackmarket",
-    "collection",
-    "bosscasts",
-    "inspect",
-    "legions",
-    "battles",
-    "market",
-    "arcana",
     "hud"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
     "core:window:allow-close",
     "core:window:allow-minimize",
-    "core:window:allow-set-always-on-top",
-    "core:window:allow-hide",
-    "core:window:allow-show",
-    "core:window:allow-toggle-maximize",
-    "core:window:allow-unminimize"
+    "core:window:allow-toggle-maximize"
   ]
 }

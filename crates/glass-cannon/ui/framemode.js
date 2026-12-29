@@ -10,6 +10,8 @@ if (FRAME) {
     for (const box of document.querySelectorAll("[data-for]")) {
       if (box.dataset.for.split(" ").includes(FRAME)) box.classList.add("frame-show");
     }
+    // A label that says the widget's name over again: the head over the panel has it.
+    for (const l of document.querySelectorAll("legend[data-over]")) l.hidden = l.dataset.over === FRAME;
   });
 }
 
@@ -35,6 +37,8 @@ function tellPanelHeight(box) {
   };
   new ResizeObserver(tell).observe(box);
   for (const k of box.children) new ResizeObserver(tell).observe(k);
+  // (The message line, as it comes and goes, takes from the part that scrolls.)
+  if (scroller !== box) new ResizeObserver(tell).observe(scroller);
   new MutationObserver(tell).observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden"] });
   tell();
 }

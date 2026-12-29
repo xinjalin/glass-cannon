@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="widget">
+<html lang="en" class="widget kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,115 +7,141 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="barsettings.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <script src="inshell.js"></script>
 </head>
 <!-- An action bar's settings (barsettings.html?bar=N), in a panel beside the bar while the
-     overlay's arranged: what it tracks and shows, its look, when it shows. Each change goes
-     to the bar at once (barsettings.js). -->
+     overlay's arranged and in the launcher's Widgets page: what it tracks and shows, its look,
+     when it shows. Each change goes to the bar at once (barsettings.js). -->
 <body data-panel="bar-settings">
-  <main id="bs">
-    <p id="bs-note" class="bs-note" hidden></p>
+  <main id="bs" class="gk-thin">
+    <p id="bs-note" class="gk-said" role="status" hidden></p>
+    <div id="bs-empty" class="gk-empty" hidden><b>No class known yet</b><p>Use a skill in game first: each class has its own bars.</p></div>
     <div id="bs-body">
-      <div class="bs-bars" id="bs-bars"></div>
-      <nav class="bs-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="skills" aria-selected="true">[skills]</button>
-        <button type="button" role="tab" data-tab="style" aria-selected="false">[style]</button>
-        <button type="button" role="tab" data-tab="prefs" aria-selected="false">[preferences]</button>
+      <div class="bs-bars gk-chips" id="bs-bars" role="group" aria-label="Your class's bars" hidden></div>
+      <nav class="bs-tabs gk-seg wide" role="tablist" aria-label="This bar's settings">
+        <button type="button" role="tab" data-tab="skills" aria-selected="true">Skills</button>
+        <button type="button" role="tab" data-tab="style" aria-selected="false">Style</button>
+        <button type="button" role="tab" data-tab="prefs" aria-selected="false">Preferences</button>
       </nav>
 
       <section class="bs-tab" data-tab="skills">
-        <div class="bs-line"><span>show this bar</span><button type="button" id="bs-shown" class="bs-toggle"></button></div>
-        <div class="bs-line"><span>tracks</span>
-          <span class="bs-choice" id="bs-tracks">
-            <button type="button" data-v="cooldowns" title="Your skills' cooldowns">[cooldowns]</button>
-            <button type="button" data-v="buffs" title="The buffs on you (from you and other players)">[buffs]</button>
-            <button type="button" data-v="both" title="Your skills: the buff a skill gave you while it runs, else its cooldown">[both]</button>
-            <button type="button" data-v="debuffs" title="The debuffs on you (from mobs)">[debuffs]</button>
-          </span>
-        </div>
-        <div id="bs-skills">
-          <p class="bs-head">on the bar · drag to move, click to take off</p>
+        <div class="gk-part">
+          <div class="gk-part-head"><h3 class="gk-label">On the bar</h3><span class="gk-note" id="bs-on-hint">Drag to move, click to take off</span></div>
           <div id="bs-on" class="bs-picks bs-on"></div>
-          <p class="bs-head">active · click to add</p>
-          <div id="bs-active" class="bs-picks"></div>
-          <p class="bs-head" id="bs-stigma-head">stigma · click to add</p>
-          <div id="bs-stigma" class="bs-picks"></div>
-          <div class="bs-line"><span title="A stigma you haven't equipped stays off the bar, and out of the list above">hide unequipped stigmas</span><button type="button" id="bs-unequipped" class="bs-toggle"></button></div>
-          <p id="bs-stigmas-unknown" class="bs-note" hidden>which stigmas you have equipped comes with your skill list, at login and as you switch loadouts: until the meter's seen it, none is hidden</p>
+          <div id="bs-effects-on" class="bs-picks bs-on" hidden></div>
         </div>
-        <div id="bs-effects" hidden>
-          <div class="bs-line"><span id="bs-all-label">every buff on you</span><button type="button" id="bs-all" class="bs-toggle"></button></div>
-          <div id="bs-picked-effects">
-            <p class="bs-head">on the bar · drag to move, click to take off</p>
-            <div id="bs-effects-on" class="bs-picks bs-on"></div>
-            <p class="bs-head" id="bs-effects-head">on you in the last hour · click to add</p>
-            <div id="bs-effects-seen" class="bs-picks"></div>
+        <div class="gk-part">
+          <div class="bs-line gk-row"><span class="name"><span>Tracks</span></span>
+            <span class="bs-choice gk-seg" id="bs-tracks" role="radiogroup" aria-label="Tracks">
+              <button type="button" role="radio" data-v="cooldowns" title="Your skills' cooldowns">Cooldowns</button>
+              <button type="button" role="radio" data-v="buffs" title="The buffs on you (from you and other players)">Buffs</button>
+              <button type="button" role="radio" data-v="both" title="Your skills: the buff a skill gave you while it runs, else its cooldown">Both</button>
+              <button type="button" role="radio" data-v="debuffs" title="The debuffs on you (from mobs)">Debuffs</button>
+            </span>
+          </div>
+          <div class="bs-line gk-row" id="bs-all-line" hidden><span class="name"><span id="bs-all-label">Every buff on you</span></span><button type="button" id="bs-all" class="bs-toggle gk-switch" aria-labelledby="bs-all-label"></button></div>
+          <div class="bs-line gk-row"><span class="name"><span>Show this bar</span></span><button type="button" id="bs-shown" class="bs-toggle gk-switch" aria-label="Show this bar"></button></div>
+        </div>
+        <div id="bs-skills" class="bs-group">
+          <div class="gk-part">
+            <div class="gk-part-head"><h3 class="gk-label">Active</h3><span class="gk-note">Click to add</span></div>
+            <div id="bs-active" class="bs-picks"></div>
+          </div>
+          <div class="gk-part">
+            <div class="gk-part-head"><h3 class="gk-label">Stigma</h3><span class="gk-note" id="bs-stigma-head">Click to add</span></div>
+            <div id="bs-stigma" class="bs-picks"></div>
+            <div class="bs-line gk-row"><span class="name" title="A stigma you haven't equipped stays off the bar, and out of the list above"><span>Hide unequipped stigmas</span><small id="bs-stigmas-unknown" title="Which stigmas you have equipped comes with your skill list, at login and as you switch loadouts: until the meter has seen it, none is hidden" hidden>Hides none until the meter has seen your skill list</small></span><button type="button" id="bs-unequipped" class="bs-toggle gk-switch" aria-label="Hide unequipped stigmas"></button></div>
           </div>
         </div>
-        <div class="bs-actions">
-          <button type="button" id="bs-add">[+ add a bar]</button>
-          <button type="button" id="bs-remove" class="bs-danger">[remove this bar]</button>
+        <div id="bs-effects" class="gk-part" hidden>
+          <div class="gk-part-head"><h3 class="gk-label" id="bs-effects-head">Buffs on you in the last hour</h3><span class="gk-note">Click to add</span></div>
+          <div id="bs-effects-seen" class="bs-picks"></div>
         </div>
       </section>
 
       <section class="bs-tab" data-tab="style" hidden>
-        <div class="bs-line"><span>look</span>
-          <span class="bs-choice" data-key="look">
-            <button type="button" data-v="icons">[icons]</button>
-            <button type="button" data-v="bars">[bars]</button>
-          </span>
+        <div class="gk-part">
+          <h3 class="gk-label">Icons</h3>
+          <div class="bs-line gk-row"><span class="name"><span>Look</span></span>
+            <span class="bs-choice gk-seg" data-key="look" role="radiogroup" aria-label="Look">
+              <button type="button" role="radio" data-v="icons">Icons</button>
+              <button type="button" role="radio" data-v="bars">Bars</button>
+            </span>
+          </div>
+          <div class="bs-line gk-row slide"><span class="name"><span>Icon size</span></span><input type="range" min="20" max="96" step="2" data-key="icon_size" class="gk-slider" aria-label="Icon size"><span class="bs-value gk-value" data-for="icon_size"></span></div>
+          <div class="bs-line gk-row slide"><span class="name"><span>Spacing</span></span><input type="range" min="0" max="24" step="1" data-key="spacing" class="gk-slider" aria-label="Spacing"><span class="bs-value gk-value" data-for="spacing"></span></div>
+          <div class="bs-line gk-row" data-only="icons"><span class="name"><span>Shape</span></span>
+            <span class="bs-choice gk-seg" data-key="shape" role="radiogroup" aria-label="Shape">
+              <button type="button" role="radio" data-v="square" title="Square, its corners slightly rounded">Square</button>
+              <button type="button" role="radio" data-v="sharp" title="Square with sharp corners, none rounded">Sharp</button>
+              <button type="button" role="radio" data-v="round" title="Round">Round</button>
+            </span>
+          </div>
+          <div class="bs-line gk-row" data-only="icons"><span class="name"><span>Vertical</span></span><button type="button" class="bs-toggle gk-switch" data-key="vertical" aria-label="Vertical"></button></div>
+          <div class="bs-line gk-row slide" data-only="bars"><span class="name"><span>Bar width</span></span><input type="range" min="120" max="480" step="10" data-key="bar_width" class="gk-slider" aria-label="Bar width"><span class="bs-value gk-value" data-for="bar_width"></span></div>
+          <div class="bs-line gk-row" data-only="bars"><span class="name"><span>Bar background</span></span><button type="button" class="bs-toggle gk-switch" data-key="background" aria-label="Bar background"></button></div>
+          <div class="bs-line gk-row slide"><span class="name"><span>Opacity</span></span><input type="range" min="10" max="100" step="5" data-key="opacity" class="gk-slider" aria-label="Opacity"><span class="bs-value gk-value" data-for="opacity"></span></div>
         </div>
-        <div class="bs-line"><span>icon size</span><input type="range" min="20" max="96" step="2" data-key="icon_size"><span class="bs-value" data-for="icon_size"></span></div>
-        <div class="bs-line"><span>spacing</span><input type="range" min="0" max="24" step="1" data-key="spacing"><span class="bs-value" data-for="spacing"></span></div>
-        <div class="bs-line" data-only="icons"><span>shape</span>
-          <span class="bs-choice" data-key="shape">
-            <button type="button" data-v="square" title="Square, its corners slightly rounded">[square]</button>
-            <button type="button" data-v="sharp" title="Square with sharp corners, none rounded">[sharp]</button>
-            <button type="button" data-v="round" title="Round">[round]</button>
-          </span>
+        <div class="gk-part">
+          <h3 class="gk-label">Countdown</h3>
+          <div class="bs-line gk-row"><span class="name"><span>Show the time left</span></span><button type="button" class="bs-toggle gk-switch" data-key="countdown" aria-label="Show the time left"></button></div>
+          <div class="bs-line gk-row" data-needs="countdown"><span class="name"><span>Tenths under 3 s</span></span><button type="button" class="bs-toggle gk-switch" data-key="tenths" aria-label="Tenths under 3 s"></button></div>
+          <div class="bs-line gk-row" data-needs="countdown"><span class="name"><span>Countdown colours</span><small>Amber in the last 10 s, red in the last 3</small></span><button type="button" class="bs-toggle gk-switch" data-key="colours" aria-label="Countdown colours"></button></div>
         </div>
-        <div class="bs-line" data-only="icons"><span>vertical</span><button type="button" class="bs-toggle" data-key="vertical"></button></div>
-        <div class="bs-line"><span>countdown</span><button type="button" class="bs-toggle" data-key="countdown"></button></div>
-        <div class="bs-line" data-needs="countdown"><span>tenths under 3 s</span><button type="button" class="bs-toggle" data-key="tenths"></button></div>
-        <div class="bs-line" data-needs="countdown"><span title="Amber in the last 10 s, red in the last 3">countdown colours</span><button type="button" class="bs-toggle" data-key="colours"></button></div>
-        <div class="bs-line" data-only="icons" data-skills><span>grey icon on cooldown</span><button type="button" class="bs-toggle" data-key="grey"></button></div>
-        <div class="bs-line" data-skills><span title="A skill that comes off cooldown pulses in the ready colour">pulse when ready</span><button type="button" class="bs-toggle" data-key="glow"></button></div>
-        <div class="bs-line" data-skills data-needs="glow"><span title="How long a skill pulses once it's ready: a moment, 5 or 10 seconds, or for as long as it stays ready">pulse for</span>
-          <span class="bs-choice" data-key="pulse">
-            <button type="button" data-v="moment">[a moment]</button>
-            <button type="button" data-v="5">[5 s]</button>
-            <button type="button" data-v="10">[10 s]</button>
-            <button type="button" data-v="always">[always]</button>
-          </span>
+        <div class="gk-part">
+          <h3 class="gk-label">On cooldown, and ready</h3>
+          <div class="bs-line gk-row" data-only="icons" data-skills><span class="name"><span>Grey icon on cooldown</span></span><button type="button" class="bs-toggle gk-switch" data-key="grey" aria-label="Grey icon on cooldown"></button></div>
+          <div class="bs-line gk-row" data-skills><span class="name" title="A skill that comes off cooldown pulses in the ready colour"><span>Pulse when ready</span><small>In the ready colour</small></span><button type="button" class="bs-toggle gk-switch" data-key="glow" aria-label="Pulse when ready"></button></div>
+          <div class="bs-line gk-row" data-skills data-needs="glow"><span class="name" title="How long a skill pulses once it's ready: a moment, 5 or 10 seconds, or for as long as it stays ready"><span>Pulse for</span></span>
+            <span class="bs-choice gk-seg" data-key="pulse" role="radiogroup" aria-label="Pulse for">
+              <button type="button" role="radio" data-v="moment">A moment</button>
+              <button type="button" role="radio" data-v="5">5 s</button>
+              <button type="button" role="radio" data-v="10">10 s</button>
+              <button type="button" role="radio" data-v="always">Always</button>
+            </span>
+          </div>
         </div>
-        <div class="bs-line" data-only="bars"><span>bar width</span><input type="range" min="120" max="480" step="10" data-key="bar_width"><span class="bs-value" data-for="bar_width"></span></div>
-        <div class="bs-line" data-only="bars"><span>bar background</span><button type="button" class="bs-toggle" data-key="background"></button></div>
-        <div id="bs-colours"></div>
-        <div class="bs-line"><span>opacity</span><input type="range" min="10" max="100" step="5" data-key="opacity"><span class="bs-value" data-for="opacity"></span></div>
+        <div class="gk-part">
+          <h3 class="gk-label">Colours</h3>
+          <div id="bs-colours"></div>
+        </div>
       </section>
 
       <section class="bs-tab" data-tab="prefs" hidden>
-        <div class="bs-line"><span>show</span>
-          <span class="bs-choice" id="bs-show">
-            <button type="button" data-v="always" title="Everything on it">[always]</button>
-            <button type="button" data-v="running" title="Only what's on cooldown, or on you">[running]</button>
-            <button type="button" data-v="ready" title="Only skills that are ready">[ready]</button>
-            <button type="button" data-v="missing" title="Only what's ready, or a buff that isn't on you">[missing]</button>
-          </span>
+        <div class="gk-part">
+          <h3 class="gk-label">When it shows</h3>
+          <div class="bs-line gk-row"><span class="name"><span>Show</span></span>
+            <span class="bs-choice gk-seg" id="bs-show" role="radiogroup" aria-label="Show">
+              <button type="button" role="radio" data-v="always" title="Everything on it">Always</button>
+              <button type="button" role="radio" data-v="running" title="Only what's on cooldown, or on you">Running</button>
+              <button type="button" role="radio" data-v="ready" title="Only skills that are ready">Ready</button>
+              <button type="button" role="radio" data-v="missing" title="Only what's ready, or a buff that isn't on you">Missing</button>
+            </span>
+          </div>
+          <div class="bs-line gk-row"><span class="name"><span>Hide out of combat</span></span><button type="button" id="bs-idle" class="bs-toggle gk-switch" aria-label="Hide out of combat"></button></div>
         </div>
-        <div class="bs-line"><span>hide out of combat</span><button type="button" id="bs-idle" class="bs-toggle"></button></div>
-        <p class="bs-head">sounds · your sound files are in settings → sound</p>
-        <div class="bs-line"><span title="This bar's sounds on or off, as chosen below">this bar's sounds</span><button type="button" id="bs-sounds-on" class="bs-toggle"></button></div>
-        <div class="bs-line" data-sound-line="ready"><span title="When a skill on this bar comes off cooldown">a skill is ready</span><span class="bs-sound"><select class="sound-select" data-sound="ready" aria-label="The sound when a skill is ready"></select><button type="button" data-hear="ready" title="Hear it">[▶]</button></span></div>
-        <div class="bs-line" data-sound-line="gained"><span title="When a buff or debuff on this bar comes on you">an effect comes on you</span><span class="bs-sound"><select class="sound-select" data-sound="gained" aria-label="The sound when an effect comes on you"></select><button type="button" data-hear="gained" title="Hear it">[▶]</button></span></div>
-        <div class="bs-line" data-sound-line="ending"><span title="When a buff or debuff on this bar has only so long left: once, and again after it's renewed">an effect is about to end</span><span class="bs-sound"><select class="sound-select" data-sound="ending" aria-label="The sound when an effect is about to end"></select><button type="button" data-hear="ending" title="Hear it">[▶]</button></span></div>
-        <div class="bs-line" id="bs-ending-line"><span title="How much time an effect has left when it sounds. Only effects that had at least a second more than that left: shorter ones stay silent, and endless ones">how long before</span><input type="range" id="bs-ending-s" min="1" max="30" step="1" aria-label="How many seconds before an effect ends its sound plays"><span class="bs-value" id="bs-ending-value"></span></div>
-        <div class="bs-line" data-sound-line="ended"><span title="When a buff or debuff on this bar ends">an effect ends</span><span class="bs-sound"><select class="sound-select" data-sound="ended" aria-label="The sound when an effect ends"></select><button type="button" data-hear="ended" title="Hear it">[▶]</button></span></div>
-        <p id="bs-sound-off" class="bs-note" hidden>alert sound is off (settings → sound): nothing sounds</p>
+        <div class="gk-part">
+          <div class="gk-part-head"><h3 class="gk-label">Sounds</h3><span class="gk-note">Add sound files in Settings, Alerts</span></div>
+          <p id="bs-sound-off" class="gk-said" hidden><span class="gk-state warn">Alert sound is off in Settings, Alerts: nothing sounds.</span></p>
+          <div class="bs-line gk-row"><span class="name" title="This bar's sounds on or off, as chosen below"><span>This bar's sounds</span></span><button type="button" id="bs-sounds-on" class="bs-toggle gk-switch" aria-label="This bar's sounds"></button></div>
+          <div class="bs-line gk-row" data-sound-line="ready"><span class="name" title="When a skill on this bar comes off cooldown"><span>A skill is ready</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="ready" aria-label="The sound when a skill is ready"></select><button type="button" class="gk-btn square" data-hear="ready" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+          <div class="bs-line gk-row" data-sound-line="gained"><span class="name" title="When a buff or debuff on this bar comes on you"><span>An effect comes on you</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="gained" aria-label="The sound when an effect comes on you"></select><button type="button" class="gk-btn square" data-hear="gained" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+          <div class="bs-line gk-row" data-sound-line="ending"><span class="name" title="When a buff or debuff on this bar has only so long left: once, and again after it's renewed"><span>An effect is about to end</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="ending" aria-label="The sound when an effect is about to end"></select><button type="button" class="gk-btn square" data-hear="ending" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+          <div class="bs-line gk-row slide" id="bs-ending-line"><span class="name" title="How much time an effect has left when it sounds. Only effects that had at least a second more than that left: shorter ones stay silent, and endless ones"><span>How long before</span></span><input type="range" id="bs-ending-s" min="1" max="30" step="1" aria-label="How many seconds before an effect ends its sound plays" class="gk-slider"><span class="bs-value gk-value" id="bs-ending-value"></span></div>
+          <div class="bs-line gk-row" data-sound-line="ended"><span class="name" title="When a buff or debuff on this bar ends"><span>An effect ends</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="ended" aria-label="The sound when an effect ends"></select><button type="button" class="gk-btn square" data-hear="ended" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        </div>
       </section>
+
+      <div class="bs-actions">
+        <button type="button" id="bs-add" class="gk-btn"><span class="gk-i i-plus small" aria-hidden="true"></span><span>Add a bar</span></button>
+        <span class="end"><button type="button" id="bs-keep" class="gk-btn" hidden>Keep</button><button type="button" id="bs-remove" class="gk-btn danger">Remove this bar</button></span>
+      </div>
     </div>
   </main>
   <script src="theme.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="barsettings.js"></script>
 </body>
 </html>

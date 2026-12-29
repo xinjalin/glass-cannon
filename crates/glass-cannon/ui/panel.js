@@ -1,12 +1,13 @@
-// Shared by the history window and the overlay's side widgets (cooldowns, world timers,
-// target frame, party cooldowns): the app's appearance and small helpers; for the history,
-// its close button and Esc. Loaded after theme.js.
+// Shared by the launcher's pages in frames (history, attempts, the market…) and the overlay's
+// side widgets (cooldowns, world timers, target frame, party cooldowns): the app's appearance
+// and small helpers; for the pages, their close button and Esc. Loaded after theme.js.
 
 // A widget's page (class "widget") is a frame in the HUD's page, which lends it the app
 // (frames don't get it themselves). The settings show and hide it. What it listens to
 // through the lent app stops with it: hud.js sees to that.
 const WIDGET = document.documentElement.classList.contains("widget");
-const tauri = WIDGET ? window.parent.__TAURI__ : window.__TAURI__;
+// (In the launcher's Widgets page a widget's settings have it from inshell.js, already.)
+const tauri = WIDGET && !window.GCInShell ? window.parent.__TAURI__ : window.__TAURI__;
 const invoke = tauri.core.invoke;
 const $ = (id) => document.getElementById(id);
 // A page that fits its content (the target frame) tells the overlay how tall it is.
@@ -160,10 +161,25 @@ function iconFor(key, label, onLoad) {
   return el("span", "icon blank", label && !/^[#\d]/.test(label) ? label[0] : "");
 }
 
+// A class as the app names it, where a site has its own word for it. For what's written on
+// screen: what's asked for and compared goes by the site's word.
+const CLASS_WORDS = { Spiritmaster: "Elementalist", Fighter: "Brawler" };
+const classWord = (c) => CLASS_WORDS[c] || c;
+
+// aion2index's "31 minutes ago", short enough for a column: "31m ago" (anything else
+// as it's written). For Legions and the ranking in Inspect.
+const AGO = { second: ["s", 1], minute: ["m", 60], hour: ["h", 3600], day: ["d", 86400], week: ["w", 604800], month: ["mo", 2592000], year: ["y", 31536000] };
+const agoParts = (text) => /^(\d+)\s*(second|minute|hour|day|week|month|year)s?\s+ago$/i.exec(String(text || "").trim());
+function ago(text) {
+  const m = agoParts(text);
+  return m ? `${m[1]}${AGO[m[2].toLowerCase()][0]} ago` : text || "";
+}
+
 invoke("appearance").then(applyAppearance).catch(() => {});
 tauri.event.listen("appearance", (e) => applyAppearance(e.payload));
 
-// The history window: its close button and Esc only hide it.
+// A page's close button and Esc: back to where you came from, in the launcher (inshell.js's
+// stand-in for its window); in a window of its own (the black market's) they hide it.
 if (!WIDGET) {
   const hide = () => tauri.window.getCurrentWindow().hide();
   $("close").addEventListener("click", hide);
@@ -247,7 +263,7 @@ if (WIDGET && document.getElementById("bs")) {
     window.parent.postMessage({ type: "gc-panel-height", height: h }, "*");
   };
   new ResizeObserver(tell).observe(box);
-  new MutationObserver(() => requestAnimationFrame(tell)).observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  new MutationObserver(() => requestAnimationFrame(tell)).observe(box, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "hidden", "open"] });
   window.addEventListener("load", tell);
   tell();
 }

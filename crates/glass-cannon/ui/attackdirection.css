@@ -16,9 +16,4 @@ html.widget, html.widget body { background: transparent; overflow: hidden; }
 .ad-word { color: var(--tone); }
 
 /* The settings: a line for each direction. */
-.ad-line { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) auto 3em; align-items: center; gap: 0.6em; min-height: 2.2em; }
-.ad-line input { min-width: 0; box-sizing: border-box; padding: 0.15em 0.4em; border: 1px solid var(--line); border-radius: 0.3em; background: transparent; color: var(--text); font: inherit; }
-.ad-line input:focus { outline: none; border-color: var(--accent); }
-.ad-line .bs-swatch { --swatch: var(--tone); }
 /* One that's off: its word and colour do nothing. */
-.ad-line.off input, .ad-line.off .bs-swatches { opacity: 0.38; }

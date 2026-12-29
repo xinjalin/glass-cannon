@@ -1,6 +1,6 @@
 // The pet tracker: the pets you track (map → track; where each is found shows
 // there), with their level and souls toward the next one, and how many of their mobs are
-// in view now. With [nearest], every pet you still need whose mobs are in view, the most
+// in view now. With “nearest” on, every pet you still need whose mobs are in view, the most
 // first. Right-click a tracked pet to stop tracking it; one that reaches max level stops
 // by itself.
 
@@ -101,7 +101,7 @@ function draw() {
     : !state.character
       ? "log in to a character to track its pets"
       : !tracked.length
-        ? "pick pets to track in the map (launcher), or [nearest] for the pets around you"
+        ? "pick pets to track on the launcher's map, or switch on “nearest” for the pets around you"
         : "every pet you track is maxed ✓";
 }
 

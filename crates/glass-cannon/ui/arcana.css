@@ -1,195 +1,270 @@
-/* The arcana window (arcana.html): the classes across the top and whose cards these are, then
-   one scroll of the skills with the levels asked, the six cards, the character's own skill
-   levels with them, and what their sets give.
-   The lists' columns go by the room there is (container widths, in the player's font size). */
+/* The Arcana calculator, a page of the launcher. Its look is pagekit.css's: here is only how
+   the parts stand on this page, and what it alone has (a skill's row, made of two lists laid
+   beside each other; a card, set out as the game's own tooltip of one).
+   Steps go by the room there is (container widths, in the player's text size). */
 
-/* Grades as the character index colours them (as in inspect.css). */
-[data-panel="arcana"] .grade-common { --grade: #b9bcc2; }
-[data-panel="arcana"] .grade-rare { --grade: #6cc35a; }
-[data-panel="arcana"] .grade-legend { --grade: #4aa8e8; }
-[data-panel="arcana"] .grade-unique { --grade: #e9a43a; }
-[data-panel="arcana"] .grade-epic { --grade: #f0704a; }
+/* ---------------------------------------------------------------- whose cards, which class, and the plan */
 
-[data-panel="arcana"] button:focus-visible, .ar-family:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+html.in-shell .ar-top { flex: none; gap: 8px; padding: 10px 14px 12px 16px; container: top / inline-size; }
+html.in-shell .ar-top .gk-title { flex: none; }
+/* (Never cut: its end is why the cards couldn't be read. It takes a second line instead.) */
+html.in-shell #mine { flex: 0 1 auto; align-items: baseline; min-width: 0; margin: 0; color: var(--t2); font-size: var(--f-text); white-space: normal; }
+html.in-shell #mine-said { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+html.in-shell #mine.warn { color: var(--t1); }
+html.in-shell .ar-top > .gk-head > .end { margin-right: -8px; }
 
-.ar-class { display: inline-flex; align-items: center; gap: 0.3em; }
-.ar-class.yours { text-decoration: underline; text-underline-offset: 0.2em; }
-.ar-class-icon { display: inline-grid; flex: none; width: 1.3em; height: 1.3em; }
-.ar-class-icon img { width: 100%; height: 100%; object-fit: contain; }
+/* The classes: as wide as their names ask for, in one line where they fit. */
+html.in-shell .ar-classes { display: flex; flex-wrap: wrap; }
+html.in-shell .ar-class { flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: center; gap: 6px; min-height: calc(32 * var(--u)); padding: 2px 6px; }
+html.in-shell .ar-class > .gk-cut { flex: 0 1 auto; }
+html.in-shell .ar-class-icon { display: inline-grid; flex: none; width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+html.in-shell .ar-class-icon img { width: 100%; height: 100%; object-fit: contain; }
+@container top (max-width: 66rem) { html.in-shell .ar-class { flex: 1 0 18%; } }
 
-.ar-mine { display: flex; flex: none; align-items: baseline; gap: 0.6em; margin-bottom: 0.5em; }
-.ar-mine .ar-said { flex: 1; min-width: 0; }
-.ar-said { color: var(--muted); font-size: 0.9em; }
-.ar-said.warn { color: var(--warn); }
-.ar-link { flex: none; color: var(--accent); font-size: 0.9em; white-space: nowrap; }
-.ar-link:hover { background: var(--line-faint); }
-.ar-link:disabled { color: var(--faint); cursor: default; background: none; opacity: 0.7; }
-#empty { flex: 1; }
+/* The levels asked, what there is to do for them, and the two things done with all of them.
+   Why they can't work stands where the work would, so nothing under it moves for one reason (at text 14; at the
+   largest the two buttons may go to a line of their own). */
+html.in-shell .ar-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: calc(56 * var(--u)); }
+html.in-shell .ar-asked { flex: none; min-width: calc(150 * var(--u)); margin: 0; padding: 0; border: 0; }
+html.in-shell .ar-how { flex: 1 1 0; min-width: calc(240 * var(--u)); max-width: calc(520 * var(--u)); }
+html.in-shell .ar-todo { display: flex; flex-wrap: wrap; gap: 6px 0; }
+html.in-shell .ar-todo:empty { display: none; }
+html.in-shell .ar-todo > .gk-fig { margin: 0; padding: 0 20px; }
+html.in-shell .ar-reasons { display: grid; flex: 1 1 calc(300 * var(--u)); gap: 1px 14px; max-width: calc(760 * var(--u)); max-height: calc(108 * var(--u)); padding: 3px 12px 4px; overflow: hidden auto; border-radius: 4px; background: color-mix(in srgb, var(--warn) 9%, transparent); font-size: var(--f-text); }
+html.in-shell .ar-reasons p { margin: 0; }
+html.in-shell .ar-reasons-head { display: flex; align-items: center; gap: 7px; color: var(--warn); font-weight: 600; }
+/* (What to do about them stands right under the head: there may be more reasons than fit.) */
+html.in-shell .ar-reason { order: 1; color: var(--t1); }
+html.in-shell .ar-tools { display: flex; flex: none; gap: 8px; margin-left: auto; }
 
-#view { container-type: inline-size; margin-bottom: 0.4em; }
-.ar-inner { display: flex; flex-direction: column; gap: 0.9em; }
-.ar-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.7em; margin-bottom: 0.3em; padding-bottom: 0.15em; border-bottom: 1px solid var(--line-faint); }
-.ar-head h2 { margin: 0; color: var(--accent); font-size: 0.85em; letter-spacing: 0.06em; text-transform: uppercase; }
-#asked { flex: 1; color: var(--text); }
-.ar-views { margin: 0; }
-.ar-note { margin: 0 0 0.3em; }
+/* ---------------------------------------------------------------- the sheet under it */
 
-.ar-reasons { margin: 0.2em 0 0.5em; padding: 0.35em 0.6em; border: 1px solid var(--warn); border-radius: 0.3em; }
-.ar-reasons p { margin: 0; }
-.ar-reasons > p:first-child { color: var(--warn); font-weight: 700; }
-.ar-reason { padding-left: 1.4em; }
-.ar-reasons .note { padding-left: 1.65em; }
+/* It ends with what's in it, and scrolls as one. */
+html.in-shell .ar-sheet { flex: 0 1 auto; }
+html.in-shell .ar-view { flex: 0 1 auto; min-height: 0; overflow: hidden auto; container: view / inline-size; }
 
-/* ---------------------------------------------------------------- the skills */
+/* The skills. #skills and #level-list are two lists of the same rows in the same order; their
+   groups stand in one grid, so that a skill's own level is at the end of its row. (Both have
+   rows of one height for that.) */
+html.in-shell .ar-asks { --row: calc(27 * var(--u)); --own: calc(84 * var(--u)); display: grid; grid-template-columns: minmax(0, 1fr) var(--own) minmax(0, 1fr) var(--own); }
+html.in-shell .ar-list { display: contents; }
+/* (With no levels of yours to show, a row is all that's asked.) */
+html.in-shell .ar-asks:has(#level-list[hidden]) { --own: 0px; }
+html.in-shell .ar-asks:has(#level-list[hidden]) :is(.ar-heads, .ar-skill) { padding-right: 16px; }
+html.in-shell .ar-group { min-width: 0; background: var(--well); }
+html.in-shell .ar-list > .ar-group:nth-child(-n + 2) { grid-row: 1; }
+html.in-shell .ar-list > .ar-group:nth-child(n + 3) { grid-row: 2; }
+html.in-shell #skills > .ar-group:nth-child(odd) { grid-column: 1; }
+html.in-shell #skills > .ar-group:nth-child(even) { grid-column: 3; border-left: 1px solid var(--edge); }
+html.in-shell #level-list > .ar-group:nth-child(odd) { grid-column: 2; }
+html.in-shell #level-list > .ar-group:nth-child(even) { grid-column: 4; }
+/* Under them, a line each: how the lists are to be read, and what the plan does to your levels. */
+html.in-shell .ar-asks > p, html.in-shell #levels > p { padding: 0 16px; }
+html.in-shell .ar-which { grid-area: 3 / 1 / 4 / 3; margin-top: 8px; }
+html.in-shell #levels-why { grid-area: 3 / 3 / 4 / 5; margin-top: 8px; }
+html.in-shell #levels-said { grid-area: 3 / 3 / 4 / 5; margin-top: 8px; color: var(--t1); }
+html.in-shell #levels-note { grid-area: 4 / 3 / 5 / 5; padding-top: 4px; font-style: italic; }
+html.in-shell .ar-credit { grid-area: 4 / 1 / 5 / 3; margin: 0 14px 6px; }
 
-/* The small cards' lists, two beside each other. */
-.ar-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4em 1em; align-items: start; }
-@container (min-width: 58em) { .ar-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ar-group-name { display: flex; align-items: baseline; gap: 0.5em; margin: 0; font-size: 1em; }
-.ar-group-name .note { font-weight: 400; }
-/* The icon, the name, the levels now, the stepper, the most, and whether it's met. */
-.ar-skill { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) 3.3em auto 4em 4.7em; align-items: center; column-gap: 0.4em; height: 1.85em; padding: 0 0.25em; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
-.ar-skill:hover { background: var(--line-faint); }
-.ar-skill-icon { display: grid; }
-.ar-skill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.ar-skill.asked .ar-skill-name { color: var(--text); font-weight: 700; }
-.ar-now, .ar-max, .ar-met { font-size: 0.85em; white-space: nowrap; }
-.ar-now { color: var(--muted); }
-.ar-max { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-.ar-max.try { color: var(--warn); }
-.ar-met.met { color: var(--ok); }
-.ar-met.unmet { color: var(--muted); }
-.ar-stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.ar-step { width: 1.7em; padding: 0; color: var(--accent); font-weight: 700; line-height: 1.45; text-align: center; }
-.ar-step:hover { background: var(--line-faint); }
-.ar-step:disabled { color: var(--faint); opacity: 0.4; background: none; cursor: default; }
-.ar-target { width: 2.2em; padding: 0; font: inherit; line-height: 1.45; text-align: center; color: var(--text); background: transparent; border: 0; border-left: 1px solid var(--line-faint); border-right: 1px solid var(--line-faint); outline: none; }
-.ar-skill.asked .ar-target { color: var(--accent-2); font-weight: 700; }
-.ar-target:focus { background: var(--line-faint); }
+html.in-shell :is(.ar-heads, .ar-skill, .ar-own) { display: grid; align-items: center; column-gap: 8px; height: var(--row); padding: 0 0 0 16px; border-bottom: 1px solid var(--rule); }
+html.in-shell :is(.ar-heads, .ar-skill) { grid-template-columns: calc(18 * var(--u)) minmax(0, 1fr) calc(34 * var(--u)) calc(88 * var(--u)) calc(42 * var(--u)) calc(14 * var(--u)); }
+html.in-shell .ar-heads { height: calc(29 * var(--u)); border-bottom-color: var(--edge); color: var(--t3); font-size: var(--f-head); }
+html.in-shell .ar-heads > span { text-align: right; white-space: nowrap; }
+html.in-shell .ar-heads > span:nth-child(3) { text-align: center; }
+html.in-shell .ar-group-name { display: flex; grid-column: 1 / 3; align-items: baseline; gap: 10px; white-space: nowrap; }
+html.in-shell .ar-group-name > .gk-note { font-family: var(--sans); letter-spacing: normal; text-transform: none; }
+html.in-shell .ar-group .list > :last-child { border-bottom: 0; }
+
+/* Words that a column's head, or a sign, says to the eye. */
+html.in-shell .ar-word { font-size: 0; }
+html.in-shell .ar-skill-icon { display: grid; }
+html.in-shell .ar-view .icon { width: calc(18 * var(--u)); height: calc(18 * var(--u)); border-radius: 3px; background: none; font: 600 var(--f-label)/1 var(--sans); }
+html.in-shell .ar-view .icon.blank { background: var(--track); color: var(--t2); }
+html.in-shell .ar-skill-name { color: var(--t2); }
+html.in-shell .ar-skill.asked .ar-skill-name { color: var(--t0); font-weight: 600; }
+html.in-shell .ar-skill b { font-weight: 400; }
+html.in-shell .ar-now { color: var(--t2); }
+html.in-shell .ar-max { color: var(--t3); }
+/* What would make them work, over the place of whether it's met. */
+html.in-shell .ar-max.try { grid-column: 5 / -1; overflow: hidden; color: var(--warn); text-align: left; text-overflow: ellipsis; }
+html.in-shell .ar-max.try > .ar-word { font: 400 var(--f-head)/1 var(--sans); }
+html.in-shell .ar-max.try > b { font-weight: 600; }
+html.in-shell .ar-max.try + .ar-met { display: none; }
+html.in-shell .ar-met { display: flex; align-items: center; gap: 5px; color: var(--t3); font-size: var(--f-note); white-space: nowrap; }
+html.in-shell .ar-met.met { color: var(--ok); }
+html.in-shell .ar-stepper > .ar-target { width: calc(38 * var(--u)); padding: 0; outline-offset: -2px; user-select: text; }
+html.in-shell .ar-stepper > .ar-target { color: var(--t3); font-weight: 400; }
+html.in-shell .ar-skill.asked .ar-target { color: var(--t0); font-weight: 600; }
+
+/* Your own level of it: now, and with the plan. */
+html.in-shell #level-list .ar-heads { grid-template-columns: minmax(0, 1fr); padding: 0 16px 0 8px; }
+html.in-shell #level-list .ar-heads > span { text-align: left; }
+html.in-shell #level-list .ar-group-name { position: absolute; font-size: 0; }
+html.in-shell #level-list .ar-group-name > .gk-note { font-size: 0; }
+html.in-shell .ar-own { position: relative; grid-template-columns: calc(16 * var(--u)) minmax(0, max-content) minmax(0, 1fr); column-gap: 6px; padding: 0 8px; }
+html.in-shell .ar-own > :is(.ar-skill-icon, .ar-own-name) { position: absolute; font-size: 0; }
+html.in-shell .ar-own > .ar-skill-icon { display: none; }
+html.in-shell .ar-own-now { color: var(--t2); }
+html.in-shell .ar-own-to { color: var(--t2); font-weight: 600; }
+html.in-shell .ar-own.aside :is(.ar-own-to, .ar-mark) { font-style: italic; }
+html.in-shell .ar-own .ar-mark { display: none; font-family: var(--code); font-size: var(--f-head); }
+html.in-shell .ar-own.unlearned { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+html.in-shell .ar-own.unlearned .ar-own-now { overflow: hidden; color: var(--t3); font: 400 var(--f-head)/1.2 var(--sans); text-align: left; text-overflow: ellipsis; }
+html.in-shell .ar-own.unlearned :is(.ar-own-to, .ar-mark) { display: none; }
 
 /* ---------------------------------------------------------------- the cards */
 
-/* Six in a row where there's room, each laid out as the game's tooltip of a card. The cards of
-   a row share its lines (a subgrid): the heads end level, and so do the actions under them. */
-.ar-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.45em; margin: 0; padding: 0; list-style: none; }
-@container (min-width: 34em) { .ar-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (min-width: 67em) { .ar-cards { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
-.ar-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0; min-width: 0; margin-bottom: 0.45em; overflow: hidden; border: 1px solid color-mix(in srgb, var(--grade, var(--line-base)) 38%, transparent); border-radius: 0.35em; background: color-mix(in srgb, var(--text) 4%, transparent); }
+html.in-shell .ar-side { min-width: 0; border-top: 1px solid var(--edge); }
+html.in-shell .ar-cards-head { gap: 4px 14px; }
+html.in-shell .ar-views > button { text-transform: capitalize; }
 
-/* The head, in the grade's colour: the picture at the right of the words. */
-.ar-band { --name: 62%; --band: 33%; display: grid; grid-row: 1; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto 1fr; column-gap: 0.4em; padding: 0.4em 0.45em 0.45em; font-size: 0.85em; line-height: 1.3; background: linear-gradient(105deg, color-mix(in srgb, var(--grade, var(--muted)) var(--band), transparent), color-mix(in srgb, var(--grade, var(--muted)) 12%, transparent)); border-bottom: 1px solid color-mix(in srgb, var(--grade, var(--line-base)) 38%, transparent); }
-/* (On a light window the grades' colours are too pale to read as text: a touch of them. Indigo's is the lightest of the dark ones.) */
-[data-theme="indigo"] .ar-band { --band: 25%; }
-[data-theme="seafoam-light"] .ar-band { --name: 18%; --band: 24%; }
-.ar-card-name { grid-column: 1; color: color-mix(in srgb, var(--grade, var(--text)) var(--name), var(--text)); font-size: 1.06em; font-weight: 700; overflow-wrap: anywhere; }
-.ar-plus { white-space: nowrap; }
-.ar-card-sub { grid-column: 1; }
-.ar-grade { color: color-mix(in srgb, var(--grade, var(--text)) var(--name), var(--text)); }
-.ar-card-level { grid-column: 1; }
-.ar-item-plus { white-space: nowrap; }
-.ar-art { display: grid; grid-area: 1 / 2 / 4 / 3; align-self: start; place-items: center; width: 2.6em; height: 3.7em; margin: 0.15em 0.15em 0 0; overflow: hidden; border-radius: 0.2em; background: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 1px var(--grade, var(--line-faint)), 0 0.15em 0.5em rgba(0, 0, 0, 0.45); transform: rotate(5deg); }
-.ar-art img { width: 100%; height: 100%; object-fit: cover; }
-.ar-art .ar-blank { color: #d4d4d5; font-weight: 700; opacity: 0.6; }
+
+/* Three across, each laid out as the game's tooltip of a card. The cards of a row share its
+   lines (a subgrid): the heads end level, and so do what to do and what can be picked. */
+html.in-shell .ar-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 12px 16px; list-style: none; }
+html.in-shell .ar-card { display: grid; grid-row: span 4; grid-template: subgrid / minmax(0, 1fr); row-gap: 0; min-width: 0; border-radius: 4px; background: var(--well); box-shadow: inset 0 2px 0 var(--grade, var(--edge-low)); }
+
+/* Its head: the picture, and beside it its enchant and name, its grade, kind and item level,
+   and its enchants. */
+html.in-shell .ar-band { display: grid; grid-template-columns: calc(38 * var(--u)) minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; align-content: start; column-gap: 12px; padding: 11px 12px 8px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--grade, transparent) 13%, transparent), transparent); }
+html.in-shell .ar-card-name { grid-area: 1 / 2; color: var(--t0); font-weight: 600; overflow-wrap: anywhere; }
+html.in-shell .ar-plus { margin-right: 2px; font-family: var(--code); white-space: nowrap; }
+html.in-shell .ar-card-sub { grid-area: 2 / 2; color: var(--t2); font-size: var(--f-note); }
+html.in-shell .ar-grade { color: color-mix(in srgb, var(--grade, var(--t2)) 70%, var(--t0)); }
+html.in-shell .ar-card-level { grid-area: 3 / 2; color: var(--t3); font-size: var(--f-note); }
+html.in-shell .ar-card-level > b { font-weight: 400; }
+html.in-shell .ar-item-plus { white-space: nowrap; }
+html.in-shell .ar-art { display: grid; grid-area: 1 / 1 / 5 / 2; align-self: start; place-items: center; width: calc(38 * var(--u)); height: calc(54 * var(--u)); overflow: hidden; border-radius: 3px; background: var(--wash); box-shadow: 0 0 0 1px var(--grade, var(--edge-low)); }
+html.in-shell .ar-art img { width: 100%; height: 100%; object-fit: cover; }
+html.in-shell .ar-art .ar-blank { color: var(--t3); font-weight: 600; }
 /* Its enchants: filled for one it has, ringed and dotted in green for one the plan adds, an
    outline for one that's open. */
-.ar-dots { display: flex; grid-column: 1 / -1; align-self: end; gap: 0.42em; padding: 0.4em 0 0.15em 0.12em; }
-.ar-dots i { width: 0.62em; height: 0.62em; border: 1px solid color-mix(in srgb, var(--grade, var(--muted)) 60%, var(--text)); border-radius: 1px; transform: rotate(45deg); }
-.ar-dots .on { background: color-mix(in srgb, var(--grade, var(--muted)) 80%, var(--text)); }
-.ar-dots .off { opacity: 0.55; }
-.ar-dots .add { border: 1.5px solid var(--ok); background: radial-gradient(var(--ok) 0 32%, transparent 38%); }
+html.in-shell .ar-dots { display: flex; grid-area: 4 / 2; align-self: end; gap: 6px; padding: 6px 0 2px 1px; }
+html.in-shell .ar-dots i { width: calc(8 * var(--u)); height: calc(8 * var(--u)); border: 1px solid color-mix(in srgb, var(--grade, var(--t3)) 70%, var(--t0)); border-radius: 1px; transform: rotate(45deg); }
+html.in-shell .ar-dots .on { background: color-mix(in srgb, var(--grade, var(--t3)) 80%, var(--t0)); }
+html.in-shell .ar-dots .off { opacity: 0.6; }
+html.in-shell .ar-dots .add { border-color: var(--ok); background: radial-gradient(var(--ok) 0 34%, transparent 40%); }
 
-/* What to do with it, a strip under the head. */
-.ar-act { grid-row: 2; padding: 0.2em 0.5em 0.25em; background: var(--line-faint); font-size: 0.85em; line-height: 1.35; }
-.ar-act .note { display: block; color: var(--muted); font-size: 0.92em; }
-.ar-act-what { font-weight: 700; }
+/* What to do with it: the line of the card that's read first. */
+html.in-shell .ar-act { position: relative; grid-row: 2; min-height: calc(28 * var(--u)); padding: 5px 12px 5px calc(20px + 13 * var(--u)); border-top: 1px solid var(--rule); background: var(--wash); }
+html.in-shell .ar-act > .gk-i { position: absolute; top: calc(5px + 2.5 * var(--u)); left: 12px; color: var(--lab); }
+html.in-shell .ar-act-what { margin-right: 8px; color: var(--t0); font-weight: 600; }
+html.in-shell .ar-act > .gk-note { display: inline-block; }
+/* (Nothing to do: it stands back.) */
+html.in-shell .ar-act:is(.kept, .same) :is(.ar-act-what, .gk-i) { color: var(--t3); font-weight: 400; }
 
-.ar-body { grid-row: 3; padding: 0.35em 0.45em 0.3em; font-size: 0.82em; line-height: 1.25; }
-.ar-main { margin-bottom: 0.3em; padding-bottom: 0.4em; border-bottom: 1px solid var(--line-faint); }
+html.in-shell .ar-body { grid-row: 3; padding: 0 12px 4px; border-top: 1px solid var(--rule); font-size: var(--f-text); }
+html.in-shell .ar-body:not(:has(.ar-row, .ar-stat-line)) { border-top: 0; }
+html.in-shell .ar-main { padding: 5px 0; border-bottom: 1px solid var(--rule); }
 /* (A value goes under its name when a word of the name wouldn't fit beside it.) */
-.ar-stat-line { display: flex; flex-wrap: wrap; column-gap: 0.4em; padding: 0.1em 0; }
-.ar-stat-name { flex: 1 1 min-content; overflow-wrap: break-word; }
-.ar-stat-value { flex: none; margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ar-stat-note { color: var(--muted); font-weight: 400; }
+html.in-shell .ar-stat-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; min-height: calc(19 * var(--u)); color: var(--t1); }
+html.in-shell .ar-stat-name { flex: 1 1 min-content; overflow-wrap: break-word; }
+html.in-shell .ar-stat-value { flex: none; margin-left: auto; color: var(--t1); font: 600 var(--f-text)/1.35 var(--code); white-space: nowrap; }
+html.in-shell .ar-stat-note { color: var(--t3); font-family: var(--sans); font-weight: 400; }
 
-/* A skill on a card, in the game's green as its tooltip has it. In the changes the green is
-   for what goes up and the red for what goes down, so what stays is in the text's colour.
+/* A skill on it. Green is for what goes up, and red for what goes down, and only in the
+   changes: what stays is in the text's colour.
    (A level goes under its skill's name when a word of the name wouldn't fit beside it.) */
-.ar-row { display: flex; flex-wrap: wrap; column-gap: 0.35em; align-items: center; min-height: 1.9em; padding: 0.12em 0; color: var(--ok); }
-.ar-row .icon { flex: none; width: 1.5em; height: 1.5em; font-size: 1em; }
-.ar-row-name { flex: 1 1 min-content; overflow-wrap: break-word; }
-.ar-row-level { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ar-level { font-weight: 700; }
-.ar-card.changes .ar-row { color: var(--text); }
-.ar-row.filler .ar-row-name { font-style: italic; }
-.ar-card.changes .ar-row.filler { color: var(--muted); }
+html.in-shell .ar-rows { padding-top: 3px; }
+html.in-shell .ar-row { display: flex; flex-wrap: wrap; column-gap: 8px; align-items: center; min-height: calc(23 * var(--u)); padding: 1px 0; }
+html.in-shell .ar-row-name { flex: 1 1 min-content; overflow-wrap: break-word; }
+html.in-shell .ar-row-level { display: inline-flex; flex: none; align-items: center; margin-left: auto; font: 400 var(--f-text)/1.35 var(--code); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html.in-shell .ar-level { font-weight: 600; }
+html.in-shell .ar-row .ar-mark { display: inline-flex; margin-left: 5px; }
+html.in-shell .ar-row.filler .ar-row-name { font-style: italic; }
+html.in-shell .ar-row.out .icon { opacity: 0.5; }
+.ar-row { color: var(--t1); }
+.ar-card.changes .ar-row.filler { color: var(--t2); }
 .ar-card.changes .ar-row:is(.up, .changed, .added) { color: var(--ok); }
 .ar-card.changes .ar-row:is(.down, .out) { color: var(--bad); }
 .ar-row.out .ar-row-name, .ar-row.out .ar-level { text-decoration: line-through; }
-.ar-row.out .icon { opacity: 0.5; }
 
 /* What goes up is green and what goes down red, wherever it's a number of a card's. */
 :is(.ar-plus, .ar-item-plus, .ar-stat-extra).up { color: var(--ok); }
 :is(.ar-plus, .ar-item-plus, .ar-stat-extra).down { color: var(--bad); }
-/* (Darker on the light window's band, which is darker than the window.) */
+/* (Darker where the ground is a light one.) */
 [data-theme="seafoam-light"] .ar-band .up { color: color-mix(in srgb, var(--ok) 82%, #000); }
-.ar-mark { color: var(--muted); font-size: 0.92em; white-space: nowrap; }
+.ar-mark { color: var(--t3); }
 .ar-mark:is(.up, .won, .added, .changed, .on) { color: var(--ok); }
 .ar-mark:is(.down, .gone) { color: var(--bad); }
 .ar-mark.lost { color: var(--warn); }
-
-.ar-card-foot { display: flex; grid-row: 4; flex-direction: column; align-self: end; gap: 0.3em; padding: 0.35em 0.45em 0.4em; }
-.ar-family { width: 100%; min-width: 0; font: inherit; font-size: 0.8em; color: var(--text); background: var(--tint-strong); border: 1px solid var(--line); border-radius: 0.25em; padding: 0.1em 0.15em; outline: none; }
-.ar-family option { color: var(--text); background: rgb(var(--win-rgb)); }
-.ar-family:disabled { color: var(--faint); border-color: var(--line-faint); }
-.ar-flags { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2em; font-size: 0.85em; }
-.ar-flag { padding: 0 0.1em; color: var(--accent); white-space: nowrap; }
-.ar-flag:hover { background: var(--line-faint); }
-.ar-flag[aria-pressed="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
-
-/* Narrow cards: the name goes over the whole head, and the picture under it. */
-@container (max-width: 41.99em) or ((min-width: 67em) and (max-width: 77.99em)) {
-  .ar-cards .ar-band { font-size: 0.8em; }
-  .ar-cards .ar-card-name { grid-column: 1 / -1; font-size: 1.1em; }
-  .ar-cards .ar-card-level { font-size: 0.93em; }
-  .ar-cards .ar-art { grid-area: 2 / 2 / 5 / 3; width: 2.3em; height: 3.1em; }
-  .ar-cards .ar-dots { grid-column: 1; }
-  .ar-cards .ar-card-foot { padding-left: 0.25em; padding-right: 0.25em; }
-  .ar-cards .ar-family { padding-left: 0; padding-right: 0; font-size: 0.72em; letter-spacing: -0.03em; text-overflow: ellipsis; }
-}
-
-.ar-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(17em, 1fr)); column-gap: 0.45em; margin: 0; padding: 0; list-style: none; }
-.ar-stats .ar-main { margin: 0; padding: 0; border: 0; }
-
-/* ---------------------------------------------------------------- the skill levels */
-
-.ar-levels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4em 1.6em; align-items: start; }
-@container (min-width: 40em) { .ar-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container (min-width: 90em) { .ar-levels { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-/* The icon, the name, the level now, the one with the plan, and by how much. */
-.ar-own { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) 2em 3em 3.2em; align-items: center; column-gap: 0.4em; min-height: 1.75em; padding: 0 0.25em; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
-.ar-own:hover { background: var(--line-faint); }
-.ar-own-name { overflow-wrap: anywhere; line-height: 1.25; color: var(--muted); }
-.ar-own-now { text-align: right; white-space: nowrap; }
-.ar-own-to { color: var(--muted); font-weight: 700; white-space: nowrap; }
 .ar-own.up .ar-own-to { color: var(--ok); }
 .ar-own.down .ar-own-to { color: var(--bad); }
-.ar-own.up .ar-own-name, .ar-own.down .ar-own-name { color: var(--text); }
-.ar-own.aside .ar-own-name { font-style: italic; }
-#levels-note { margin-top: 0.3em; }
-.ar-own.unlearned { grid-template-columns: 1.6em minmax(0, 1fr) auto; }
-.ar-own.unlearned .ar-own-now { color: var(--muted); }
-.ar-own.unlearned .ar-own-to, .ar-own.unlearned .ar-mark { display: none; }
 
-/* ---------------------------------------------------------------- the sets */
+/* What can be picked for it, in a quiet line: its family, and whether it's kept or a new one. */
+html.in-shell .ar-card-foot { display: flex; flex-wrap: wrap; grid-row: 4; align-items: center; align-self: end; gap: 6px; padding: 6px 12px 9px; border-top: 1px solid var(--rule); }
+html.in-shell .ar-family { flex: 1 1 calc(110 * var(--u)); min-height: calc(26 * var(--u)); padding: 0 21px 0 7px; border-color: var(--edge-low); background-color: transparent; color: var(--t2); font-size: var(--f-note); }
+html.in-shell .ar-flags { display: flex; flex: none; gap: 6px; }
+html.in-shell .ar-flag { padding: 0 7px; }
 
-.ar-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(26em, 1fr)); gap: 0.45em; margin: 0; padding: 0; list-style: none; }
-@container (max-width: 27em) { .ar-sets { grid-template-columns: minmax(0, 1fr); } }
-.ar-set { min-width: 0; padding: 0.35em 0.5em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.ar-set-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6em; }
-.ar-set-name { font-weight: 700; }
-.ar-set-count { margin-left: auto; color: var(--accent-2); font-size: 0.9em; font-variant-numeric: tabular-nums; }
-.ar-effect { display: grid; grid-template-columns: 4.4em minmax(0, 1fr); gap: 0.4em; margin-top: 0.15em; font-size: 0.9em; }
-.ar-effect.off .ar-effect-words { color: var(--muted); }
-.ar-pieces { color: var(--muted); }
+/* Stat Arcana have no more than a head and a stat. */
+html.in-shell .ar-stats { padding: 0; }
+html.in-shell .ar-stats > .ar-card { grid-row: span 2; }
+html.in-shell .ar-stats .ar-body { grid-row: 2; }
+html.in-shell .ar-stats .ar-main { border: 0; }
 
-#credit { margin: 0; }
+/* ---------------------------------------------------------------- the sets, and whose table it is */
+
+html.in-shell .ar-part { padding: 0 16px 10px; }
+html.in-shell .ar-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(400 * var(--u))), 1fr)); gap: 12px 28px; margin: 0; padding: 0; list-style: none; }
+html.in-shell .ar-set { min-width: 0; max-width: calc(640 * var(--u)); }
+html.in-shell .ar-set-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: calc(27 * var(--u)); border-bottom: 1px solid var(--edge); }
+html.in-shell .ar-set-name { color: var(--t1); font-weight: 600; }
+html.in-shell .ar-set-count { margin-left: auto; color: var(--t1); font-size: var(--f-text); }
+html.in-shell .ar-effect { display: grid; grid-template-columns: calc(56 * var(--u)) minmax(0, 1fr); gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--rule); color: var(--t1); font-size: var(--f-text); line-height: 1.4; }
+html.in-shell .ar-effect:last-of-type { border-bottom: 0; }
+html.in-shell .ar-effect.off { color: var(--t3); }
+html.in-shell .ar-pieces { color: var(--t3); }
+/* (Whether it's active after its words where there's room, else under them.) */
+html.in-shell .ar-effect-words { display: flex; flex-wrap: wrap; gap: 0 14px; }
+html.in-shell .ar-effect .ar-mark { display: flex; align-items: center; gap: 6px; font-size: var(--f-note); }
+
+/* ---------------------------------------------------------------- by the room there is */
+
+/* More than it needs: how much a level moves, and whether it's met in words. */
+@container view (min-width: 80rem) {
+  html.in-shell .ar-asks { --own: calc(124 * var(--u)); }
+  html.in-shell .ar-own .ar-mark { display: inline-flex; align-items: center; }
+}
+/* Not enough for two groups beside each other: one under the other. (A name no further from
+   its figures than it must be.) */
+@container view (max-width: 67.99rem) {
+  html.in-shell .ar-asks { --own: calc(140 * var(--u)); grid-template-columns: minmax(0, 1fr) var(--own); }
+  html.in-shell #skills > .ar-group:nth-child(n) { grid-column: 1; border-left: 0; }
+  html.in-shell #level-list > .ar-group:nth-child(n) { grid-column: 2; }
+  html.in-shell .ar-list > .ar-group:nth-child(1) { grid-row: 1; }
+  html.in-shell .ar-list > .ar-group:nth-child(2) { grid-row: 2; }
+  html.in-shell .ar-list > .ar-group:nth-child(3) { grid-row: 3; }
+  html.in-shell .ar-list > .ar-group:nth-child(4) { grid-row: 4; }
+  html.in-shell #levels-said { grid-area: 5 / 1 / 6 / 3; margin: 8px 0 0; }
+  html.in-shell #levels-note { grid-area: 6 / 1 / 7 / 3; padding-top: 0; }
+  html.in-shell .ar-which { grid-area: 7 / 1 / 8 / 3; margin: 0; }
+  html.in-shell #levels-why { grid-area: 5 / 1 / 6 / 3; margin: 8px 0 0; }
+  html.in-shell .ar-credit { grid-area: 8 / 1 / 9 / 3; }
+  html.in-shell :is(.ar-heads, .ar-skill) { grid-template-columns: calc(18 * var(--u)) minmax(0, calc(340 * var(--u))) calc(34 * var(--u)) calc(88 * var(--u)) calc(42 * var(--u)) minmax(calc(60 * var(--u)), 1fr); }
+  html.in-shell .ar-met > .ar-word { font-size: inherit; }
+  html.in-shell .ar-own .ar-mark { display: inline-flex; align-items: center; }
+  html.in-shell #level-list .ar-heads, html.in-shell .ar-own { padding-left: 20px; }
+}
+@container view (max-width: 60rem) { html.in-shell .ar-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Maximised: the skills in one line down, the cards and what their sets give beside them. */
+@container view (min-width: 100rem) and (min-width: 1300px) {
+  html.in-shell .ar-inner { display: grid; grid-template-columns: calc(610 * var(--u)) minmax(0, 1fr); align-items: stretch; }
+  html.in-shell .ar-side { border-top: 0; border-left: 1px solid var(--edge); }
+  html.in-shell .ar-asks { --row: calc(26 * var(--u)); --own: calc(142 * var(--u)); grid-template-columns: minmax(0, 1fr) var(--own); align-content: start; }
+  html.in-shell #skills > .ar-group:nth-child(n) { grid-column: 1; border-left: 0; }
+  html.in-shell #level-list > .ar-group:nth-child(n) { grid-column: 2; }
+  html.in-shell .ar-list > .ar-group:nth-child(1) { grid-row: 1; }
+  html.in-shell .ar-list > .ar-group:nth-child(2) { grid-row: 2; }
+  html.in-shell .ar-list > .ar-group:nth-child(3) { grid-row: 3; }
+  html.in-shell .ar-list > .ar-group:nth-child(4) { grid-row: 4; }
+  html.in-shell #levels-said { grid-area: 5 / 1 / 6 / 3; margin: 8px 0 0; }
+  html.in-shell #levels-note { grid-area: 6 / 1 / 7 / 3; padding-top: 0; }
+  html.in-shell .ar-which { grid-area: 7 / 1 / 8 / 3; margin: 0; }
+  html.in-shell #levels-why { grid-area: 5 / 1 / 6 / 3; margin: 8px 0 0; }
+  html.in-shell .ar-credit { grid-area: 8 / 1 / 9 / 3; }
+  html.in-shell :is(.ar-heads, .ar-skill) { grid-template-columns: calc(18 * var(--u)) minmax(0, 1fr) calc(34 * var(--u)) calc(88 * var(--u)) calc(42 * var(--u)) calc(68 * var(--u)); }
+  html.in-shell .ar-met > .ar-word { font-size: inherit; }
+  html.in-shell #level-list .ar-heads, html.in-shell .ar-own { padding-left: 20px; }
+}

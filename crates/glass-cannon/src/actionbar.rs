@@ -902,7 +902,7 @@ pub fn add_action_bar(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Resul
     s.save(&app.config_dir);
     let list = s.widgets.clone();
     drop(s);
-    let _ = handle.emit_to(crate::hud::HUD, "hud-widgets", list);
+    let _ = handle.emit("hud-widgets", list);
     changed(&handle, &app);
     Ok(bar)
 }
@@ -920,7 +920,7 @@ pub fn remove_action_bar(handle: AppHandle, app: State<'_, Arc<AppState>>, bar: 
     s.save(&app.config_dir);
     let list = s.widgets.clone();
     drop(s);
-    let _ = handle.emit_to(crate::hud::HUD, "hud-widgets", list);
+    let _ = handle.emit("hud-widgets", list);
     changed(&handle, &app);
     Ok(())
 }

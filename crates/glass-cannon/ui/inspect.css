@@ -1,111 +1,179 @@
-/* The inspect window (inspect.html): a search across the top, the character under it, then
-   two columns: what they wear (a card a piece) and the rest (stats, titles, Daevanion,
-   pet and wings, skills, and their Arcana, to keep the columns near a length). One
-   column when the window's narrow. */
+/* The inspect page, a page of the launcher. Its look is pagekit.css's: here is only how the
+   parts stand on this page, and what it alone has: the grades' and rarities' colours, the card
+   that turns, the Daevanion grid, and two characters beside each other. */
 
-/* Grades as the character index colours them (a name in its grade's colour, an icon
-   framed in it). The index says Legend where our item data says Epic. */
-[data-panel="inspect"] .grade-common { --grade: #b9bcc2; }
-[data-panel="inspect"] .grade-rare { --grade: #6cc35a; }
-[data-panel="inspect"] .grade-legend { --grade: #4aa8e8; }
-[data-panel="inspect"] .grade-unique { --grade: #e9a43a; }
-[data-panel="inspect"] .grade-epic { --grade: #f0704a; }
-[data-panel="inspect"] .grade-special { --grade: #34b798; }
+/* Gear grades, kisk's letters and then aion2index's bands. */
+html.in-shell .g-bis { --g: #ffd76a; }
+html.in-shell .g-splus { --g: #ff9f6b; }
+html.in-shell .g-s { --g: #e9a43a; }
+html.in-shell .g-a { --g: #b79cf2; }
+html.in-shell .g-b { --g: #6fb0f0; }
+html.in-shell .g-c { --g: #5fc7b0; }
+html.in-shell .g-d { --g: #a9afb8; }
+html.in-shell .g-radiant { --g: #6fd08c; }
+html.in-shell .g-strong { --g: #e9a43a; }
+html.in-shell .g-stirring { --g: #6fb0f0; }
+html.in-shell .g-dormant { --g: #a9afb8; }
 
-.in-search { display: flex; flex: none; align-items: center; gap: 0.4em; margin-bottom: 0.4em; }
-.in-search .side-search {
-  flex: 1 1 16ch;
-  min-width: 10ch;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.15em 0.45em;
-  outline: none;
+/* The two compared: A is blue and B orange wherever they meet, with the letter, a number that's
+   ahead or an arrow to say it too. */
+html.in-shell body { --cmp-a: #62aef0; --cmp-b: #f0a35a; }
+
+/* ---------------------------------------------------------------- whom to look up, who they are */
+
+html.in-shell .ip-top { z-index: 2; flex: none; gap: 8px; padding: 10px 16px 0; container: iptop / inline-size; }
+html.in-shell .ip-asks { display: flex; align-items: center; gap: 12px; }
+html.in-shell .ip-search { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+html.in-shell .ip-name { flex: 0 1 calc(236 * var(--u)); }
+html.in-shell .ip-server { flex: 0 1 auto; width: calc(134 * var(--u)); }
+html.in-shell .ip-when { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; min-height: calc(30 * var(--u)); margin-left: auto; white-space: nowrap; }
+/* Your group and the favourites on one line, or two where they're many. */
+html.in-shell .ip-people { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 22px; }
+html.in-shell .ip-people:not(:has(> :not([hidden]))) { display: none; }
+html.in-shell .ip-group { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+html.in-shell .ip-people .gk-label { flex: none; margin-right: 4px; line-height: calc(26 * var(--u)); }
+html.in-shell .in-chip { max-width: calc(190 * var(--u)); }
+/* The favourites: a line of them (the rest cut off) with a button for all of them, where each
+   can be taken off and the list scrolls past a few lines. */
+html.in-shell .in-favs { display: flex; flex: 1 1 calc(300 * var(--u)); align-items: flex-start; gap: 6px; min-width: 0; }
+html.in-shell .in-favs.open { flex-basis: 100%; }
+html.in-shell .in-fav-list { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-width: 0; max-height: calc(26 * var(--u)); overflow: hidden; }
+html.in-shell .in-favs.open .in-fav-list { flex: 1; max-height: calc(122 * var(--u)); overflow-y: auto; }
+/* (These clip what's in them: the keyboard's ring is inside.) */
+html.in-shell :is(.in-fav-list, .cmp-chips, .in-sub) :focus-visible { outline-offset: -2px; }
+html.in-shell .in-fav-chip { display: inline-flex; flex: none; max-width: 100%; }
+html.in-shell .in-favs.open .in-chip { border-right: 0; border-radius: 4px 0 0 4px; }
+html.in-shell .in-chip-x { display: grid; flex: none; place-items: center; width: calc(24 * var(--u)); padding: 0; border: 1px solid var(--edge-low); border-radius: 0 4px 4px 0; background: none; color: var(--t3); cursor: pointer; }
+html.in-shell .in-chip-x:hover { background: var(--over); color: var(--t0); }
+html.in-shell .in-fav-list.sorting, html.in-shell .in-fav-list.sorting button { cursor: grabbing; }
+html.in-shell .in-fav-chip.dragging .in-chip { border-color: var(--mark); background: var(--picked); color: var(--t0); }
+
+/* Their picture, their name over what they are, and the numbers people compare first. (The
+   title is read out before the name, and stands after it.) */
+html.in-shell .ip-who { display: flex; align-items: center; gap: 14px; min-height: calc(52 * var(--u)); }
+html.in-shell .in-portrait { width: calc(48 * var(--u)); height: calc(48 * var(--u)); border-radius: 4px; object-fit: cover; box-shadow: inset 0 0 0 1px var(--edge-low); }
+html.in-shell .in-portrait.blank { font-size: var(--f-title); }
+html.in-shell .ip-who-text { display: grid; flex: 1; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 1px 14px; align-items: center; min-width: 0; }
+html.in-shell .in-name-row { display: flex; grid-row: 1; grid-column: 1; align-items: center; gap: 2px; min-width: 0; }
+html.in-shell .in-title { grid-row: 1; grid-column: 2; color: color-mix(in srgb, var(--grade, var(--t2)) 78%, #fff); font-size: var(--f-text); }
+html.in-shell .in-sub { grid-row: 2; grid-column: 1 / -1; flex-wrap: nowrap; overflow: hidden; }
+html.in-shell .in-sub > * { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.in-shell .in-sub > :is(:first-child, :nth-child(2)) { flex: none; }
+html.in-shell .gk-btn:is(.in-fav, .in-out) { width: calc(26 * var(--u)); min-height: calc(24 * var(--u)); color: var(--t3); }
+html.in-shell .in-nums { flex: none; flex-wrap: nowrap; }
+html.in-shell .in-nums .in-grade { font-size: var(--f-lead); }
+html.in-shell #overall:empty { display: none; }
+html.kit.in-shell .in-nums > .gk-fig:has(+ #overall:empty) { padding-right: 0; }
+
+html.in-shell .ip-views { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-height: calc(44 * var(--u)); margin: 0 -16px; padding: 4px 16px; border-top: 1px solid var(--edge); }
+html.in-shell .ip-grading { display: flex; align-items: center; gap: 4px 14px; margin-left: auto; }
+html.in-shell .ip-by { margin-right: -6px; }
+/* (Nobody yet: the search and the names stand alone.) */
+html.in-shell .ip-top:has(> .ip-views[hidden]), html.in-shell .finding .ip-top { padding-bottom: 12px; }
+/* The ranking takes the character's place; two compared stand in their own head. */
+html.in-shell .finding :is(#who, #views, #view, #empty), html.in-shell .ip-two #who { display: none; }
+/* (At large letters the figures give way a little, and the way of grading goes under.) */
+@container iptop (max-width: 64rem) {
+  html.in-shell .ip-by { display: none; }
+  html.in-shell .in-nums .gk-fig.lead > b { font-size: calc(24 * var(--u)); }
+  html.in-shell .in-nums > .gk-fig { padding-right: 20px; }
 }
-.in-search .side-search::placeholder { color: var(--faint); }
-.in-search .side-search:focus, .in-server:focus { border-color: var(--accent); }
-.in-server {
-  flex: none;
-  max-width: 16ch;
-  font: inherit;
-  color: var(--text);
-  background: var(--tint-strong);
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.15em 0.3em;
-  outline: none;
-}
-.in-server option, .in-server optgroup { color: var(--text); background: rgb(var(--win-rgb)); }
-.in-go { flex: none; color: var(--accent); padding: 0.1em 0.3em; border-radius: 0.25em; }
-.in-go:hover { background: var(--line-faint); }
-.in-search :disabled { opacity: 0.45; }
 
-.in-party { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.3em; margin-bottom: 0.4em; }
-.in-chip { color: var(--accent); padding: 0 0.4em; border: 1px solid var(--line-faint); border-radius: 0.9em; font-size: 0.9em; }
-.in-chip:hover { background: var(--line-faint); border-color: var(--line); }
+/* ---------------------------------------------------------------- what every view is made of */
 
-/* Who they are. */
-.in-who { display: flex; align-items: center; gap: 0.8em; padding: 0.5em 0.6em; margin-bottom: 0.6em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
-.in-portrait { flex: none; width: 3.6em; height: 3.6em; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 1px var(--line); }
-.in-portrait.blank { background: var(--line-faint); }
-/* Someone new, the moment they're clicked: their name and what the list said of them,
-   over the outline of a sheet, until the index answers (see drawAhead in inspect.js).
-   The outline waits a moment before it shows, so someone the app already has doesn't
-   flash one; it breathes only while it's up. */
-#view.in-loading > :not(#who):not(#ahead) { display: none; }
-#view:not(.in-loading) > #ahead { display: none; }
-.in-ahead { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0.8em; animation: in-ahead-in 0.25s 0.15s both; }
-.in-ahead-col { display: flex; flex-direction: column; gap: 0.45em; }
-.in-ahead-col span { height: 5.4em; border: 1px solid var(--line-faint); border-radius: 0.3em; background: color-mix(in srgb, var(--line-faint) 45%, transparent); animation: in-ahead-breathe 1.3s ease-in-out 0.4s infinite alternate; }
-.in-ahead-col span.grid { height: 7.5em; }
-@keyframes in-ahead-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes in-ahead-breathe { from { opacity: 1; } to { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { .in-ahead, .in-ahead-col span { animation: none; } }
-@media (max-width: 40em) { .in-ahead { grid-template-columns: minmax(0, 1fr); } }
-.in-who-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.in-title { color: color-mix(in srgb, var(--grade, var(--muted)) 85%, var(--text)); font-size: 0.85em; }
-.in-name { font-size: 1.35em; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-sub { color: var(--muted); font-size: 0.9em; }
-.in-legion { color: var(--accent); }
-button.in-legion { padding: 0; text-decoration: underline dotted; text-underline-offset: 0.2em; }
-button.in-legion:hover { text-decoration-style: solid; background: none; }
-/* The star by a character's name (a favourite), and the favourites' chips. */
-.in-name-row { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; }
-.in-fav { flex: none; padding: 0 0.15em; color: var(--faint); font-size: 1.15em; line-height: 1; }
-.in-fav:hover { color: var(--accent); background: none; }
-.in-fav.on { color: #ffd76a; }
-/* The favourites: a line of them (the rest cut off) with a button for all of them,
-   where each has an × and the list scrolls past a few lines. A chip is the pill; the
-   name and the × are its two buttons. */
-.in-favs { display: flex; flex: none; align-items: flex-start; gap: 0.4em; margin-bottom: 0.4em; }
-.in-favs > .note, .in-fav-more { flex: none; line-height: 1.55; }
-.in-fav-more { color: var(--accent); font-size: 0.9em; white-space: nowrap; }
-.in-fav-list { display: flex; flex: 1; flex-wrap: wrap; align-content: flex-start; gap: 0.25em 0.3em; min-width: 0; max-height: 1.6em; overflow: hidden; user-select: none; }
-.in-favs.open .in-fav-list { max-height: 8.6em; overflow-y: auto; }
-.in-fav-chip { display: inline-flex; flex: none; align-items: baseline; max-width: 100%; border: 1px solid var(--line-faint); border-radius: 0.9em; font-size: 0.9em; }
-.in-fav-chip:hover { border-color: var(--line); }
-.in-fav-chip .in-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; font-size: 1em; }
-.in-fav-chip .in-chip:not(:last-child) { padding-right: 0.15em; border-radius: 0.9em 0 0 0.9em; }
-.in-chip-x { flex: none; padding: 0 0.4em 0 0.2em; color: var(--faint); border-radius: 0 0.9em 0.9em 0; }
-.in-chip-x:hover { color: var(--text); background: var(--line-faint); }
-.in-fav-list.sorting, .in-fav-list.sorting button { cursor: grabbing; }
-.in-fav-chip.dragging { border-color: var(--accent); background: var(--line-faint); }
-.in-nums { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 0.1em; font-variant-numeric: tabular-nums; }
-.in-num { font-size: 1.1em; font-weight: 700; color: var(--accent-2, var(--accent)); }
-.in-num .stat-tag { margin-right: 0.45em; color: var(--faint); font-size: 0.75em; font-weight: 400; }
+html.in-shell .ip-view { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; overflow: hidden auto; container: ipview / size; }
+html.in-shell .ip-view > .gk-cols { flex: 1 1 0; }
+html.in-shell .ip-view > .ip-one { grid-template-columns: minmax(0, 1fr) !important; }
+html.in-shell .ip-empty { flex: none; }
+html.in-shell .ip-none { padding: 14px 16px; }
 
-.in-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1em; align-items: start; }
-@media (max-width: 700px) { .in-cols { grid-template-columns: minmax(0, 1fr); } }
-.in-col { display: flex; flex-direction: column; gap: 0.8em; min-width: 0; }
-.in-head { display: flex; align-items: baseline; gap: 0.5em; margin: 0 0 0.3em; padding-bottom: 0.15em; border-bottom: 1px solid var(--line-faint); color: var(--accent); font-size: 0.85em; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-.in-head .note { font-weight: 400; letter-spacing: 0; text-transform: none; }
+/* A grade: its letter (or its band's name) and the score, in its colour. */
+html.in-shell .in-grade { display: inline-flex; flex: none; align-items: baseline; gap: 5px; padding: 1px 6px; border-radius: 3px; background: color-mix(in srgb, var(--g) 17%, var(--solid)); color: var(--g); font: 600 var(--f-note)/1.4 var(--code); white-space: nowrap; }
+html.in-shell .in-grade-letter { font-weight: 700; }
+html.in-shell .in-grade.word .in-grade-letter { font-family: var(--sans); font-weight: 600; }
+/* How many of the top players carry something. */
+html.in-shell .in-share.high { color: var(--ok); }
+html.in-shell .in-share.mid { color: var(--warn); }
+html.in-shell .in-share:is(.low, .zero) { color: var(--t3); }
+html.in-shell .in-icon { width: calc(28 * var(--u)); height: calc(28 * var(--u)); object-fit: cover; background-color: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 1px var(--grade, var(--edge-low)); }
+html.in-shell .in-icon.blank { font-size: var(--f-name); }
+html.in-shell .in-plus { color: var(--t0); font-family: var(--code); font-weight: 600; }
+html.in-shell .ip-god { color: var(--t3); font-size: var(--f-note); font-weight: 400; }
+html.in-shell .ip-could { opacity: 0.42; }
+/* (What a wide window has room for is at the end.) */
+html.in-shell .ip-sheet { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 
-/* A piece worn. */
-.in-cards { display: flex; flex-direction: column; gap: 0.3em; }
-.in-card { padding: 0.35em 0.45em; border: 1px solid var(--line-faint); border-left: 2px solid var(--grade, var(--line)); border-radius: 0.3em; background: color-mix(in srgb, var(--grade, transparent) 5%, transparent); }
-.in-card-head { display: flex; align-items: center; gap: 0.5em; }
+/* Someone new, the moment they're clicked: the shape of what comes, until the index answers
+   (drawAhead in inspect.js). It waits a moment before it shows, so someone the app already has
+   doesn't flash one. */
+html.in-shell #view.in-loading > :not(#ahead), html.in-shell #view:not(.in-loading) > #ahead { display: none; }
+html.in-shell .ip-coming { animation: ip-coming 0.25s 0.15s backwards; }
+html.in-shell .ip-coming > .gk-wait { margin: 14px 0; }
+@keyframes ip-coming { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { html.in-shell .ip-coming { animation: none; } }
+
+/* ---------------------------------------------------------------- the whole set */
+
+html.in-shell .ip-gear-in { flex: 0 1 auto; padding: 10px 10px 10px; }
+html.in-shell .ip-set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 6px; }
+html.in-shell .ip-set-head { grid-column: 1 / -1; padding: 0 6px 2px; }
+html.in-shell .ip-column ~ .ip-set-head { padding-top: 8px; }
+html.in-shell .ip-column { display: flex; flex-direction: column; min-width: 0; }
+html.in-shell .ip-piece { position: relative; gap: 8px; min-height: calc(35.5 * var(--u)); padding: 1px 6px 1px 10px; line-height: 1.25; }
+/* (The line at its left edge is the grade's: what's picked has one all round.) */
+html.in-shell .ip-piece[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--mark); }
+html.in-shell .ip-mark { position: absolute; top: 5px; bottom: 5px; left: 2px; width: 3px; border-radius: 1px; background: var(--g, transparent); }
+html.in-shell .ip-piece small { color: var(--t3); }
+html.in-shell .in-exceed { color: #7fd9ec; }
+html.in-shell .ip-end { display: inline-flex; flex: none; }
+html.in-shell .ip-set .in-grade.word .in-grade-letter { display: none; }
+html.in-shell .ip-more { display: none; }
+html.in-shell .ip-arcana { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+html.in-shell .ip-arcana .ip-piece > .main { display: none; }
+html.in-shell .ip-arcana .ip-piece { gap: 7px; }
+
+/* ---------------------------------------------------------------- the piece that's open */
+
+html.in-shell .ip-side-bar { min-height: calc(42 * var(--u)); padding: 4px 16px; }
+html.in-shell .ip-parts { flex: 0 1 auto; }
+html.in-shell .ip-parts > * { display: none; min-width: 0; }
+html.in-shell .ip-parts[data-part="piece"] > #piece { display: block; }
+html.in-shell .ip-parts[data-part="stats"] > #stats, html.in-shell .ip-parts[data-part="skills"] > #skills { display: flex; flex-direction: column; gap: 12px; padding: 10px 16px 14px; }
+
+html.in-shell .in-card { position: relative; margin: 6px 6px 0; padding: 6px 10px 12px; border-radius: 4px; }
+html.in-shell .in-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+html.in-shell .in-card-head > .in-icon { width: calc(38 * var(--u)); height: calc(38 * var(--u)); }
+html.in-shell .in-card-words { flex: 1; min-width: 0; }
+html.in-shell .in-card-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+html.in-shell .in-card-name { color: color-mix(in srgb, var(--grade, var(--t1)) 72%, #fff); font-size: calc(14 * var(--u)); font-weight: 600; }
+html.in-shell .in-card-sub { gap: 0 12px; color: var(--t3); font-size: var(--f-note); }
+html.in-shell .in-card-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+/* Its lines, on a darker ground: the line, how it rolled, how many carry it. */
+html.in-shell :is(.ip-lines, .ip-hopes, .ip-ideal) :is(.gk-r, .gk-rhead) { gap: 0 10px; min-height: calc(24 * var(--u)); padding: 0 10px; font-size: var(--f-text); }
+html.in-shell .ip-lines :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) calc(54 * var(--u)); }
+html.in-shell .ip-lines.graded :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) calc(54 * var(--u)) calc(66 * var(--u)); }
+html.in-shell :is(.ip-lines, .ip-hopes, .ip-ideal) .gk-rhead { position: static; }
+html.in-shell .ip-lines .who { font-weight: 500; }
+/* What every such piece has, its stones, its set: a word, and two to a line beside it. */
+html.in-shell .ip-rows { display: flex; flex-direction: column; gap: 6px; padding: 0 10px; }
+html.in-shell .in-row { display: grid; grid-template-columns: calc(66 * var(--u)) minmax(0, 1fr); gap: 0 8px; align-items: baseline; color: var(--t2); font-size: var(--f-note); }
+html.in-shell .in-row-label { color: var(--t3); font-size: var(--f-note); }
+html.in-shell .in-row-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 14px; min-width: 0; }
+html.in-shell .in-row-values > :is(.ip-whole, :only-child) { grid-column: 1 / -1; }
+html.in-shell .in-pair { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+html.in-shell .in-pair:only-child { justify-content: flex-start; }
+html.in-shell .in-row.fit .in-row-values { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(150 * var(--u))), 1fr)); }
+html.in-shell .in-row.one .in-row-values { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .in-pair-value { flex: none; color: var(--t1); font-family: var(--code); font-variant-numeric: tabular-nums; }
+html.in-shell .in-stone { position: relative; padding-left: 12px; }
+html.in-shell .in-stone::before { content: ""; position: absolute; top: 50%; left: 0; width: 6px; height: 6px; margin-top: -3px; border-radius: 1px; background: var(--grade, var(--t-off)); }
+html.in-shell .ip-set-of { display: flex; flex-direction: column; gap: 1px; color: var(--t1); }
+html.in-shell .ip-bonus { display: flex; align-items: baseline; gap: 6px; color: var(--t3); }
+html.in-shell .ip-bonus.has { color: var(--t2); }
+html.in-shell .ip-bonus > .gk-i { color: var(--ok); }
+html.in-shell .ip-gap { flex: none; width: calc(13 * var(--u)); }
+html.in-shell .ip-faces { padding: 6px 12px 12px; }
+html.in-shell .ip-raise { display: none; }
 
 /* A graded piece's card turns over to the best piece of its slot. The two faces are
    stacked in one place; a corner (bottom right) turns the card. The turn is an edge
@@ -115,29 +183,28 @@ button.in-legion:hover { text-decoration-style: solid; background: none; }
    in a `to top left` gradient that line is the same one whatever the card's shape, so
    the two cuts and the band stay together. Only clip-path and transform move, for
    under half a second, on the one card; nothing animates while a card rests. */
-[data-panel="inspect"] { --shimmer: linear-gradient(135deg, #ff6b9d, #ffc46b 32%, #6be3ff 66%, #b78bff); --flip: 560ms; --flip-ease: cubic-bezier(0.45, 0, 0.25, 1); }
-.in-turns { position: relative; }
-.in-faces { display: grid; }
-.in-face { grid-area: 1 / 1; min-width: 0; }
+html.in-shell body { --shimmer: linear-gradient(135deg, #ff6b9d, #ffc46b 32%, #6be3ff 66%, #b78bff); --flip: 560ms; --flip-ease: cubic-bezier(0.45, 0, 0.25, 1); }
+html.in-shell .in-faces { display: grid; }
+html.in-shell .in-face { grid-area: 1 / 1; min-width: 0; }
 /* The face that's down keeps its place (so the card keeps its size) and isn't shown. */
-.in-face.back, .in-card.flipped .in-face.front { visibility: hidden; }
+html.in-shell .in-face.back, html.in-shell .in-card.flipped .in-face.front { visibility: hidden; }
 /* (Both show while the card turns; this has to outweigh the rule above, which still
    holds on the way back.) */
-.in-card.flipped .in-face.back, .in-card.flipping .in-face.front, .in-card.flipping .in-face.back { visibility: visible; }
-.in-flip { position: absolute; right: 0; bottom: 0; z-index: 2; width: 1.7em; height: 1.7em; padding: 0; border-radius: 0 0 0.25em; background: var(--shimmer); clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: 0.75; transition: opacity 0.12s; }
-.in-flip:hover, .in-flip:focus-visible, .in-card.flipped .in-flip { background: var(--shimmer); opacity: 1; }
+html.in-shell .in-card.flipped .in-face.back, html.in-shell .in-card.flipping .in-face.front, html.in-shell .in-card.flipping .in-face.back { visibility: visible; }
+html.in-shell .in-flip { position: absolute; right: 0; bottom: 0; z-index: 2; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 0 0 4px; background: var(--shimmer); clip-path: polygon(100% 0, 100% 100%, 0 100%); opacity: 0.75; transition: opacity 0.12s; cursor: pointer; }
+html.in-shell .in-flip:hover, html.in-shell .in-flip:focus-visible, html.in-shell .in-card.flipped .in-flip { background: var(--shimmer); opacity: 1; }
 /* The band's sheet is far bigger than the card: it's cut to the card by a box of its
-   own (the card itself isn't cut, or the frame on its border would be cut away). */
-.in-sheen-box { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
-.in-card.flipping .in-face.back { animation: in-uncover var(--flip) var(--flip-ease) both; }
-.in-card.flipping .in-face.front { animation: in-cut-away var(--flip) var(--flip-ease) both; }
-.in-sheen { position: absolute; top: -100%; left: -100%; width: 300%; height: 300%; pointer-events: none; background: linear-gradient(to top left, transparent 45.6%, #b78bff 47.4%, #6be3ff 48.8%, #fff 50%, #ffc46b 51.2%, #ff6b9d 52.6%, transparent 54.4%); opacity: 0.85; will-change: transform; animation: in-sheen var(--flip) var(--flip-ease) both; }
+   own (the card itself isn't cut, or the ring round what has the keys would be). */
+html.in-shell .in-sheen-box { position: absolute; inset: 0; z-index: 1; overflow: hidden; border-radius: inherit; pointer-events: none; }
+html.in-shell .in-card.flipping .in-face.back { animation: in-uncover var(--flip) var(--flip-ease) both; }
+html.in-shell .in-card.flipping .in-face.front { animation: in-cut-away var(--flip) var(--flip-ease) both; }
+html.in-shell .in-sheen { position: absolute; top: -100%; left: -100%; width: 300%; height: 300%; pointer-events: none; background: linear-gradient(to top left, transparent 45.6%, #b78bff 47.4%, #6be3ff 48.8%, #fff 50%, #ffc46b 51.2%, #ff6b9d 52.6%, transparent 54.4%); opacity: 0.85; will-change: transform; animation: in-sheen var(--flip) var(--flip-ease) both; }
 /* Back to the piece: the edge comes back from the top left, with keyframes of its own.
    (Each rule here has to outweigh the one that starts its animation, or the faces
    would run forwards under a band running back.) */
-.in-card.flipping.unflip .in-face.back { animation-name: in-uncover-back; }
-.in-card.flipping.unflip .in-face.front { animation-name: in-cut-away-back; }
-.in-card.flipping.unflip .in-sheen { animation-name: in-sheen-back; }
+html.in-shell .in-card.flipping.unflip .in-face.back { animation-name: in-uncover-back; }
+html.in-shell .in-card.flipping.unflip .in-face.front { animation-name: in-cut-away-back; }
+html.in-shell .in-card.flipping.unflip .in-sheen { animation-name: in-sheen-back; }
 /* The edge is where x + y (each as a share of the card's width and height) is c: 2 at
    the corner turned, 0 at the top left. The band's sheet is three cards wide and
    high with the band through its middle (c = 1), so a move of 20% of the sheet is
@@ -156,308 +223,371 @@ button.in-legion:hover { text-decoration-style: solid; background: none; }
 @keyframes in-uncover-back { from { clip-path: polygon(100% 100%, -120% 100%, 100% -120%); } to { clip-path: polygon(100% 100%, 160% 100%, 100% 160%); } }
 @keyframes in-cut-away-back { from { clip-path: polygon(-4px -4px, -20% -4px, -20% 0, 0 -20%, -4px -20%); } to { clip-path: polygon(-4px -4px, 260% -4px, 260% 0, 0 260%, -4px 260%); } }
 @keyframes in-sheen-back { from { transform: translate(-20%, -20%); } to { transform: translate(26.667%, 26.667%); } }
-@media (prefers-reduced-motion: reduce) { .in-card.flipping .in-face, .in-card.flipping::after, .in-sheen { animation: none; } .in-sheen-box { display: none; } }
+@media (prefers-reduced-motion: reduce) { html.in-shell .in-card.flipping .in-face, html.in-shell .in-card.flipping::after, html.in-shell .in-sheen { animation: none; } html.in-shell .in-sheen-box { display: none; } }
 /* The first time a band is drawn, the graphics driver takes about a tenth of a second
    to get ready for it (it keeps what it made, so once per computer until the browser
    part or the driver is updated): a frame that long at the start of the first turn.
    So one is drawn, still and as good as unseen, when the first corner appears, and
    that wait falls in the loading (see warm in inspect.js). The frame, cut as it is
    while a card turns, is drawn with it for the same reason. */
-.in-sheen.in-warm { opacity: 0.004; animation: none; }
-.in-card.in-warming:not(.flipping):not(.flipped)::after { content: ""; position: absolute; inset: -1px -1px -1px -2px; padding: 1px 1px 1px 2px; border-radius: inherit; background: var(--shimmer); opacity: 0.8; pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: 0.004; clip-path: polygon(100% 100%, -120% 100%, 100% -120%); }
-/* Turned over: a frame in the colours, and the best piece's lines in two columns, the
-   ones this piece has lit. */
-.in-card.flipped::after, .in-card.flipping::after { content: ""; position: absolute; inset: -1px -1px -1px -2px; padding: 1px 1px 1px 2px; border-radius: inherit; background: var(--shimmer); opacity: 0.8; pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+html.in-shell .in-sheen.in-warm { opacity: 0.004; animation: none; }
+/* Turned over: a frame in the colours. */
+html.in-shell .in-card:is(.flipped, .flipping, .in-warming)::after { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: var(--shimmer); opacity: 0.8; pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+html.in-shell .in-card.in-warming:not(.flipping, .flipped)::after { opacity: 0.004; clip-path: polygon(100% 100%, -120% 100%, 100% -120%); }
 /* While the card turns the frame is on the best piece's side of the edge, as that
    face is: drawn in as the edge crosses, and taken off by it on the way back. (Hidden
    for the turn, it came all at once after it, and went all at once before the way
    back.) */
-.in-card.flipping::after { animation: in-uncover var(--flip) var(--flip-ease) both; }
-.in-card.flipping.unflip::after { animation-name: in-uncover-back; }
-.in-ideal-icon { display: inline-flex; align-items: center; justify-content: center; color: #ffd76a; font-size: 1em; box-shadow: 0 0 0 1px color-mix(in srgb, #ffd76a 55%, transparent); }
-.in-ideal-icon::first-letter { font-size: 1.3em; }
-.in-ideal-lines { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25em 0.9em; }
-/* (The last line stops short of the corner.) */
-.in-ideal-line:last-child:nth-child(even) { padding-right: 1.5em; }
-.in-ideal-line { min-width: 0; color: var(--muted); }
-.in-ideal-line .in-pair-value, .in-ideal-line .in-share { color: var(--muted); }
-.in-ideal-line .in-share { margin-left: auto; }
-.in-ideal-line.have { color: var(--text); }
-.in-ideal-line.have .in-pair-value { color: var(--accent-2, var(--accent)); }
-.in-ideal-line.have .in-share { color: var(--text); }
-.in-ideal-mark { flex: none; width: 1em; color: var(--faint); font-size: 0.85em; text-align: center; }
-.in-ideal-line.have .in-ideal-mark { color: var(--ok); }
-.in-ideal-bar { display: block; height: 2px; margin-top: 0.15em; overflow: hidden; border-radius: 1px; background: var(--line-faint); }
-.in-ideal-fill { display: block; height: 100%; border-radius: 1px; background: var(--line); }
-.in-ideal-line.have .in-ideal-fill { background: var(--shimmer); }
+html.in-shell .in-card.flipping::after { animation: in-uncover var(--flip) var(--flip-ease) both; }
+html.in-shell .in-card.flipping.unflip::after { animation-name: in-uncover-back; }
+/* The best piece's lines, a tick by the ones they have. */
+html.in-shell .in-ideal-icon { display: grid; flex: none; place-items: center; border-radius: 3px; color: var(--warn); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
+html.in-shell .ip-ideal :is(.gk-r, .gk-rhead) { --cols: calc(38 * var(--u)) minmax(0, 1fr) calc(52 * var(--u)) calc(92 * var(--u)); }
+html.in-shell .in-ideal-line > .gk-i { justify-self: center; }
+html.in-shell .in-ideal-line:not(.have) { color: var(--t3); }
+html.in-shell .in-ideal-line:not(.have) > .who { color: var(--t2); font-weight: 400; }
+html.in-shell .in-ideal-share { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+html.in-shell .in-ideal-share > .gk-meter { flex: 1; height: 3px; }
+html.in-shell .in-ideal-line.have .gk-meter > i { background: var(--ok); }
+html.in-shell .in-ideal-line:not(.have) .gk-meter > i { background: var(--t-off); }
 
-.in-icon { flex: none; width: 2.4em; height: 2.4em; border-radius: 0.25em; object-fit: cover; background: rgba(0, 0, 0, 0.35); box-shadow: 0 0 0 1px var(--grade, var(--line-faint)); }
-.in-icon.small { width: 1.5em; height: 1.5em; box-shadow: 0 0 0 1px var(--line-faint); }
-.in-icon.blank { display: inline-block; }
-.in-card-words { min-width: 0; flex: 1; }
-.in-card-title { display: flex; align-items: baseline; gap: 0.4em; min-width: 0; }
-.in-card-name { color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-plus { color: var(--text); }
-.in-exceed { flex: none; color: #5fd0e6; font-size: 0.85em; font-weight: 700; }
-.in-card-sub { color: var(--faint); font-size: 0.8em; }
-.in-card-body { margin-top: 0.25em; display: flex; flex-direction: column; gap: 0.1em; font-size: 0.9em; }
-.in-row { display: grid; grid-template-columns: 5.2em minmax(0, 1fr); gap: 0.4em; align-items: baseline; }
-.in-row-label { color: var(--faint); font-size: 0.85em; }
-/* Two to a line, on the same two columns in every card: a name that doesn't fit is cut
-   short (its tooltip has it whole), its number never. */
-.in-row-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.9em; min-width: 0; }
-.in-pair { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; white-space: nowrap; }
-.in-pair-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.in-pair-value, .in-share { flex: none; }
-/* A Theostone or a set: one, across both columns. */
-.in-row-values > .in-pair:only-child { grid-column: 1 / -1; }
-.in-row-values > .in-step { grid-column: 1 / -1; }
-.in-pair-value { color: var(--accent-2, var(--accent)); font-variant-numeric: tabular-nums; }
-.in-row.faint .in-row-values { font-size: 0.9em; }
-.in-row.faint .in-pair-name, .in-row.faint .in-pair { color: var(--muted); }
-.in-row.faint .in-pair-value { color: var(--muted); }
-.in-stone { padding-left: 0.75em; position: relative; }
-.in-stone::before { content: ""; position: absolute; left: 0; top: 50%; width: 0.42em; height: 0.42em; margin-top: -0.21em; border-radius: 50%; background: var(--grade, var(--faint)); }
+/* ---------------------------------------------------------------- stats, titles, boards, skills */
 
-/* The rest. */
-.in-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3em; margin-bottom: 0.4em; }
-.in-stat { display: flex; flex-direction: column; align-items: center; padding: 0.3em 0.2em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.in-stat-value { font-size: 1.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
-.in-stat-name { color: var(--muted); font-size: 0.8em; }
-.in-divine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1em; }
-.in-kv { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5em; min-width: 0; }
-.in-kv-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-kv-value { flex: none; font-variant-numeric: tabular-nums; }
+html.in-shell .gk-figs.in-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 0; }
+html.in-shell .in-divine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin-top: 4px; }
+html.in-shell .in-kv { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; min-height: calc(23 * var(--u)); border-bottom: 1px solid var(--rule); color: var(--t2); font-size: var(--f-text); }
+html.in-shell .in-kv-value { flex: none; color: var(--t1); }
+html.in-shell .in-title-row { display: grid; grid-template-columns: calc(66 * var(--u)) minmax(0, 1fr) max-content; gap: 0 8px; align-items: baseline; }
+html.in-shell .in-title-name { color: color-mix(in srgb, var(--grade, var(--t1)) 72%, #fff); font-weight: 600; }
+html.in-shell .in-title-effects { grid-column: 2 / -1; color: var(--t2); font-size: var(--f-note); }
+html.in-shell .in-board { display: grid; grid-template-columns: calc(66 * var(--u)) minmax(0, 1fr) calc(76 * var(--u)); gap: 10px; align-items: center; color: var(--t2); font-size: var(--f-text); }
+html.in-shell .in-comp > .in-icon { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+html.in-shell .in-comp-name { flex: 1; color: color-mix(in srgb, var(--grade, var(--t1)) 72%, #fff); font-weight: 600; }
+html.in-shell .ip-parts[data-part="skills"] > #skills { gap: 5px; padding: 6px 16px; }
+html.in-shell .in-skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+html.in-shell .in-skill { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: calc(22 * var(--u)); border-bottom: 1px solid var(--rule); font-size: var(--f-text); }
+html.in-shell .in-skill-name { flex: 1; color: var(--t1); }
+html.in-shell .in-skill-level { color: var(--t0); font-weight: 600; }
+/* (Not on their bars: it stands back.) */
+html.in-shell .in-skill.off :is(.in-skill-name, .in-skill-level) { color: var(--t3); font-weight: 400; }
+html.in-shell .in-skill.off > .gk-face { opacity: 0.5; }
 
-.in-title-row + .in-title-row { margin-top: 0.3em; }
-.in-title-head { display: flex; align-items: baseline; gap: 0.5em; }
-.in-title-head .in-row-label { flex: none; width: 5.2em; }
-.in-title-name { flex: 1; min-width: 0; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* What a title gives: a cell an effect, on the same columns for all three. */
-.in-title-effects { display: grid; grid-template-columns: repeat(auto-fill, minmax(12em, 1fr)); gap: 0 0.9em; margin-left: 5.7em; color: var(--muted); font-size: 0.85em; }
-.in-effect { min-width: 0; overflow-wrap: anywhere; }
+/* ---------------------------------------------------------------- upgrades */
 
-.in-boards { display: flex; flex-direction: column; gap: 0.15em; }
-.in-board { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) 4.2em; gap: 0.5em; align-items: center; }
-.in-board .in-kv-value { text-align: right; }
-.in-board-bar { height: 0.4em; border-radius: 0.2em; background: linear-gradient(to right, var(--accent-fill) var(--pct), var(--line-faint) var(--pct)); }
+html.in-shell .ip-ups { grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr); }
+html.in-shell .ip-up-said { flex: none; padding: 10px 16px 0; }
+html.in-shell .ip-up-list { flex: 0 1 auto; padding: 8px 8px 10px; }
+html.in-shell .ip-up-head { flex: none; padding: 4px 8px 2px; }
+html.in-shell .ip-up-group { display: flex; flex: none; flex-direction: column; min-width: 0; }
+html.in-shell .ip-up-group ~ .ip-up-group { padding-top: 8px; }
+html.in-shell .ip-up { flex: none; padding: 3px 8px; }
+html.in-shell .ip-up-n { flex: none; width: calc(18 * var(--u)); color: var(--t3); font: 400 var(--f-text)/1 var(--code); text-align: right; }
+html.in-shell .ip-up[aria-pressed="true"] > .ip-up-n { color: var(--t1); }
+html.in-shell .ip-up > .gk-meter { width: calc(104 * var(--u)); }
+html.in-shell .ip-up-gain { flex: none; width: calc(34 * var(--u)); color: var(--t0); font-weight: 600; }
+html.in-shell .ip-up-main { flex: none; }
+html.in-shell .ip-up-plan { display: flex; flex: 0 1 auto; flex-direction: column; gap: 12px; padding: 14px 16px 16px; }
+html.in-shell .ip-up-plan > * { flex: none; }
+html.in-shell .ip-from-to { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--t3); }
+html.in-shell .ip-plan { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+html.in-shell .ip-steps { display: flex; flex-direction: column; gap: 8px; }
+html.in-shell .ip-steps .in-row { grid-template-columns: calc(78 * var(--u)) minmax(0, 1fr); font-size: var(--f-text); }
+html.in-shell .ip-steps .in-row-label { color: var(--t1); font-size: var(--f-text); font-weight: 600; }
+html.in-shell .ip-hopes :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) calc(66 * var(--u)); }
+html.in-shell .ip-hopes.adds :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) calc(66 * var(--u)) calc(50 * var(--u)); }
+html.in-shell .ip-hopes .gk-rhead > :first-child { color: var(--t1); font-size: var(--f-text); font-weight: 600; }
+html.in-shell .ip-hopes .who { font-weight: 500; }
+/* (What's on the piece now, beside its plan: where there's room.) */
+html.in-shell .ip-has { display: none; }
+html.in-shell .ip-has > .ip-rows { padding-top: 4px; }
 
-.in-comp { display: flex; align-items: center; gap: 0.5em; }
-.in-comp + .in-comp { margin-top: 0.25em; }
-.in-comp-name { flex: 1; min-width: 0; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---------------------------------------------------------------- daevanion */
 
-.in-skills { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2em 0.8em; }
-.in-skill { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
-.in-skill-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-skill-level { flex: none; color: var(--accent-2, var(--accent)); font-weight: 700; font-variant-numeric: tabular-nums; }
-.in-skill.off { opacity: 0.55; }
-
-[data-panel="inspect"] .empty { flex: 1; }
-
-/* Gear grades: a letter and a score on a piece, the share after each of its lines, and
-   the line over the columns that says whose gear they're against (with the switch). */
-.in-grading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3em 0.8em; margin-bottom: 0.6em; }
-.in-grading .tabs { margin: 0; }
-.in-grade { display: inline-flex; flex: none; align-items: baseline; gap: 0.3em; margin-left: auto; padding: 0 0.4em; border-radius: 0.3em; color: var(--g); background: color-mix(in srgb, var(--g) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--g) 55%, transparent); font-weight: 700; white-space: nowrap; }
-.in-grade-score { font-size: 0.8em; font-weight: 400; font-variant-numeric: tabular-nums; opacity: 0.85; }
-.in-num .in-grade { margin-left: 0; font-size: 0.9em; }
-.g-bis { --g: #ffd76a; }
-.g-splus { --g: #ff9f6b; }
-.g-s { --g: #e9a43a; }
-.g-a { --g: #b79cf2; }
-.g-b { --g: #6fb0f0; }
-.g-c { --g: #5fc7b0; }
-.g-d { --g: #9aa0a8; }
-/* aion2index's bands. */
-.g-radiant { --g: #6fd08c; }
-.g-strong { --g: #e9a43a; }
-.g-stirring { --g: #6fb0f0; }
-.g-dormant { --g: #9aa0a8; }
-.in-grading #systems { margin-left: auto; }
-.in-share { font-size: 0.8em; font-variant-numeric: tabular-nums; }
-.in-share.high { color: var(--ok); }
-.in-share.mid { color: var(--warn); }
-.in-share.low { color: var(--faint); }
-
-/* The two views' switch, and the upgrades view: a card a piece with something to do, the
-   most to gain first. */
-#tabs { margin-bottom: 0.6em; }
-/* The Daevanion tab: the boards down the left, the one picked as its grid, what it
-   gives beside it, and under them what all the boards give together. */
-.dv { display: grid; grid-template-columns: 11.5em minmax(0, 1fr) minmax(12em, 16em); gap: 0.8em 1em; align-items: start; }
-.dv-all { grid-column: 1 / -1; }
-@media (max-width: 760px) {
-  .dv { grid-template-columns: minmax(0, 1fr); }
-  .dv-boards { flex-direction: row; flex-wrap: wrap; }
-  .dv-boards > .note { flex-basis: 100%; }
-  .dv-pick { flex: 1 1 9em; }
-}
-.dv-boards { display: flex; flex-direction: column; gap: 0.35em; }
-.dv-boards > .note { margin: 0 0 0.1em; }
-.dv-pick { display: flex; flex-direction: column; gap: 0.2em; padding: 0.4em 0.55em; text-align: left; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
-.dv-pick:hover { border-color: var(--line); }
-.dv-pick.on { border-color: var(--accent); }
-.dv-pick-top { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5em; }
-.dv-pick-name { font-weight: 700; }
-.dv-pick.on .dv-pick-name { color: var(--accent); }
-.dv-board, .dv-gives, .dv-all { min-width: 0; padding: 0.5em 0.65em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
-.dv-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 2.1em)); grid-auto-rows: auto; gap: 0.3em; justify-content: center; margin: 0.5em 0; }
+/* The boards, the one picked as its grid, and what's given by it (or by all of them). */
+html.in-shell .dv { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); }
+html.in-shell .dv > .dv-main { display: grid; grid-template-columns: calc(188 * var(--u)) minmax(0, 1fr); height: 100%; }
+html.in-shell .dv-boards { overflow: hidden auto; padding: 10px 8px; border-right: 1px solid var(--edge); }
+html.in-shell .dv-boards-head { padding: 0 8px; }
+html.in-shell .dv-pick { display: block; flex: none; padding: 6px 10px 7px; }
+html.in-shell .dv-pick-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+html.in-shell .dv-pick > .gk-meter { margin: 4px 0 3px; }
+html.in-shell .dv-pick > small { font-family: var(--code); font-size: var(--f-head); }
+html.in-shell .dv-sum { padding: 8px 10px 0; }
+html.in-shell .dv-board { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 10px 16px 12px; }
+html.in-shell .dv-main:has(> .dv-boards[hidden]) { grid-template-columns: minmax(0, 1fr); height: auto; }
+/* A node is as large as the room allows, up to 40, and no smaller than can be told apart. */
+html.in-shell .dv-room { display: grid; flex: 1; min-height: 0; overflow: auto; container-type: size; }
+html.in-shell .dv-grid { --node-size: max(14px, min(calc(40 * var(--u)), calc((100cqh - (var(--rows) - 1) * 3px) / var(--rows)), calc((100cqw - (var(--cols) - 1) * 3px) / var(--cols)))); display: grid; grid-template-columns: repeat(var(--cols), var(--node-size)); grid-auto-rows: var(--node-size); gap: 3px; margin: auto; }
 /* A node: a square in its grade's colour, bright when open, a faint outline when not. */
-.dv-node { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; border-radius: 0.25em; --node: var(--grade, var(--muted)); border: 1px solid color-mix(in srgb, var(--node) 28%, transparent); background: color-mix(in srgb, var(--node) 7%, transparent); overflow: hidden; }
-.dv-node.open { border-color: var(--node); background: color-mix(in srgb, var(--node) 42%, rgb(var(--win-rgb))); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
-.dv-node.stat.grade-common { --node: #c9b27c; }
-.dv-node.start { border-radius: 50%; --node: var(--accent); border-style: dashed; }
-.dv-node-icon { width: 100%; height: 100%; object-fit: cover; opacity: 0.3; filter: grayscale(0.8); }
-.dv-node.open .dv-node-icon { opacity: 1; filter: none; }
-.dv-node-icon.blank { display: none; }
-.dv-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3em 1em; }
-.dv-key-item { display: inline-flex; align-items: center; gap: 0.4em; }
-.dv-key .dv-node { width: 0.95em; }
-.dv-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.15em 1.2em; }
-.dv-all .dv-list { grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); }
-.dv-list .in-kv-name { display: flex; align-items: center; gap: 0.35em; color: var(--text); }
-.dv-list:not(.skills) .in-kv-name { color: var(--muted); }
-.dv-plus { color: var(--good, #79dcaa); }
-.dv-list.skills .in-kv { align-items: center; }
-.dv-sub { margin: 0.6em 0 0.25em; color: var(--faint); font-size: 0.8em; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; }
+html.in-shell .dv-node { --node: var(--grade, var(--t3)); display: grid; place-items: center; min-width: 0; overflow: hidden; border: 1px solid color-mix(in srgb, var(--node) 34%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--node) 8%, transparent); }
+html.in-shell .dv-node.open { border-color: var(--node); background: color-mix(in srgb, var(--node) 46%, var(--ground)); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+html.in-shell .dv-node.stat.grade-common { --node: #c9b27c; }
+html.in-shell .dv-node.start { --node: var(--mark); border-style: dashed; border-radius: 50%; }
+html.in-shell .dv-node-icon { width: 100%; height: 100%; object-fit: cover; opacity: 0.3; filter: grayscale(0.8); }
+html.in-shell .dv-node.open .dv-node-icon { opacity: 1; filter: none; }
+html.in-shell .dv-node-icon.blank { display: none; }
+html.in-shell .dv-key { flex: none; justify-content: center; }
+html.in-shell .dv-key .dv-node { width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 2px; }
+html.in-shell .dv-side-bar { min-height: calc(42 * var(--u)); padding: 4px 16px; }
+html.in-shell .dv-lists { flex: 0 1 auto; padding: 10px 16px 14px; }
+html.in-shell .dv-lists > * { display: none; flex-direction: column; gap: 12px; min-width: 0; }
+html.in-shell .dv-lists[data-part="one"] > .dv-gives, html.in-shell .dv-lists[data-part="all"] > .dv-all { display: flex; }
+html.in-shell .dv-list .in-kv > .gk-with { flex: 1; }
+html.in-shell .dv-list .in-kv-value { color: var(--ok); }
 
-.in-upgrades { display: flex; flex-direction: column; gap: 0.35em; max-width: 60em; }
-.in-upgrades .in-sec { margin-top: 0.5em; }
-.in-up .in-card-title { flex-wrap: wrap; }
-.in-up .in-grade { margin-left: 0; }
-.in-up .in-card-name + .in-grade, .in-up .in-next + .in-grade { margin-left: auto; }
-.in-arrow { flex: none; color: var(--faint); }
-.in-next { flex: none; padding: 0 0.45em; border-radius: 0.8em; color: var(--ink); background: var(--accent-fill); font-size: 0.75em; font-weight: 700; }
-/* Where the piece is of 100 (solid), and where it could be (faint). */
-.in-gain { height: 0.3em; margin: 0.35em 0 0.1em; border-radius: 0.15em; background: linear-gradient(to right, var(--accent-fill) var(--now), color-mix(in srgb, var(--accent-fill) 35%, transparent) var(--now), color-mix(in srgb, var(--accent-fill) 35%, transparent) var(--then), var(--line-faint) var(--then)); }
-.in-step { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1em 0.9em; min-width: 0; }
-.in-hope { white-space: nowrap; }
-.in-hope.skill .in-pair-name { color: var(--muted); }
+/* ---------------------------------------------------------------- compare */
 
-/* The [compare] tab (compare.js): the character (A, left) beside another (B, right). A
-   is blue and B orange wherever the two meet: a letter, a number that's ahead, a bar. */
-[data-panel="inspect"] { --cmp-a: #62aef0; --cmp-b: #f0a35a; }
-.cmp { display: flex; flex-direction: column; gap: 0.7em; }
-.cmp-picker { display: flex; flex-direction: column; gap: 0.3em; }
-.cmp-pick { display: flex; align-items: center; gap: 0.4em; }
-.cmp-pick .side-search { flex: 1; min-width: 0; padding: 0.2em 0.5em; color: var(--text); background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line); border-radius: 0.25em; font: inherit; }
-.cmp-pick .side-search:focus { border-color: var(--accent); outline: none; }
-.cmp-pick :disabled { opacity: 0.45; }
-.cmp-picker .in-party { margin-bottom: 0; }
-.in-chip.on { border-color: var(--cmp-b); color: var(--cmp-b); }
-.cmp-say { margin: 0.2em 0; }
-.cmp-side { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1.35em; height: 1.35em; border-radius: 0.25em; font-size: 0.8em; font-weight: 700; line-height: 1; }
-.cmp-side.a { color: #0c1a26; background: var(--cmp-a); }
-.cmp-side.b { color: #26160a; background: var(--cmp-b); }
-.cmp-side.even { color: var(--faint); box-shadow: inset 0 0 0 1px var(--line-faint); }
-/* The two of them: A on the left, B on the right, and the count between. */
-.cmp-head { padding: 0.6em 0.75em 0.5em; background: var(--raised); border: 1px solid var(--line-faint); border-radius: 0.35em; }
-.cmp-names { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 0.8em; align-items: center; padding-bottom: 0.55em; margin-bottom: 0.45em; border-bottom: 1px solid var(--line-faint); }
-.cmp-who { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
-.cmp-who.b { flex-direction: row-reverse; text-align: right; }
-.cmp-who-text { min-width: 0; }
-.cmp-face { width: 2.9em; height: 2.9em; }
-.cmp-who.a .cmp-face { box-shadow: 0 0 0 2px var(--cmp-a); }
-.cmp-who.b .cmp-face { box-shadow: 0 0 0 2px var(--cmp-b); }
-.cmp-name { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
-.cmp-who.b .cmp-name { flex-direction: row-reverse; }
-.cmp-name-text { min-width: 0; overflow: hidden; font-size: 1.25em; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-tally { font-size: 0.85em; font-variant-numeric: tabular-nums; }
-.cmp-who.a .cmp-tally { color: var(--cmp-a); }
-.cmp-who.b .cmp-tally { color: var(--cmp-b); }
-.cmp-mid { display: flex; flex-direction: column; align-items: center; gap: 0.1em; }
-.cmp-tools { display: flex; align-items: center; gap: 0.15em; }
-.cmp-vs { color: var(--faint); font-size: 1.15em; font-weight: 700; }
-/* One thing compared: A's number, a bar from the middle out to the left, what it is, a
-   bar out to the right, B's number. */
-.cmp-duels { display: flex; flex-direction: column; --cmp-num: 3.1em; --cmp-label: 10.5em; }
-.cmp-duels.wide { --cmp-num: 4.9em; --cmp-label: 6.5em; }
-.cmp-duels.skills { --cmp-num: 2.9em; --cmp-label: 12em; }
-.cmp-duels.board { gap: 0.15em; --cmp-num: 5.8em; --cmp-label: 12.5em; }
-.cmp-duel { display: grid; grid-template-columns: var(--cmp-num) minmax(1.2em, 1fr) var(--cmp-label) minmax(1.2em, 1fr) var(--cmp-num); gap: 0.55em; align-items: center; padding: 0.14em 0.25em; border-radius: 0.2em; }
-.cmp-duel:hover { background: var(--line-faint); }
-.cmp-duel.same { opacity: 0.55; }
-.cmp-diff-only .cmp-cols .cmp-duel.same { display: none; }
-.cmp-none { margin: 0.1em 0; text-align: center; }
-.cmp-v { min-width: 0; overflow: hidden; color: var(--muted); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-v.a { text-align: right; }
-.cmp-v.ahead { color: var(--text); font-weight: 700; }
-.cmp-v .in-grade { margin-left: 0; font-size: 0.85em; }
-.cmp-track { display: flex; height: 6px; overflow: hidden; border-radius: 3px; background: var(--line-faint); }
-.cmp-track.a { justify-content: flex-end; }
-.cmp-fill { display: block; height: 100%; opacity: 0.45; }
-.cmp-track.a .cmp-fill { background: var(--cmp-a); border-radius: 3px 0 0 3px; }
-.cmp-track.b .cmp-fill { background: var(--cmp-b); border-radius: 0 3px 3px 0; }
-.cmp-track.ahead .cmp-fill, .cmp-duel.same .cmp-fill { opacity: 1; }
-.cmp-what { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
-.cmp-what-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Whom to compare with, alone until there's someone; then the two of them at the left with what
+   they come to, and the lists beside them. */
+html.in-shell .cmp { grid-template-columns: minmax(0, calc(680 * var(--u))); justify-content: center; }
+html.in-shell .cmp.cmp-two { grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); justify-content: stretch; }
+html.in-shell .cmp.cmp-two:has(> .cmp-picker[hidden]) { grid-template-rows: minmax(0, 1fr); }
+html.in-shell .cmp-picker { gap: 10px; }
+html.in-shell .cmp-two > .cmp-picker { grid-column: 1 / -1; flex-flow: row wrap; align-items: center; gap: 8px 14px; padding: 8px 16px; }
+html.in-shell .cmp-two > .cmp-picker > .gk-title { display: none; }
+/* (Something said has the names' place, and in a low window the totals stand closer while it's
+   open, so that all of them still fit.) */
+html.in-shell .cmp-two > .cmp-picker:has(> .cmp-say:not([hidden])) > .cmp-chips { display: none; }
+@media (max-height: 800px) { html.in-shell .cmp-two:has(> .cmp-picker:not([hidden])) .cmp-duel.big { padding: 1px 0 3px; } html.in-shell .cmp-two:has(> .cmp-picker:not([hidden])) .cmp-delta { display: none; } }
+html.in-shell .cmp-chips { max-height: calc(154 * var(--u)); overflow: hidden auto; scrollbar-width: thin; }
+html.in-shell .cmp-two > .cmp-picker > .cmp-chips { flex: 1 1 calc(360 * var(--u)); max-height: calc(58 * var(--u)); }
+html.in-shell .cmp-pick { display: flex; flex: 0 1 auto; gap: 8px; min-width: 0; margin: 0; }
+html.in-shell .cmp-side { display: inline-grid; flex: none; place-items: center; width: calc(18 * var(--u)); height: calc(18 * var(--u)); border-radius: 3px; font: 700 var(--f-label)/1 var(--code); }
+html.in-shell .cmp-side.a { background: var(--cmp-a); color: #0c1a26; }
+html.in-shell .cmp-side.b { background: var(--cmp-b); color: #26160a; }
+html.in-shell .cmp-names { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 12px 14px 10px; border-bottom: 1px solid var(--edge); }
+html.in-shell .cmp-who { display: flex; align-items: center; gap: 9px; min-width: 0; }
+html.in-shell .cmp-who.b { flex-direction: row-reverse; text-align: right; }
+html.in-shell .cmp-who-text { flex: 1; min-width: 0; }
+html.in-shell .cmp-face { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+html.in-shell .cmp-who.a .cmp-face { box-shadow: 0 0 0 1px var(--cmp-a); }
+html.in-shell .cmp-who.b .cmp-face { box-shadow: 0 0 0 1px var(--cmp-b); }
+html.in-shell .cmp-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+html.in-shell .cmp-who.b .cmp-name { flex-direction: row-reverse; }
+html.in-shell .cmp-name-text { font-size: var(--f-lead); font-weight: 600; }
+html.in-shell .cmp-tally { font-size: var(--f-note); }
+html.in-shell .cmp-who.a .cmp-tally { color: var(--cmp-a); }
+html.in-shell .cmp-who.b .cmp-tally { color: var(--cmp-b); }
+
+/* One thing compared: A's number, a bar from the middle out to the left, what it is, a bar out
+   to the right, B's number. */
+html.in-shell .cmp-duels { --cmp-num: calc(36 * var(--u)); --cmp-label: calc(176 * var(--u)); display: flex; flex-direction: column; }
+html.in-shell .cmp-duels.wide { --cmp-num: calc(82 * var(--u)); --cmp-label: calc(84 * var(--u)); }
+html.in-shell .cmp-duel { display: grid; grid-template-columns: var(--cmp-num) minmax(16px, 1fr) var(--cmp-label) minmax(16px, 1fr) var(--cmp-num); gap: 10px; align-items: center; min-height: calc(25 * var(--u)); border-bottom: 1px solid var(--rule); color: var(--t2); font-size: var(--f-text); }
+html.in-shell .cmp-duel:last-child { border-bottom: 0; }
+html.in-shell .cmp-duel:hover { background: var(--wash); }
+html.in-shell .cmp-v { min-width: 0; }
+html.in-shell .cmp-v.b { text-align: left; }
+html.in-shell .cmp-v.ahead { color: var(--t0); font-weight: 600; }
+html.in-shell .cmp-track { display: flex; height: 5px; overflow: hidden; border-radius: 1px; background: var(--track); }
+html.in-shell .cmp-track.a { justify-content: flex-end; }
+html.in-shell .cmp-fill { display: block; height: 100%; opacity: 0.45; }
+html.in-shell .cmp-track.a .cmp-fill { background: var(--cmp-a); }
+html.in-shell .cmp-track.b .cmp-fill { background: var(--cmp-b); }
+html.in-shell .cmp-track.ahead .cmp-fill { opacity: 1; }
+html.in-shell .cmp-what { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+html.in-shell .cmp-what-name { max-width: 100%; color: var(--t1); }
 /* (A skill's icon at the same place down the list, its name beside it: centred, the icons
    wandered from row to row.) */
-.cmp-what-skill { display: flex; align-items: center; gap: 0.4em; width: 100%; min-width: 0; text-align: left; }
-.cmp-delta { font-size: 0.78em; font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap; }
-.cmp-delta.a { color: var(--cmp-a); }
-.cmp-delta.b { color: var(--cmp-b); }
-.cmp-delta.even { color: var(--faint); }
-.cmp-duel.big { padding: 0.2em 0.25em; }
-.cmp-duel.big .cmp-v { font-size: 1.12em; }
-.cmp-duel.big .cmp-track { height: 8px; border-radius: 4px; }
-.cmp-duel.big .cmp-what-name { color: var(--muted); font-size: 0.9em; }
-/* Where each is furthest ahead: a list a side. */
-.cmp-gaps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8em; }
-.cmp-gap-col { display: flex; flex-direction: column; gap: 0.1em; padding: 0.35em 0.5em 0.4em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.cmp-gap-col.a { border-top: 2px solid var(--cmp-a); }
-.cmp-gap-col.b { border-top: 2px solid var(--cmp-b); }
-.cmp-gap-head { display: flex; align-items: center; gap: 0.4em; margin-bottom: 0.15em; color: var(--muted); font-size: 0.9em; }
-.cmp-gap { display: grid; grid-template-columns: minmax(0, 1fr) auto 4.6em; gap: 0.6em; align-items: baseline; }
-.cmp-gap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-gap-nums { font-size: 0.85em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cmp-gap-by { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
-.cmp-gap-col.a .cmp-gap-by { color: var(--cmp-a); }
-.cmp-gap-col.b .cmp-gap-by { color: var(--cmp-b); }
-/* Equipment: each slot's two pieces, the grade at the outer end, the slot between. */
-.cmp-slots { display: flex; flex-direction: column; }
-.cmp-slot { border-bottom: 1px solid var(--line-faint); }
-.cmp-slot-row { display: grid; grid-template-columns: minmax(0, 1fr) 7.6em minmax(0, 1fr); gap: 0.5em; align-items: center; width: 100%; padding: 0.24em 0.25em; text-align: left; border-radius: 0.2em; color: inherit; cursor: pointer; }
-.cmp-slot-row:hover { background: var(--line-faint); }
-.cmp-slot.open > .cmp-slot-row { background: var(--raised); }
-.cmp-slot-mid { display: grid; grid-template-columns: 1em minmax(0, 1fr) 1em; align-items: center; gap: 0.2em; color: var(--muted); font-size: 0.85em; text-align: center; }
-.cmp-slot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cmp-lead.a { color: var(--cmp-a); }
-.cmp-lead.b { color: var(--cmp-b); text-align: right; }
-.cmp-piece { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
-.cmp-piece.a { flex-direction: row-reverse; }
-.cmp-item { flex: 1; min-width: 0; overflow: hidden; color: color-mix(in srgb, var(--grade, var(--text)) 80%, var(--text)); text-overflow: ellipsis; white-space: nowrap; }
-.cmp-piece.a .cmp-item { text-align: right; }
-.cmp-piece .in-grade { flex: none; margin-left: 0; font-size: 0.8em; }
-.cmp-piece .in-exceed { flex: none; }
-.cmp-both { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8em; padding: 0.3em 0.3em 0.5em; font-size: 0.88em; }
-.cmp-lines { display: flex; flex-direction: column; gap: 0.1em; min-width: 0; }
-.cmp-lines .in-row { grid-template-columns: 3.4em minmax(0, 1fr); }
-.cmp-lines .in-row-values { grid-template-columns: minmax(0, 1fr); }
-.cmp-filter { display: flex; align-items: center; justify-content: flex-end; gap: 0.5em; margin-top: 0.5em; font-size: 0.9em; }
-.cmp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2em; align-items: start; }
-@media (max-width: 46em) { .cmp-cols, .cmp-gaps { grid-template-columns: minmax(0, 1fr); } .cmp-duels.board { --cmp-num: 4.6em; --cmp-label: 9.5em; } .cmp-face { display: none; } }
+html.in-shell .cmp-what-skill { width: 100%; text-align: left; }
+html.in-shell .cmp-duel.same :is(.cmp-what-name, .cmp-v) { color: var(--t3); }
+html.in-shell .cmp-diff-only :is([data-part="attributes"], [data-part="skills"]) .cmp-duel.same { display: none; }
+html.in-shell .cmp-none { padding: 6px 0; text-align: center; }
+/* The totals: the numbers either side of what they are, the bars under them. */
+html.in-shell .cmp-duels.board { flex: 0 1 auto; padding: 4px 14px; overflow: hidden auto; }
+html.in-shell .cmp-duel.big { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 6px; padding: 2px 0 5px; }
+html.in-shell .cmp-duel.big .cmp-what { position: relative; grid-row: 1; grid-column: 1 / -1; justify-self: center; max-width: 46%; pointer-events: none; }
+html.in-shell .cmp-duel.big .cmp-v { grid-row: 1; font-size: calc(16 * var(--u)); }
+html.in-shell .cmp-duel.big .cmp-v.a { grid-column: 1; text-align: left; }
+html.in-shell .cmp-duel.big .cmp-v.b { grid-column: 2; text-align: right; }
+html.in-shell .cmp-duel.big .cmp-track { grid-row: 2; }
+html.in-shell .cmp-duel.big .cmp-what-name { color: var(--t2); font-size: var(--f-note); }
+html.in-shell .cmp-delta { display: inline-flex; align-items: center; gap: 2px; font: 400 var(--f-head)/1.3 var(--code); white-space: nowrap; }
+html.in-shell .cmp-delta.a { color: var(--cmp-a); }
+html.in-shell .cmp-delta.b { color: var(--cmp-b); }
+html.in-shell .cmp-delta.even { color: var(--t3); }
 
-/* The character search (find.js): while it's open it takes the character's place. */
-.finding #view, .finding #empty { display: none !important; }
-.in-search #find[aria-pressed="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
-.fd { display: flex; flex-direction: column; gap: 0.35em; }
-.fd-classes { flex-wrap: wrap; }
-.fd-line { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; }
-.fd-tools { display: flex; flex: none; align-items: center; gap: 0.5em; }
-.fd-say { margin: 0.2em 0; }
-.fd-table { display: flex; flex-direction: column; }
-.fd-row { display: grid; grid-template-columns: 2.8em minmax(0, 1.6fr) minmax(0, 1fr) 2.2em 5.5em 7em 7.5em 2.6em; gap: 0.5em; align-items: baseline; padding: 0.12em 0.3em; border-radius: 0.2em; font-variant-numeric: tabular-nums; }
-.fd-row:not(.fd-head):hover { background: var(--line-faint); }
-.fd-head { position: sticky; top: 0; z-index: 1; color: var(--faint); font-size: 0.8em; background: var(--panel, #14161c); border-bottom: 1px solid var(--line-faint); }
-.fd-rank { color: var(--faint); }
-.fd-name { min-width: 0; padding: 0; overflow: hidden; color: var(--accent); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-button.fd-name:hover { background: none; text-decoration: underline; }
-.fd-num { text-align: right; white-space: nowrap; }
-.fd-power { color: var(--text); font-weight: 700; }
-.fd-when { overflow: hidden; font-size: 0.85em; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.fd-vs { padding: 0; color: var(--cmp-b); font-size: 0.85em; }
-.fd-foot { display: flex; align-items: center; gap: 0.6em; margin-top: 0.3em; }
-.fd-credit { margin: 0.2em 0 0; font-size: 0.85em; }
-@media (max-width: 640px) { .fd-row { grid-template-columns: 2.4em minmax(0, 1.4fr) 2.2em 4.6em 6em 2.6em; } .fd-row > :nth-child(3), .fd-row > .fd-when { display: none; } }
+html.in-shell .cmp-detail { container: cmpdetail / inline-size; }
+html.in-shell .cmp-list { flex: 0 1 auto; padding: 10px 16px 14px; }
+html.in-shell .cmp-part { display: none; flex-direction: column; gap: 14px; min-width: 0; }
+html.in-shell [data-view="summary"] [data-part="summary"], html.in-shell [data-view="equipment"] [data-part="equipment"], html.in-shell [data-view="attributes"] [data-part="attributes"], html.in-shell [data-view="skills"] [data-part="skills"] { display: flex; }
+html.in-shell .cmp-and { display: none; }
+/* (What differs is asked of the attributes and the skills only.) */
+html.in-shell .cmp-detail:is([data-view="summary"], [data-view="equipment"]) #cmp-diff { visibility: hidden; }
+/* Where each is furthest ahead. */
+html.in-shell .cmp-gaps :is(.gk-r, .gk-rhead) { --cols: minmax(0, 1fr) calc(56 * var(--u)) calc(56 * var(--u)) calc(92 * var(--u)); min-height: calc(27 * var(--u)); padding: 0 12px; }
+html.in-shell .cmp-gaps .gk-rhead { position: static; }
+html.in-shell .cmp-gaps .gk-rhead .cmp-side { justify-self: end; }
+html.in-shell .cmp-gap > :first-child { color: var(--t1); }
+html.in-shell .cmp-gap-by { font-weight: 600; }
+html.in-shell .cmp-gap.a .cmp-gap-by { color: var(--cmp-a); }
+html.in-shell .cmp-gap.b .cmp-gap-by { color: var(--cmp-b); }
+/* Equipment: each slot's two pieces, the slot between, the arrow at the one that's ahead. */
+html.in-shell .cmp-slot-row { display: grid; grid-template-columns: minmax(0, 1fr) calc(94 * var(--u)) minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; min-height: calc(42 * var(--u)); padding: 2px 10px; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none; color: var(--t1); font: 400 var(--f-text)/1.3 var(--sans); text-align: left; text-shadow: none; cursor: pointer; }
+html.in-shell .cmp-slot-row:hover { background: var(--over); }
+html.in-shell .cmp-slot-row:focus-visible { outline-offset: -2px; }
+html.in-shell .cmp-slot-row[aria-expanded="true"] { background: var(--picked); }
+html.in-shell .cmp-slot-mid { display: grid; grid-template-columns: calc(14 * var(--u)) minmax(0, 1fr) calc(14 * var(--u)); align-items: center; color: var(--t2); font-size: var(--f-note); text-align: center; }
+html.in-shell .cmp-lead { display: grid; }
+html.in-shell .cmp-lead.a { color: var(--cmp-a); }
+html.in-shell .cmp-lead.b { color: var(--cmp-b); }
+html.in-shell .cmp-piece { display: flex; align-items: center; gap: 10px; min-width: 0; }
+html.in-shell .cmp-piece.a { flex-direction: row-reverse; text-align: right; }
+html.in-shell .cmp-item { flex: 1; min-width: 0; }
+html.in-shell .cmp-item-name { color: color-mix(in srgb, var(--grade, var(--t1)) 60%, #fff); font-weight: 600; }
+html.in-shell .cmp-item-under { display: flex; align-items: center; gap: 8px; min-width: 0; }
+html.in-shell .cmp-item-under > .gk-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.in-shell .cmp-piece.a .cmp-item-under { flex-direction: row-reverse; }
+html.in-shell .cmp-piece .in-grade { font-size: var(--f-head); line-height: 1.3; }
+html.in-shell .cmp-piece > .in-icon { display: none; }
+html.in-shell .cmp-both { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 8px 12px 12px; border-bottom: 1px solid var(--rule); background: var(--wash); }
+html.in-shell .cmp-lines { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+html.in-shell .cmp-lines .in-row { grid-template-columns: calc(46 * var(--u)) minmax(0, 1fr); }
+html.in-shell .cmp-lines .in-row-values { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .cmp-lines .in-pair { justify-content: space-between; }
+@container cmpdetail (min-width: 52rem) { html.in-shell .cmp-piece > .in-icon { display: inline-grid; } }
+
+/* ---------------------------------------------------------------- the ranking */
+
+html.in-shell .fd { grid-template-columns: min(190px, calc(190 * var(--u))) minmax(0, 1100px); }
+html.in-shell .fd-main { container: fdmain / inline-size; }
+html.in-shell .fd-side { gap: 6px; padding: 12px 8px; }
+/* (The search is off: no classes to pick from.) */
+html.in-shell .fd:has(#fd-classes:empty) { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .fd:has(#fd-classes:empty) :is(.fd-side, .fd-head, .fd-foot) { display: none; }
+html.in-shell .fd:has(#fd-classes:empty) .fd-list { border-top: 0; }
+html.in-shell .fd-side > .gk-label { padding: 0 8px; }
+html.in-shell .fd-class { flex: none; min-height: calc(32 * var(--u)); padding: 0 10px; }
+html.in-shell .fd-head { padding: 6px 16px; }
+html.in-shell .fd-what { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+html.in-shell .fd-list { flex: 0 1 auto; border-top: 1px solid var(--edge); }
+html.in-shell .fd-table { table-layout: fixed; }
+html.in-shell .fd-table th { width: calc(92 * var(--u)); }
+html.in-shell .fd-table th:nth-child(1) { width: calc(46 * var(--u)); }
+html.in-shell .fd-table th:nth-child(2) { width: calc(162 * var(--u)); }
+html.in-shell .fd-table th:nth-child(3) { width: calc(108 * var(--u)); }
+html.in-shell .fd-table th:nth-child(4) { width: calc(54 * var(--u)); }
+html.in-shell .fd-table th:nth-child(6) { width: calc(118 * var(--u)); }
+html.in-shell .fd-table th:nth-child(7) { width: calc(88 * var(--u)); text-align: left; }
+html.in-shell .fd-table th:nth-child(8) { width: calc(136 * var(--u)); }
+html.in-shell .fd-act { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+html.in-shell .fd-table .fd-when { color: var(--t3); font-size: var(--f-note); }
+html.in-shell .fd-table tbody tr:hover > td { background: var(--wash); }
+html.in-shell .fd-name { display: block; max-width: 100%; color: var(--t1); font-weight: 600; text-decoration: none; }
+html.in-shell .fd-name:hover { text-decoration: underline; }
+html.kit.in-shell .gk-btn.fd-vs { min-height: calc(22 * var(--u)); border-color: var(--edge-low); }
+/* (The word, or where there's no room a sign for it; and no level there: it's in a title.) */
+html.in-shell .fd-vs > .gk-i { display: none; }
+@container fdmain (max-width: 57.5rem) {
+  html.in-shell .fd-table :is(th, td):nth-child(4), html.in-shell .fd-vs > :not(.gk-i) { display: none; }
+  html.in-shell .fd-vs > .gk-i { display: block; }
+  html.kit.in-shell .gk-btn.fd-vs { padding: 0 5px; border-color: transparent; }
+  html.in-shell .fd-table th:nth-child(1) { width: calc(40 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(2) { width: calc(140 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(3) { width: calc(100 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(5) { width: calc(84 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(6) { width: calc(108 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(7) { width: calc(108 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(8) { width: calc(74 * var(--u)); }
+}
+/* (A small window of the page's own: without when they were read.) */
+@container fdmain (max-width: 46rem) {
+  html.in-shell .fd-table :is(th, td):nth-child(7) { display: none; }
+  html.in-shell .fd-table th:nth-child(1) { width: calc(36 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(2) { width: calc(116 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(3) { width: calc(88 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(5) { width: calc(80 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(6) { width: calc(94 * var(--u)); }
+  html.in-shell .fd-table th:nth-child(8) { width: calc(68 * var(--u)); }
+}
+html.in-shell .fd-more { display: flex; gap: 8px; }
+html.in-shell .fd-more:empty { display: none; }
+html.in-shell .fd-foot { padding: 6px 12px; }
+html.in-shell .fd-foot > .gk-more { margin-left: auto; }
+html.in-shell .fd-foot > .gk-more[open] { flex-basis: 100%; margin-left: 0; }
+
+/* ---------------------------------------------------------------- whose data it is */
+
+/* One quiet line at the page's end. (Not blurred: it's a line, on a ground of its own.) */
+html.kit.in-shell .ip-foot { flex: none; margin-top: auto; padding: 0 12px; background: rgba(10, 11, 20, 0.8); backdrop-filter: none; box-shadow: none; }
+html.in-shell .ip-foot summary { max-width: 100%; min-height: calc(24 * var(--u)); color: var(--t3); }
+
+/* ---------------------------------------------------------------- large letters, and a wide window */
+
+/* Where the set is taller than its room (or all of it shows at once), it and what stands beside it
+   scroll as one, the shorter of the two staying in sight: never a scroll bar beside another. */
+@container ipview (max-width: 72rem) or (max-height: 32.5rem) or ((min-width: 118rem) and (min-width: 1500px)) {
+  html.in-shell .ip-view > .ip-sheet { flex: none; }
+  html.in-shell .ip-view > .ip-sheet > .gk-panel { position: sticky; top: 0; max-height: none; }
+}
+@container ipview (max-height: 32.5rem) {
+  html.in-shell .dv-pick { padding: 3px 10px 4px; }
+}
+/* Letters larger than usual: the set in one column (two of them cut the names), and a comparison
+   as one thing that scrolls, its totals two to a line so that the choices under them are in
+   sight. */
+@container ipview (max-width: 72rem) {
+  html.in-shell .ip-sheet { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  html.in-shell .ip-set { grid-template-columns: minmax(0, 1fr); }
+  html.in-shell .ip-arcana { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  html.in-shell .ip-arcana .ip-piece > .main { display: block; }
+  html.in-shell .ip-view > .cmp.cmp-two { display: flex; flex: none; flex-direction: column; align-items: stretch; }
+  html.in-shell .cmp.cmp-two > .gk-panel { flex: none; max-height: none; }
+  html.in-shell .cmp-two .cmp-duels.board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+  html.in-shell .ip-view > .ip-ups { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  html.in-shell .ip-view > .ip-ups > .gk-panel { position: sticky; top: 0; max-height: none; }
+  html.in-shell .ip-up > .gk-meter { width: calc(62 * var(--u)); }
+  html.in-shell .dv-pick > small { display: none; }
+}
+/* (Beside the menu at the largest.) */
+@container ipview (max-width: 64rem) {
+  html.in-shell .dv > .dv-main { grid-template-columns: calc(136 * var(--u)) minmax(0, 1fr); }
+}
+
+/* All of it at once: the set with a line more about each piece, and beside it the piece with what
+   would raise it, the stats and the skills, a hairline between. (Four columns of names: they
+   want more room than the other views' wide forms.) */
+@container ipview (min-width: 118rem) and (min-width: 1500px) {
+  html.in-shell .ip-sheet { grid-template-columns: max(calc(584 * var(--u)), 36.5%) minmax(0, 1fr); }
+  html.in-shell .ip-piece { min-height: calc(48 * var(--u)); }
+  html.in-shell .ip-set .in-icon { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+  html.in-shell .ip-more { display: inline; }
+  html.in-shell .ip-arcana { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 6px; }
+  html.in-shell .ip-arcana .ip-piece > .main { display: block; }
+  html.in-shell .ip-side-bar { display: none; }
+  html.in-shell .ip-parts[data-part] { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.68fr); align-items: stretch; }
+  html.in-shell .in-skills { grid-template-columns: minmax(0, 1fr); }
+  html.in-shell .ip-parts[data-part] > #piece { display: block; padding: 4px 4px 0; }
+  html.in-shell .ip-parts[data-part] > :is(#stats, #skills) { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px; border-left: 1px solid var(--edge); }
+  html.in-shell .ip-parts[data-part] > #skills { gap: 6px; }
+  html.in-shell .ip-raise { display: block; padding: 4px 16px 14px; }
+  html.in-shell .ip-raise:empty { display: none; }
+
+  html.in-shell .cmp.cmp-two { grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); }
+}
+@container ipview (min-width: 100rem) and (min-width: 1300px) {
+  html.in-shell .ip-ups { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  html.in-shell .ip-up-list:has(> [data-rank="0"] ~ .ip-up-group) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 16px; align-content: start; }
+  html.in-shell .ip-up-list > [data-rank="0"] { grid-row: 1 / span 3; grid-column: 1; }
+  html.in-shell .ip-up-list > [data-rank="0"] ~ .ip-up-group { grid-column: 2; }
+  html.in-shell .ip-up-list > [data-rank="0"] + .ip-up-group { padding-top: 0; }
+  html.in-shell .ip-plan-both { display: flex; flex-direction: column; gap: 16px; }
+  html.in-shell .ip-has { display: flex; }
+
+  html.in-shell .dv { grid-template-columns: minmax(0, 1.26fr) minmax(0, 1fr); }
+  html.in-shell .dv > .dv-main { grid-template-columns: calc(230 * var(--u)) minmax(0, 1fr); }
+  html.in-shell .dv-side-bar { display: none; }
+  html.in-shell .dv-lists[data-part] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
+  html.in-shell .dv-lists[data-part] > .dv-gives { display: flex; }
+  html.in-shell .dv-lists[data-part] > .dv-all { display: contents; }
+}
+/* A comparison's parts two at a time: its summary with the equipment, the attributes with the
+   skills, and two choices for four (compare.js marks the one that stands for the one picked). */
+@container cmpdetail (min-width: 80rem) {
+  html.in-shell .cmp-detail :is([data-value="equipment"], [data-value="skills"]) { display: none; }
+  html.in-shell .cmp-and { display: inline; }
+  html.in-shell .cmp-views > button { gap: 0.28em; }
+  html.in-shell .cmp-detail .cmp-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  html.in-shell .cmp-detail:is([data-view="summary"], [data-view="equipment"]) :is([data-part="summary"], [data-part="equipment"]), html.in-shell .cmp-detail:is([data-view="attributes"], [data-view="skills"]) :is([data-part="attributes"], [data-part="skills"]) { display: flex; }
+  html.in-shell .cmp-detail:is([data-view="summary"], [data-view="equipment"]) .cmp-list { grid-template-columns: minmax(0, 0.76fr) minmax(0, 1fr); }
+}

@@ -1,82 +1,154 @@
-/* The legions window (legions.html): where you are across the top (every server, or one),
-   a filter, then the list: servers by region, or a server's legions, each opening to its
-   members with the inspect window's eye. */
+/* The legions page (legions.html): where you are in a line at the top, the server's legions
+   at the left and the one picked at its right, with a third panel of its classes where the
+   window is wide; or every server by region over the whole width. Its look is pagekit.css's:
+   here is only how the parts stand on this page, in the launcher */
 
-.lg-crumbs { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.45em; margin-bottom: 0.4em; }
-.lg-crumb { color: var(--accent); }
-.lg-crumb:hover { background: var(--line-faint); }
-.lg-yours { margin-left: auto; }
-.lg-sep, .lg-where { color: var(--faint); }
-.lg-here { font-weight: 700; }
-.lg-side { color: var(--muted); font-size: 0.85em; }
+html.in-shell body[data-panel="legions"] #bar { display: none; }
+/* (Asked how wide the page is, by its panels.) */
+html.in-shell body[data-panel="legions"] #panel { container: page / inline-size; }
 
-.lg-tools { display: flex; flex: none; align-items: center; gap: 0.5em; margin-bottom: 0.4em; }
-.lg-filter {
-  flex: 0 1 18ch;
-  min-width: 10ch;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.15em 0.45em;
-  outline: none;
+html.in-shell .lg-top { flex: none; gap: 2px; padding: 8px 10px 6px 16px; }
+html.in-shell .lg-crumbs { display: flex; flex: 1 1 auto; align-items: center; gap: 6px 8px; min-width: 0; }
+html.in-shell .lg-crumbs > * { flex: none; }
+html.in-shell .lg-crumbs > .gk-title { flex: 0 1 auto; min-width: 0; }
+html.in-shell .lg-crumbs > .gk-link { font-size: var(--f-text); }
+html.in-shell .lg-crumbs > .gk-i { color: var(--t3); }
+html.in-shell .lg-crumbs > .lg-side { margin-left: 4px; }
+html.in-shell .lg-crumbs > .lg-yours { margin-left: auto; }
+
+html.in-shell .lg-side { color: var(--t2); font-size: var(--f-text); }
+
+/* ---------------------------------------------------------------- the panels */
+
+html.in-shell .lg-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); }
+html.in-shell .lg-body.one { grid-template-columns: minmax(0, 1fr); }
+/* (Large letters: the list has more of the width, so that its names have.) */
+@container page (max-width: 66rem) {
+  html.in-shell .lg-body:not(.one) { grid-template-columns: minmax(0, 7fr) minmax(0, 8fr); }
+  /* (And the legion's panel scrolls as one: its head alone would leave its members four rows.) */
+  html.in-shell .lg-pane { overflow: hidden auto; }
+  html.in-shell .lg-pane > .gk-scroll { flex: none; overflow: visible; }
 }
-.lg-filter::placeholder { color: var(--faint); }
-.lg-filter:focus { border-color: var(--accent); }
-.lg-tools .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lg-again { flex: none; color: var(--accent); padding: 0.1em 0.35em; }
-.lg-again:hover { background: var(--line-faint); }
-.lg-tools :disabled, .history-foot :disabled { opacity: 0.45; cursor: default; }
+/* (Nothing to show: the panel ends with what's said of that.) */
+html.in-shell .lg-left:has(> .gk-empty:not([hidden])) { align-self: start; }
+/* (The servers are no list without an end: their panel ends with them.) */
+html.in-shell .lg-body.one > .lg-left:has(> .lg-view:not([hidden])) { align-self: start; max-height: 100%; }
+html.in-shell .lg-body.one > .lg-left > .lg-view { flex: 0 1 auto; }
+html.in-shell .lg-tools { flex-wrap: nowrap; padding: 7px 16px; }
+html.in-shell .lg-search { flex: 1 1 auto; max-width: calc(280 * var(--u)); }
+html.in-shell .lg-tools > #count { flex: none; margin-left: auto; white-space: nowrap; }
+html.in-shell .lg-waiting { display: flex; flex-direction: column; }
+html.in-shell .lg-waiting > .gk-wait { flex: none; margin: 4px 0; }
 
-/* A row: its place, its name, then its numbers at the right. The columns' heads sit over
-   the legions' (the scrollbar's width spared at their right). */
-.lg-cols, .lg-row { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 5em 8.5em; align-items: baseline; column-gap: 0.5em; }
-.lg-cols { flex: none; padding: 0 calc(0.4em + 0.75em) 0.2em 0.4em; border-bottom: 1px solid var(--line-faint); color: var(--faint); }
-.lg-cols > * { font-size: 0.85em; }
-.lg-col { justify-self: end; padding: 0; color: var(--muted); white-space: nowrap; }
-.lg-col:nth-child(2) { justify-self: start; }
-.lg-col:hover { color: var(--accent); }
-.lg-col.on { color: var(--accent); }
-.lg-row { width: 100%; padding: 0.22em 0.4em; text-align: left; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
-.lg-row:hover { background: var(--line-faint); }
-.lg-rank { color: var(--faint); font-variant-numeric: tabular-nums; }
-.lg-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lg-num { justify-self: end; text-align: right; color: var(--muted); white-space: nowrap; }
-.lg-legion.open > .lg-row { background: var(--raised); }
-/* The legion asked for from the inspect window, and the line that says it isn't listed. */
-.lg-legion.wanted > .lg-row { box-shadow: inset 0.2em 0 0 var(--accent); }
-.lg-missing { padding: 0.3em 0.4em 0.5em; }
-.lg-legion.open > .lg-row .lg-name { color: var(--accent); font-weight: 700; }
+/* ---------------------------------------------------------------- a server's legions */
 
-/* The census: a region's line, then its servers (name and side, strongest legion,
-   characters seen). */
-.lg-group { display: flex; align-items: baseline; gap: 0.7em; padding: 0.55em 0.4em 0.15em; border-bottom: 1px solid var(--line-faint); }
-.lg-group:not(:first-child) { margin-top: 0.4em; }
-.lg-group-name { font-weight: 700; letter-spacing: 0.04em; }
-.lg-server { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 5.5em; }
-.lg-top { display: flex; align-items: baseline; gap: 0.5em; min-width: 0; }
-.lg-server.yours .lg-name { color: var(--accent); font-weight: 700; }
-.lg-strongest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (What the keys go to isn't left under the heads.) */
+html.in-shell .lg-view { scroll-padding-top: calc(28 * var(--u)); }
+html.in-shell .lg-line { --cols: calc(22 * var(--u)) minmax(0, 1fr) calc(64 * var(--u)) calc(60 * var(--u)); gap: 0 8px; }
+html.in-shell .lg-legion > .gk-r { position: relative; }
+html.in-shell .lg-rank { color: var(--t3); text-align: left; }
+/* Its combat power beside the strongest one's: a line along the row's foot. */
+html.in-shell .lg-share { position: absolute; right: 16px; bottom: 0; left: calc(16px + 22 * var(--u) + 8px); height: 2px; background: none; }
+html.in-shell .lg-share > i { --m: color-mix(in srgb, var(--mark) 52%, transparent); }
+html.in-shell .lg-missing { flex-wrap: wrap; gap: 6px 12px; padding: 8px 16px; }
 
-/* A legion's members, under its row. */
-.lg-members { margin: 0.1em 0 0.5em 2.6em; padding: 0.2em 0 0.2em 0.6em; border-left: 1px solid var(--line); }
-.lg-member { display: grid; grid-template-columns: minmax(0, 1fr) 9em 6em 1.6em; align-items: center; column-gap: 0.5em; padding: 0.12em 0.4em 0.12em 0; border-radius: 0.25em; font-variant-numeric: tabular-nums; }
-.lg-member:hover { background: var(--line-faint); }
-.lg-class { color: var(--muted); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Members read from aion2index have a gear score too. */
-/* (Level, name, class, gear score, combat power, how long ago they were read, the eye.) */
-.lg-members.wide .lg-member { grid-template-columns: 1.7em minmax(0, 1fr) 6.2em 3.4em 4.8em 4.4em 1.6em; }
-.lg-level { color: var(--muted); text-align: right; }
-.lg-when { color: var(--muted); font-size: 0.9em; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* (The smaller text is on the cells: on the row it would shrink the columns too.) */
-.lg-member.head { color: var(--muted); }
-.lg-member.head > span { font-size: 0.85em; }
-.lg-member.head:hover { background: none; }
-.lg-member.head > :nth-child(n + 4) { text-align: right; justify-self: end; }
-.lg-source { flex: none; font-size: 0.9em; }
-.lg-missing .lg-crumb { margin-left: 0.3em; }
-.lg-eye { display: grid; place-items: center; padding: 0; color: inherit; opacity: 0.55; cursor: pointer; }
-.lg-eye:hover { opacity: 1; color: var(--accent); }
-.lg-eye svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
-.lg-members > .note { margin: 0.25em 0 0; }
+/* ---------------------------------------------------------------- every server */
+
+html.in-shell .lg-regions { columns: 2; column-gap: 28px; padding: 12px 16px 2px; background: none; }
+html.in-shell .lg-region { break-inside: avoid; margin: 0 0 14px; }
+html.in-shell .lg-servers { margin: 6px 0 0; padding: 0; background: var(--well); list-style: none; }
+html.in-shell .lg-server { --cols: minmax(0, 1fr) calc(88 * var(--u)) calc(76 * var(--u)); min-height: calc(42 * var(--u)); padding: 0 12px; }
+html.in-shell .lg-servers > li > .lg-server { border-bottom: 1px solid var(--rule); }
+html.in-shell .lg-servers > li:last-child > .lg-server { border-bottom: 0; }
+html.in-shell .lg-two-lines { min-width: 0; line-height: 1.3; }
+/* (The tag beside your server's name is no taller than the name's line.) */
+html.in-shell .lg-two-lines .gk-tag { margin-block: -2px; line-height: 1.2; }
+html.in-shell .lg-two-lines > .gk-note { display: block; margin-top: 2px; }
+html.in-shell .lg-crowd { display: flex; flex-direction: column; gap: 4px; }
+html.in-shell .lg-crowd > .gk-meter { height: 3px; }
+@container page (max-width: 50rem) { html.in-shell .lg-regions { columns: 1; } }
+@container page (min-width: 100rem) {
+  html.in-shell .lg-regions { columns: 3; }
+  html.in-shell .lg-regions:not(:has(> :nth-child(4))) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 0 28px; }
+}
+
+/* ---------------------------------------------------------------- the legion picked */
+
+html.in-shell .lg-pane { container: pane / inline-size; }
+/* Its place and its name, its page's button at their right; the figures under them, with where
+   its members are read from beside. (#legion's parts stand in the head's own columns.) */
+html.in-shell .lg-head { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 12px 16px; border-bottom: 1px solid var(--edge); }
+html.in-shell .lg-legion-head { display: contents; }
+html.in-shell .lg-legion-head > * { grid-column: 1; min-width: 0; }
+/* (A long note goes on in a second line, and not under the button.) */
+html.in-shell .lg-legion-head > .gk-part-head > .gk-note { flex: 0 1 auto; white-space: normal; }
+/* (Whole, in two lines if it must: the list may have cut it.) */
+html.in-shell .lg-legion-head > .gk-title { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+html.in-shell .lg-legion-head > .lg-out { grid-area: 1 / 2 / 3 / 3; justify-self: end; margin-right: -8px; }
+html.in-shell .lg-legion-head > .gk-figs { margin-top: 10px; }
+html.in-shell .lg-from { display: flex; grid-area: 3 / 2; flex-direction: column; align-items: flex-start; align-self: end; gap: 4px; }
+html.in-shell .none > .lg-from { grid-area: 1 / 2 / 3 / 3; align-self: center; }
+html.in-shell .lg-chips { flex: none; padding: 9px 16px; border-bottom: 1px solid var(--edge); }
+@container pane (max-width: 40rem) {
+  html.in-shell .lg-from { grid-area: 4 / 1 / 5 / 3; flex-flow: row wrap; align-items: center; margin-top: 8px; }
+  html.in-shell .none > .lg-from { grid-area: 4 / 1 / 5 / 3; }
+  html.in-shell .lg-legion-head > .gk-figs { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 4fr) minmax(0, 4fr) minmax(0, 5fr); }
+  html.in-shell .lg-legion-head > .gk-figs > .gk-fig { padding-right: 4px; }
+}
+
+/* Its members. Each column its width, and what's over goes round all of them; the class and when
+   they were read under the name where the panel is narrow. */
+html.in-shell .lg-table { table-layout: fixed; }
+html.in-shell .lg-table .lg-c-name { width: calc(186 * var(--u)); }
+html.in-shell .lg-table .lg-c-class { width: calc(100 * var(--u)); }
+html.in-shell .lg-table .lg-c-level { width: calc(46 * var(--u)); }
+html.in-shell .lg-table .lg-c-gear { width: calc(62 * var(--u)); }
+html.in-shell .lg-table .lg-c-power { width: calc(88 * var(--u)); }
+html.in-shell .lg-table .lg-c-updated { width: calc(78 * var(--u)); }
+html.in-shell .lg-table .lg-c-eye { width: calc(48 * var(--u)); }
+html.in-shell .lg-table td.lg-c-updated { color: var(--t3); }
+html.in-shell .lg-member:hover > td { background: var(--wash); }
+html.in-shell .lg-eye { color: var(--t2); }
+html.in-shell .lg-under { display: none; }
+html.in-shell .lg-heads { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 0 -8px 0 -2px; }
+html.in-shell .lg-heads > span { white-space: nowrap; }
+html.in-shell .lg-members-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px 12px; }
+@container pane (max-width: 44rem) {
+  /* (legions.js goes by this one: their heads go beside the name's.) */
+  html.in-shell .lg-pane > .gk-scroll { --under: 1; }
+  html.in-shell .lg-table.wide .lg-c-class { display: none; }
+  html.in-shell .lg-table.wide .lg-c-updated { display: none; }
+  html.in-shell .lg-table.wide .lg-under { display: block; }
+  html.in-shell .lg-table .lg-c-name { width: calc(160 * var(--u)); }
+  html.in-shell .lg-table.wide td { height: calc(40 * var(--u)); line-height: 1.3; }
+}
+/* (A small window of the page's own: their levels, nearly all the same, give way to the eye.) */
+@container pane (max-width: 29rem) {
+  html.in-shell .lg-table .lg-c-level { display: none; }
+  html.in-shell .lg-table .lg-c-name { width: auto; }
+}
+
+/* The server at a glance: two lists side by side. */
+html.in-shell .lg-glance { display: flex; flex-direction: column; }
+html.in-shell .lg-tops { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(220 * var(--u)), 1fr)); gap: 14px 20px; }
+html.in-shell .lg-top-line { --cols: minmax(0, 1fr) auto; padding: 0 12px; }
+html.in-shell .lg-top-line:nth-child(n + 13) { display: none; }
+
+/* ---------------------------------------------------------------- the classes, in a wide window */
+
+html.in-shell .lg-makeup { display: none; gap: 10px; padding: 14px 0; }
+html.in-shell .lg-makeup > .gk-part-head { padding: 0 16px; }
+html.in-shell .lg-makeup > .gk-label { margin-top: 8px; padding: 0 16px; }
+html.in-shell .lg-makeup > .gk-figs { grid-template-columns: 1fr 1fr; margin: 0 16px; }
+html.in-shell .lg-class-line { --cols: minmax(0, 1fr) calc(36 * var(--u)) calc(44 * var(--u)) calc(54 * var(--u)); gap: 0 8px; }
+@container page (min-width: 100rem) and (min-width: 1300px) {
+  html.in-shell .lg-body:not(.one) { grid-template-columns: minmax(0, 480fr) minmax(0, 860fr) calc(302 * var(--u)); }
+  /* (No taller than what's in them: few legions, or few members.) */
+  html.in-shell .lg-left:has(> .lg-view:not([hidden])) { align-self: start; max-height: 100%; }
+  html.in-shell .lg-pane:has(.lg-table) { align-self: start; max-height: 100%; }
+  html.in-shell .lg-pane:has(.lg-glance) { align-self: start; max-height: 100%; }
+  html.in-shell .lg-body > .gk-panel > .gk-scroll { flex: 0 1 auto; }
+  html.in-shell .lg-makeup:not([hidden]) { display: flex; align-self: start; max-height: 100%; overflow: hidden auto; }
+  html.in-shell .lg-chips { display: none; }
+  html.in-shell .lg-top-line:nth-child(n + 13) { display: grid; }
+}

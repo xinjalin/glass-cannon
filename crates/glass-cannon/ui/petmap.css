@@ -1,126 +1,141 @@
-/* The map window: the map's dots on the left, its pets (or materials) on the right. */
+/* The map: the maps in a line, the pets (or materials) at the left, the map, and what's picked
+   as a card on its foot (a panel of its own where there's room). The parts are pagekit.css's;
+   here is only how they stand on this page, and what it alone has. */
 
-.petmap-body { flex: 1; min-height: 0; display: flex; gap: 0.6em; }
+/* ---------------------------------------------------------------- in the launcher */
 
-.map-wrap {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--line-faint);
-  border-radius: 0.35em;
-  background: rgba(var(--win-rgb), 0.35);
-  overflow: hidden;
-  cursor: grab;
-}
-.map-wrap.dragging { cursor: grabbing; }
-#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.map-key {
-  position: absolute;
-  left: 0.5em;
-  bottom: 0.4em;
-  margin: 0;
-  padding: 0.1em 0.45em;
-  border-radius: 0.3em;
-  background: var(--tint-strong);
-  color: var(--muted);
-  pointer-events: none;
-}
-.map-tip {
-  position: absolute;
-  max-width: 18em;
-  padding: 0.25em 0.5em;
-  border-radius: 0.3em;
-  background: var(--tint-strong);
-  border: 1px solid var(--line);
-  pointer-events: none;
-  white-space: nowrap;
-  font-size: 0.9em;
-}
-.map-tip .dim { color: var(--muted); }
+html.in-shell body[data-panel="petmap"] #bar { display: none; }
 
-.pet-side { flex: none; width: 19em; display: flex; flex-direction: column; min-height: 0; gap: 0.35em; }
-/* The search box keeps room for its placeholder; the toggle goes under it if need be. */
-.side-head { display: flex; flex-wrap: wrap; gap: 0.3em; align-items: center; }
-.side-search {
-  flex: 1 1 15ch;
-  min-width: 15ch;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.1em 0.4em;
-  outline: none;
-}
-.side-search::placeholder { color: var(--faint); }
-.side-search:focus { border-color: var(--accent); }
-.side-head button { flex: none; color: var(--accent); font-size: 0.85em; }
-/* The pet filters: which (all, missing, needed, tracked), then each genus on or off. */
-.side-filters { display: flex; flex-direction: column; gap: 0.2em; font-size: 0.85em; }
-.side-filters .choice { display: flex; flex-wrap: wrap; gap: 0.2em; }
-.side-filters button { padding: 0 0.15em; border-radius: 0.25em; color: var(--accent); }
-.side-filters button:hover { background: var(--line-faint); }
-.side-filters [data-show][aria-checked="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
-.genus-filter { display: flex; flex-wrap: wrap; gap: 0.1em 0.45em; }
-.genus-filter button { display: inline-flex; align-items: center; gap: 0.3em; color: var(--text); }
-.genus-filter button[aria-pressed="false"] { color: var(--faint); text-decoration: line-through; }
-.genus-filter button[aria-pressed="false"] .genus-dot { opacity: 0.3; }
-.side-filters .note { margin: 0.1em 0 0; }
-.side-head button[aria-pressed="false"] { color: var(--muted); }
+/* ---------------------------------------------------------------- the maps */
 
-.side-list { list-style: none; margin: 0; padding: 0; }
-.map-pet {
-  display: grid;
-  grid-template-columns: auto auto 1fr auto;
-  align-items: center;
-  gap: 0.45em;
-  padding: 0.15em 0.3em;
-  border-radius: 0.3em;
-  cursor: pointer;
-}
-.map-pet:hover { background: var(--line-faint); }
-.map-pet[aria-selected="true"] { background: var(--accent-fill); color: var(--ink); text-shadow: none; }
-.map-pet[aria-selected="true"] .pet-name,
-.map-pet[aria-selected="true"] .map-count { color: var(--ink); }
-.map-pet .pet-icon { width: 1.6em; height: 1.6em; }
-.map-pet .pet-line { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
-.map-pet.done { opacity: 0.55; }
-.map-count { color: var(--muted); font-size: 0.85em; font-variant-numeric: tabular-nums; }
-.map-pet.tracked .pet-name { color: var(--ok); }
-.map-track {
-  width: 1.4em;
-  height: 1.4em;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 0.3em;
-  color: var(--accent);
-  line-height: 1;
-}
-.map-track:hover { background: var(--line-faint); }
-.map-track:disabled { opacity: 0.35; cursor: default; background: none; }
-.map-track[aria-pressed="true"] { color: var(--ink); background: var(--ok); border-color: var(--ok); text-shadow: none; }
-.genus-dot { flex: none; width: 0.55em; height: 0.55em; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+html.in-shell .pm-top { flex: none; flex-direction: row; align-items: center; padding-left: 16px; container: maps / inline-size; }
+html.in-shell .pm-title { flex: none; }
+html.in-shell .map-top { flex: 1; min-width: 0; padding-left: 14px; }
+/* The map you're on: the square that stands before "You're in". */
+html.in-shell .pm-on { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--ok); }
+html.in-shell #where { flex: none; margin-left: auto; color: var(--t2); font-size: var(--f-text); }
+html.in-shell #where:empty { display: none; }
+/* (At large text the maps need the line: the title goes, as the strip over it says it.) */
+@container maps (max-width: 68rem) { html.in-shell .pm-title { display: none; } html.in-shell .map-top { padding-left: 0; } }
+/* (And at the largest the words do: the square on the map's own tab says it, and its title.) */
+@container maps (max-width: 61rem) { html.in-shell #where { display: none; } }
 
-/* Pets or gathering. */
-.side-mode { margin-bottom: 0; }
+/* ---------------------------------------------------------------- how the page is parted */
 
-/* Gathering: a kind's row, its materials under it; a hidden one fades. */
-.map-kind {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0.45em;
-  padding: 0.15em 0.3em;
-  border-radius: 0.3em;
-  cursor: pointer;
+html.in-shell .pm-body { display: flex; flex: 1; min-height: 0; container: body / inline-size; }
+/* (Wide enough for the five genera in one line. At small text it keeps the room its rows' squares
+   and signs take, which don't shrink.) */
+html.in-shell .pm-cols { grid-template-columns: max(304px, calc(8px + 344 * var(--u))) minmax(0, 1fr); }
+
+/* ---------------------------------------------------------------- the list, and what's in it */
+
+html.in-shell .pm-side { overflow: hidden; }
+html.in-shell .pm-find { flex: none; padding: 10px 16px 0; }
+html.in-shell .pm-filters { display: flex; flex: none; flex-direction: column; gap: 8px; padding-top: 8px; }
+html.in-shell .pm-filters > * { margin-right: 16px; margin-left: 16px; }
+/* The genera: five on is as it is, not five things picked. One that's off stands back. */
+html.in-shell .pm-genera { gap: 4px 3px; }
+html.in-shell.kit .pm-genera > .gk-chip { gap: 4px; min-height: calc(24 * var(--u)); padding: 0 4px; }
+html.in-shell.kit .pm-genera > .gk-chip[aria-pressed="true"] { border-color: transparent; background: var(--picked); box-shadow: none; }
+html.in-shell.kit .pm-genera > .gk-chip[aria-pressed="false"] { border-color: var(--edge); color: var(--t3); }
+html.in-shell .pm-genera > .gk-chip[aria-pressed="false"] > .genus-dot { opacity: 0.35; }
+html.in-shell .genus-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+html.in-shell .pm-whose { display: flex; justify-content: space-between; gap: 12px; }
+html.in-shell .pm-whose > :last-child { flex: none; }
+/* (Across the panel, as every line of what's said.) */
+html.in-shell .pm-filters > .gk-said { margin: 0; padding: 7px 16px; border-top: 1px solid var(--edge); }
+html.in-shell .pm-gather { display: flex; flex: none; align-items: center; gap: 6px; padding: 8px 16px 0; }
+html.in-shell .pm-gather > .gk-note { flex: 1; }
+
+html.in-shell .pm-list { margin-top: 8px; border-top: 1px solid var(--edge); background: var(--well); }
+html.in-shell .pm-list:has(> .gk-empty) { background: none; }
+/* (Right under a line of what's said, which has its own edge.) */
+html.in-shell .pm-filters:not([hidden]):has(> .gk-said:not([hidden])) ~ .pm-list,
+html.in-shell .pm-side > .gk-said:not([hidden]) + .pm-list { margin-top: 0; border-top: 0; }
+html.in-shell .pm-side > .gk-said { margin-top: 8px; padding: 7px 16px; border-top: 1px solid var(--edge); }
+html.in-shell.kit .pm-list > .gk-item { flex: none; min-height: calc(40 * var(--u)); padding: 3px 6px 3px 12px; border-bottom: 1px solid var(--rule); border-radius: 0; }
+/* A pet's second line: its genus, how far you've got, and how many spots there are here. */
+html.in-shell .pm-far { display: flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--t3); font-size: var(--f-note); font-weight: 400; }
+html.in-shell .pm-far > .gk-count,
+html.in-shell .pm-far > .end { flex: none; margin-left: auto; line-height: inherit; }
+html.in-shell .pm-pips { display: inline-flex; flex: none; gap: 3px; margin-left: 2px; }
+html.in-shell .pm-pips > i { width: 6px; height: 6px; border-radius: 1px; box-shadow: inset 0 0 0 1px var(--t3); }
+html.in-shell .pm-pips > i.on { background: var(--t1); box-shadow: none; }
+html.in-shell .gk-item[aria-current="true"] .pm-far { color: var(--t0); }
+/* At the highest level, or not shown on the map: it stands back. */
+html.in-shell .pm-list > .pm-back { color: var(--t3); font-weight: 400; }
+html.in-shell .pm-back > .pm-face { opacity: 0.5; }
+
+/* Materials: each row's box, its kind's dot, the picture and the name in the same columns. */
+html.in-shell.kit .pm-list > .pm-kind,
+html.in-shell.kit .pm-list > .pm-item { min-height: calc(32 * var(--u)); padding-right: 12px; border-bottom: 0; }
+html.in-shell.kit .pm-list > .pm-first:not(:first-child) { border-top: 1px solid var(--rule); }
+html.in-shell .pm-item > .pm-face { width: calc(22 * var(--u)); height: calc(22 * var(--u)); }
+html.in-shell .pm-item > .pm-nodot { flex: none; width: 8px; }
+html.in-shell .pm-list > .gk-item > .gk-count { flex: none; }
+
+/* A pin that's off stands back. */
+html.in-shell.kit .pm-list .gk-btn[aria-pressed="false"]:not(:disabled):not(:hover) { color: var(--t3); }
+
+/* ---------------------------------------------------------------- the map */
+
+/* Solid, and nothing blurred: it's drawn over all of it. */
+html.in-shell.kit .pm-map { grid-area: 1 / 2; overflow: hidden; background: var(--solid); backdrop-filter: none; }
+html.in-shell .map-wrap { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
+html.in-shell .map-wrap.dragging { cursor: grabbing; }
+html.in-shell #map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+html.in-shell .pm-tools { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; }
+html.in-shell .pm-said { position: absolute; top: 50%; left: 50%; max-width: 80%; transform: translate(-50%, -50%); pointer-events: none; }
+
+/* ---------------------------------------------------------------- what's picked */
+
+/* On the map's foot, with no panel round it. */
+html.in-shell.kit .pm-more { z-index: 2; grid-area: 1 / 2; align-self: end; justify-self: center; width: calc(100% - 28px); max-width: calc(480 * var(--u)); max-height: calc(100% - 28px); margin-bottom: 14px; border: 0; background: none; backdrop-filter: none; box-shadow: none; }
+html.in-shell .pm-beside { display: none; }
+html.in-shell .pm-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+html.in-shell .pm-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+html.in-shell .pm-head > .pm-face { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+html.in-shell .pm-head > .main { flex: 1; min-width: 0; }
+/* (The whole of it: a long one takes a second line.) */
+html.in-shell .pm-name { overflow: visible; color: var(--t0); font: 600 var(--f-lead)/1.3 var(--sans); white-space: normal; overflow-wrap: anywhere; }
+html.in-shell .pm-souls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--t2); font-size: var(--f-text); }
+html.in-shell .pm-souls > .gk-meter { flex: 1; min-width: 80px; }
+/* The areas: the four with the most in a line or two; all of them, a row each, where there's
+   room. */
+html.in-shell .pm-zones { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 0; color: var(--t2); font-size: var(--f-text); list-style: none; }
+html.in-shell .pm-zones > li { display: flex; align-items: baseline; gap: 7px; min-width: 0; max-width: 100%; }
+html.in-shell .pm-zones .gk-n { flex: none; color: var(--t0); font-weight: 600; }
+html.in-shell .pm-zones > .pm-rest { color: var(--t3); }
+html.in-shell .pm-words { flex: 1; min-width: 0; }
+html.in-shell .pm-roomy { display: none; }
+
+html.in-shell .pm-card .pm-zones > li:nth-child(n + 5):not(.pm-rest) { display: none; }
+
+/* ---------------------------------------------------------------- a wide window: it stands beside the map */
+
+@container body (min-width: 100rem) and (min-width: 1300px) {
+  html.in-shell .pm-cols { grid-template-columns: max(296px, calc(380 * var(--u))) minmax(0, 1fr) calc(312 * var(--u)); }
+  html.in-shell.kit .pm-more { grid-area: 1 / 3; align-self: start; justify-self: stretch; width: auto; max-width: none; max-height: 100%; margin: 0; overflow: hidden auto; border: 1px solid var(--edge); background: var(--panel); backdrop-filter: blur(18px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+  html.in-shell.kit .pm-card { flex: none; gap: 12px; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; background: none; box-shadow: none; }
+  html.in-shell .pm-beside { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 14px 0; }
+  html.in-shell .pm-beside:empty { padding: 0; }
+  html.in-shell .pm-more:has(> .pm-beside:empty):not(:has(> .pm-card:not([hidden]))) { visibility: hidden; }
+  html.in-shell .pm-beside > :not(.gk-list) { margin-right: 16px; margin-left: 16px; }
+  html.in-shell .pm-beside .gk-item { flex: none; padding: 5px 16px; border-radius: 0; }
+  html.in-shell .pm-beside .gk-meter { margin-top: 4px; }
+  /* (Without maps there's nothing to stand beside.) */
+  html.in-shell .pm-cols:has(.pm-tools[hidden]) { grid-template-columns: max(296px, calc(380 * var(--u))) minmax(0, 1fr); }
+  html.in-shell .pm-cols:has(.pm-tools[hidden]) > .pm-more { display: none; }
+  html.in-shell .pm-souls > .gk-meter { flex: 1 0 100%; }
+  html.in-shell .pm-head { flex-wrap: wrap; }
+  html.in-shell .pm-head > .gk-btn:not(.square) { flex: 1 0 100%; order: 1; }
+  html.in-shell .pm-zones { flex-flow: column; gap: 0; }
+  html.in-shell .pm-zones > li { justify-content: space-between; align-items: center; min-height: calc(26 * var(--u)); padding: 3px 0; border-bottom: 1px solid var(--rule); }
+  html.in-shell .pm-zones > li:last-child { border-bottom: 0; }
+  html.in-shell .pm-card .pm-zones > li:nth-child(n + 5):not(.pm-rest) { display: flex; }
+  html.in-shell .pm-zones > .pm-rest { display: none; }
+  html.in-shell .pm-roomy { display: flex; }
+  html.in-shell .pm-tight { display: none; }
 }
-.map-kind:hover { background: var(--line-faint); }
-.map-kind .pet-line { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
-.map-item.sub { padding-left: 1.2em; }
-.map-kind.off,
-.map-item.off { opacity: 0.5; }
-.map-item .pet-icon.blank { border-radius: 50%; }
-.map-show[aria-pressed="true"] { background: var(--accent-fill); border-color: var(--accent-fill); }
-
-.side-areas { flex: none; max-height: 9em; overflow-y: auto; line-height: 1.35; }
-.side-areas b { color: var(--text); font-weight: normal; }
+/* (On the plain ground of a window of its own there's nothing to blur: pagekit.css.) */
+html.in-shell.kit.popped .pm-more { backdrop-filter: none; }

@@ -2,6 +2,10 @@
 //! lowest ask each item has on a world, 5 minutes delayed), read under the written licence
 //! A2-Tracker gave Glass Cannon (see THIRD_PARTY.md).
 //!
+//! It's one of the sources prices can come from ([`crate::prices`]: the switch between them
+//! and the page's price commands are there), and is asked only while it's the one picked:
+//! another picked is, for this file, the same as prices off.
+//!
 //! This is one more thing the app goes online for, and only when you do something in the
 //! market window's [market], [favourites], [world market], [drops] or [kina] tab with prices
 //! on: a search, a page, a sort or a filter, a world, "current asks" or "whole catalogue", an
@@ -18,11 +22,15 @@
 //! A2-Tracker at all and what was read is forgotten. Nothing of it is written to disk or goes
 //! in a shared setup.
 //!
-//! Five routes, plain GETs answered in JSON, under the app's own name ([`USER_AGENT`]), with
-//! no cookies, Referer or Origin: the list (`/api.database.ashx`), one item on every world
-//! (`/api.serverprices.ashx`), one item's price history (`/api.history.ashx`), a world's World
-//! Market board (`/api.servercompare.ashx?server=`, [`Reader::board`]) and the market drops
-//! feed (`/api.a2market.ashx`, with `?server=` or without, [`Reader::drops`]). The World
+//! Five routes, plain GETs answered in JSON, with the plain browser User-Agent A2-Tracker
+//! told the app to send ([`USER_AGENT`]: here only, never to another site) and the app's name
+//! and version in a header of its own, which A2-Tracker logs and decides nothing by
+//! ([`CLIENT_HEADER`]), with the one `Sec-Fetch-Site: none` its check wants ([`FETCH_HEADER`]:
+//! "no web page started this", which is true), and no cookies, Referer or Origin: the list (`/api.database.ashx`),
+//! one item on every world (`/api.serverprices.ashx`), one item's price history
+//! (`/api.history.ashx`), a world's World Market board (`/api.servercompare.ashx?server=`,
+//! [`Reader::board`]) and the market drops feed (`/api.a2market.ashx`, with `?server=` or
+//! without, [`Reader::drops`]). The World
 //! Market's fees are read from the board's answer ([`WorldMarketTerms`], its rates exactly:
 //! [`Rate`]), never written in the app; a Kina chest's figures ("kina-chests") are never
 //! taken for Kina. The limits agreed with A2-Tracker are kept here, where a page can't get
@@ -32,10 +40,23 @@
 //!   rather than asking twice; at most [`QUEUE_MOST`] wait their turn, and a newer ask
 //!   takes the oldest one's place (that one is told so and asks nothing);
 //! - every answer kept [`FRESH`] (5 minutes) by its address, and served from memory then;
-//! - a 429 stops all asking for its Retry-After, in full (see [`retry_after_s`]); a 403 for
-//!   [`REFUSED_FOR`], keeping its ref to show; both are kept across a restart ([`HOLD_FILE`]);
-//!   a busy history (503 `history_busy`) holds that address for [`BUSY_HOLD`]. The reader
-//!   never asks again by itself;
+//! - a 429 stops all asking for its Retry-After, in full (see [`retry_after_s`]);
+//! - a refusal (403 `access_restricted`, whatever its ref) stops all asking for a step of the
+//!   ladder A2-Tracker agreed to ([`LADDER`]): 1 minute after the first, 2 after the second in
+//!   a row, 5 after the third, 10 from the fourth on. Only the first successful answer
+//!   ends the row, and only a refusal adds to it (see [`Inner::row`]). The ref is shown each
+//!   time, at the last step too; which route was refused, and when, is kept in memory with it;
+//! - both of those are kept across a restart, and between two copies of the app running at
+//!   once, in [`HOLD_FILE`]: its kind, when it ends and the step, nothing else. It's read as
+//!   the app starts and again just before each request. A refusal in it counts in the row
+//!   until an answer succeeds, however long ago it was, as one this run saw itself does. A
+//!   429 or a 403 is one by its status alone, even when the rest of it is cut short;
+//! - a busy history (503 `history_busy`) holds that address for [`BUSY_HOLD`], and is no step
+//!   of the ladder;
+//! - the reader never asks again by itself: a wait over, the next request is the next thing
+//!   you do, and it's one request;
+//! - a page made again (the launcher let it go meanwhile) says so (`kept`), and gets what's
+//!   still in memory or nothing: such an ask never goes to A2-Tracker ([`Reader::if_kept`]);
 //! - a connection is kept between requests only while it's in use: A2-Tracker closes one
 //!   that has been quiet a while, and a request made on a closed one fails at once without
 //!   being sent, so one quiet for [`QUIET_MOST`] isn't used again and the next request
@@ -62,20 +83,42 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use serde::ser::SerializeStruct as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager};
 
 use crate::inspect::{region, servers};
-use crate::{lock, AppState, MARKET};
+use crate::prices::{Call, Can, Part, PriceSource, SourceInfo};
+use crate::shell::Page;
+use crate::{lock, AppState};
 
+/// A2-Tracker as one of the sources prices can come from (see [`crate::prices`]).
+pub const INFO: SourceInfo = SourceInfo {
+    id: "a2-tracker",
+    name: "A2-Tracker",
+    host: Some("a2-tracker.com"),
+    online: true,
+    credit: "A2-Tracker's public view. Lowest asks, not sales",
+    can: Can { list: true, worlds: true, history: true, board: true, drops: true, chests: true },
+};
 /// A2-Tracker's site: the three routes and the pages linked to are on it, nowhere else.
 const ORIGIN: &str = "https://a2-tracker.com";
-/// Who asks, as the licence has it: the app's name and version, in the form A2-Tracker lets
-/// through, and nothing that pretends to be a browser.
-pub const USER_AGENT: &str = concat!("Mozilla/5.0 (compatible; glass-cannon/", env!("CARGO_PKG_VERSION"), ")");
+/// Since 29 December 2026 A2-Tracker's own check lets only a plain browser string through.
+/// This exact one, with nothing added, is sent at A2-Tracker's written instruction, and to
+/// A2-Tracker only (so it's private to this file); who the app is, [`CLIENT_HEADER`] says.
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 /// Items a page of the list holds (as A2-Tracker's own list).
 pub const PER_PAGE: u32 = 50;
+/// The header that says who asks, for A2-Tracker's log, and what it says.
+const CLIENT_HEADER: &str = "X-Client";
+const CLIENT: &str = concat!("glass-cannon/", env!("CARGO_PKG_VERSION"));
+/// What A2-Tracker's check also wants on a request, as its operator wrote on 29 December
+/// 2026: one of the Fetch standard's `Sec-Fetch-*` headers, whatever it says (a probe that
+/// day: refused without one, answered with this). The value sent is the true one: `none`
+/// means no web page started the request, and none did; the player's action in the app did.
+const FETCH_HEADER: &str = "Sec-Fetch-Site";
+const FETCH: &str = "none";
 /// How long an answer is served from memory without asking again.
 const FRESH: Duration = Duration::from_secs(300);
 /// The same, in seconds, for what tells the player how old figures are.
@@ -114,10 +157,14 @@ const WAIT_UNREAD_S: u64 = 900;
 const WAIT_LEAST_S: u64 = 5;
 const WAIT_EVER_S: u64 = 100 * 365 * 86_400;
 /// The file, in the app's folder, that keeps a 429's or a 403's hold across a restart: its
-/// kind and when it ends, nothing of A2-Tracker's data.
+/// kind, when it ends and the refusals' step, nothing of A2-Tracker's data.
 const HOLD_FILE: &str = "a2tracker-hold.json";
-/// How long nothing is asked after A2-Tracker refused a request (403).
-const REFUSED_FOR: Duration = Duration::from_secs(3600);
+/// How long nothing is asked after A2-Tracker refused a request (403): after the first, the
+/// second in a row, the third, and the fourth and every later one (as agreed with
+/// A2-Tracker on 2026-12-29).
+const LADDER: [Duration; 4] = [Duration::from_secs(60), Duration::from_secs(120), Duration::from_secs(300), Duration::from_secs(600)];
+/// The wait v0.68.0 and earlier gave every refusal, whose [`HOLD_FILE`] says no step.
+const REFUSED_BEFORE: Duration = Duration::from_secs(3600);
 /// How long a history that was busy (503) isn't asked again: the page asks once more after
 /// it (A2-Tracker asks for 30 to 60 s).
 const BUSY_HOLD: Duration = Duration::from_secs(45);
@@ -164,30 +211,63 @@ const MAX_SAFE: u64 = (1 << 53) - 1;
 /// Kinds: `off` (prices are off in the settings), `hidden` (the market window isn't
 /// showing), `no_world` (no world picked and yours isn't known), `invalid` (an argument the
 /// app won't send), `wait` (A2-Tracker asked us to wait: `wait_s` left), `refused` (A2-Tracker
-/// refused, 403: `ref` to show, `wait_s` until the app asks again), `history_busy` (503:
-/// `wait_s` before asking once more), `busy` (too many asks at once here: try again),
+/// refused, 403: its ref to show, `wait_s` until the app may ask again, and [`Refusal`]),
+/// `history_busy` (503: `wait_s` before asking once more), `busy` (too many asks at once here: try again),
 /// `superseded` (a newer ask took this one's place: nothing to show), `bad_request` (A2-Tracker
 /// refused what was asked, 400: `code`), `unreachable` (no connection), `failed` (anything
 /// else: `status` and `code` when there were).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceError {
     pub kind: &'static str,
     pub message: String,
     pub wait_s: Option<u64>,
-    #[serde(rename = "ref")]
     pub reference: Option<Box<str>>,
+    /// Which refusal in the row it is, and of what (`refused` only).
+    pub refusal: Option<Box<Refusal>>,
     pub code: Option<Box<str>>,
     pub status: Option<u16>,
     /// The matching A2-Tracker page, for the link the window always shows.
     pub link: Option<Box<str>>,
 }
 
+/// A refusal, besides its ref.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// Its step on [`LADDER`]: 1 to 4 (the fourth in a row and every later one).
+    pub step: u8,
+    /// Which of the five routes was refused ([`route_of`]) and when (Unix ms). None when it
+    /// was another run of the app that was.
+    pub route: Option<&'static str>,
+    pub at_ms: Option<u64>,
+}
+
+/// Every field is there for the page, null when there's nothing to say. The ref goes by two
+/// names, `ref` as ever and `reference`.
+impl Serialize for PriceError {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let refusal = self.refusal.as_deref();
+        let mut out = s.serialize_struct("PriceError", 11)?;
+        out.serialize_field("kind", self.kind)?;
+        out.serialize_field("message", &self.message)?;
+        out.serialize_field("wait_s", &self.wait_s)?;
+        out.serialize_field("ref", &self.reference)?;
+        out.serialize_field("reference", &self.reference)?;
+        out.serialize_field("step", &refusal.map(|r| r.step))?;
+        out.serialize_field("route", &refusal.and_then(|r| r.route))?;
+        out.serialize_field("at_ms", &refusal.and_then(|r| r.at_ms))?;
+        out.serialize_field("code", &self.code)?;
+        out.serialize_field("status", &self.status)?;
+        out.serialize_field("link", &self.link)?;
+        out.end()
+    }
+}
+
 impl PriceError {
     pub(crate) fn new(kind: &'static str, message: impl Into<String>) -> Self {
-        Self { kind, message: message.into(), wait_s: None, reference: None, code: None, status: None, link: None }
+        Self { kind, message: message.into(), wait_s: None, reference: None, refusal: None, code: None, status: None, link: None }
     }
 
-    fn with_link(mut self, link: &str) -> Self {
+    pub(crate) fn with_link(mut self, link: &str) -> Self {
         if self.link.is_none() {
             self.link = Some(link.into());
         }
@@ -221,9 +301,15 @@ fn wait_for(s: u64) -> PriceError {
     PriceError { wait_s: Some(s), ..PriceError::new("wait", format!("A2-Tracker asked us to wait {s} s")) }
 }
 
-fn refused(reference: Option<String>, s: u64) -> PriceError {
+fn refused(reference: Option<String>, refusal: Refusal, s: u64) -> PriceError {
     let said = reference.as_deref().map_or(String::new(), |r| format!(" (ref {r})"));
-    PriceError { wait_s: Some(s), reference: reference.map(String::into_boxed_str), status: Some(403), ..PriceError::new("refused", format!("A2-Tracker refused the request{said}: the app won't ask it again for a while")) }
+    PriceError {
+        wait_s: Some(s),
+        reference: reference.map(String::into_boxed_str),
+        refusal: Some(Box::new(refusal)),
+        status: Some(403),
+        ..PriceError::new("refused", format!("A2-Tracker refused the request{said}: the app won't ask it anything for {s} s"))
+    }
 }
 
 fn history_busy(s: u64) -> PriceError {
@@ -235,7 +321,7 @@ fn busy() -> PriceError {
 }
 
 fn hidden() -> PriceError {
-    PriceError::new("hidden", "the market window isn't showing")
+    PriceError::new("hidden", "the market page isn't showing")
 }
 
 fn superseded() -> PriceError {
@@ -1164,11 +1250,11 @@ pub(crate) fn world_for(asked: Option<i64>, picked: Option<u16>, yours: Option<u
     }
 }
 
-fn item_id(item: i64) -> Result<u32, PriceError> {
+pub(crate) fn item_id(item: i64) -> Result<u32, PriceError> {
     u32::try_from(item).ok().filter(|i| *i > 0).ok_or_else(|| invalid("that isn't an item ID"))
 }
 
-fn days_of(days: i64) -> Result<u32, PriceError> {
+pub(crate) fn days_of(days: i64) -> Result<u32, PriceError> {
     if DAYS.contains(&days) {
         Ok(days as u32)
     } else {
@@ -1200,6 +1286,9 @@ pub struct ListAsk {
     /// on one page; nothing else of the ask but the world applies.
     #[serde(default)]
     pub chests: bool,
+    /// Only if it's still in memory ([`Reader::if_kept`]): never asked of A2-Tracker.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 /// The list as it's asked of A2-Tracker: every value checked.
@@ -1395,6 +1484,19 @@ fn drops_url(world: Option<u16>) -> String {
     }
 }
 
+/// Which of the five routes an address is on, in a word (never what was asked there).
+fn route_of(url: &str) -> Option<&'static str> {
+    let path = url.strip_prefix(ORIGIN)?.split('?').next()?;
+    match path {
+        "/api.database.ashx" => Some("list"),
+        "/api.serverprices.ashx" => Some("item"),
+        "/api.history.ashx" => Some("history"),
+        "/api.servercompare.ashx" => Some("board"),
+        "/api.a2market.ashx" => Some("drops"),
+        _ => None,
+    }
+}
+
 /// A2-Tracker's own page for the same list (its address takes no search text). For the
 /// favourites (its address takes no IDs either): its whole catalogue's first page, in the
 /// same order. For the Kina chests: its page comparing them.
@@ -1442,6 +1544,22 @@ pub trait Transport: Send + Sync {
     fn get(&self, url: &str) -> Result<Reply, PriceError>;
 }
 
+/// A reply's body as far as it was read (`well`: to its end), and whether that's all of it.
+/// One cut short or too long is no answer, except a 429's or a 403's: those say what they
+/// have to by their status, and must be heeded whatever became of the rest.
+fn body_of(status: u16, well: bool, body: Vec<u8>) -> Result<(Vec<u8>, bool), PriceError> {
+    let why = match (well, body.len() as u64 > ANSWER_LIMIT) {
+        (true, false) => return Ok((body, true)),
+        (false, _) => "A2-Tracker's answer was cut short",
+        (true, true) => "A2-Tracker's answer was too long",
+    };
+    if matches!(status, 403 | 429) {
+        Ok((body, false))
+    } else {
+        Err(failed(why))
+    }
+}
+
 /// The network: A2-Tracker only, over HTTPS, under [`USER_AGENT`], no redirects followed.
 struct Web {
     line: Mutex<Line>,
@@ -1465,13 +1583,16 @@ impl Web {
 
     /// A connection of its own: nothing kept from one before.
     fn agent() -> ureq::Agent {
+        Self::builder().https_only(true).build()
+    }
+
+    /// The connection but for its being HTTPS only (a test's stand-in site isn't).
+    fn builder() -> ureq::AgentBuilder {
         ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(6))
             .timeout(Duration::from_secs(15))
             .user_agent(USER_AGENT)
-            .https_only(true)
             .redirects(0)
-            .build()
     }
 
     /// The connection for a request made at `now`: the kept one, or a new one in its place
@@ -1494,7 +1615,7 @@ impl Transport for Web {
     fn get(&self, url: &str) -> Result<Reply, PriceError> {
         // Uncompressed, as the app's other reads (pages.rs).
         let agent = self.line(Instant::now());
-        let answer = match agent.get(url).set("Accept-Encoding", "identity").call() {
+        let answer = match agent.get(url).set("Accept-Encoding", "identity").set(CLIENT_HEADER, CLIENT).set(FETCH_HEADER, FETCH).call() {
             Ok(a) | Err(ureq::Error::Status(_, a)) => a,
             Err(ureq::Error::Transport(_)) => return Err(PriceError::new("unreachable", "couldn't reach A2-Tracker")),
         };
@@ -1502,11 +1623,11 @@ impl Transport for Web {
         let retry_after = answer.header("Retry-After").map(str::to_string);
         let data_source = answer.header("X-Data-Source").map(str::to_string);
         let mut body = Vec::new();
-        answer.into_reader().take(ANSWER_LIMIT + 1).read_to_end(&mut body).map_err(|_| failed("A2-Tracker's answer was cut short"))?;
-        if body.len() as u64 > ANSWER_LIMIT {
-            return Err(failed("A2-Tracker's answer was too long"));
+        let well = answer.into_reader().take(ANSWER_LIMIT + 1).read_to_end(&mut body).is_ok();
+        let (body, whole) = body_of(status, well, body)?;
+        if whole {
+            self.used(Instant::now());
         }
-        self.used(Instant::now());
         Ok(Reply { status, retry_after, data_source, body })
     }
 }
@@ -1613,27 +1734,64 @@ impl Kept {
 enum Hold {
     /// A 429's Retry-After.
     Wait(Instant),
-    /// A 403, and its ref (none when the hold was read back after a restart).
-    Refused { until: Instant, reference: Option<String> },
+    /// A 403, and its ref (none when the hold was read from [`HOLD_FILE`]).
+    Refused { until: Instant, reference: Option<String>, refusal: Refusal },
 }
 
-/// A hold as [`HOLD_FILE`] keeps it: its kind ("wait" or "refused") and when it ends (Unix
-/// ms). Nothing else: not the ref, nothing A2-Tracker sent.
+/// A hold as [`HOLD_FILE`] keeps it: its kind ("wait" or "refused"), when it ends (Unix ms)
+/// and how many refusals in a row there were so far, as their step on [`LADDER`]. Nothing
+/// else: not the ref, nor which route, nothing A2-Tracker sent. What a later version may add
+/// is passed over.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct SavedHold {
     kind: String,
     until_ms: u64,
+    /// None: no refusal (a 429's wait), or v0.68.0 or earlier wrote it (a refusal is then
+    /// the first).
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "step_said")]
+    step: Option<u8>,
 }
 
-/// The hold kept in `path` by an earlier run, if it hasn't ended (by the clock now).
-fn read_hold(path: &Path, now_ms: u64) -> Option<Hold> {
-    let saved: SavedHold = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    let left = saved.until_ms.checked_sub(now_ms).filter(|ms| *ms > 0)?;
-    let until = Instant::now() + Duration::from_millis(left.min(WAIT_EVER_S * 1000));
-    match saved.kind.as_str() {
-        "wait" => Some(Hold::Wait(until)),
-        "refused" => Some(Hold::Refused { until, reference: None }),
-        _ => None,
+/// A step as a file has it: 1 to 4, a higher one the last; none for anything else.
+fn step_said<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    let said = Value::deserialize(d)?.as_u64().filter(|n| *n > 0);
+    Ok(said.map(|n| n.min(LADDER.len() as u64) as u8))
+}
+
+impl SavedHold {
+    /// What's in the file, over or not. None: there's none, or it can't be read.
+    fn read(path: &Path) -> Option<Self> {
+        let saved: Self = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        matches!(saved.kind.as_str(), "wait" | "refused").then_some(saved)
+    }
+
+    /// How long it still holds by the clock now; none once it has ended. A refusal never for
+    /// longer than its own step's wait: more left than that is this PC's clock having been put
+    /// back since. (A 429's can be any length, so it's taken as it stands.)
+    fn left(&self, now_ms: u64) -> Option<Duration> {
+        let left = Duration::from_millis(self.until_ms.checked_sub(now_ms).filter(|ms| *ms > 0)?);
+        let most = match (self.kind.as_str(), self.step) {
+            ("wait", _) => Duration::from_secs(WAIT_EVER_S),
+            (_, Some(step)) => LADDER[usize::from(step.max(1)).min(LADDER.len()) - 1],
+            (_, None) => REFUSED_BEFORE,
+        };
+        Some(left.min(most))
+    }
+
+    /// The hold, if it hasn't ended (by the clock now).
+    fn hold(&self, now_ms: u64) -> Option<Hold> {
+        let until = Instant::now() + self.left(now_ms)?;
+        Some(if self.kind == "wait" {
+            Hold::Wait(until)
+        } else {
+            Hold::Refused { until, reference: None, refusal: Refusal { step: self.step.unwrap_or(1), route: None, at_ms: None } }
+        })
+    }
+
+    /// How many refusals in a row it stands for, however long ago: an answer that succeeds
+    /// takes the file away, so while it's there none has.
+    fn row(&self) -> u8 {
+        self.step.unwrap_or(u8::from(self.kind == "refused"))
     }
 }
 
@@ -1720,6 +1878,16 @@ struct Inner {
     /// When the last one ended.
     last_end: Option<Instant>,
     hold: Option<Hold>,
+    /// When the last hold ends or ended as [`HOLD_FILE`] has it (Unix ms), to tell it there
+    /// from another copy's.
+    hold_until_ms: u64,
+    /// The refusals in a row, counted up to the last step of [`LADDER`]. Each 403 (or an
+    /// `access_restricted` with another status: whatever [`judge`] calls refused) is one
+    /// more. The first successful answer makes it none: that's a 200 whose body is what the
+    /// route promises and was read, whether or not it's then kept. Nothing else changes it:
+    /// not an answer from memory, a 429, a busy history, any other error or a body that
+    /// isn't one, no connection, nor an ask the app itself let go.
+    row: u8,
     /// Histories that were busy, by address, until when.
     busy: HashMap<String, Instant>,
     /// Asks waiting (their turn, or another's answer).
@@ -1733,7 +1901,7 @@ impl Inner {
     fn held(&self, now: Instant, url: &str) -> Option<PriceError> {
         match &self.hold {
             Some(Hold::Wait(until)) if now < *until => return Some(wait_for(ceil_s(*until - now))),
-            Some(Hold::Refused { until, reference }) if now < *until => return Some(refused(reference.clone(), ceil_s(*until - now))),
+            Some(Hold::Refused { until, reference, refusal }) if now < *until => return Some(refused(reference.clone(), refusal.clone(), ceil_s(*until - now))),
             _ => {}
         }
         self.busy.get(url).filter(|until| now < **until).map(|until| history_busy(ceil_s(*until - now)))
@@ -1779,11 +1947,12 @@ struct Limits {
     keep_old: Duration,
     gap: Duration,
     turn_most: Duration,
+    ladder: [Duration; 4],
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { fresh: FRESH, keep_old: KEEP_OLD, gap: GAP, turn_most: TURN_MOST }
+        Self { fresh: FRESH, keep_old: KEEP_OLD, gap: GAP, turn_most: TURN_MOST, ladder: LADDER }
     }
 }
 
@@ -1801,7 +1970,7 @@ pub struct Reader {
 }
 
 impl Reader {
-    /// The app's reader, with a hold an earlier run was given (a 429's wait, a 403's hour)
+    /// The app's reader, with a hold an earlier run was given (a 429's wait, a 403's step)
     /// still kept to, read from the app's folder. It starts on: the app sets it as the
     /// settings have it ([`Reader::set_enabled`]) before anything can ask.
     pub fn new(config_dir: &Path) -> Self {
@@ -1812,19 +1981,61 @@ impl Reader {
     /// between requests, and a 429's or 403's hold kept in `hold_file` if given.
     #[cfg(test)]
     pub(crate) fn for_tests(transport: Box<dyn Transport>, fresh: Duration, hold_file: Option<PathBuf>) -> Self {
-        Self::with(transport, Limits { fresh, keep_old: KEEP_OLD, gap: Duration::ZERO, turn_most: Duration::from_secs(10) }, hold_file)
+        Self::with(transport, Limits { fresh, gap: Duration::ZERO, turn_most: Duration::from_secs(10), ..Limits::default() }, hold_file)
     }
 
     fn with(transport: Box<dyn Transport>, limits: Limits, hold_file: Option<PathBuf>) -> Self {
-        let hold = hold_file.as_deref().and_then(|p| read_hold(p, crate::hotkeys::now_ms()));
-        Self { transport, inner: Mutex::new(Inner { hold, ..Inner::default() }), turn: Condvar::new(), enabled: AtomicBool::new(true), limits, hold_file }
+        let mut inner = Inner::default();
+        if let Some(saved) = hold_file.as_deref().and_then(SavedHold::read) {
+            let now_ms = crate::hotkeys::now_ms();
+            (inner.hold, inner.hold_until_ms, inner.row) = (saved.hold(now_ms), saved.until_ms, saved.row());
+        }
+        Self { transport, inner: Mutex::new(inner), turn: Condvar::new(), enabled: AtomicBool::new(true), limits, hold_file }
     }
 
-    /// Keeps a hold for the next run too (written with no lock held).
-    fn save_hold(&self, saved: &SavedHold) {
-        if let (Some(path), Ok(bytes)) = (&self.hold_file, serde_json::to_vec(saved)) {
+    /// Keeps a hold for the next run, and for another copy running now (written with no lock
+    /// held). Of it and one already there (another copy's) the one that ends later is kept, with
+    /// the higher step; not the last one this run knew (`known_until_ms`), over before it asked.
+    fn save_hold(&self, mut saved: SavedHold, known_until_ms: u64) {
+        let Some(path) = &self.hold_file else { return };
+        let now_ms = crate::hotkeys::now_ms();
+        if let Some(there) = SavedHold::read(path).filter(|there| there.until_ms != known_until_ms) {
+            let row = there.row().max(saved.step.unwrap_or(0));
+            if there.left(now_ms) > saved.left(now_ms) {
+                saved = there;
+            }
+            saved.step = (row > 0).then_some(row);
+        }
+        if let Ok(bytes) = serde_json::to_vec(&saved) {
             crate::store::write_atomic(path, bytes);
         }
+    }
+
+    /// An answer succeeded: a hold kept that's over (or the one this run knew, which was) is
+    /// let go, and its step with it. Another copy's, still running, stays. (No lock held.)
+    fn forget_hold(&self, known_until_ms: u64) {
+        let Some(path) = &self.hold_file else { return };
+        if SavedHold::read(path).is_some_and(|s| s.until_ms == known_until_ms || s.until_ms <= crate::hotkeys::now_ms()) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// Why nothing may be asked after all, if another copy of the app was told so since this
+    /// one last looked: its hold, from the file, is this one's too. (The file is read with no
+    /// lock held.)
+    fn held_elsewhere(&self, url: &str) -> Option<PriceError> {
+        let saved = self.hold_file.as_deref().and_then(SavedHold::read)?;
+        let hold = saved.hold(crate::hotkeys::now_ms());
+        let mut inner = lock(&self.inner);
+        // (The hold this run knows is over by its own clock, or it wouldn't be asking; and it's
+        // counted in the row already, unless an answer has ended that since.)
+        if saved.until_ms == inner.hold_until_ms {
+            return None;
+        }
+        inner.hold_until_ms = saved.until_ms;
+        inner.row = inner.row.max(saved.row());
+        inner.hold = Some(hold?);
+        inner.held(Instant::now(), url)
     }
 
     /// Prices on or off. Off, everything read is forgotten and nothing more is asked (asks
@@ -1847,6 +2058,22 @@ impl Reader {
     /// Prices are on, as last set.
     pub(crate) fn enabled(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
+    }
+
+    /// The answer at `url` is in memory, and fresh.
+    fn has(&self, url: &str) -> bool {
+        self.enabled() && lock(&self.inner).kept.get(url).is_some_and(|k| k.at.elapsed() < self.limits.fresh)
+    }
+
+    /// `ask`, given what's to say whether it's still wanted at its turn: `up` (the page
+    /// showing). But with `kept` (a page made again, taking up where it was, which nobody
+    /// clicked) only for the answer at `url` in memory: without one it ends here, `hidden`,
+    /// taking no place in the queue; and should the answer have aged since, it's never wanted.
+    fn if_kept<T>(&self, kept: bool, url: &str, up: &dyn Fn() -> bool, ask: impl FnOnce(&dyn Fn() -> bool) -> Result<T, PriceError>) -> Result<T, PriceError> {
+        if kept && !self.has(url) {
+            return Err(hidden());
+        }
+        ask(&|| !kept && up())
     }
 
     /// The answer at `url`: from memory if it's fresh, else asked (in turn, within the
@@ -1899,15 +2126,15 @@ impl Reader {
         answer
     }
 
-    /// With its turn taken: the request, if it's still wanted; else the turn given back,
-    /// nothing asked (the window was hidden while it waited).
+    /// With its turn taken: the request, if it's still wanted and no other copy of the app
+    /// was told to wait; else the turn given back, nothing asked (the window was hidden while
+    /// it waited, or that hold is this one's too).
     fn ask_if(&self, url: &str, parse: fn(&Value) -> Option<Parsed>, generation: u64, wanted: &dyn Fn() -> bool) -> Result<Served, PriceError> {
-        if wanted() {
-            return self.ask(url, parse, generation);
-        }
+        let why = if wanted() { self.held_elsewhere(url) } else { Some(hidden()) };
+        let Some(why) = why else { return self.ask(url, parse, generation) };
         lock(&self.inner).flying = false;
         self.turn.notify_all();
-        Err(hidden())
+        Err(why)
     }
 
     /// Waits for this ask's turn: first in line, nothing out, the gap since the last kept.
@@ -1969,15 +2196,18 @@ impl Reader {
             (read, reply.data_source.as_deref().and_then(|s| plain(s, 300)))
         });
         let mut gone = Vec::new();
-        let (answer, saved) = {
+        let (answer, saved, known_until_ms) = {
             let mut inner = lock(&self.inner);
+            // (The last hold there was, by now over.)
+            let known_until_ms = inner.hold_until_ms;
             out.armed = false;
             inner.flying = false;
             inner.last_end = Some(now);
             self.turn.notify_all();
-            match judged {
+            let (answer, saved) = match judged {
                 Err(e) => (Err(e), None),
                 Ok((Ok(answer), source)) => {
+                    inner.row = 0;
                     let kept = Kept { at: now, fetched_ms: now_ms, source, answer: Arc::new(answer) };
                     let served = kept.served(false, None);
                     if inner.generation == generation && self.enabled() {
@@ -1988,12 +2218,17 @@ impl Reader {
                 Ok((Err(Verdict::Body(_)), _)) => (Err(unexpected()), None),
                 Ok((Err(Verdict::Wait(s)), _)) => {
                     inner.hold = Some(Hold::Wait(now + Duration::from_secs(s)));
-                    (Err(wait_for(s)), Some(SavedHold { kind: "wait".into(), until_ms: now_ms.saturating_add(s.saturating_mul(1000)) }))
+                    inner.hold_until_ms = now_ms.saturating_add(s.saturating_mul(1000));
+                    (Err(wait_for(s)), Some(SavedHold { kind: "wait".into(), until_ms: inner.hold_until_ms, step: (inner.row > 0).then_some(inner.row) }))
                 }
                 Ok((Err(Verdict::Refused(reference)), _)) => {
-                    inner.hold = Some(Hold::Refused { until: now + REFUSED_FOR, reference: reference.clone() });
-                    let until_ms = now_ms.saturating_add(u64::try_from(REFUSED_FOR.as_millis()).unwrap_or(u64::MAX));
-                    (Err(refused(reference, REFUSED_FOR.as_secs())), Some(SavedHold { kind: "refused".into(), until_ms }))
+                    let step = (inner.row + 1).min(LADDER.len() as u8);
+                    let wait = self.limits.ladder[usize::from(step) - 1];
+                    let refusal = Refusal { step, route: route_of(url), at_ms: Some(now_ms) };
+                    inner.row = step;
+                    inner.hold = Some(Hold::Refused { until: now + wait, reference: reference.clone(), refusal: refusal.clone() });
+                    inner.hold_until_ms = now_ms.saturating_add(wait.as_millis() as u64);
+                    (Err(refused(reference, refusal, ceil_s(wait))), Some(SavedHold { kind: "refused".into(), until_ms: inner.hold_until_ms, step: Some(step) }))
                 }
                 Ok((Err(Verdict::HistoryBusy), _)) => {
                     inner.busy.retain(|_, until| now < *until);
@@ -2001,11 +2236,14 @@ impl Reader {
                     (Err(history_busy(BUSY_HOLD.as_secs())), None)
                 }
                 Ok((Err(Verdict::Fail(e)), _)) => (Err(e), None),
-            }
+            };
+            (answer, saved, known_until_ms)
         };
         drop(gone);
         if let Some(saved) = saved {
-            self.save_hold(&saved);
+            self.save_hold(saved, known_until_ms);
+        } else if answer.is_ok() {
+            self.forget_hold(known_until_ms);
         }
         answer
     }
@@ -2026,7 +2264,9 @@ impl Reader {
     }
 
     /// What holds all asking back now, if anything does: a 429's wait or a 403's refusal
-    /// (asks nothing; a busy history holds only its own address).
+    /// (asks nothing; a busy history holds only its own address). For a page to know of it
+    /// before anything is clicked. (One another copy of the app was given is known here once
+    /// something is asked, or at the next start.)
     pub fn hold(&self) -> Option<PriceError> {
         // (No address is "": a busy history's hold, kept by address, never counts here.)
         lock(&self.inner).held(Instant::now(), "")
@@ -2184,6 +2424,8 @@ fn stale(price: Option<u64>, observed_ms: Option<u64>, now_ms: u64, after_s: u64
 /// came from memory, A2-Tracker's delay and data-source line, the page to link to.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Meta {
+    /// Whose prices these are: the source's ID ([`SourceInfo::id`]).
+    pub price_source: &'static str,
     pub world: u16,
     pub world_name: Option<String>,
     pub world_region: Option<&'static str>,
@@ -2210,6 +2452,7 @@ pub struct Meta {
 
 fn meta(world: u16, served: &Served, now_ms: u64, delay_s: u64, stale_after_s: u64, link: String) -> Meta {
     Meta {
+        price_source: INFO.id,
         world,
         world_name: world_name(world),
         world_region: region(world).map(|r| r.1),
@@ -2374,7 +2617,7 @@ pub fn annotate_deals(deals: &mut [Deal], look: impl Fn(u32) -> Option<(String, 
     }
 }
 
-// ---------------------------------------------------------------- the window's commands
+// ---------------------------------------------------------------- the window's side
 
 /// What the market window needs to show prices, at its start (nothing is asked of anyone).
 #[derive(Debug, Clone, Serialize)]
@@ -2390,10 +2633,10 @@ pub struct PricesSetup {
     pub per_page: u32,
     pub delay_s: u64,
     pub stale_after_s: u64,
-    pub sorts: [&'static str; 8],
-    pub dirs: [&'static str; 2],
-    pub priced: [&'static str; 2],
-    pub days: [i64; 3],
+    pub sorts: &'static [&'static str],
+    pub dirs: &'static [&'static str],
+    pub priced: &'static [&'static str],
+    pub days: &'static [i64],
     /// A2-Tracker's list page, for the link before anything was asked.
     pub link: String,
     /// The Kina chests the [kina] tab compares, the dearest first (KINA_CHESTS).
@@ -2425,23 +2668,24 @@ pub fn prices_setup(enabled: bool, picked: Option<u16>, yours: Option<u16>) -> P
         per_page: PER_PAGE,
         delay_s: DELAY_S,
         stale_after_s: STALE_AFTER_S,
-        sorts: SORTS,
-        dirs: DIRS,
-        priced: PRICED,
-        days: DAYS,
+        sorts: &SORTS,
+        dirs: &DIRS,
+        priced: &PRICED,
+        days: &DAYS,
         link: list_link(&Asked::first(0)),
         chests: KINA_CHESTS.iter().map(|&(item, kinah)| KinaChest { item, kinah }).collect(),
     }
 }
 
-/// The market window is up where it can be seen (prices are asked for only then).
-fn market_up(handle: &AppHandle) -> bool {
-    handle.get_webview_window(MARKET).is_some_and(|w| crate::settings::showing(&w))
+/// The launcher is up on the market page, where it can be seen (prices are asked for only
+/// then).
+pub(crate) fn market_up(handle: &AppHandle) -> bool {
+    handle.state::<Arc<AppState>>().shown.page_showing(Page::Market)
 }
 
 /// Prices on (the saved switch), then the market window up (`up` is asked only when
 /// they're on): else why nothing may be asked.
-fn gate(on: bool, up: impl FnOnce() -> bool) -> Result<(), PriceError> {
+pub(crate) fn gate(on: bool, up: impl FnOnce() -> bool) -> Result<(), PriceError> {
     if !on {
         return Err(off());
     }
@@ -2451,146 +2695,62 @@ fn gate(on: bool, up: impl FnOnce() -> bool) -> Result<(), PriceError> {
     Ok(())
 }
 
-/// What every price command checks first: prices on and the market window up (nothing is
-/// asked while it's hidden); then the world to ask about. Returns it and yours.
-fn ready(handle: &AppHandle, app: &AppState, asked: Option<i64>) -> Result<(u16, Option<u16>), PriceError> {
-    let (on, picked) = {
-        let s = lock(&app.settings);
-        (s.market_prices, s.market_world)
-    };
-    gate(on, || market_up(handle))?;
-    // (Locks the meter, then the settings, one after the other.)
-    let yours = crate::inspect::your_server(app);
-    Ok((world_for(asked, picked, yours)?, yours))
-}
-
 pub(crate) fn unfinished() -> PriceError {
     failed("the request to A2-Tracker didn't finish")
 }
 
-/// The app's own name and grade for an item, if it has it.
-fn own_item(app: &AppState, item: u32) -> Option<(String, Option<String>)> {
-    let data = lock(&app.data);
-    data.market_item(item).map(|f| (f.name, f.grade))
+/// The list's first page, for what's refused before anything is asked.
+fn first_link() -> String {
+    list_link(&Asked::first(0))
 }
 
-/// A page of A2-Tracker's list for a world.
-#[tauri::command]
-pub async fn market_prices(handle: AppHandle, app: State<'_, Arc<AppState>>, ask: ListAsk) -> Result<PriceList, PriceError> {
-    let app = Arc::clone(&app);
-    // (What's refused before anything is asked links the page it was for.)
-    let first = if ask.chests { kina_link() } else { list_link(&Asked::first(0)) };
-    let (world, _) = ready(&handle, &app, ask.world).map_err(|e| e.with_link(&first))?;
-    // The favourites' list asks for the items the settings keep (never IDs from the page).
-    let favourites = if ask.favourites { lock(&app.settings).market_favourites.clone() } else { Vec::new() };
-    let asked = app.a2tracker.asked(world, &ask, &favourites).map_err(|e| e.with_link(&first))?;
-    let reader = Arc::clone(&app);
-    let h = handle.clone();
-    let mut list = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.list(&asked, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&first))??;
-    let data = lock(&app.data);
-    annotate_rows(&mut list.items, |i| data.market_item(i).map(|f| (f.name, f.grade)));
-    Ok(list)
-}
-
-/// An item's ask on every world (the one shown and yours marked).
-#[tauri::command]
-pub async fn market_item_prices(handle: AppHandle, app: State<'_, Arc<AppState>>, item: i64, world: Option<i64>) -> Result<ItemWorlds, PriceError> {
-    let app = Arc::clone(&app);
-    let item = item_id(item).map_err(|e| e.with_link(&list_link(&Asked::first(0))))?;
-    let link = item_link(item);
-    let (world, yours) = ready(&handle, &app, world).map_err(|e| e.with_link(&link))?;
-    let reader = Arc::clone(&app);
-    let h = handle.clone();
-    let mut answer = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.worlds(item, world, yours, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&link))??;
-    let own = own_item(&app, item);
-    answer.known = own.is_some();
-    (answer.app_name, answer.app_grade) = own.map_or((None, None), |(n, g)| (Some(n), g));
-    Ok(answer)
-}
-
-/// An item's price history on a world over 1, 7 or 30 days.
-#[tauri::command]
-pub async fn market_item_history(handle: AppHandle, app: State<'_, Arc<AppState>>, item: i64, world: Option<i64>, days: i64) -> Result<ItemHistory, PriceError> {
-    let app = Arc::clone(&app);
-    let item = item_id(item).map_err(|e| e.with_link(&list_link(&Asked::first(0))))?;
-    let link = item_link(item);
-    let days = days_of(days).map_err(|e| e.with_link(&link))?;
-    let (world, _) = ready(&handle, &app, world).map_err(|e| e.with_link(&link))?;
-    let reader = Arc::clone(&app);
-    let h = handle.clone();
-    let mut answer = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.history(item, world, days, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&link))??;
-    let own = own_item(&app, item);
-    answer.known = own.is_some();
-    (answer.app_name, answer.app_grade) = own.map_or((None, None), |(n, g)| (Some(n), g));
-    Ok(answer)
-}
-
-/// A world's World Market board (the world picked, else yours): the whole board, one request.
-#[tauri::command]
-pub async fn market_board(handle: AppHandle, app: State<'_, Arc<AppState>>, world: Option<i64>) -> Result<Board, PriceError> {
-    let app = Arc::clone(&app);
-    let link = board_link();
-    let (world, _) = ready(&handle, &app, world).map_err(|e| e.with_link(&link))?;
-    let reader = Arc::clone(&app);
-    let h = handle.clone();
-    let mut board = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.board(world, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&link))??;
-    let data = lock(&app.data);
-    annotate_board(&mut board.rows, |i| data.market_item(i).map(|f| (f.name, f.grade)));
-    Ok(board)
-}
-
-/// The market drops feed: every world's (`all`), else a world's (the one given, else the
-/// one picked, else yours).
-#[tauri::command]
-pub async fn market_drops(handle: AppHandle, app: State<'_, Arc<AppState>>, world: Option<i64>, all: Option<bool>) -> Result<Drops, PriceError> {
-    let app = Arc::clone(&app);
-    let link = drops_link();
-    let world = if all.unwrap_or(false) {
-        let on = lock(&app.settings).market_prices;
-        gate(on, || market_up(&handle)).map_err(|e| e.with_link(&link))?;
-        None
-    } else {
-        Some(ready(&handle, &app, world).map_err(|e| e.with_link(&link))?.0)
-    };
-    let reader = Arc::clone(&app);
-    let h = handle.clone();
-    let mut drops = tauri::async_runtime::spawn_blocking(move || reader.a2tracker.drops(world, &|| market_up(&h))).await.map_err(|_| unfinished().with_link(&link))??;
-    let data = lock(&app.data);
-    annotate_deals(&mut drops.deals, |i| data.market_item(i).map(|f| (f.name, f.grade)));
-    Ok(drops)
-}
-
-/// Prices on or off (settings → general). Off, nothing is asked of A2-Tracker and what was
-/// read is forgotten.
-#[tauri::command]
-pub fn set_market_prices(handle: AppHandle, app: State<'_, Arc<AppState>>, on: bool) {
-    {
-        let mut s = lock(&app.settings);
-        s.market_prices = on;
-        s.save(&app.config_dir);
+/// A2-Tracker as a source (see [`crate::prices`], whose commands ask it): each way through
+/// the reader's own methods above, with the page it's for linked on every error.
+impl PriceSource for Reader {
+    fn info(&self) -> &'static SourceInfo {
+        &INFO
     }
-    // The reader as they are now, and the market pins widget too: off, what each read is
-    // forgotten. Then the market window told.
-    crate::marketpins::prices_switched(&handle, &app, on);
-    let _ = handle.emit("market-prices", on);
-}
 
-/// The world the window's prices are for (none: yours), kept in the settings.
-#[tauri::command]
-pub fn set_market_world(handle: AppHandle, app: State<'_, Arc<AppState>>, world: Option<i64>) -> Result<Option<u16>, String> {
-    let world = match world {
-        None => None,
-        Some(w) => Some(u16::try_from(w).ok().filter(|w| is_world(*w)).ok_or("that isn't a world the app knows")?),
-    };
-    {
-        let mut s = lock(&app.settings);
-        s.market_world = world;
-        s.save(&app.config_dir);
+    fn turn(&self, on: bool) {
+        self.set_enabled(on);
     }
-    let _ = handle.emit_to(MARKET, "market-world", world);
-    // The market pins widget asks about the same world: it says which.
-    crate::marketpins::world_changed(&handle, &app);
-    Ok(world)
+
+    fn held(&self) -> Option<PriceError> {
+        self.hold()
+    }
+
+    fn link(&self, part: Part, item: u32) -> Option<String> {
+        Some(match part {
+            Part::List => first_link(),
+            Part::Chests => kina_link(),
+            Part::Worlds | Part::History => item_link(item),
+            Part::Board => board_link(),
+            Part::Drops => drops_link(),
+        })
+    }
+
+    fn read_list(&self, ask: &ListAsk, favourites: &[u32], c: &Call) -> Result<PriceList, PriceError> {
+        // (What's refused before anything is asked links the page it was for.)
+        let first = if ask.chests { kina_link() } else { first_link() };
+        let asked = self.asked(c.world, ask, favourites).map_err(|e| e.with_link(&first))?;
+        self.if_kept(c.kept, &list_url(&asked), c.up, |wanted| self.list(&asked, wanted)).map_err(|e| e.with_link(&list_link(&asked)))
+    }
+
+    fn read_worlds(&self, item: u32, c: &Call) -> Result<ItemWorlds, PriceError> {
+        self.if_kept(c.kept, &worlds_url(item, c.world), c.up, |wanted| self.worlds(item, c.world, c.yours, wanted)).map_err(|e| e.with_link(&item_link(item)))
+    }
+
+    fn read_history(&self, item: u32, days: u32, c: &Call) -> Result<ItemHistory, PriceError> {
+        self.if_kept(c.kept, &history_url(item, c.world, days), c.up, |wanted| self.history(item, c.world, days, wanted)).map_err(|e| e.with_link(&item_link(item)))
+    }
+
+    fn read_board(&self, c: &Call) -> Result<Board, PriceError> {
+        self.board(c.world, c.up)
+    }
+
+    fn read_drops(&self, world: Option<u16>, c: &Call) -> Result<Drops, PriceError> {
+        self.drops(world, c.up)
+    }
 }
 
 #[cfg(test)]
@@ -2701,7 +2861,7 @@ mod tests {
     }
 
     fn quick() -> Limits {
-        Limits { fresh: FRESH, keep_old: KEEP_OLD, gap: Duration::ZERO, turn_most: Duration::from_secs(10) }
+        Limits { gap: Duration::ZERO, turn_most: Duration::from_secs(10), ..Limits::default() }
     }
 
     fn reader(fake: &Arc<Fake>, limits: Limits) -> Reader {
@@ -2715,7 +2875,8 @@ mod tests {
 
     /// A folder of its own for a test's files.
     fn scratch(what: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("glass-cannon-a2t-{what}-{}-{}", std::process::id(), crate::hotkeys::now_ms()));
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("glass-cannon-a2t-{what}-{}-{}-{}", std::process::id(), crate::hotkeys::now_ms(), MADE.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -2764,10 +2925,50 @@ mod tests {
         assert_eq!(lock(&web.line).used, Some(t0 + QUIET_MOST));
     }
 
+    /// The User-Agent A2-Tracker told the app to send, written out once more.
+    const AS_TOLD: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
     #[test]
-    fn who_asks_is_the_app_by_its_own_name() {
-        assert_eq!(USER_AGENT, format!("Mozilla/5.0 (compatible; glass-cannon/{})", env!("CARGO_PKG_VERSION")));
-        assert!(!USER_AGENT.contains("Chrome") && !USER_AGENT.contains("Firefox") && !USER_AGENT.contains("Edg"));
+    fn the_user_agent_is_the_one_a2_tracker_gave_and_the_client_header_names_the_app() {
+        // To the letter: nothing before it, nothing after it, nothing of the app's in it.
+        assert_eq!(USER_AGENT, AS_TOLD);
+        let version = env!("CARGO_PKG_VERSION");
+        assert!(!USER_AGENT.contains(version) && !USER_AGENT.contains("glass"));
+        assert_eq!((CLIENT_HEADER, CLIENT), ("X-Client", format!("glass-cannon/{version}").as_str()));
+        // The one fetch header, saying the truth: no web page started this.
+        assert_eq!((FETCH_HEADER, FETCH), ("Sec-Fetch-Site", "none"));
+    }
+
+    /// A browser's User-Agent goes to A2-Tracker only, as it asked: every other site is asked
+    /// under the app's own name.
+    #[test]
+    fn no_other_site_is_sent_a_browsers_user_agent() {
+        let mut named = Vec::new();
+        let mut folders = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                let file = path.file_name().unwrap().to_str().unwrap().to_string();
+                if file == "a2tracker.rs" {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                for word in [AS_TOLD, "Mozilla/", "Chrome/", "Safari/", "AppleWebKit", "Firefox/"] {
+                    assert!(!text.contains(word), "{file} has {word}");
+                }
+                // Whoever sets one gives the app's name and version.
+                for said in text.split(".user_agent(").skip(1) {
+                    assert!(said.starts_with(r#"concat!("glass-cannon/", env!("CARGO_PKG_VERSION")))"#), "{file} asks under another name");
+                    named.push(file.clone());
+                }
+            }
+        }
+        named.sort_unstable();
+        assert_eq!(named, ["inspect.rs", "pages.rs", "update.rs"]);
     }
 
     #[test]
@@ -3163,19 +3364,22 @@ mod tests {
     fn holds_are_kept_across_a_restart() {
         let dir = scratch("hold");
         let file = dir.join(HOLD_FILE);
-        // A 403: kept for its hour, by a reader made after (as at the next start).
+        // A 403: its wait kept to by a reader made after (as at the next start).
         let fake = Arc::new(Fake::default());
         let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
         fake.then(Ok(reply(403, r#"{"ok":false,"error":"access_restricted","ref":"0000-test"}"#)));
         assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().kind, "refused");
         let saved: SavedHold = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        assert_eq!(saved.kind, "refused");
-        // Only the kind and the time: never the ref, nothing of A2-Tracker's.
-        assert!(!std::fs::read_to_string(&file).unwrap().contains("0000-test"));
+        assert_eq!((saved.kind.as_str(), saved.step), ("refused", Some(1)));
+        // Only the kind, the time and the step: never the ref nor the route, nothing of
+        // A2-Tracker's.
+        let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(written, serde_json::json!({ "kind": "refused", "until_ms": saved.until_ms, "step": 1 }));
         let fake2 = Arc::new(Fake::default());
         let again = Reader::with(Box::new(Arc::clone(&fake2)), quick(), Some(file.clone()));
         let e = again.fetch(&url(1), list_from, &yes).unwrap_err();
-        assert!(e.kind == "refused" && e.wait_s.unwrap() > 3500 && e.reference.is_none());
+        assert!(e.kind == "refused" && (50..=60).contains(&e.wait_s.unwrap()) && e.reference.is_none());
+        assert_eq!(e.refusal.as_deref(), Some(&Refusal { step: 1, route: None, at_ms: None }));
         assert_eq!(fake2.calls(), 0);
         // A 429's wait likewise.
         let fake3 = Arc::new(Fake::default());
@@ -3188,23 +3392,23 @@ mod tests {
         assert!(e.kind == "wait" && (590..=600).contains(&e.wait_s.unwrap()));
         assert_eq!(fake3.calls(), 1);
         // One that has ended, or a file that isn't one, holds nothing.
-        assert!(read_hold(&file, u64::MAX).is_none());
+        assert!(SavedHold::read(&file).unwrap().hold(u64::MAX).is_none());
         std::fs::write(&file, "{not json").unwrap();
-        assert!(read_hold(&file, 0).is_none());
+        assert!(SavedHold::read(&file).is_none());
         std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
-    fn after_a_403_nothing_is_asked_for_an_hour_and_its_ref_is_kept() {
+    fn after_a_403_nothing_is_asked_for_a_minute_and_its_ref_is_kept() {
         let fake = Arc::new(Fake::default());
         let r = reader(&fake, quick());
         fake.then(Ok(reply(403, r#"{"ok":false,"error":"access_restricted","ref":"0000-test"}"#)));
         let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
-        assert_eq!((e.kind, e.reference.as_deref(), e.wait_s, e.status), ("refused", Some("0000-test"), Some(3600), Some(403)));
+        assert_eq!((e.kind, e.reference.as_deref(), e.wait_s, e.status), ("refused", Some("0000-test"), Some(60), Some(403)));
         assert!(e.message.contains("0000-test"));
         let again = r.fetch(&history_url(1, 1301, 7), history_from, &yes).unwrap_err();
         assert_eq!((again.kind, again.reference.as_deref()), ("refused", Some("0000-test")));
-        assert!(again.wait_s.unwrap() > 3500);
+        assert!((50..=60).contains(&again.wait_s.unwrap()));
         assert_eq!(fake.calls(), 1);
         // Turning prices off and on again doesn't lift it.
         r.set_enabled(false);
@@ -3213,7 +3417,628 @@ mod tests {
         assert_eq!(fake.calls(), 1);
         // The error, as the page sees it.
         let json = serde_json::to_value(&e).unwrap();
-        assert_eq!((json["kind"].as_str(), json["ref"].as_str(), json["wait_s"].as_u64()), (Some("refused"), Some("0000-test"), Some(3600)));
+        assert_eq!((json["kind"].as_str(), json["ref"].as_str(), json["wait_s"].as_u64()), (Some("refused"), Some("0000-test"), Some(60)));
+    }
+
+    /// A refusal as A2-Tracker sends one, with a made-up ref.
+    fn no(reference: &str) -> Result<Reply, PriceError> {
+        Ok(reply(403, &format!(r#"{{"ok":false,"error":"access_restricted","ref":"{reference}"}}"#)))
+    }
+
+    /// The wait is over (the hold's time can't be moved back: see the board's test).
+    fn wait_over(r: &Reader) {
+        lock(&r.inner).hold = None;
+    }
+
+    fn step(e: &PriceError) -> Option<u8> {
+        e.refusal.as_ref().map(|r| r.step)
+    }
+
+    #[test]
+    fn refusals_in_a_row_wait_longer_up_to_ten_minutes() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        for (n, (rung, wait)) in [(1, 60), (2, 120), (3, 300), (4, 600), (4, 600), (4, 600)].into_iter().enumerate() {
+            let said = format!("0000-made-up-{n}");
+            fake.then(no(&said));
+            let e = r.fetch(&url(n), list_from, &yes).unwrap_err();
+            assert_eq!((e.kind, step(&e), e.wait_s, e.reference.as_deref()), ("refused", Some(rung), Some(wait), Some(said.as_str())));
+            assert!(e.message.contains(&said) && e.message.contains(&format!("{wait} s")), "{}", e.message);
+            // Meanwhile nothing is asked, on any route, and each ask is told the same.
+            for held in [r.fetch(&url(90), list_from, &yes).unwrap_err(), r.drops(None, &yes).unwrap_err(), r.hold().unwrap()] {
+                assert_eq!((held.kind, step(&held), held.reference.as_deref()), ("refused", Some(rung), Some(said.as_str())));
+                assert!((wait - 5..=wait).contains(&held.wait_s.unwrap()), "{:?}", held.wait_s);
+            }
+            assert_eq!(fake.calls(), n + 1);
+            wait_over(&r);
+            assert!(r.hold().is_none());
+        }
+        // An answer that succeeds ends the row: the next refusal is the first again.
+        assert!(r.fetch(&url(7), list_from, &yes).is_ok());
+        fake.then(no("0000-made-up"));
+        let e = r.fetch(&url(8), list_from, &yes).unwrap_err();
+        assert_eq!((step(&e), e.wait_s), (Some(1), Some(60)));
+    }
+
+    #[test]
+    fn only_a_successful_answer_ends_the_row_and_only_a_refusal_adds_to_it() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        r.fetch(&url(1), list_from, &yes).unwrap();
+        fake.then(no("0000-made-up"));
+        assert_eq!(step(&r.fetch(&url(2), list_from, &yes).unwrap_err()), Some(1));
+        // Refused while held: the app's own word, not another refusal.
+        assert_eq!(step(&r.fetch(&url(2), list_from, &yes).unwrap_err()), Some(1));
+        wait_over(&r);
+        let mut n = 10;
+        let mut asks = |answer: Result<Reply, PriceError>, kind: &str| {
+            n += 1;
+            fake.then(answer);
+            assert_eq!(r.fetch(&history_url(n, 1301, 7), history_from, &yes).unwrap_err().kind, kind);
+            assert_eq!(lock(&r.inner).row, 1, "{kind}");
+            wait_over(&r);
+        };
+        asks(Ok(Reply { status: 429, retry_after: Some("30".into()), ..Reply::default() }), "wait");
+        asks(Ok(reply(503, r#"{"ok":false,"error":"history_busy"}"#)), "history_busy");
+        asks(Ok(reply(400, r#"{"ok":false,"error":"invalid_filter"}"#)), "bad_request");
+        asks(Ok(reply(500, "")), "failed");
+        asks(Ok(reply(200, "<html>")), "failed");
+        asks(Ok(reply(200, "[]")), "failed");
+        asks(Err(PriceError::new("unreachable", "couldn't reach A2-Tracker")), "unreachable");
+        // From memory, and an ask let go by the app's own gate.
+        assert!(r.fetch(&url(1), list_from, &yes).unwrap().cached);
+        assert_eq!(r.fetch(&url(3), list_from, &|| false).unwrap_err().kind, "hidden");
+        r.set_enabled(false);
+        assert_eq!(r.fetch(&url(3), list_from, &yes).unwrap_err().kind, "off");
+        r.set_enabled(true);
+        assert_eq!(lock(&r.inner).row, 1);
+        // Refused with another status counts too.
+        fake.then(Ok(reply(200, r#"{"ok":false,"error":"access_restricted","ref":"0000-made-up"}"#)));
+        assert_eq!(step(&r.fetch(&url(4), list_from, &yes).unwrap_err()), Some(2));
+        wait_over(&r);
+        assert!(r.fetch(&url(5), list_from, &yes).is_ok());
+        assert_eq!(lock(&r.inner).row, 0);
+    }
+
+    #[test]
+    fn a_wait_over_nothing_is_asked_until_you_do_something_and_then_once() {
+        let fake = Fake::pausing(Duration::from_millis(300));
+        let r = Arc::new(reader(&fake, Limits { ladder: [Duration::from_millis(900); 4], ..quick() }));
+        fake.then(no("0000-made-up"));
+        // One refused, two waiting their turn behind it: they're told, not asked later.
+        let ts: Vec<_> = (1..=3)
+            .map(|n| {
+                let r = Arc::clone(&r);
+                let t = std::thread::spawn(move || r.fetch(&url(n), list_from, &yes));
+                std::thread::sleep(Duration::from_millis(15));
+                t
+            })
+            .collect();
+        for t in ts {
+            assert_eq!(t.join().unwrap().unwrap_err().kind, "refused");
+        }
+        std::thread::sleep(Duration::from_millis(1000));
+        assert!(r.hold().is_none(), "the wait is over");
+        assert_eq!(fake.calls(), 1, "nothing asked by itself");
+        assert!(r.fetch(&url(2), list_from, &yes).is_ok());
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(fake.urls(), [url(1), url(2)]);
+    }
+
+    #[test]
+    fn the_step_is_kept_across_a_restart_until_an_answer() {
+        let dir = scratch("step");
+        let file = dir.join(HOLD_FILE);
+        let started = |fake: &Arc<Fake>| Reader::with(Box::new(Arc::clone(fake)), quick(), Some(file.clone()));
+        let fake = Arc::new(Fake::default());
+        let r = started(&fake);
+        for wait in [60, 120] {
+            fake.then(no("0000-made-up"));
+            assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().wait_s, Some(wait));
+            wait_over(&r);
+        }
+        // Started again meanwhile: held as before, on the second step.
+        let held = started(&fake).fetch(&url(1), list_from, &yes).unwrap_err();
+        assert!(step(&held) == Some(2) && (110..=120).contains(&held.wait_s.unwrap()), "{held:?}");
+        assert_eq!(fake.calls(), 2);
+        // What a file says, and the step of a refusal straight after starting on it.
+        let now = crate::hotkeys::now_ms();
+        let next = |json: String| {
+            std::fs::write(&file, &json).unwrap();
+            let fake = Arc::new(Fake::default());
+            let r = started(&fake);
+            assert!(r.hold().is_none(), "over: {json}");
+            fake.then(no("0000-made-up"));
+            step(&r.fetch(&url(1), list_from, &yes).unwrap_err()).unwrap()
+        };
+        let ago = |ms: u64| now - ms;
+        let minutes = 60_000;
+        assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":2}}"#, ago(minutes))), 3);
+        // However long ago: only an answer ends the row (it takes the file away).
+        assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":2}}"#, ago(31 * minutes))), 3);
+        assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":1}}"#, ago(365 * 24 * 60 * minutes))), 2);
+        // A 429 between keeps the row; one alone is none.
+        assert_eq!(next(format!(r#"{{"kind":"wait","until_ms":{},"step":2}}"#, ago(minutes))), 3);
+        assert_eq!(next(format!(r#"{{"kind":"wait","until_ms":{}}}"#, ago(minutes))), 1);
+        // v0.68.0's, which has no step: the first.
+        assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{}}}"#, ago(minutes))), 2);
+        // A later version's, with what this one doesn't know.
+        assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":9,"more":{{"x":[1]}}}}"#, ago(minutes))), 4);
+        assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":"two"}}"#, ago(minutes))), 2);
+        assert_eq!(next(format!(r#"{{"kind":"something later","until_ms":{},"step":3}}"#, ago(minutes))), 1);
+        // v0.68.0's still running: waited out as it was, the first step.
+        std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{}}}"#, now + 50 * minutes)).unwrap();
+        let held = started(&fake).hold().unwrap();
+        assert!(step(&held) == Some(1) && (2900..=3000).contains(&held.wait_s.unwrap()), "{held:?}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_success_lets_the_saved_step_go() {
+        let dir = scratch("success");
+        let file = dir.join(HOLD_FILE);
+        let fake = Arc::new(Fake::default());
+        let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+        fake.then(no("0000-made-up"));
+        r.fetch(&url(1), list_from, &yes).unwrap_err();
+        assert!(file.exists());
+        wait_over(&r);
+        // An error leaves it; an answer doesn't.
+        fake.then(Ok(reply(500, "")));
+        r.fetch(&url(1), list_from, &yes).unwrap_err();
+        assert!(file.exists());
+        r.fetch(&url(1), list_from, &yes).unwrap();
+        assert!(!file.exists());
+        let again = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+        fake.then(no("0000-made-up"));
+        assert_eq!(step(&again.fetch(&url(1), list_from, &yes).unwrap_err()), Some(1));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn two_copies_of_the_app_share_a_hold() {
+        let dir = scratch("two");
+        let file = dir.join(HOLD_FILE);
+        let (fake, other) = (Arc::new(Fake::default()), Arc::new(Fake::default()));
+        // Both running before either was refused.
+        let one = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+        let two = Reader::with(Box::new(Arc::clone(&other)), quick(), Some(file.clone()));
+        fake.then(no("0000-made-up"));
+        assert_eq!(one.fetch(&url(1), list_from, &yes).unwrap_err().kind, "refused");
+        assert!(two.hold().is_none());
+        for _ in 0..2 {
+            let e = two.fetch(&url(2), list_from, &yes).unwrap_err();
+            assert!(e.kind == "refused" && step(&e) == Some(1) && e.reference.is_none() && (50..=60).contains(&e.wait_s.unwrap()), "{e:?}");
+        }
+        assert_eq!(other.calls(), 0);
+        assert!(two.hold().is_some());
+        {
+            let inner = lock(&two.inner);
+            assert!(!inner.flying && inner.queue.is_empty() && inner.flights.is_empty() && inner.parked == 0, "its turn given back");
+        }
+        // That over, the other's refusal is the second in the row, for both.
+        wait_over(&one);
+        wait_over(&two);
+        other.then(no("0000-made-up"));
+        assert_eq!(step(&two.fetch(&url(2), list_from, &yes).unwrap_err()), Some(2));
+        assert_eq!(step(&one.fetch(&url(3), list_from, &yes).unwrap_err()), Some(2));
+        assert_eq!((fake.calls(), other.calls()), (1, 1));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_saved_hold_that_ends_later_stays() {
+        let dir = scratch("later");
+        let file = dir.join(HOLD_FILE);
+        let fake = Arc::new(Fake::default());
+        // Another copy is told to wait an hour while this one's request is out.
+        struct Meanwhile(Arc<Fake>, PathBuf, String);
+        impl Transport for Meanwhile {
+            fn get(&self, url: &str) -> Result<Reply, PriceError> {
+                std::fs::write(&self.1, &self.2).unwrap();
+                self.0.get(url)
+            }
+        }
+        let until = crate::hotkeys::now_ms() + 3_600_000;
+        let hour = format!(r#"{{"kind":"wait","until_ms":{until}}}"#);
+        let r = Reader::with(Box::new(Meanwhile(Arc::clone(&fake), file.clone(), hour.clone())), quick(), Some(file.clone()));
+        fake.then(no("0000-made-up"));
+        assert_eq!(step(&r.fetch(&url(1), list_from, &yes).unwrap_err()), Some(1));
+        assert_eq!(SavedHold::read(&file), Some(SavedHold { kind: "wait".into(), until_ms: until, step: Some(1) }));
+        // Its own minute over, this copy waits out the hour too.
+        wait_over(&r);
+        let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
+        assert!(e.kind == "wait" && e.wait_s.unwrap() > 3500);
+        assert_eq!(fake.calls(), 1);
+        // An answer to a copy that doesn't know of it yet doesn't let it go.
+        std::fs::remove_file(&file).unwrap();
+        let r = Reader::with(Box::new(Meanwhile(Arc::clone(&fake), file.clone(), hour.clone())), quick(), Some(file.clone()));
+        assert!(r.fetch(&url(1), list_from, &yes).is_ok());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), hour);
+        // One that ends sooner is written over.
+        r.save_hold(SavedHold { kind: "wait".into(), until_ms: until + 1, step: Some(1) }, 0);
+        assert_eq!(SavedHold::read(&file).unwrap().until_ms, until + 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_clock_put_back_or_forward_makes_no_refusal_longer_nor_lifts_one() {
+        let dir = scratch("clock");
+        let file = dir.join(HOLD_FILE);
+        let started = |fake: &Arc<Fake>, json: &str| {
+            std::fs::write(&file, json).unwrap();
+            Reader::with(Box::new(Arc::clone(fake)), quick(), Some(file.clone()))
+        };
+        let now = crate::hotkeys::now_ms();
+        let (hour, year) = (3_600_000, 365 * 86_400_000);
+        // Started again with the clock an hour back, or a year: each step's own wait, no more.
+        for (n, wait) in [(1, 60), (2, 120), (3, 300), (4, 600)] {
+            for ahead in [hour, year] {
+                let fake = Arc::new(Fake::default());
+                let r = started(&fake, &format!(r#"{{"kind":"refused","until_ms":{},"step":{n}}}"#, now + wait * 1000 + ahead));
+                let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
+                assert_eq!((e.kind, step(&e)), ("refused", Some(n)));
+                assert!((wait - 5..=wait).contains(&e.wait_s.unwrap()), "{e:?}");
+                assert_eq!(fake.calls(), 0);
+                // That waited out, refused again: its own step's wait, in the file too, and no
+                // more after it.
+                wait_over(&r);
+                fake.then(no("0000-made-up"));
+                let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
+                let next = LADDER[usize::from(n).min(3)].as_secs();
+                assert_eq!((step(&e), e.wait_s), (Some((n + 1).min(4)), Some(next)));
+                assert!(SavedHold::read(&file).unwrap().until_ms <= crate::hotkeys::now_ms() + next * 1000);
+                wait_over(&r);
+                assert!(r.fetch(&url(1), list_from, &yes).is_ok());
+                assert!(!file.exists());
+            }
+        }
+        // v0.68.0's: its hour at most. A 429's is as long as it says.
+        let fake = Arc::new(Fake::default());
+        let held = started(&fake, &format!(r#"{{"kind":"refused","until_ms":{}}}"#, now + year)).hold().unwrap();
+        assert_eq!((held.wait_s, step(&held)), (Some(3600), Some(1)));
+        let held = started(&fake, &format!(r#"{{"kind":"wait","until_ms":{}}}"#, now + year)).hold().unwrap();
+        assert!(held.kind == "wait" && held.wait_s.unwrap() > 364 * 86_400);
+        // The clock put on while it runs: this run goes by its own, and the file's having
+        // "ended" by the other lifts nothing.
+        std::fs::remove_file(&file).unwrap();
+        let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+        fake.then(no("0000-made-up"));
+        r.fetch(&url(1), list_from, &yes).unwrap_err();
+        std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{},"step":1}}"#, now - 24 * hour)).unwrap();
+        assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().kind, "refused");
+        assert_eq!(fake.calls(), 1);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn started_again_on_any_step_it_waits_out_what_is_left() {
+        let dir = scratch("steps");
+        let file = dir.join(HOLD_FILE);
+        let fake = Arc::new(Fake::default());
+        for (rung, wait) in [(1, 60), (2, 120), (3, 300), (4, 600), (4, 600), (4, 600)] {
+            // (Each refusal is a run of its own: only the file carries the row.)
+            let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+            let before = fake.calls();
+            fake.then(no("0000-made-up"));
+            assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().wait_s, Some(wait));
+            // Half of it gone, then started again: the other half, nothing asked, the same step.
+            let saved = SavedHold::read(&file).unwrap();
+            assert_eq!((saved.kind.as_str(), saved.step), ("refused", Some(rung)));
+            let half = SavedHold { until_ms: saved.until_ms - wait * 500, ..saved };
+            std::fs::write(&file, serde_json::to_vec(&half).unwrap()).unwrap();
+            let again = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+            for e in [again.hold().unwrap(), again.fetch(&url(2), list_from, &yes).unwrap_err()] {
+                assert_eq!((e.kind, step(&e)), ("refused", Some(rung)));
+                assert!((wait / 2 - 5..=wait / 2).contains(&e.wait_s.unwrap()), "{e:?}");
+            }
+            assert_eq!(fake.calls(), before + 1);
+            // And the whole of it.
+            std::fs::write(&file, serde_json::to_vec(&SavedHold { until_ms: crate::hotkeys::now_ms() - 1, ..half }).unwrap()).unwrap();
+        }
+        // Empty, damaged, or not a hold at all: nothing held, no refusal counted, no trouble.
+        for bad in ["", "{", "null", "[]", "7", r#"{"kind":"refused"}"#, r#"{"kind":"refused","until_ms":-5}"#, r#"{"kind":"refused","until_ms":"soon","step":4}"#, "\u{0}\u{0}\u{0}"] {
+            std::fs::write(&file, bad).unwrap();
+            let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+            assert!(r.hold().is_none(), "{bad:?}");
+            fake.then(no("0000-made-up"));
+            assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().wait_s, Some(60), "{bad:?}");
+            assert_eq!(SavedHold::read(&file).unwrap().step, Some(1), "written over");
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn what_the_file_keeps_of_a_429_and_a_refusal_after_one_another() {
+        let dir = scratch("between");
+        let file = dir.join(HOLD_FILE);
+        let fake = Arc::new(Fake::default());
+        let started = || Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+        let wait = |s: u64| Ok(Reply { status: 429, retry_after: Some(s.to_string()), ..Reply::default() });
+        let r = started();
+        // Refused, then a 429: its time in the file, and the step still.
+        fake.then(no("0000-made-up"));
+        r.fetch(&url(1), list_from, &yes).unwrap_err();
+        wait_over(&r);
+        fake.then(wait(3600));
+        assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().wait_s, Some(3600));
+        let saved = SavedHold::read(&file).unwrap();
+        assert_eq!((saved.kind.as_str(), saved.step), ("wait", Some(1)));
+        // Waited out by this run's own clock (the PC's was put back, so the file's end is still
+        // ahead) and refused: the file has the refusal, not that hour over again.
+        wait_over(&r);
+        fake.then(no("0000-made-up"));
+        assert_eq!(r.fetch(&url(1), list_from, &yes).unwrap_err().wait_s, Some(120));
+        let saved = SavedHold::read(&file).unwrap();
+        assert_eq!((saved.kind.as_str(), saved.step), ("refused", Some(2)));
+        assert!(started().hold().unwrap().wait_s.unwrap() <= 120);
+        std::fs::remove_file(&file).unwrap();
+        // Another copy's refusal, dated a year on, written while this one's request was out: it
+        // holds no longer than its step, so a longer 429 here takes its place, and keeps the step.
+        struct Meanwhile(Arc<Fake>, PathBuf);
+        impl Transport for Meanwhile {
+            fn get(&self, url: &str) -> Result<Reply, PriceError> {
+                let until = crate::hotkeys::now_ms() + 365 * 86_400_000;
+                std::fs::write(&self.1, format!(r#"{{"kind":"refused","until_ms":{until},"step":1}}"#)).unwrap();
+                self.0.get(url)
+            }
+        }
+        let r = Reader::with(Box::new(Meanwhile(Arc::clone(&fake), file.clone())), quick(), Some(file.clone()));
+        fake.then(wait(600));
+        r.fetch(&url(1), list_from, &yes).unwrap_err();
+        let saved = SavedHold::read(&file).unwrap();
+        assert_eq!((saved.kind.as_str(), saved.step), ("wait", Some(1)));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn two_copies_refused_in_turn_climb_one_ladder() {
+        let dir = scratch("turns");
+        let file = dir.join(HOLD_FILE);
+        let (a, b) = (Arc::new(Fake::default()), Arc::new(Fake::default()));
+        let one = Reader::with(Box::new(Arc::clone(&a)), quick(), Some(file.clone()));
+        let two = Reader::with(Box::new(Arc::clone(&b)), quick(), Some(file.clone()));
+        let over = || {
+            let saved = SavedHold::read(&file).unwrap();
+            std::fs::write(&file, serde_json::to_vec(&SavedHold { until_ms: crate::hotkeys::now_ms() - 1, ..saved }).unwrap()).unwrap();
+            wait_over(&one);
+            wait_over(&two);
+        };
+        for (n, wait) in [60, 120, 300, 600, 600].into_iter().enumerate() {
+            let ((r, fake), other) = if n % 2 == 0 { ((&one, &a), &two) } else { ((&two, &b), &one) };
+            fake.then(no("0000-made-up"));
+            assert_eq!(r.fetch(&url(n), list_from, &yes).unwrap_err().wait_s, Some(wait), "refusal {n}");
+            // The other asks nothing meanwhile, or (every second time) isn't even used then: it
+            // still counts what the file says once it's over.
+            if n % 2 == 0 {
+                assert_eq!(other.fetch(&url(n), list_from, &yes).unwrap_err().kind, "refused");
+            }
+            over();
+        }
+        assert_eq!((a.calls(), b.calls()), (3, 2));
+        // One succeeds: the file goes, and the row of the one that did with it.
+        assert!(one.fetch(&url(9), list_from, &yes).is_ok());
+        assert!(!file.exists());
+        a.then(no("0000-made-up"));
+        assert_eq!(one.fetch(&url(8), list_from, &yes).unwrap_err().wait_s, Some(60));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_success_ends_the_row_even_if_the_file_cannot_go() {
+        let dir = scratch("stuck");
+        let file = dir.join(HOLD_FILE);
+        let fake = Arc::new(Fake::default());
+        let r = Reader::with(Box::new(Arc::clone(&fake)), quick(), Some(file.clone()));
+        for _ in 0..2 {
+            fake.then(no("0000-made-up"));
+            r.fetch(&url(1), list_from, &yes).unwrap_err();
+            wait_over(&r);
+        }
+        let left = std::fs::read(&file).unwrap();
+        assert!(r.fetch(&url(1), list_from, &yes).is_ok());
+        // (As when something else had it open.)
+        std::fs::write(&file, left).unwrap();
+        fake.then(no("0000-made-up"));
+        assert_eq!(r.fetch(&url(2), list_from, &yes).unwrap_err().wait_s, Some(60));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_refusal_is_one_whatever_its_body_and_a_429_is_never_cut_by_the_ladder() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        let long = "x".repeat(500);
+        // No body, a web page, one cut short, a ref of an odd kind: a step each, no made-up ref.
+        for (n, body) in ["", "<!doctype html><title>Forbidden</title>", r#"{"ok":false,"error":"access_restr"#, r#"{"ok":false,"error":"something else","ref":7}"#].into_iter().enumerate() {
+            fake.then(Ok(reply(403, body)));
+            let e = r.fetch(&url(n), list_from, &yes).unwrap_err();
+            assert_eq!((e.kind, step(&e), e.wait_s, e.reference.as_deref()), ("refused", Some(n as u8 + 1), Some(LADDER[n].as_secs()), None), "{body}");
+            assert!(!e.message.contains("(ref"), "{}", e.message);
+            wait_over(&r);
+        }
+        // A ref too long, or with line breaks, is text of a decent length.
+        fake.then(no(&long));
+        assert_eq!(r.fetch(&url(7), list_from, &yes).unwrap_err().reference.unwrap().len(), 64);
+        wait_over(&r);
+        // On the last step, a 429: its own time, all of it, though it's an access_restricted
+        // one by its body; and a refusal after it is on the last step still.
+        fake.then(Ok(Reply { status: 429, retry_after: Some("7200".into()), body: br#"{"ok":false,"error":"access_restricted","ref":"0000-made-up"}"#.to_vec(), ..Reply::default() }));
+        let e = r.fetch(&url(7), list_from, &yes).unwrap_err();
+        assert_eq!((e.kind, e.wait_s, step(&e)), ("wait", Some(7200), None));
+        assert!(r.hold().unwrap().wait_s.unwrap() > 7190);
+        wait_over(&r);
+        fake.then(no("0000-made-up"));
+        assert_eq!(r.fetch(&url(7), list_from, &yes).unwrap_err().wait_s, Some(600));
+    }
+
+    #[test]
+    fn a_kept_ask_during_a_hold_is_only_not_there() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        let first = Asked::first(1301);
+        r.list(&first, &yes).unwrap();
+        fake.then(no("0000-made-up"));
+        r.drops(None, &yes).unwrap_err();
+        // What's in memory and fresh is served, held or not; else nothing, and nothing is asked
+        // or counted.
+        let list = r.if_kept(true, &list_url(&first), &yes, |w| r.list(&first, w)).unwrap();
+        assert!(list.meta.cached && list.meta.warning.is_none());
+        assert_eq!(r.if_kept(true, &board_url(1301), &yes, |w| r.board(1301, w)).unwrap_err().kind, "hidden");
+        assert_eq!((fake.calls(), lock(&r.inner).row), (2, 1));
+    }
+
+    #[test]
+    fn a_page_made_again_is_never_the_reason_for_a_request() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        let first = Asked::first(1301);
+        let list = |kept: bool| r.if_kept(kept, &list_url(&first), &yes, |wanted| r.list(&first, wanted));
+        let item = |kept: bool| r.if_kept(kept, &worlds_url(7, 1301), &yes, |wanted| r.worlds(7, 1301, None, wanted));
+        let history = |kept: bool| r.if_kept(kept, &history_url(7, 1301, 7), &yes, |wanted| r.history(7, 1301, 7, wanted));
+        // Nothing in memory: nothing asked, no place taken in the queue.
+        assert_eq!((list(true).unwrap_err().kind, item(true).unwrap_err().kind, history(true).unwrap_err().kind), ("hidden", "hidden", "hidden"));
+        assert_eq!((fake.calls(), lock(&r.inner).tickets), (0, 0));
+        // Read by a click, it's there for the page.
+        assert!(list(false).is_ok() && item(false).is_ok() && history(false).is_ok());
+        assert_eq!(fake.calls(), 3);
+        assert!(list(true).unwrap().meta.cached && item(true).unwrap().meta.cached && history(true).unwrap().meta.cached);
+        // Prices off and on again: forgotten, and not asked for.
+        r.set_enabled(false);
+        assert_eq!(list(true).unwrap_err().kind, "hidden");
+        r.set_enabled(true);
+        assert_eq!((list(true).unwrap_err().kind, item(true).unwrap_err().kind, history(true).unwrap_err().kind), ("hidden", "hidden", "hidden"));
+        // Gone between the look and the asking: still not asked.
+        lock(&r.inner).kept.clear();
+        list(false).unwrap();
+        let gone = r.if_kept(true, &list_url(&first), &yes, |wanted| {
+            lock(&r.inner).kept.clear();
+            r.list(&first, wanted)
+        });
+        assert_eq!(gone.unwrap_err().kind, "hidden");
+        assert_eq!(fake.calls(), 4);
+        // As the page says it.
+        let ask = |json: &str| serde_json::from_str::<ListAsk>(json).unwrap().kept;
+        assert!(ask(r#"{"page":2,"kept":true}"#) && !ask(r#"{"page":2}"#));
+    }
+
+    #[test]
+    fn a_refusal_says_which_route_and_when_and_never_what_was_searched() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, quick());
+        let searched = r.asked(1301, &ListAsk { q: Some("testblade".into()), ..ListAsk::default() }, &[]).unwrap();
+        for route in ["list", "item", "history", "board", "drops"] {
+            fake.then(no("0000-made-up"));
+            let before = crate::hotkeys::now_ms();
+            let e = match route {
+                "list" => r.list(&searched, &yes).unwrap_err(),
+                "item" => r.worlds(7, 1301, None, &yes).unwrap_err(),
+                "history" => r.history(7, 1301, 30, &yes).unwrap_err(),
+                "board" => r.board(1301, &yes).unwrap_err(),
+                _ => r.drops(None, &yes).unwrap_err(),
+            };
+            let at = e.refusal.as_ref().unwrap().at_ms.unwrap();
+            assert!((before..=crate::hotkeys::now_ms()).contains(&at));
+            // As a page is given it, at once and from then on.
+            let json = serde_json::to_value(&e).unwrap();
+            assert_eq!((json["route"].as_str(), json["at_ms"].as_u64()), (Some(route), Some(at)));
+            assert!(!json.to_string().contains("testblade"));
+            let held = serde_json::to_value(r.hold().unwrap()).unwrap();
+            for key in ["kind", "ref", "reference", "step", "route", "at_ms"] {
+                assert_eq!(held[key], json[key], "{key}");
+            }
+            assert_eq!((held["reference"].as_str(), held["ref"].as_str()), (Some("0000-made-up"), Some("0000-made-up")));
+            wait_over(&r);
+        }
+        // Another run's: null, as every field that says nothing is.
+        let old = serde_json::to_value(refused(None, Refusal { step: 2, route: None, at_ms: None }, 90)).unwrap();
+        assert_eq!((old["step"].as_u64(), old["wait_s"].as_u64()), (Some(2), Some(90)));
+        let wait = serde_json::to_value(wait_for(30)).unwrap();
+        for (json, keys) in [(&old, vec!["ref", "reference", "route", "at_ms"]), (&wait, vec!["ref", "reference", "step", "route", "at_ms", "code", "status", "link"])] {
+            for key in keys {
+                assert!(json.get(key).is_some_and(Value::is_null), "{key}");
+            }
+        }
+        assert_eq!(route_of("https://a2-tracker.com/item/7"), None);
+        assert_eq!(route_of("https://example.com/api.history.ashx"), None);
+    }
+
+    /// A stand-in site on this PC: answers each request on a connection with the next of
+    /// `answers`, closing it after the last. What it was sent, one text a request.
+    fn site(answers: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let site = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}/api.history.ashx?item=7", site.local_addr().unwrap());
+        let t = std::thread::spawn(move || {
+            let (mut line, _) = site.accept().unwrap();
+            let mut heard = Vec::new();
+            for answer in answers {
+                let mut said = Vec::new();
+                let mut byte = [0];
+                while !said.ends_with(b"\r\n\r\n") && line.read(&mut byte).unwrap() == 1 {
+                    said.push(byte[0]);
+                }
+                heard.push(String::from_utf8(said).unwrap());
+                std::io::Write::write_all(&mut line, answer.as_bytes()).unwrap();
+            }
+            heard
+        });
+        (at, t)
+    }
+
+    /// The app's own connection, but for being let ask a stand-in that has no HTTPS.
+    fn web() -> Web {
+        Web { line: Mutex::new(Line { agent: Web::builder().build(), used: None }) }
+    }
+
+    #[test]
+    fn a_request_is_sent_as_a2_tracker_asked_and_says_nothing_of_you() {
+        let (at, site) = site(vec!["HTTP/1.1 200 OK\r\nSet-Cookie: made=up; Path=/\r\nContent-Length: 2\r\n\r\n{}", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"]);
+        let host = at.split('/').nth(2).unwrap();
+        let client = format!("glass-cannon/{}", env!("CARGO_PKG_VERSION"));
+        let web = web();
+        for _ in 0..2 {
+            assert_eq!(web.get(&at).unwrap().status, 200);
+        }
+        let heard = site.join().unwrap();
+        assert_eq!(heard.len(), 2);
+        for said in heard {
+            let mut headers: Vec<(String, &str)> = said.lines().skip(1).filter(|l| !l.is_empty()).map(|l| l.split_once(": ").unwrap()).map(|(k, v)| (k.to_ascii_lowercase(), v)).collect();
+            headers.sort_unstable();
+            // The whole of what's sent: no Cookie (though one was given), Referer or Origin.
+            let sent: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+            assert_eq!(sent, [("accept", "*/*"), ("accept-encoding", "identity"), ("host", host), ("sec-fetch-site", "none"), ("user-agent", AS_TOLD), ("x-client", client.as_str())], "{said}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_or_a_wait_cut_short_is_still_one() {
+        // Read to its end, cut short, too long.
+        let long = || vec![b' '; ANSWER_LIMIT as usize + 1];
+        for status in [200, 403, 429, 500] {
+            assert_eq!(body_of(status, true, b"{}".to_vec()).unwrap(), (b"{}".to_vec(), true));
+            for (well, body) in [(false, b"{".to_vec()), (true, long()), (false, long())] {
+                match body_of(status, well, body.clone()) {
+                    Ok(read) => assert!(matches!(status, 403 | 429) && read == (body, false)),
+                    Err(e) => assert!(matches!(status, 200 | 500) && e.kind == "failed"),
+                }
+            }
+        }
+        // Over a real connection that ends too soon, through the reader.
+        let cut = |answer: &'static str| {
+            let (at, site) = site(vec![answer]);
+            let web = web();
+            let reply = web.get(&at);
+            site.join().unwrap();
+            assert!(lock(&web.line).used.is_none(), "not a connection to use again");
+            let fake = Arc::new(Fake::default());
+            fake.then(reply);
+            let r = reader(&fake, quick());
+            let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
+            (e.kind, e.wait_s, r.hold().is_some())
+        };
+        assert_eq!(cut("HTTP/1.1 403 Forbidden\r\nContent-Length: 90\r\n\r\n{\"ok\":false,"), ("refused", Some(60), true));
+        assert_eq!(cut("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 77\r\nContent-Length: 90\r\n\r\n{"), ("wait", Some(77), true));
+        assert_eq!(cut("HTTP/1.1 200 OK\r\nContent-Length: 90\r\n\r\n{"), ("failed", None, false));
     }
 
     #[test]
@@ -3334,7 +4159,7 @@ mod tests {
     fn the_agreed_limits_are_the_ones_kept() {
         let l = Limits::default();
         assert_eq!((l.fresh, l.keep_old, l.gap, l.turn_most), (Duration::from_secs(300), Duration::from_secs(1800), Duration::from_secs(1), Duration::from_secs(40)));
-        assert_eq!((REFUSED_FOR, BUSY_HOLD), (Duration::from_secs(3600), Duration::from_secs(45)));
+        assert_eq!((l.ladder.map(|d| d.as_secs()), BUSY_HOLD), ([60, 120, 300, 600], Duration::from_secs(45)));
         assert!((30..=60).contains(&BUSY_HOLD.as_secs()));
         assert_eq!((QUEUE_MOST, PARKED_MOST, KEPT_MOST, PER_PAGE), (3, 8, 48, 50));
         // The real gap, as kept: two addresses one after the other, a second apart at least.

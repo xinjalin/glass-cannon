@@ -1,10 +1,10 @@
-// The arcana window's page (ui/arcana.js), run as the page has it (arcana.html's elements,
-// arcanaplan.js, panel.js's helpers) around a stand-in for the app:
+// The arcana page (ui/arcana.js), run as it is (arcana.html's elements, arcanaplan.js,
+// pagekit.js, panel.js's helpers) around a stand-in for the app:
 // node crates/glass-cannon/ui-tests/arcanapage.test.mjs (exits non-zero on a failure).
 // A made-up character, skills and cards only.
 //
-// What it holds the page to: nothing is asked while its window is hidden but where it
-// stands; your cards are read when it's shown, on [reload my cards] and when you're back on
+// What it holds the page to: nothing is asked while it's away but where it
+// stands; your cards are read when it's shown, on Read my cards again and when you're back on
 // another character, and never with lookups off; cards of another class aren't planned from; a stepper never leaves the levels
 // the app says can be reached, however fast it's clicked; one plan is asked for at a time,
 // the last change's; keep, new card and family go into what's asked and what's saved; a card
@@ -33,7 +33,7 @@ class Node {
     this.parentElement = null;
     this.on = {};
     this.dataset = {};
-    this.style = {};
+    this.style = { props: {}, setProperty: (k, v) => (this.style.props[k] = v) };
     this.scrollTop = 0;
     this.clientWidth = 320;
     this.disabled = false;
@@ -313,13 +313,14 @@ function planAnswer(o, args) {
 // command the page sends is kept, in order. `slow`: plans wait to be let go (p.answer()).
 async function page(o = {}) {
   const opts = { showing: true, lookups: true, yours: 18, cls: 18, cards: SIX(), ...o };
-  const doc = { activeElement: null, hidden: false, on: {} };
+  const doc = { activeElement: null, hidden: !opts.showing, on: {}, addEventListener: (type, fn) => (doc.on[type] = doc.on[type] || []).push(fn) };
   const root = parse(read("arcana.html"), doc);
   doc.body = root.querySelector("body");
   doc.activeElement = doc.body;
   doc.getElementById = (id) => root.all().find((n) => n.id === id) || null;
   doc.createElement = (tag) => new Node(tag, doc);
-  const win = { on: {}, addEventListener: (type, fn) => (win.on[type] = win.on[type] || []).push(fn) };
+  const opened = [];
+  const win = { ...(opts.settings ? { GCInShell: { settings: (tab) => opened.push(tab) } } : {}), on: {}, addEventListener: (type, fn) => (win.on[type] = win.on[type] || []).push(fn) };
   let clock = 0;
   let nextTimer = 1;
   const timers = new Map();
@@ -349,8 +350,12 @@ async function page(o = {}) {
     clearTimeout: (id) => timers.delete(id),
     requestAnimationFrame: (fn) => (timers.set(nextTimer, { at: clock + 16, fn }), nextTimer++),
     tauri: { event: { listen: (name, fn) => ((listeners[name] = listeners[name] || []).push(fn), Promise.resolve(() => {})) } },
-    invoke: (cmd, args) => {
+    // (`session`: a Map, kept by the check from one page to the next as the app's run does.)
+    sessionStorage: { getItem: (k) => (opts.session && opts.session.get(k)) ?? null, setItem: (k, v) => opts.session && opts.session.set(k, v) },
+    invoke: (cmd, args, how) => {
       const kept = args === undefined ? undefined : JSON.parse(JSON.stringify(args));
+      // (A refusal comes to the page: the launcher isn't to ask again for it.)
+      if (cmd === "arcana_cards") assert.equal(how.wanted(), false);
       calls.push({ cmd, args: kept });
       return Promise.resolve(respond(cmd, kept));
     },
@@ -367,14 +372,16 @@ async function page(o = {}) {
   vm.runInContext(cut("theme.js", "\nfunction setText(", "\n}\n"), ctx);
   // panel.js's skill icons, as they are.
   vm.runInContext(cut("panel.js", "const icons = new Map();", 'label[0] : "");\n}\n'), ctx);
-  for (const file of ["arcanaplan.js", "arcana.js"]) vm.runInContext(read(file), ctx, { filename: file });
+  for (const file of ["pagekit.js", "arcanaplan.js", "arcana.js"]) vm.runInContext(read(file), ctx, { filename: file });
 
   const flush = async () => {
     for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
   };
   const has = (n, c) => n.className.split(" ").includes(c);
+  // What a part says, each sign in it by its name: "Kept" after a pin is {pin}Kept.
+  const spoken = (n) => n.childNodes.map((k) => (typeof k === "string" ? k : has(k, "gk-i") ? `{${/ i-([\w-]+)/.exec(k.className)[1]}}` : spoken(k))).join("");
   const p = {
-    ctx, calls, opts, flush, waiting,
+    read: spoken, opened, ctx, calls, opts, flush, waiting,
     $: doc.getElementById,
     run: (code) => vm.runInContext(code, ctx),
     of: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
@@ -407,13 +414,23 @@ async function page(o = {}) {
       for (const fn of win.on.focus || []) fn();
       await flush();
     },
+    // Shown or left as a page of the launcher (the app knows first, then the page is told).
+    async turn(shown) {
+      opts.showing = shown;
+      doc.hidden = !shown;
+      for (const fn of doc.on.visibilitychange || []) fn();
+      await flush();
+    },
     async click(n) {
       n.click();
       await flush();
     },
     all: (cls, from) => (from || root).all().filter((n) => has(n, cls)),
     one: (cls, from) => p.all(cls, from)[0],
-    tab: (name) => p.$("classes").children.find((b) => b.textContent === name),
+    // (Its name, without the word on the one that's yours.)
+    tab: (name) => p.$("classes").children.find((b) => b.children[1].textContent === name),
+    // What there is to do, as the head has it.
+    todo: () => p.$("todo").children.map((f) => f.textContent),
     view: (name) => p.$("views").children.find((b) => b.textContent === name),
     // A skill's row by its number, and its parts.
     row(n) {
@@ -424,10 +441,10 @@ async function page(o = {}) {
     // The skill levels: a skill's line by its number, as it reads.
     own(n) {
       const li = p.all("ar-own")[n];
-      return [p.one("ar-own-now", li), p.one("ar-own-to", li), p.one("ar-mark", li)].map((x) => x.textContent).filter(Boolean).join(" ");
+      return [p.one("ar-own-now", li), p.one("ar-own-to", li), p.one("ar-mark", li)].map(spoken).filter(Boolean).join(" ");
     },
     // A card's rows as they read, each with its level and what colours it.
-    lines: (name) => p.card(name).rows.map((r) => `${p.one("ar-row-level", r).textContent}${["up", "down", "changed", "gone", "out"].filter((c) => has(r, c)).map((c) => ` [${c}]`).join("")}`),
+    lines: (name) => p.card(name).rows.map((r) => `${spoken(p.one("ar-row-level", r))}${["up", "down", "changed", "gone", "out"].filter((c) => has(r, c)).map((c) => ` [${c}]`).join("")}`),
     marks: (name) => p.card(name).dots.children.map((d) => ({ on: "#", add: "+", off: "." })[d.className]).join(""),
     async type(n, text, key = "Enter") {
       const box = p.row(n).box;
@@ -461,18 +478,31 @@ async function check(name, fn) {
 
 // ---------------------------------------------------------------- when it asks
 
+await check("left with a plan on its way and more clicked meanwhile, nothing is planned for a page nobody sees", async () => {
+  const p = await page({ slow: true });
+  await p.answer();
+  await p.click(p.row(0).more);
+  await p.click(p.row(1).more);
+  const asked = p.of("arcana_plan").length;
+  await p.turn(false);
+  await p.answer();
+  assert.equal(p.of("arcana_plan").length, asked);
+  await p.turn(true);
+  await p.answer();
+  assert.ok(p.of("arcana_plan").length > asked, "what was clicked is planned as it is shown");
+});
+
 await check("hidden, as at the app's start: it asks where it stands and nothing else", async () => {
   const p = await page({ showing: false });
   await p.tick(5000);
   assert.deepEqual(p.calls.map((c) => c.cmd), ["arcana_setup"]);
   assert.equal(p.calls[0].args.class, null);
-  // The event comes on hiding too: still nothing.
-  await p.emit("arcana-shown");
+  // Told once more that it's away: still nothing.
+  await p.turn(false);
   await p.emit("inspect-changed", true);
   assert.deepEqual([...new Set(p.calls.map((c) => c.cmd))], ["arcana_setup"]);
   // Shown: your cards and a plan.
-  p.opts.showing = true;
-  await p.emit("arcana-shown");
+  await p.turn(true);
   assert.deepEqual(p.of("arcana_cards"), [{ fresh: false }]);
   assert.equal(p.last("arcana_plan").class, 18);
   assert.equal(p.last("arcana_plan").cards.length, 6);
@@ -490,7 +520,7 @@ await check("shown, it's still while nothing is done; the focus reads no cards; 
   assert.deepEqual(p.of("arcana_cards"), [{ fresh: false }, { fresh: true }]);
 });
 
-const chosen = (p) => p.$("classes").children.filter((b) => b.getAttribute("aria-selected") === "true").map((b) => b.textContent);
+const chosen = (p) => p.$("classes").children.filter((b) => b.getAttribute("aria-selected") === "true").map((b) => b.children[1].textContent);
 
 await check("back on another character: their class and their cards, read once", async () => {
   const p = await page();
@@ -528,17 +558,15 @@ await check("opened before the meter knows you: your class and cards once it doe
   await p.focus();
   assert.deepEqual(chosen(p), ["Chanter"]);
   assert.equal(p.of("arcana_cards").length, 2);
-  assert.ok(p.$("mine").textContent.startsWith("your cards: Testchanter"));
+  assert.ok(p.$("mine").textContent.startsWith("Your cards: Testchanter"));
 });
 
 await check("closed and opened while your cards are read: one read, made again only if it was cut short", async () => {
   const reads = [];
   const p = await page({ respond: (cmd) => (cmd === "arcana_cards" ? new Promise((ok, no) => reads.push({ ok, no })) : undefined) });
   const reopen = async () => {
-    p.opts.showing = false;
-    await p.emit("arcana-shown");
-    p.opts.showing = true;
-    await p.emit("arcana-shown");
+    await p.turn(false);
+    await p.turn(true);
   };
   await reopen();
   await reopen();
@@ -546,31 +574,33 @@ await check("closed and opened while your cards are read: one read, made again o
   reads[0].no("the arcana window isn't open");
   await p.flush();
   assert.equal(reads.length, 2);
-  assert.ok(p.$("mine").textContent.startsWith("reading your cards"));
+  assert.ok(p.$("mine").textContent.startsWith("Reading your cards"));
   reads[1].no("away");
   await p.flush();
   assert.equal(reads.length, 2, "not over and over");
-  assert.ok(p.$("mine").textContent.includes("couldn't read your cards: away"));
+  assert.ok(p.$("mine").textContent.includes("Couldn't read your cards: away"));
 });
 
 await check("it opens on the class the app says, with its 22 skills by small card", async () => {
   const p = await page();
-  assert.deepEqual(p.$("classes").children.map((b) => b.textContent), CLASSES.map((c) => c.name));
-  assert.deepEqual(p.$("classes").children.filter((b) => b.getAttribute("aria-selected") === "true").map((b) => b.textContent), ["Chanter"]);
+  // (The one you play says so.)
+  assert.deepEqual(p.$("classes").children.map((b) => b.textContent), CLASSES.map((c) => (c.name === "Chanter" ? "ChanterYou" : c.name)));
+  assert.deepEqual(chosen(p), ["Chanter"]);
   const groups = p.all("ar-group", p.$("skills"));
   assert.deepEqual(groups.map((g) => [p.one("ar-group-name", g).children.length, p.all("ar-skill", g).length]), [[1, 6], [1, 6], [1, 5], [1, 5]]);
   assert.deepEqual(groups.map((g) => p.one("ar-group-name", g).textContent), ["Parchmentactives", "Compassactives", "Bellpassives", "Mirrorpassives"]);
   // Levels now: over all the worn cards.
   assert.equal(p.row(0).now.textContent, "now 5");
   assert.equal(p.row(4).now.textContent, "now 0");
-  assert.equal(p.$("asked").textContent, "levels asked: 0 of 54");
-  assert.ok(p.$("mine").textContent.startsWith("your cards: Testchanter · Testworld"));
+  assert.deepEqual([p.$("asked-levels"), p.$("asked-of")].map((n) => n.textContent), ["0", "of 54 levels asked"]);
+  assert.ok(p.$("mine").textContent.startsWith("Your cards: Testchanter, Testworld. Read at "));
   assert.ok(p.$("credit").textContent.includes("NCSOFT's published Arcana table (the Korean one, 2026-12-23)") && p.$("credit").textContent.includes("random"));
 });
 
 await check("no class known: it asks for one, and plans once it's picked", async () => {
   const p = await page({ cls: null, yours: null });
-  assert.equal(p.$("empty").textContent, "pick your class above");
+  assert.equal(p.$("empty-what").textContent, "Pick your class");
+  assert.ok(p.$("plan").hidden, "no figures of a plan there isn't");
   assert.ok(!p.$("empty").hidden && p.$("view").hidden);
   assert.deepEqual(p.of("arcana_plan"), []);
   await p.click(p.tab("Chanter"));
@@ -583,7 +613,8 @@ await check("no class known: it asks for one, and plans once it's picked", async
 
 await check("without the app's data it says so, and asks for no plan", async () => {
   const p = await page({ problem: "the made-up data is missing" });
-  assert.equal(p.$("empty").textContent, "the made-up data is missing");
+  assert.ok(!p.$("empty").hidden);
+  assert.equal(p.$("empty-why").textContent, "The made-up data is missing");
   assert.ok(p.$("view").hidden);
   assert.deepEqual(p.of("arcana_plan"), []);
 });
@@ -593,14 +624,14 @@ await check("without the app's data it says so, and asks for no plan", async () 
 await check("lookups off: no lookup, it says so, and plans from nothing", async () => {
   const p = await page({ lookups: false });
   assert.deepEqual(p.of("arcana_cards"), []);
-  assert.ok(p.$("mine").textContent.includes("character lookups are off (settings → general)") && p.$("mine").textContent.includes("planning from nothing"), p.$("mine").textContent);
+  assert.ok(p.$("mine").textContent.includes("Character lookups are off (Settings, General)") && p.$("mine").textContent.includes("planning from nothing"), p.$("mine").textContent);
   assert.ok(p.$("reload").disabled && p.$("use-mine").disabled);
   assert.deepEqual(p.last("arcana_plan").cards, []);
   // What isn't known isn't 0, nor "not yet".
   assert.equal(p.row(0).now.textContent, "now ?");
   await p.click(p.row(0).more);
   assert.equal(p.row(0).met.textContent, "");
-  assert.equal(p.card("Bell").act.textContent, "+ a card");
+  assert.equal(p.read(p.card("Bell").act), "{plus}A card");
   // Switched on: your cards are read then.
   p.opts.lookups = true;
   await p.emit("inspect-changed", true);
@@ -614,7 +645,7 @@ await check("lookups off: no lookup, it says so, and plans from nothing", async 
 
 await check("a lookup that fails: its reason, and a plan from nothing; one that fails on reload keeps the cards", async () => {
   const p = await page({ error: "the made-up index is away" });
-  assert.ok(p.$("mine").textContent.includes("couldn't read your cards: the made-up index is away · planning from nothing"));
+  assert.ok(p.$("mine").textContent.includes("Couldn't read your cards: the made-up index is away. Planning from nothing"));
   assert.deepEqual(p.last("arcana_plan").cards, []);
   p.opts.error = null;
   await p.click(p.$("reload"));
@@ -622,11 +653,13 @@ await check("a lookup that fails: its reason, and a plan from nothing; one that 
   assert.equal(p.last("arcana_plan").cards.length, 6);
   p.opts.error = "away again";
   await p.click(p.$("reload"));
-  assert.ok(p.$("mine").textContent.startsWith("⚠ your cards: Testchanter") && p.$("mine").textContent.includes("couldn't read them again: away again"));
+  assert.ok(p.$("mine").textContent.startsWith("Your cards: Testchanter") && p.$("mine").textContent.includes("Couldn't read them again: away again"));
+  assert.ok(p.$("mine").className.includes("warn"));
   assert.equal(p.last("arcana_plan").cards.length, 6);
-  // Nor does opening the window again lose them.
-  await p.emit("arcana-shown");
-  assert.ok(p.$("mine").textContent.startsWith("⚠ your cards: Testchanter"));
+  // Nor does coming back to the page lose them.
+  await p.turn(false);
+  await p.turn(true);
+  assert.ok(p.$("mine").textContent.startsWith("Your cards: Testchanter"));
   assert.equal(p.last("arcana_plan").cards.length, 6);
 });
 
@@ -640,7 +673,7 @@ await check("a class that isn't the character's plans from nothing, and says who
   assert.equal(p.last("arcana_plan").class, 17);
   assert.deepEqual(p.last("arcana_plan").cards, []);
   assert.equal(p.$("mine").textContent, "Testchanter is a Chanter, so those cards don't count here: planning from nothing");
-  assert.equal(p.card("Bell").sub.textContent, "none for this class");
+  assert.equal(p.card("Bell").sub.textContent, "None for this class");
   await p.click(p.tab("Chanter"));
   assert.equal(p.last("arcana_plan").cards.length, 6);
   assert.equal(p.of("arcana_cards").length, cards, "a tab reads nothing again");
@@ -650,7 +683,7 @@ await check("wearing none: known, and none", async () => {
   const p = await page({ cards: [], cardsClass: null });
   assert.equal(p.$("mine").textContent, "Testchanter wears no Arcana: planning from nothing");
   assert.equal(p.row(0).now.textContent, "now 0");
-  assert.equal(p.card("Bell").sub.textContent, "nothing worn");
+  assert.equal(p.card("Bell").sub.textContent, "Nothing worn");
   assert.ok(p.card("Bell").flags.hidden, "nothing to keep");
 });
 
@@ -734,17 +767,18 @@ await check("clicked faster than the plans come: one at a time, the last change'
   assert.ok(p.row(1).more.disabled);
 });
 
-await check("[use my levels], [clear], and what the worn cards already meet", async () => {
+await check("Use my levels, Clear, and what the worn cards already meet", async () => {
   const p = await page();
   await p.click(p.$("use-mine"));
   const targets = p.last("arcana_plan").plan.targets;
   assert.equal(targets[S[0]], 5);
   assert.equal(targets[S[4]], undefined);
   assert.equal(Object.values(targets).reduce((a, b) => a + b, 0), 27);
-  assert.equal(p.$("asked").textContent, "levels asked: 27 of 54");
-  assert.equal(p.row(0).met.textContent, "✓ met");
+  assert.deepEqual([p.$("asked-levels"), p.$("asked-of")].map((n) => n.textContent), ["27", "of 54 levels asked"]);
+  assert.equal(p.$("asked-bar").style.props["--at"], "50");
+  assert.equal(p.read(p.row(0).met), "{check}Met");
   await p.click(p.row(0).more);
-  assert.equal(p.row(0).met.textContent, "✗ not yet");
+  assert.equal(p.read(p.row(0).met), "{clock}Not yet");
   await p.click(p.$("clear"));
   assert.deepEqual(p.last("arcana_plan").plan.targets, {});
   assert.ok(p.$("clear").disabled);
@@ -809,15 +843,15 @@ await check("the changes: each row's old and new with a mark, and the card's act
   const p = await page();
   await p.click(p.row(0).more);
   const c = p.card("Chalice");
-  assert.equal(c.act.textContent, "⇄ change 1 skillon the same card");
+  assert.equal(p.read(c.act), "{swap}Change 1 skillon the same card");
   // (Five rows: the skill that goes, struck out over the one in its place.)
-  assert.deepEqual(p.lines("Chalice"), ["Lv +2→3 ▲ [up]", "Lv +2", "Lv +1", "Lv +1 [out]", "Lv +1 new [changed]"]);
+  assert.deepEqual(p.lines("Chalice"), ["Lv +2 → +3 {up} [up]", "Lv +2", "Lv +1", "Lv +1 [out]", "Lv +1 new [changed]"]);
   assert.deepEqual([3, 4].map((i) => p.one("ar-row-name", c.rows[i]).textContent), ["Skill 18", "Skill 2"]);
   assert.ok(c.rows[4].className.includes("filler"));
   assert.deepEqual([0, 3, 4].map((i) => c.rows[i].title), ["Skill 1: goes up", "Skill 18: goes off the card, for Skill 2", "Skill 2: comes onto the card; no target, it only fills the card"]);
-  assert.equal(p.card("Bell").act.textContent, "= no change");
+  assert.equal(p.read(p.card("Bell").act), "{check}No change");
   assert.ok(!p.$("cards-note").hidden, "what italics mean");
-  assert.equal(p.$("todo").textContent, "1 card to work on · 1 skill to change");
+  assert.deepEqual(p.todo(), ["1 card to work on", "1 skill to change"]);
   await p.click(p.view("planned"));
   assert.deepEqual(p.lines("Chalice"), ["Lv +3", "Lv +2", "Lv +1", "Lv +1"]);
   assert.ok(p.card("Chalice").act.hidden);
@@ -839,14 +873,14 @@ await check("a card laid out as the game's tooltip: enchant and name, grade and 
   cards[4] = { ...cards[4], grade: "Rare", enchant: 0, max_enchant: 3 };
   const p = await page({ cards });
   const c = p.card("Bell");
-  assert.deepEqual([c.name, c.sub, c.level].map((n) => n.textContent), ["+5 Bell of Testfire", "Unique Bell", "item level 80 (+5)"]);
+  assert.deepEqual([c.name, c.sub, c.level].map((n) => n.textContent), ["+5 Bell of Testfire", "Unique Bell", "Item level 80 (+5)"]);
   assert.equal(p.marks("Bell"), "#####");
   assert.equal(c.dots.getAttribute("aria-label"), "5 of 5 enchants done");
   assert.deepEqual(c.stats.map((s) => [p.one("ar-stat-name", s).textContent, p.one("ar-stat-value", s).textContent]), [["Ringing", "20 (+5)"]]);
   assert.ok(c.li.className.includes("grade-unique"));
   // A lower grade: its own colour, item level and number of enchants, and nothing for +0.
   const r = p.card("Mirror");
-  assert.deepEqual([r.sub.textContent, r.level.textContent, p.marks("Mirror")], ["Rare Mirror", "item level 40", "..."]);
+  assert.deepEqual([r.sub.textContent, r.level.textContent, p.marks("Mirror")], ["Rare Mirror", "Item level 40", "..."]);
   assert.ok(r.li.className.includes("grade-rare"));
   // One whose stat the index didn't say has no line for it.
   assert.ok(p.one("ar-main", r.li).hidden && !r.stats.length);
@@ -863,22 +897,22 @@ await check("a card to enchant further: the title, the item level, the enchants 
   const c = p.card("Chalice");
   assert.equal(c.name.textContent, "+2 → +5 Chalice of Testwater");
   assert.ok(c.plus.className.includes("up"));
-  assert.equal(c.level.textContent, "item level 90 (+5)");
-  assert.equal(c.level.title, "item level 90 (+2) now");
+  assert.equal(c.level.textContent, "Item level 90 (+5)");
+  assert.equal(c.level.title, "Item level 90 (+2) now");
   assert.equal(p.marks("Chalice"), "##+++");
   assert.equal(c.dots.title, "2 of 5 enchants done, 3 more in the plan");
-  assert.equal(p.one("ar-stat-value", c.li).textContent, "20 (+4→10)");
+  assert.equal(p.one("ar-stat-value", c.li).textContent, "20 (+4 → +10)");
   assert.ok(p.one("ar-stat-extra", c.li).className.includes("up"));
   // Up and down each have their own class and their own sign.
-  assert.deepEqual(p.lines("Chalice"), ["Lv +2→4 ▲ [up]", "Lv +2→1 ▼ [down]", "Lv +1→3 ▲ [up]", "Lv +1"]);
+  assert.deepEqual(p.lines("Chalice"), ["Lv +2 → +4 {up} [up]", "Lv +2 → +1 {down} [down]", "Lv +1 → +3 {up} [up]", "Lv +1"]);
   assert.deepEqual(c.rows.map((r) => p.all("ar-mark", r).map((m) => m.className).join()), ["ar-mark up", "ar-mark down", "ar-mark up", ""]);
   assert.deepEqual(p.all("ar-mark", c.li).map((m) => m.getAttribute("aria-label")), ["goes up", "goes down", "goes up"]);
-  assert.equal(c.act.textContent, "▲ enchant +3same skills");
+  assert.equal(p.read(c.act), "{up}Enchant +3same skills");
   assert.ok(!c.act.hidden);
   // As it should end up: no before, nothing to do.
   await p.click(p.view("planned"));
   assert.deepEqual([c.name.textContent, p.marks("Chalice"), p.one("ar-stat-value", c.li).textContent], ["+5 Chalice of Testwater", "#####", "20 (+10)"]);
-  assert.ok(!/→|▲|▼/.test(c.li.textContent) && !p.all("up", c.li).length && c.act.hidden);
+  assert.ok(!/→|\{up\}|\{down\}/.test(p.read(c.li)) && !p.all("up", c.li).length && c.act.hidden);
   // And as it is.
   await p.click(p.view("current"));
   assert.deepEqual([c.name.textContent, p.marks("Chalice"), p.one("ar-stat-value", c.li).textContent], ["+2 Chalice of Testwater", "##...", "20 (+4)"]);
@@ -921,10 +955,10 @@ await check("a new card: its own stat and enchants, nothing of the old one's; on
   const p = await page({ cards, respond: planned(4, { family: 5, name: "Bell of Testwater", enchant: 3, enchants_to_do: 3 }) });
   await p.click(p.card("Bell").fresh);
   const c = p.card("Bell");
-  assert.deepEqual([c.name, c.level, c.stats[0]].map((n) => n.textContent), ["+3 Bell of Testwater", "item level 90 (+3)", "Tolling20 (+6)"]);
+  assert.deepEqual([c.name, c.level, c.stats[0]].map((n) => n.textContent), ["+3 Bell of Testwater", "Item level 90 (+3)", "Tolling20 (+6)"]);
   assert.equal(p.marks("Bell"), "+++..");
   assert.ok(!p.all("up", c.li).length && !p.all("down", c.li).length, "a new card goes neither up nor down");
-  assert.ok(c.act.textContent.startsWith("+ new card, enchant +3"));
+  assert.ok(p.read(c.act).startsWith("{plus}New card, enchant +3"));
   await p.click(p.card("Mirror").fresh);
   assert.equal(p.card("Mirror").stats.length, 0);
 });
@@ -932,7 +966,7 @@ await check("a new card: its own stat and enchants, nothing of the old one's; on
 await check("a place with nothing worn: no enchants, item level or stat", async () => {
   const p = await page({ cards: [] });
   const c = p.card("Bell");
-  assert.deepEqual([c.name.textContent, c.sub.textContent, c.plus], ["Bell", "nothing worn", undefined]);
+  assert.deepEqual([c.name.textContent, c.sub.textContent, c.plus], ["Bell", "Nothing worn", undefined]);
   assert.ok(c.level.hidden && c.dots.hidden && p.one("ar-main", c.li).hidden);
   assert.ok(!c.li.className.includes("grade-"));
   // Planned with no family picked: no item level or stat to tell.
@@ -947,15 +981,15 @@ await check("keep, new card and the family go into what's asked", async () => {
   await p.click(p.card("Bell").keep);
   assert.deepEqual(p.last("arcana_plan").plan.keep, [4]);
   assert.equal(p.card("Bell").keep.getAttribute("aria-pressed"), "true");
-  assert.equal(p.card("Bell").act.textContent, "■ keptas you wear it");
+  assert.equal(p.read(p.card("Bell").act), "{pin}Keptas you wear it");
   assert.ok(p.card("Bell").family.disabled);
   // Six buttons of each: which card's is said.
-  assert.deepEqual([p.card("Bell").keep, p.card("Scales").fresh].map((b) => b.getAttribute("aria-label")), ["Bell: keep", "Scales: new card"]);
-  assert.ok(p.$("asked").textContent.includes("(40 fit with the cards you keep)"));
+  assert.deepEqual([p.card("Bell").keep, p.card("Scales").fresh].map((b) => b.getAttribute("aria-label")), ["Bell: Keep", "Scales: New card"]);
+  assert.ok(p.$("asked").textContent.includes(", 40 fit with the cards you keep"));
   // One or the other.
   await p.click(p.card("Bell").fresh);
   assert.deepEqual([p.last("arcana_plan").plan.keep, p.last("arcana_plan").plan.new_card], [[], [4]]);
-  assert.ok(p.card("Bell").act.textContent.startsWith("+ new card"));
+  assert.ok(p.read(p.card("Bell").act).startsWith("{plus}New card"));
   await p.click(p.card("Bell").fresh);
   assert.deepEqual(p.last("arcana_plan").plan.new_card, []);
   // Only the families there are of the kind; the worn card's own at first.
@@ -997,9 +1031,10 @@ await check("targets that can't work: the reasons, what to try, and the way out"
   assert.ok(p.$("reasons").textContent.includes("Skill 1: a made-up reason"));
   assert.equal(p.row(0).max.textContent, "try 2–3");
   assert.ok(p.row(1).more.disabled, "nothing to add elsewhere");
-  assert.equal(p.card("Chalice").sub.textContent, "no plan while the levels don't work");
+  assert.equal(p.card("Chalice").sub.textContent, "No plan while the levels don't work");
   assert.equal(p.card("Chalice").rows.length, 0);
-  assert.equal(p.$("todo").textContent, "");
+  assert.deepEqual(p.todo(), []);
+  assert.ok(p.$("asked").className.includes("warn"), "the head's first figure says so too");
   assert.ok(!p.card("Parchment").keep.disabled);
   await p.click(p.row(0).more);
   assert.equal(p.row(0).box.value, "2");
@@ -1011,12 +1046,12 @@ await check("what to do about them goes with the levels to try, though the reaso
   const many = (plan) => Object.keys(plan.targets).length;
   const p = await page({ plans: { 18: { targets: { [S[0]]: 1, [S[1]]: 1, [S[2]]: 1 }, keep: [], new_card: [], families: {} } }, broken: (plan) => many(plan) > 1, can: (id, plan) => (many(plan) === 2 && id === S[0] ? [3] : null) });
   const hint = () => p.$("reasons").children.at(-1).textContent;
-  assert.equal(hint(), "no change to one level makes them work: take some targets off");
+  assert.equal(hint(), "No change to one level makes them work: take some targets off");
   await p.click(p.card("Bell").keep);
-  assert.equal(hint(), "no change to one level makes them work: take some targets off, or let a kept card go");
+  assert.equal(hint(), "No change to one level makes them work: take some targets off, or let a kept card go");
   await p.click(p.row(2).less);
   assert.equal(p.row(0).max.textContent, "try 3");
-  assert.equal(hint(), 'any one level marked "try" below would make them work');
+  assert.equal(hint(), 'Any one level marked "try" below would make them work');
 });
 
 await check("a plan that can't be made says why, and the next change asks again", async () => {
@@ -1024,7 +1059,7 @@ await check("a plan that can't be made says why, and the next change asks again"
   const p = await page({ respond: (cmd) => (cmd === "arcana_plan" && bad ? Promise.reject("a made-up fault") : undefined) });
   bad = true;
   await p.click(p.row(0).more);
-  assert.ok(p.$("reasons").textContent.includes("no plan could be made:") && p.$("reasons").textContent.includes("a made-up fault"));
+  assert.ok(p.$("reasons").textContent.includes("No plan could be made") && p.$("reasons").textContent.includes("A made-up fault"));
   assert.ok(p.row(0).more.disabled);
   bad = false;
   await p.click(p.$("clear"));
@@ -1036,7 +1071,7 @@ await check("the sets: how many now and planned, and each effect's mark", async 
   const set = p.$("set-list").children[0];
   assert.ok(!p.$("sets").hidden);
   assert.equal(p.one("ar-set-count", set).textContent, "4 worn → 3 planned");
-  assert.deepEqual(p.all("ar-mark", set).map((m) => m.textContent), ["● active now and in the plan", "▼ active now, lost in the plan"]);
+  assert.deepEqual(p.all("ar-mark", set).map(p.read), ["{check}Active now and in the plan", "{down}Active now, lost in the plan"]);
 });
 
 // ---------------------------------------------------------------- the skill levels
@@ -1044,14 +1079,16 @@ await check("the sets: how many now and planned, and each effect's mark", async 
 await check("your skill levels: now, and with the planned cards, fillers and all", async () => {
   const p = await page();
   assert.deepEqual(p.all("ar-group", p.$("level-list")).map((g) => [p.one("ar-group-name", g).textContent, p.all("ar-own", g).length]), [["Parchmentactives", 6], ["Compassactives", 6], ["Bellpassives", 5], ["Mirrorpassives", 5]]);
-  assert.ok(!p.$("level-list").hidden && p.$("levels-why").textContent.startsWith("your character's own levels"));
+  // (Whose they are is said where the column's head is.)
+  assert.ok(!p.$("level-list").hidden && p.$("levels-why").hidden);
+  assert.ok(p.all("ar-heads", p.$("level-list")).every((h) => h.children[1].textContent === "Your level" && h.children[1].title.startsWith("Your character's own level of it, as the character index has it")));
   // Nothing asked: no plan is anyone's yet.
   assert.deepEqual([0, 1, 4, 17].map(p.own), ["15", "11", "10", "12"]);
-  assert.equal(p.$("levels-said").textContent, "nothing asked above yet: these are the levels now");
+  assert.equal(p.$("levels-said").textContent, "Nothing asked yet: these are the levels now");
   assert.ok(p.$("levels-note").hidden);
   // The made-up plan: one more of the first skill, and the second in the 18th's place.
   await p.click(p.row(0).more);
-  assert.deepEqual([0, 1, 4, 17].map(p.own), ["15 → 16 ▲ +1", "11 → 12 ▲ +1", "10", "12 → 11 ▼ −1"]);
+  assert.deepEqual([0, 1, 4, 17].map(p.own), ["15 → 16 {up}+1", "11 → 12 {up}+1", "10", "12 → 11 {down}−1"]);
   assert.equal(p.$("levels-said").textContent, "2 skills go up, 1 goes down");
   // Those without a target change all the same, and are told apart.
   const aside = p.all("ar-own").map((li, n) => [n, li.className.includes("aside")]).filter(([, a]) => a).map(([n]) => n);
@@ -1060,9 +1097,9 @@ await check("your skill levels: now, and with the planned cards, fillers and all
   // Another change to the plan: the Chalice kept, so nothing changes.
   await p.click(p.card("Chalice").keep);
   assert.deepEqual([0, 1, 17].map(p.own), ["15", "11", "12"]);
-  assert.equal(p.$("levels-said").textContent, "no skill's level changes");
+  assert.equal(p.$("levels-said").textContent, "No skill's level changes");
   await p.click(p.$("clear"));
-  assert.equal(p.$("levels-said").textContent, "nothing asked above yet: these are the levels now");
+  assert.equal(p.$("levels-said").textContent, "Nothing asked yet: these are the levels now");
   assert.equal(p.$("levels").all().filter((n) => ["button", "input", "select"].includes(n.localName)).length, 0, "nothing to set here");
   assert.equal(p.of("arcana_cards").length, 1, "no lookup of its own");
 });
@@ -1072,8 +1109,8 @@ await check("a skill not learned, one the index doesn't say, and one that doesn'
   delete levels[S[17]];
   const p = await page({ levels });
   await p.click(p.row(0).more);
-  assert.deepEqual([0, 1, 17].map(p.own), ["5 → ?", "not learned", "–"]);
-  assert.equal(p.$("levels-said").textContent, "no skill's level changes");
+  assert.deepEqual([0, 1, 17].map(p.own), ["5 → ?", "Not learned", "–"]);
+  assert.equal(p.$("levels-said").textContent, "No skill's level changes");
 });
 
 await check("targets that can't work, or no plan: the levels now, and that it's missing", async () => {
@@ -1082,13 +1119,13 @@ await check("targets that can't work, or no plan: the levels now, and that it's 
   await p.click(p.row(0).more);
   await p.click(p.row(0).more);
   assert.deepEqual([0, 1, 17].map(p.own), ["15", "11", "12"]);
-  assert.equal(p.$("levels-said").textContent, "no plan for the levels asked: these are the levels now");
+  assert.equal(p.$("levels-said").textContent, "No plan for the levels asked: these are the levels now");
   assert.ok(p.$("levels-note").hidden);
   bad = true;
   await p.click(p.$("clear"));
   await p.click(p.card("Bell").fresh);
   assert.equal(p.own(0), "15");
-  assert.equal(p.$("levels-said").textContent, "no plan for the levels asked: these are the levels now");
+  assert.equal(p.$("levels-said").textContent, "No plan for the levels asked: these are the levels now");
 });
 
 await check("cards the app couldn't plan from: no new levels, as what they give isn't in the plan's", async () => {
@@ -1097,18 +1134,18 @@ await check("cards the app couldn't plan from: no new levels, as what they give 
   await p.click(p.row(0).more);
   assert.equal(p.own(0), "15");
   // There is a plan, and it's on the cards: only the levels can't be told.
-  assert.equal(p.$("levels-said").textContent, "the plan doesn't start from the cards you wear: these are the levels now");
+  assert.equal(p.$("levels-said").textContent, "The plan doesn't start from the cards you wear: these are the levels now");
   // Nor is the planned card said to be the worn one changed, or the place empty.
   const c = p.card("Chalice");
-  assert.deepEqual([c.name.textContent, c.act.textContent, p.marks("Chalice")], ["+3 Chalice of Testwater", "+ a card", "+++.."]);
+  assert.deepEqual([c.name.textContent, p.read(c.act), p.marks("Chalice")], ["+3 Chalice of Testwater", "{plus}A card", "+++.."]);
   // Targets that don't work are still that.
   await p.click(p.row(0).more);
-  assert.equal(p.$("levels-said").textContent, "no plan for the levels asked: these are the levels now");
+  assert.equal(p.$("levels-said").textContent, "No plan for the levels asked: these are the levels now");
 });
 
 await check("no levels to show: one line says why", async () => {
   const says = (p, text) => {
-    assert.ok(p.$("level-list").hidden && p.$("levels-note").hidden);
+    assert.ok(p.$("level-list").hidden && p.$("levels-note").hidden && !p.$("levels-why").hidden);
     assert.equal(p.$("levels-said").textContent, "");
     assert.ok(p.$("levels-why").textContent.includes(text), p.$("levels-why").textContent);
   };
@@ -1121,28 +1158,29 @@ await check("no levels to show: one line says why", async () => {
   assert.equal(p.own(17), "12");
   p.opts.lookups = false;
   await p.emit("inspect-changed", false);
-  says(p, "character lookups are off (settings → general)");
+  // (Where they're switched on is said once, in the head.)
+  says(p, "aren't here while character lookups are off");
   says(await page({ error: "away" }), "haven't been read");
-  says(await page({ levels: {} }), "the index gave no skill levels for Testchanter");
+  says(await page({ levels: {} }), "The index gave no skill levels for Testchanter");
   says(await page({ cards: [], cardsClass: null }), "doesn't say which class");
   // Another character: never the last one's levels.
   const q = await page();
   Object.assign(q.opts, { you: { name: "Testalt", server: 2503 }, respond: (cmd) => (cmd === "arcana_cards" ? new Promise(() => {}) : undefined) });
   await q.focus();
-  says(q, "reading your character's skill levels…");
+  says(q, "Reading your character's skill levels…");
 });
 
 await check("wearing none: what the planned cards give comes on top", async () => {
   const p = await page({ cards: [] });
   await p.click(p.row(5).more);
-  assert.deepEqual([0, 5].map(p.own), ["10", "10 → 16 ▲ +6"]);
+  assert.deepEqual([0, 5].map(p.own), ["10", "10 → 16 {up}+6"]);
 });
 
 await check("a skill the plan takes off its last card loses all of it, and a line says what it's made of", async () => {
   // (The made-up plan puts another skill in the Chalice's fourth place.)
   const p = await page({ cards: [card(1, 5, 1, [[0, 1], [6, 1], [12, 1], [17, 2]])] });
   await p.click(p.row(0).more);
-  assert.deepEqual([0, 6, 17].map(p.own), ["11 → 12 ▲ +1", "11", "12 → 10 ▼ −2"]);
+  assert.deepEqual([0, 6, 17].map(p.own), ["11 → 12 {up}+1", "11", "12 → 10 {down}−2"]);
   const [up, same, down] = [0, 6, 17].map((n) => p.all("ar-own")[n]);
   assert.deepEqual([up, same, down].map((li) => li.className), ["ar-own up", "ar-own same", "ar-own down aside"]);
   assert.equal(down.title, "Skill 18: 2 from the cards you wear, 0 from the planned ones");
@@ -1157,13 +1195,13 @@ await check("the levels wait for the plan that's about the cards just read", asy
   await p.flush();
   assert.ok(!/→/.test(p.$("level-list").textContent), p.$("level-list").textContent);
   await p.answer();
-  assert.equal(p.own(0), "15 → 16 ▲ +1");
+  assert.equal(p.own(0), "15 → 16 {up}+1");
   // Read again, with a level more: the lines stay whole until the answer for them is here.
   p.opts.levels = { ...levelsWith(SIX()), [S[0]]: 16 };
   await p.click(p.$("reload"));
-  assert.equal(p.own(0), "15 → 16 ▲ +1");
+  assert.equal(p.own(0), "15 → 16 {up}+1");
   await p.answer();
-  assert.equal(p.own(0), "16 → 17 ▲ +1");
+  assert.equal(p.own(0), "16 → 17 {up}+1");
 });
 
 await check("stat Arcana: only shown when worn, with nothing to set", async () => {
@@ -1175,7 +1213,7 @@ await check("stat Arcana: only shown when worn, with nothing to set", async () =
   assert.ok(q.$("stat-cards").textContent.includes("Key of Testwater") && q.$("stat-cards").textContent.includes("Testing20 (+2)"));
   // Laid out as the others.
   const c = q.$("stat-cards").children[0];
-  assert.deepEqual(["ar-card-name", "ar-card-sub", "ar-card-level"].map((n) => q.one(n, c).textContent), ["+2 Key of Testwater", "Unique Key", "item level 90 (+2)"]);
+  assert.deepEqual(["ar-card-name", "ar-card-sub", "ar-card-level"].map((n) => q.one(n, c).textContent), ["+2 Key of Testwater", "Unique Key", "Item level 90 (+2)"]);
   assert.equal(q.one("ar-dots", c).children.length, 5);
   assert.equal(q.$("stat-cards").all().filter((n) => n.localName === "button" || n.localName === "select").length, 0);
   // It goes to the planner as it came: it counts for the sets.
@@ -1191,6 +1229,231 @@ await check("the cards' pictures: the app's own, once each", async () => {
   assert.equal(art.src, "data:image/webp;base64,Card_1_5");
   await p.click(p.row(0).more);
   assert.equal(p.of("collection_icon").length, names.length);
+});
+
+// ---------------------------------------------------------------- as a page of the launcher
+
+await check("left, it saves what isn't saved and asks nothing more; shown again, it reads your cards", async () => {
+  const p = await page();
+  assert.equal(p.of("arcana_cards").length, 1);
+  await p.click(p.row(0).more);
+  assert.equal(p.of("save_arcana_plan").length, 0, "a moment after the last change");
+  await p.turn(false);
+  assert.equal(p.of("save_arcana_plan").length, 1);
+  assert.equal(p.last("save_arcana_plan").plan.targets[S[0]], 1);
+  const before = p.calls.length;
+  await p.tick(5000);
+  await p.emit("inspect-changed", true);
+  assert.equal(p.calls.length, before, "nothing while it's away");
+  await p.turn(true);
+  assert.equal(p.of("arcana_cards").length, 2);
+  assert.equal(p.last("arcana_cards").fresh, false);
+  assert.equal(p.row(0).box.value, "1", "what was asked is still there");
+});
+
+await check("refused as the page opens: it doesn't say it's reading, asks nothing more, and the next answer writes over it", async () => {
+  let down = true;
+  const p = await page({ respond: (cmd) => (cmd === "arcana_setup" && down ? Promise.reject("made up") : undefined) });
+  assert.equal(p.$("empty-what").textContent, "Couldn't read your plan");
+  assert.match(p.$("empty-why").textContent, /come back/);
+  await p.tick(10000);
+  assert.deepEqual(p.calls.map((c) => c.cmd), ["arcana_setup"]);
+  down = false;
+  await p.turn(false);
+  await p.turn(true);
+  assert.notEqual(p.$("empty-what").textContent, "Couldn't read your plan");
+  assert.equal(p.of("arcana_cards").length, 1);
+});
+
+await check("left before the app has said where it stands: that answer asks for nothing", async () => {
+  const waits = [];
+  const p = await page({ respond: (cmd, args, opts) => (cmd === "arcana_setup" ? new Promise((r) => waits.push(() => r(setupAnswer({ ...opts, showing: true }, args.class ?? 18)))) : undefined) });
+  assert.equal(waits.length, 1);
+  await p.turn(false);
+  waits.shift()();
+  await p.tick(1000);
+  assert.deepEqual(p.calls.map((c) => c.cmd), ["arcana_setup"]);
+  await p.turn(true);
+  waits.shift()();
+  await p.flush();
+  assert.equal(p.of("arcana_cards").length, 1);
+});
+
+await check("Read my cards again, cut short by leaving: shown again it asks for the rest, not for everything afresh once more", async () => {
+  for (const late of [false, true]) {
+    let refuse;
+    const p = await page({ respond: (cmd, args) => (cmd === "arcana_cards" && args.fresh ? new Promise((_, no) => (refuse = () => no("this page isn't showing"))) : undefined) });
+    await p.click(p.$("reload"));
+    await p.turn(false);
+    if (!late) refuse();
+    await p.flush();
+    await p.turn(true);
+    if (late) refuse();
+    await p.flush();
+    assert.deepEqual(p.of("arcana_cards").map((a) => a.fresh), [false, true, false]);
+    assert.ok(!p.$("mine").textContent.includes("isn't showing"));
+  }
+});
+
+await check("made again, it's on the class picked by hand; with none, on the one you play", async () => {
+  const session = new Map();
+  const p = await page({ session });
+  await p.click(p.tab("Cleric"));
+  await p.turn(false);
+  const again = await page({ session });
+  assert.equal(again.tab("Cleric").getAttribute("aria-selected"), "true");
+  // (Made just as it's left, too.)
+  const away = await page({ session, showing: false });
+  await away.turn(true);
+  assert.equal(away.tab("Cleric").getAttribute("aria-selected"), "true");
+  assert.notEqual((await page({ session: new Map() })).tab("Cleric").getAttribute("aria-selected"), "true");
+});
+
+await check("shown again, a class picked by hand stays; else it's the one you play now", async () => {
+  const p = await page();
+  await p.click(p.tab("Cleric"));
+  await p.turn(false);
+  await p.turn(true);
+  assert.equal(p.tab("Cleric").getAttribute("aria-selected"), "true");
+  const q = await page();
+  await q.turn(false);
+  q.opts.yours = q.opts.cls = 17;
+  await q.turn(true);
+  assert.equal(q.tab("Cleric").getAttribute("aria-selected"), "true");
+});
+
+// ---------------------------------------------------------------- as it looks
+
+// Every word and title of the page that shows, whatever is in it.
+const words = (p) => {
+  const out = [];
+  const walk = (n) => {
+    if (n.hidden) return;
+    out.push(n.title, n.getAttribute("aria-label") || "");
+    for (const k of n.childNodes) typeof k === "string" ? out.push(k) : walk(k);
+  };
+  walk(p.$("panel"));
+  return out.filter(Boolean);
+};
+
+await check("no word or title in square brackets, in any state; the game's own are drawn without them", async () => {
+  const cards = SIX().map((c) => ({ ...c, stats: [{ name: "Time [Siel]", value: "20", extra: "2" }] }));
+  const bracketed = (cmd, args, o) => {
+    if (cmd !== "arcana_plan") return undefined;
+    const a = planAnswer(o, args);
+    for (const s of a.sets) s.effects[1].text = "a made-up shield [Cooldown: 2min]";
+    return { ...a, reasons: a.reasons.map((r) => ({ ...r, text: "take [keep] off a card" })) };
+  };
+  const p = await page({ cards, respond: bracketed, broken: (plan) => plan.targets[S[0]] === 2 });
+  const clean = (what) => assert.deepEqual(words(p).filter((t) => /[[\]]/.test(t)), [], what);
+  clean("as it opens");
+  await p.click(p.row(0).more);
+  assert.equal(p.one("ar-stat-name", p.card("Bell").li).textContent, "Time Siel");
+  assert.ok(p.$("set-list").textContent.includes("a made-up shield (Cooldown: 2min)"));
+  for (const view of ["planned", "current", "changes"]) {
+    await p.click(p.view(view));
+    clean(view);
+  }
+  await p.click(p.card("Bell").keep);
+  await p.click(p.card("Mirror").fresh);
+  clean("kept, and a new card");
+  await p.click(p.row(0).more);
+  assert.ok(p.$("reasons").textContent.includes("Take (keep) off a card"));
+  clean("levels that don't work");
+  for (const o of [{ lookups: false }, { error: "away" }, { cls: null, yours: null }, { problem: "gone" }, { cards: [] }, { cardsClass: null }]) {
+    const q = await page(o);
+    assert.deepEqual(words(q).filter((t) => /[[\]]/.test(t)), [], JSON.stringify(o));
+  }
+});
+
+await check("the head: what to do here with nothing asked, the work once there is, and that it's done", async () => {
+  const p = await page();
+  assert.ok(!p.$("how").hidden && !p.$("plan").hidden);
+  assert.deepEqual(p.todo(), []);
+  await p.click(p.row(0).more);
+  assert.ok(p.$("how").hidden);
+  assert.deepEqual(p.todo(), ["1 card to work on", "1 skill to change"]);
+  // The same whichever cards are looked at.
+  await p.click(p.view("current"));
+  assert.deepEqual(p.todo(), ["1 card to work on", "1 skill to change"]);
+  await p.click(p.card("Chalice").keep);
+  assert.deepEqual(p.todo(), ["Nothing to do: your cards already give this"]);
+  // (With nothing asked but the plan looked at, what it would take is told, as it was.)
+  await p.click(p.card("Chalice").keep);
+  await p.click(p.$("clear"));
+  assert.deepEqual([p.todo(), p.$("how").hidden], [[], false]);
+  await p.click(p.view("planned"));
+  assert.deepEqual([p.todo(), p.$("how").hidden], [["1 card to work on", "1 skill to change"], true]);
+});
+
+await check("lookups off: a way to the settings, only where the launcher has one", async () => {
+  const none = await page({ lookups: false });
+  assert.ok(none.$("open-settings").hidden);
+  const p = await page({ lookups: false, settings: true });
+  assert.ok(!p.$("open-settings").hidden);
+  const asked = p.calls.length;
+  await p.click(p.$("open-settings"));
+  assert.deepEqual(p.opened, ["general"]);
+  assert.equal(p.calls.length, asked, "nothing is switched or asked by it");
+  p.opts.lookups = true;
+  await p.emit("inspect-changed", true);
+  assert.ok(p.$("open-settings").hidden);
+});
+
+await check("a skill's row is two lists' side by side: the same skills in the same order, rows of one height", async () => {
+  const p = await page();
+  const names = (cls) => p.all(cls).map((n) => n.textContent);
+  assert.equal(names("ar-skill-name").length, 22);
+  assert.deepEqual(names("ar-own-name"), names("ar-skill-name"));
+  const css = read("arcana.css");
+  assert.match(css, /:is\(\.ar-heads, \.ar-skill, \.ar-own\) \{[^}]*height: var\(--row\)/);
+  assert.ok(!/\.ar-(own|skill) \{[^}]*(min-)?height/.test(css), "neither has a height of its own");
+  // The arrow keys go along the classes without picking: each one passed would be the class to open on.
+  assert.equal(p.$("classes").dataset.arrows, "go");
+});
+
+await check("why your cards couldn't be read, and the way out of targets that don't work, are in sight whole", async () => {
+  const css = read("arcana.css");
+  const rule = (name) => (new RegExp(`\\n${name.replace(/[.#]/g, "\\$&")} \\{([^}]*)\\}`).exec(css) || [])[1] || "";
+  // The line about your cards takes another line, and is never cut: its end is the reason.
+  const why = "the made-up index is asking us to slow down: try again in a minute";
+  let away = false;
+  const p = await page({ respond: (cmd) => (cmd === "arcana_cards" && away ? Promise.reject(why) : undefined) });
+  away = true;
+  await p.click(p.$("reload"));
+  assert.ok(p.$("mine-said").textContent.endsWith(`Couldn't read them again: ${why}`));
+  assert.ok(!p.$("mine-said").className.includes("gk-cut"));
+  assert.match(rule("html.in-shell #mine"), /white-space: normal/);
+  assert.ok(!/nowrap|overflow: hidden|ellipsis/.test(rule("html.in-shell #mine") + rule("html.in-shell #mine-said")));
+  // With more reasons than the box holds, what to do stands over them: after the head, and
+  // only the reasons go behind it.
+  const q = await page({ broken: () => true, plans: { 18: { targets: { [S[0]]: 1, [S[1]]: 1 }, keep: [2], new_card: [], families: {} } } });
+  const lines = q.$("reasons").children;
+  assert.ok(lines[0].className.includes("ar-reasons-head") && lines.at(-1).className === "gk-note" && lines.length > 2);
+  assert.ok(lines.slice(1, -1).every((n) => n.className === "ar-reason"));
+  assert.match(rule("html.in-shell .ar-reason"), /order: 1;/);
+  assert.match(rule("html.in-shell .ar-reasons"), /display: grid/);
+});
+
+await check("a skill with no name is Unnamed, and its number is in the title", async () => {
+  const p = await page({ respond: (cmd, args, o) => {
+    if (cmd !== "arcana_setup") return undefined;
+    const s = setupAnswer(o, args.class ?? o.cls);
+    return { ...s, skills: s.skills.map((x, i) => (i === 1 ? { ...x, name: "" } : x)) };
+  } });
+  const name = p.all("ar-skill-name")[1];
+  assert.deepEqual([name.textContent, name.title], ["Unnamed", `Unnamed, skill ${S[1]}`]);
+  assert.equal(p.row(1).more.getAttribute("aria-label"), "Unnamed: more levels");
+});
+
+await check("its sheet is for the launcher's page, and every colour it means something by is the kit's", async () => {
+  const css = read("arcana.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const PINNED = /^(\.ar-(card|row|mark|own)(?=[.:\s]|$)|:is\(\.ar-|\[data-theme="seafoam-light"\] )/;
+  for (const [, rule] of css.matchAll(/([^{}]+)\{(?=[^{}]*\})/g)) if (!/^@|^\s*html\.in-shell /.test(rule.trim())) assert.match(rule.trim(), PINNED);
+  assert.ok(!/var\(--(accent|line|faint|muted|tint|ink)\b/.test(css), "none of the old look's");
+  const html = read("arcana.html");
+  assert.match(html, /<html lang="en" class="kit index-grades">/);
+  assert.match(html, /<main id="panel" class="gk-page">/);
 });
 
 // ---------------------------------------------------------------- text is text

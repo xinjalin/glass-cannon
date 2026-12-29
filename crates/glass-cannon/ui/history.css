@@ -1,0 +1,191 @@
+/* The history, a page of the launcher. Its look is pagekit.css's: here is only how its parts
+   stand on this page (the list with what's picked in it beside it), the columns of its lists,
+   and what it alone has. The hour's column goes by --time, how many letters an hour has here
+   (history.js: 21:04 or 09:04 PM). */
+
+/* ---------------------------------------------------------------- the list, and what's picked */
+
+/* Each panel ends with what's in it, and is no taller than the page. */
+html.in-shell .hs-cols { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+html.in-shell .hs-cols.hs-on-dummy { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+/* (Nothing in the list: nothing beside it.) */
+html.in-shell .hs-cols:has(> .hs-side[hidden]) { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .hs-scroll { flex: 0 1 auto; container: list / inline-size; }
+html.in-shell .hs-side { overflow: hidden auto; container: side / inline-size; }
+html.in-shell .hs-side > * { flex: none; }
+html.in-shell .hs-wait { padding: 8px 16px 14px; }
+
+/* Asks at the foot, in the foot's own place: the list doesn't move. */
+html.in-shell .hs-ask { min-height: calc(26 * var(--u) + 17px); padding: 4px 12px; border-top: 1px solid var(--edge); border-bottom: 0; }
+
+/* ---------------------------------------------------------------- the list's columns */
+
+html.in-shell .hs-cols { --hour: calc(var(--time, 5) * 7.9 * var(--u) + 2px); }
+html.in-shell .hs-scroll :is(.gk-r, .gk-rhead) { gap: 0 10px; }
+html.in-shell .hs-scroll .gk-r { min-height: calc(29 * var(--u)); }
+html.in-shell .hs-scroll .gk-num.left { color: var(--t3); text-align: left; }
+html.in-shell .hs-scroll [aria-selected="true"] .gk-num.left { color: var(--t1); }
+
+html.in-shell .hs-fights :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(84 * var(--u)) calc(42 * var(--u)) calc(71 * var(--u)) calc(64 * var(--u)); }
+html.in-shell .hs-fights :is(.hs-party, .hs-players) { display: none; }
+/* (Which of them is you isn't known in any of these: the party's in its place.) */
+html.in-shell .hs-not-me .hs-you { display: none; }
+html.in-shell .hs-not-me .hs-party { display: block; }
+@container list (max-width: 42rem) {
+  html.in-shell .hs-fights :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(84 * var(--u)) calc(71 * var(--u)) calc(64 * var(--u)); }
+  html.in-shell .hs-fights .hs-deaths { display: none; }
+}
+@container list (min-width: 50rem) {
+  html.in-shell .hs-fights .hs-party { display: block; }
+  html.in-shell .hs-fights:not(.hs-not-me) :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(84 * var(--u)) calc(46 * var(--u)) calc(71 * var(--u)) calc(66 * var(--u)) calc(60 * var(--u)); }
+}
+/* (No name far from its figures: what's over goes round the columns.) */
+@container list (min-width: 66rem) {
+  html.in-shell .hs-fights .hs-players { display: block; }
+  html.in-shell .hs-fights:not(.hs-not-me) :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, calc(380 * var(--u))) minmax(calc(84 * var(--u)), 1.2fr) minmax(calc(56 * var(--u)), 1fr) repeat(4, minmax(calc(71 * var(--u)), 1fr)); }
+  html.in-shell .hs-fights.hs-not-me :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, calc(380 * var(--u))) minmax(calc(84 * var(--u)), 1.2fr) minmax(calc(56 * var(--u)), 1fr) repeat(3, minmax(calc(71 * var(--u)), 1fr)); }
+}
+
+html.in-shell .hs-pvp :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(42 * var(--u)) calc(46 * var(--u)) calc(56 * var(--u)) calc(58 * var(--u)) calc(58 * var(--u)); }
+@container list (max-width: 42rem) {
+  html.in-shell .hs-pvp :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(42 * var(--u)) calc(46 * var(--u)) calc(56 * var(--u)) calc(58 * var(--u)); }
+  html.in-shell .hs-pvp .hs-taken { display: none; }
+}
+@container list (min-width: 66rem) { html.in-shell .hs-pvp :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, calc(440 * var(--u))) repeat(5, minmax(calc(58 * var(--u)), 1fr)); } }
+
+html.in-shell .hs-dummy :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(52 * var(--u)) calc(36 * var(--u)) calc(36 * var(--u)) calc(40 * var(--u)) calc(46 * var(--u)) calc(50 * var(--u)); }
+@container list (max-width: 36rem) {
+  html.in-shell .hs-dummy :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(52 * var(--u)) calc(36 * var(--u)) calc(46 * var(--u)) calc(50 * var(--u)); }
+  html.in-shell .hs-dummy .hs-less { display: none; }
+}
+/* (A small window of the page's own: the names need the length's place, which stands beside.
+   With small text too, whose hour and figures don't shrink as much as it does.) */
+@container list (max-width: 32rem) or (max-width: 400px) {
+  html.in-shell .hs-fights :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(76 * var(--u)) calc(60 * var(--u)); }
+  html.in-shell .hs-pvp :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(42 * var(--u)) calc(46 * var(--u)) calc(58 * var(--u)); }
+  html.in-shell .hs-dummy :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, 1fr) calc(52 * var(--u)) calc(36 * var(--u)) calc(50 * var(--u)); }
+  html.in-shell :is(.hs-fights, .hs-pvp) :is(.gk-r, .gk-rhead) > .gk-num:nth-child(5), html.in-shell .hs-dummy :is(.gk-r, .gk-rhead) > .gk-num:nth-child(7) { display: none; }
+}
+@container list (min-width: 60rem) { html.in-shell .hs-dummy :is(.gk-r, .gk-rhead) { --cols: var(--hour) minmax(0, calc(380 * var(--u))) repeat(6, minmax(calc(56 * var(--u)), 1fr)); } }
+
+/* ---------------------------------------------------------------- the list's rows */
+
+html.in-shell .hs-scroll .run-item:not(.pvp) { padding: 6px 16px 5px; }
+/* (A best wipe is still a wipe, and stays in one line.) */
+html.in-shell .hs-scroll .gk-bad.best { color: var(--bad); white-space: nowrap; }
+html.in-shell .hs-crown { color: var(--acc2); }
+html.in-shell .hs-no-crown { flex: none; width: calc(13 * var(--u)); }
+/* A run's own fights are set in under it. */
+html.in-shell .hs-in-run > .who { padding-left: 14px; }
+/* Where it was, after its name, as far as there's room; with little it's in a second line, that
+   doesn't show. */
+html.in-shell .hs-who { display: flex; flex-wrap: wrap; gap: 0 8px; height: calc(18 * var(--u)); overflow: hidden; line-height: calc(18 * var(--u)); }
+html.in-shell .hs-who > .gk-with { max-width: 100%; }
+html.in-shell .hs-who > .hs-where { flex: 1 0 calc(64 * var(--u)); width: 0; }
+html.in-shell .hs-summary { flex: none; color: var(--t3); }
+/* What a run was, and its stages, on a line under it. */
+html.in-shell .hs-under { display: flex; grid-column: 2 / -1; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; min-width: 0; padding-left: calc(13 * var(--u) + 8px); }
+html.in-shell .hs-stages { display: flex; flex-wrap: wrap; gap: 0 12px; }
+html.in-shell .hs-stages > .gk-num { color: var(--t2); font-size: var(--f-note); }
+html.in-shell .hs-stages > .best { color: var(--t0); }
+html.in-shell .hs-fought { color: var(--t3); }
+
+/* A dummy run's label, a button that looks like the name it is; the field in its place. */
+html.in-shell .hs-label-cell { display: flex; }
+html.in-shell .hs-label { max-width: 100%; min-height: calc(24 * var(--u)); margin-left: -5px; padding: 0 5px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; text-align: left; text-shadow: none; cursor: text; }
+html.in-shell .hs-label:hover { background: var(--over); color: var(--t0); }
+html.in-shell .dummy-label { color: var(--t3); font-weight: 400; }
+html.in-shell .dummy-rename { width: calc(220 * var(--u)); min-height: calc(24 * var(--u)); }
+html.in-shell .hs-label-cell > .dummy-rename { flex: 1; margin-left: -5px; padding: 0 4px; }
+
+/* Each label's average, over the runs. */
+html.in-shell .hs-labels { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; max-height: calc(78 * var(--u)); padding: 8px 16px; overflow: hidden auto; border-bottom: 1px solid var(--edge); color: var(--t2); font-size: var(--f-note); }
+html.in-shell .hs-average { display: flex; align-items: baseline; gap: 7px; min-width: 0; max-width: calc(230 * var(--u)); }
+html.in-shell .hs-average > .gk-note { flex: none; }
+html.in-shell .hs-average > b { color: var(--t1); font-size: var(--f-text); }
+html.in-shell .hs-average.first > b { color: var(--t0); font-weight: 700; }
+
+/* The history is full, under the last of it. */
+html.in-shell .hs-full { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--edge); }
+
+/* ---------------------------------------------------------------- the side panel */
+
+html.in-shell .hs-head { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+html.in-shell .hs-tally b { margin-right: 1px; }
+html.in-shell .hs-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+html.in-shell .hs-figs.hs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* (Their figures in one line, whether there's a lesser one under them or not.) */
+html.in-shell .hs-figs > .gk-fig { justify-content: flex-start; padding-right: 10px; }
+html.in-shell .hs-on-dummy .hs-figs:not(.hs-two) { grid-template-columns: 1.5fr repeat(3, minmax(0, 1fr)); }
+/* A table goes to the panel's edges. */
+html.in-shell .hs-wide { margin: 2px -16px 0; }
+html.in-shell .hs-side > :last-child > .hs-wide:last-child { margin-bottom: -14px; }
+html.in-shell .hs-wide > .gk-table { table-layout: fixed; }
+html.in-shell .hs-wide > .gk-table :is(th, td) { padding: 0 6px; }
+html.in-shell .hs-wide > .gk-table :is(th, td):first-child { padding-left: 16px; }
+html.in-shell .hs-wide > .gk-table :is(th, td):last-child { padding-right: 16px; }
+html.in-shell .gk-part-head > .hs-beside { flex: 0 1 auto; }
+
+html.in-shell .hs-tries th { width: calc(62 * var(--u)); }
+html.in-shell .hs-tries th:nth-child(1) { width: calc(max(6, var(--time, 5)) * 7.6 * var(--u) + 22px); }
+html.in-shell .hs-tries th:nth-child(2) { width: calc(80 * var(--u)); }
+html.in-shell .hs-tries th.hs-hp { width: 48px; }
+html.in-shell .hs-hp > .gk-meter { width: 36px; }
+html.in-shell .hs-bosses th:nth-child(2) { width: calc(80 * var(--u)); }
+html.in-shell .hs-bosses th:nth-child(n + 3) { width: calc(62 * var(--u)); }
+html.in-shell .hs-rivals th:nth-child(n + 2) { width: calc(60 * var(--u)); }
+html.in-shell .hs-rivals th:last-child { width: calc(48 * var(--u) + 22px); }
+html.in-shell .hs-intervals th:nth-child(n + 2) { width: max(52px, calc(60 * var(--u))); }
+html.in-shell .hs-intervals th:nth-child(4) { width: max(56px, calc(66 * var(--u))); }
+html.in-shell .hs-intervals th:nth-child(5) { width: calc(92 * var(--u)); }
+html.in-shell .hs-damage th:nth-child(n + 2) { width: calc(68 * var(--u)); }
+html.in-shell .hs-damage th:last-child { width: calc(78 * var(--u)); }
+html.in-shell .hs-presses th { width: calc(94 * var(--u)); }
+html.in-shell .hs-presses th:nth-child(1) { width: auto; }
+html.in-shell .hs-presses th:nth-child(2) { width: calc(66 * var(--u)); }
+html.in-shell .hs-presses th:last-child { width: calc(94 * var(--u) + 10px); }
+html.in-shell .hs-then { margin: 0 2px; color: var(--t3); }
+html.in-shell .hs-wide .hs-new { font-family: var(--sans); }
+
+/* A run's stages, each as long as it took. */
+html.in-shell .hs-bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: center; gap: 4px 12px; color: var(--t2); font-size: var(--f-text); }
+html.in-shell .hs-bars > .best { color: var(--t0); font-weight: 600; }
+
+/* Dummy mode's settings. */
+html.in-shell .dummy-controls { display: block; margin-top: -8px; padding: 0; border-bottom: 1px solid var(--edge); }
+html.in-shell .dummy-controls > .gk-row { flex-wrap: wrap; }
+html.in-shell .dummy-controls .name { flex: 1 1 auto; }
+html.in-shell .hs-next-label { max-width: calc(220 * var(--u)); min-width: 0; flex: 0 1 auto; }
+html.in-shell .hs-warn { align-items: baseline; margin: 0; color: var(--t2); font-size: var(--f-text); white-space: normal; }
+/* The two runs, a line each: which, its name, its DPS. */
+html.in-shell .hs-versus { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: baseline; gap: 2px 12px; }
+html.in-shell .hs-versus > .gk-title { grid-column: 1 / -1; margin-bottom: 2px; }
+html.in-shell .hs-verdict { color: var(--t1); font-weight: 600; }
+/* One of the two tables at a time, under the choice that names it; both where there's room. */
+html.in-shell .hs-by > .gk-part-head { display: none; }
+html.in-shell .hs-other { display: none; }
+
+/* ---------------------------------------------------------------- more, and less, room */
+
+@container side (max-width: 35.9rem) {
+  html.in-shell .hs-roomy { display: none; }
+  html.in-shell .hs-bosses :is(th, td):nth-child(3) { width: calc(62 * var(--u) + 10px); padding-right: 16px; }
+}
+@container side (min-width: 36rem) {
+  html.in-shell .hs-figs:not(.hs-two) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html.in-shell .hs-figs:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@container side (max-width: 21rem) {
+  html.in-shell .hs-hp { display: none; }
+  html.in-shell .hs-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* (A name with its server needs the room more: taken and burst are in its title.) */
+@container side (max-width: 30rem) { html.in-shell .hs-rivals .hs-spare { display: none; } }
+@container side (max-width: 25rem) { html.in-shell :is(.hs-intervals :is(th, td):nth-child(4), .hs-presses :is(th, td):nth-child(3)) { display: none; } }
+@media (max-height: 859px) { html.in-shell .gk-part.hs-roomy { display: none; } }
+@media (min-height: 860px) {
+  @container side (min-width: 34rem) {
+    html.in-shell .hs-choice { display: none; }
+    html.in-shell .hs-by, html.in-shell .hs-by > .gk-part-head { display: flex; }
+  }
+}

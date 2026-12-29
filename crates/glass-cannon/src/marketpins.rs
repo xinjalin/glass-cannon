@@ -7,8 +7,10 @@
 //! addendum of 2026-12-20, see THIRD_PARTY.md): the same limits, without the link back. So:
 //! - it asks ONLY when you click its refresh, never as its page loads, on a timer, while the
 //!   overlay is hidden or the widget is off, nor because the market window opened. That
-//!   gate is here ([`may_ask`]: prices on, the overlay up and showing, this widget on), in
-//!   place of the market window's (`a2tracker::gate`, which stays as it was for the window);
+//!   gate is here ([`may_ask`]: prices on and A2-Tracker the source picked for them, the
+//!   overlay up and showing, this widget on), in place of the market window's
+//!   (`a2tracker::gate`, which stays as it was for the window); with another source picked
+//!   it shows the pins by name only, as with prices off, for that yes is A2-Tracker's alone;
 //!   an ask still waiting its turn is dropped if the overlay is hidden meanwhile;
 //! - one request a click, through the app's one reader (`a2tracker::Reader`) and its
 //!   limits: one request in flight, each answer kept 5 minutes, its waits and refusals
@@ -456,11 +458,26 @@ fn not_showing() -> PriceError {
 }
 
 fn no_pins() -> PriceError {
-    PriceError::new("no_pins", "nothing pinned yet: 📌 an item in the market window")
+    PriceError::new("no_pins", "nothing pinned yet: 📌 an item on the market page")
 }
 
 fn under_way() -> PriceError {
     PriceError::new("busy", "a refresh is under way")
+}
+
+/// Where the market's prices come from, as the widget heeds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Prices {
+    /// The widget may ask: the switch is on and A2-Tracker is the source picked (its yes for
+    /// a widget is its own: see the note at the top; no other source is asked from here).
+    enabled: bool,
+    switch_on: bool,
+    /// The picked source's name.
+    name: &'static str,
+}
+
+fn prices_from(s: &crate::store::Settings) -> Prices {
+    Prices { enabled: crate::prices::may_ask(s, a2tracker::INFO.id), switch_on: s.market_prices, name: crate::prices::picked(s).name }
 }
 
 /// The gate as the app is now. Reads only the settings and the overlay's own flags (no
@@ -468,7 +485,7 @@ fn under_way() -> PriceError {
 fn may_ask_now(app: &AppState) -> Result<(), PriceError> {
     let (on, overlay, widget) = {
         let s = lock(&app.settings);
-        (s.market_prices, s.overlay_on, s.widgets.iter().any(|w| w == WIDGET))
+        (prices_from(&s).enabled, s.overlay_on, s.widgets.iter().any(|w| w == WIDGET))
     };
     let aside = !lock(&app.step_aside).is_empty();
     let showing = overlay && app.hud_shown.load(Ordering::SeqCst) && !app.hud_hidden.load(Ordering::SeqCst) && !aside;
@@ -600,8 +617,12 @@ pub struct PinItem {
 /// What the widget (and its settings) are given. Nothing in it is asked of anyone.
 #[derive(Debug, Clone, Serialize)]
 pub struct PinsView {
-    /// Prices are on (settings → general); the widget is on (the overlay's widgets).
+    /// Prices are on (settings → general) and A2-Tracker is the source picked for them; the
+    /// switch alone, and the picked source's name, to say which of the two it is; the widget
+    /// is on (the overlay's widgets).
     pub enabled: bool,
+    pub switch_on: bool,
+    pub price_source_name: &'static str,
     pub widget_on: bool,
     /// The world a refresh asks about (the market window's: picked, else yours), if known.
     pub world: Option<u16>,
@@ -615,7 +636,8 @@ pub struct PinsView {
     pub before: Option<Reading>,
     /// A refresh is under way.
     pub asking: bool,
-    /// What holds all asking back now (a 429's wait, a 403's refusal), if anything.
+    /// What holds all asking back now (a 429's wait, a 403's refusal), if anything: the same
+    /// as the market page is given it (`market_setup`).
     pub held: Option<PriceError>,
     pub now_ms: u64,
     /// How long an answer is served from memory (s), A2-Tracker's delay and when an ask is
@@ -627,9 +649,9 @@ pub struct PinsView {
 
 fn view_of(app: &AppState) -> PinsView {
     let yours = crate::inspect::your_server(app);
-    let (enabled, widget_on, picked, pins, alerts, look) = {
+    let (from, widget_on, picked, pins, alerts, look) = {
         let s = lock(&app.settings);
-        (s.market_prices, s.widgets.iter().any(|w| w == WIDGET), s.market_world, s.market_pins.clone(), s.market_alerts.clone(), s.market_pins_look.clone())
+        (prices_from(&s), s.widgets.iter().any(|w| w == WIDGET), s.market_world, s.market_pins.clone(), s.market_alerts.clone(), s.market_pins_look.clone())
     };
     let (last, before, asking) = {
         let m = lock(&app.market_pins);
@@ -651,7 +673,9 @@ fn view_of(app: &AppState) -> PinsView {
             .collect()
     };
     PinsView {
-        enabled,
+        enabled: from.enabled,
+        switch_on: from.switch_on,
+        price_source_name: from.name,
         widget_on,
         world,
         world_name: world.and_then(|w| crate::inspect::servers().iter().find(|(id, _)| *id == w).map(|(_, n)| n.clone())),
@@ -783,10 +807,11 @@ pub fn world_changed(handle: &AppHandle, app: &AppState) {
     tell(handle, app);
 }
 
-/// Prices set on or off, by whatever set them (the switch, a setup taken in, a reset): the
-/// reader as they are now (off, all it read forgotten and asks waiting give up), the
-/// widget's figures forgotten too when off, and every page told. (The market window is told
-/// by the caller: `market-prices`.)
+/// A2-Tracker's prices on or off (off too when another source is picked), by whatever set
+/// them (the switch, the pick, a setup taken in, a reset: all through
+/// [`crate::prices::settle`]): the reader as they are now (off, all it read forgotten and
+/// asks waiting give up), the widget's figures forgotten too when off, and every page told.
+/// (The market window is told by the caller: `market-prices`, `market-price-source`.)
 pub fn prices_switched(handle: &AppHandle, app: &AppState, on: bool) {
     switch(&app.a2tracker, &app.market_pins, on);
     tell(handle, app);
@@ -891,7 +916,8 @@ mod tests {
     }
 
     fn scratch(what: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("glass-cannon-pins-{what}-{}-{}", std::process::id(), crate::hotkeys::now_ms()));
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("glass-cannon-pins-{what}-{}-{}-{}", std::process::id(), crate::hotkeys::now_ms(), MADE.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -1064,6 +1090,35 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_of_the_widgets_counts_as_any_other() {
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, Duration::from_secs(300));
+        let memory = Mutex::new(Memory::default());
+        let no = || Reply { status: 403, body: br#"{"ok":false,"error":"access_restricted","ref":"0000-made-up"}"#.to_vec(), ..Reply::default() };
+        for (board, route) in [(false, "list"), (true, "board")] {
+            let fake = Arc::new(Fake::default());
+            let r = reader(&fake, Duration::from_secs(300));
+            lock(&fake.replies).push_back(no());
+            let e = refresh(&r, &memory, ask(&[PIN_A], board, true), &yes).unwrap_err();
+            let refusal = e.refusal.as_ref().unwrap();
+            assert_eq!((e.kind, e.wait_s, e.reference.as_deref(), refusal.step, refusal.route), ("refused", Some(60), Some("0000-made-up"), 1, Some(route)));
+            // What its view is given from then on, and the market page: the same refusal. The
+            // next click asks nothing.
+            assert_eq!(r.hold().unwrap().refusal, e.refusal);
+            assert_eq!(refresh(&r, &memory, ask(&[PIN_B], board, true), &yes).unwrap_err().kind, "refused");
+            assert_eq!(fake.calls(), 1, "one request, not the chests' after it");
+        }
+        // Refused at the chests' list, after the board: told beside the board's figures.
+        refresh(&r, &memory, ask(&[PIN_A], true, false), &yes).unwrap();
+        lock(&fake.replies).push_back(no());
+        refresh(&r, &memory, ask(&[PIN_A], true, true), &yes).unwrap();
+        let m = lock(&memory);
+        let e = m.last.as_ref().unwrap().chests_error.as_ref().unwrap();
+        assert_eq!((e.kind, e.refusal.as_ref().unwrap().route), ("refused", Some("list")));
+        assert_eq!(fake.calls(), 2);
+    }
+
+    #[test]
     fn nothing_of_a_refresh_is_written_to_disk() {
         let dir = scratch("disk");
         let fake = Arc::new(Fake::default());
@@ -1133,6 +1188,35 @@ mod tests {
             assert!(m.last.is_none() && m.before.is_none());
         }
         assert!(r.hold().is_none());
+        assert_eq!(refresh(&r, &memory, ask(&[PIN_A], false, false), &yes).unwrap_err().kind, "off");
+        assert_eq!(fake.calls(), 1);
+    }
+
+    #[test]
+    fn another_source_picked_the_widget_asks_nothing_and_forgets() {
+        let mut s = crate::store::Settings::default();
+        assert_eq!(prices_from(&s), Prices { enabled: true, switch_on: true, name: "A2-Tracker" });
+        s.market_price_source = crate::prices::NOBODY.into();
+        let yours = prices_from(&s);
+        assert_eq!(yours, Prices { enabled: false, switch_on: true, name: "Your prices" });
+        s.market_prices = false;
+        assert_eq!(prices_from(&s), Prices { enabled: false, switch_on: false, name: "Your prices" });
+        s.market_price_source = a2tracker::INFO.id.into();
+        assert_eq!(prices_from(&s), Prices { enabled: false, switch_on: false, name: "A2-Tracker" });
+
+        // Figures read, then the other source picked: they're gone, a click asks nothing.
+        let fake = Arc::new(Fake::default());
+        let r = reader(&fake, Duration::from_secs(300));
+        let memory = Mutex::new(Memory::default());
+        refresh(&r, &memory, ask(&[PIN_A], false, false), &yes).unwrap();
+        switch(&r, &memory, yours.enabled);
+        {
+            let m = lock(&memory);
+            assert!(m.last.is_none() && m.before.is_none());
+        }
+        let e = refresh(&r, &memory, may_ask(yours.enabled, true, true).and_then(|()| ask(&[PIN_A], false, false)), &yes).unwrap_err();
+        assert_eq!((e.kind, fake.calls()), ("off", 1));
+        // Not even past its own gate: the reader itself is off.
         assert_eq!(refresh(&r, &memory, ask(&[PIN_A], false, false), &yes).unwrap_err().kind, "off");
         assert_eq!(fake.calls(), 1);
     }

@@ -37,7 +37,7 @@ const VIEWS = ["damage", "healing", "taken", "party"];
 const VIEW_LABELS = { damage: "dmg", healing: "heal", taken: "taken", party: "party" };
 const VIEW_TITLES = {
   damage: "Damage dealt",
-  healing: "Healing done (heals over time and self-heals)",
+  healing: "Healing done (heals over time, self-heals, heals on allies and HP hits drain back)",
   taken: "Damage taken from mobs",
   party: "Your party: combat power and gear score",
 };
@@ -516,16 +516,18 @@ function drawPartyRows(list, members, top, sort) {
     if (lastView && lastView.inspect_lookups && m.server) {
       const eye = el("button", "inspect-eye");
       eye.type = "button";
-      eye.title = `Inspect ${m.name}: gear, stats, titles and skills, from the official character index`;
+      eye.title = `Inspect ${m.name}: gear, stats, titles and skills, from the official character index. Ctrl+click: in a new window`;
       eye.setAttribute("aria-label", `Inspect ${m.name}`);
       eye.append(eyeIcon());
-      // (eager.js: looked up as the pointer rests on the eye, ahead of the click.)
+      // (What the roster says of them goes along: the inspect window shows it at once.)
+      const hint = { level: m.level || null, gear_score: m.gear_score || null, combat_power: m.combat_power || null, legion: m.legion || null };
+      // (eager.js: looked up as the pointer rests on the eye, ahead of the click; and Ctrl+click.)
       eye.dataset.look = m.name;
       eye.dataset.lookServer = String(m.server);
+      eye.dataset.lookHint = JSON.stringify(hint);
       eye.addEventListener("click", (e) => {
         e.stopPropagation();
-        // (What the roster says of them goes along: the inspect window shows it at once.)
-        invoke("open_inspect", { name: m.name, server: m.server, hint: { level: m.level || null, gear_score: m.gear_score || null, combat_power: m.combat_power || null, legion: m.legion || null } }).catch(() => {});
+        invoke("open_inspect", { name: m.name, server: m.server, hint }).catch(() => {});
       });
       line.classList.add("with-eye");
       line.append(eye);
@@ -834,7 +836,7 @@ function drawPvp() {
   $("pvp-kd").textContent = `PvP ${p.kills} / ${p.deaths}`;
   $("pvp-dmg").textContent = `dealt ${fmt(p.dealt)} · taken ${fmt(p.taken)}`;
   $("pvp-bar").title = [
-    "World PvP: kills / deaths, and damage with players outside your party (history → [pvp])",
+    "World PvP: kills / deaths, and damage with players outside your party (history → PvP)",
     ...p.opponents.slice(0, 6).map((o) => `${o.name}: dealt ${fmt(o.dealt)} · taken ${fmt(o.taken)}${o.deaths ? ` · ☠${o.deaths}` : ""}`),
     p.last_killer ? `last killed by ${p.last_killer}` : "",
   ]
@@ -863,11 +865,11 @@ function drawDummy() {
     pace.className = "";
   }
   pace.title = [
-    `Dummy mode: your damage over a ${d.run_s} s run from your first hit (history → [dummy] to change it)`,
+    `Dummy mode: your damage over a ${d.run_s} s run from your first hit (history → Dummy to change it)`,
     `${fmt(d.dps)} DPS so far`,
     d.best_dps != null ? `best clean run: ${fmt(d.best_dps)} DPS` : "no clean run of this length yet",
     d.vs_last != null ? `${pctText(d.vs_last)} against your last run` : "",
-    d.cancelled ? "Stopped before the time was up: not saved" : d.done ? "Saved to the history's [dummy] tab when the fight ends" : "",
+    d.cancelled ? "Stopped before the time was up: not saved" : d.done ? "Saved to the history's Dummy tab when the fight ends" : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -938,7 +940,7 @@ function drawBossCast(enc, t) {
   const c = boss ? enc.boss_cast : null;
   const next = boss ? lastView.boss_next : null;
   // Most boss skills have no name in the game data: then the cast time says what it is
-  // (name them in the analysis window's [boss] tab).
+  // (name them on Analysis's Boss tab).
   const name = (x) => x.skill_name || (x.cast_ms ? `${(x.cast_ms / 1000).toFixed(1)} s cast` : "a cast");
   if (own) {
     castLine = { kind: "casting", name: name(own), total: own.cast_ms, left: own.remaining_ms };

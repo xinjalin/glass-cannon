@@ -1,103 +1,137 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Glass Cannon battles</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
-  <link rel="stylesheet" href="legions.css">
-  <link rel="stylesheet" href="battles.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="battles.css">
+  <script src="inshell.js"></script>
 </head>
 <!-- A server's battles as kisk.app lists them (sieges, Watcher Kaira, Nahma…), and one
-     battle laid out round its map: the ground it was fought on (the map window's picture
-     of it) with where the deaths fell, a clock under it that plays the fight back over
-     kills a minute, and beside them the legions, the players, who beat whom and the kills
-     themselves. Everything picked narrows everything else; legions can be pinned to the
-     map in colours of their own. The inspect window's eye is beside every player, and
-     every legion opens in the legions window. The pages are read from kisk.app by the app
-     when this window shows a list or a battle, never by itself. -->
+     battle: its score across the top, then the ground it was fought on (the map page's
+     picture of it) with where the deaths fell, a clock under it that plays the fight back
+     over kills a minute, and beside them the legions, the players, who beat whom and the
+     kills themselves. Everything picked narrows everything else; legions can be pinned to
+     the map in colours of their own. The inspect page's eye is beside every player, and
+     every legion opens on the legions page. The pages are read from kisk.app by the app
+     when this page shows a list or a battle, never by itself. -->
 <body data-panel="battles">
-  <main id="panel">
+  <main id="panel" class="gk-page">
     <header id="bar" data-tauri-drag-region>
       <span class="brand" data-tauri-drag-region>battles</span>
       <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
+        <button id="pin" type="button" class="light green" title="Kept on top. Click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
         <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
       </span>
     </header>
-    <!-- Where you are: a server's battles, or one of them. -->
-    <div class="bt-top">
-      <nav id="crumbs" class="lg-crumbs bt-crumbs" aria-label="Where"></nav>
-      <button id="again" type="button" class="lg-again" title="Ask kisk.app again (a page is kept for 15 minutes)">↻</button>
-    </div>
-    <!-- Another server: its region, then the server. -->
-    <div id="picker" class="bt-picker" hidden></div>
 
-    <!-- A server's battles. -->
-    <div class="scroll" id="list-view" hidden>
-      <ol id="battles" class="list"></ol>
-    </div>
+    <!-- Where you are: a server's battles, or one of them with its score. -->
+    <section id="head" class="gk-panel bt-top">
+      <div class="gk-head">
+        <nav id="crumbs" class="bt-crumbs" aria-label="Where"><h1 class="gk-title">Battles</h1></nav>
+        <div class="end">
+          <button id="site" type="button" class="gk-btn quiet" title="Open kisk.app's own page for this in your browser"><span class="gk-i i-out" aria-hidden="true"></span><span class="bt-word">Open on kisk.app</span></button>
+          <button id="again" type="button" class="gk-btn square quiet" title="Refresh: kisk.app is asked (a page is kept for 15 minutes)" aria-label="Refresh"><span class="gk-i i-again" aria-hidden="true"></span></button>
+        </div>
+      </div>
+      <!-- Another server: its region, then the server. Over the list, under its button. -->
+      <div id="picker" class="bt-picker" hidden></div>
+      <!-- A battle's score, then what it adds up to. -->
+      <div id="score" class="bt-score" aria-label="The battle" hidden>
+        <div id="duel" class="bt-duel"></div>
+        <div class="bt-sums">
+          <div id="facts" class="bt-facts"></div>
+          <details id="about" class="gk-more bt-about">
+            <summary><span class="gk-i small i-right turns" aria-hidden="true"></span><span>From kisk.app<span class="bt-word">, so not every kill</span></span></summary>
+            <p id="credit" class="gk-pop"></p>
+          </details>
+        </div>
+      </div>
+    </section>
 
-    <!-- One battle. -->
-    <div id="dash" class="bt-dash" hidden>
-      <header id="score" class="bt-score" aria-label="The battle"></header>
-      <div id="body" class="bt-body">
-        <section class="bt-stage" aria-label="The map and the clock">
-          <div id="map" class="bt-map">
-            <canvas id="map-base"></canvas>
-            <canvas id="map-over"></canvas>
-            <!-- What's picked: whose kills, and a chip for each thing narrowing the battle. -->
-            <div id="filters" class="bt-float tl" aria-label="What's shown"></div>
-            <div class="bt-float tr">
-              <nav id="map-modes" class="bt-seg" role="tablist" aria-label="What the map shows"></nav>
-              <span class="bt-seg bt-tools">
-                <button id="fog" type="button" aria-pressed="false" title="The players whose addons reported this battle: where each was, the ground within 50 m of them, and the rest shaded. kisk has only what they saw">addons</button>
-                <button id="zoom-out" type="button" title="Zoom out (or the wheel)" aria-label="Zoom out">−</button>
-                <button id="zoom-in" type="button" title="Zoom in (or the wheel, or a double click)" aria-label="Zoom in">+</button>
-                <button id="zoom-fit" type="button" title="Back to all of what's shown">fit</button>
-                <button id="lists" type="button" aria-pressed="true" title="Show or hide the lists beside the map">lists</button>
-              </span>
+    <div id="main" class="bt-main">
+      <!-- The server's battles beside the one that's open, where there's room for them. -->
+      <nav id="rail" class="gk-panel bt-rail" aria-label="The server's battles" hidden><div id="rail-list" class="gk-scroll gk-list bt-scroll"></div></nav>
+
+      <!-- Nothing to show, and why. -->
+      <section id="empty" class="gk-panel gk-empty bt-empty" role="status" hidden></section>
+
+      <!-- A server's battles. -->
+      <section id="list-view" class="gk-panel bt-list" aria-label="Battles" hidden>
+        <div id="said" class="gk-said warn" hidden></div>
+        <div id="list-scroll" class="gk-scroll bt-scroll">
+          <div class="gk-rhead bt-battle-cols"><span title="The hour kisk.app lists it under. A siege is counted from the hour before">Time</span><span>Battle</span><span class="gk-num">Minutes</span><span class="gk-num" title="The deaths kisk.app has a killmail of">Deaths</span><span class="gk-num">Players</span><span>Kills, side against side</span></div>
+          <div id="battles" class="gk-rows"></div>
+        </div>
+        <details class="gk-more bt-source">
+          <summary><span class="gk-i small i-right turns" aria-hidden="true"></span>From kisk.app: what its users' addons saw and sent in, so not every kill</summary>
+          <p>Its pages are read when this page shows a list or a battle, never by themselves, and one that was read is kept for 15 minutes.</p>
+        </details>
+      </section>
+
+      <!-- One battle. -->
+      <div id="dash" class="bt-dash gk-thin" hidden>
+        <div id="body" class="bt-body">
+          <section class="gk-panel bt-stage" aria-label="The map and the clock">
+            <div class="bt-tools">
+              <nav id="sides" class="gk-seg" role="radiogroup" aria-label="Whose kills"></nav>
+              <nav id="map-modes" class="gk-seg" role="radiogroup" aria-label="What the map shows"></nav>
+              <button id="lists" type="button" class="gk-btn square small" aria-pressed="true" title="Show or hide the lists beside the map" aria-label="The lists beside the map"><span class="gk-i i-list" aria-hidden="true"></span></button>
             </div>
-            <div id="map-legend" class="bt-float bl bt-legend"></div>
-          </div>
-          <!-- The clock: play the fight back, over kills a minute. -->
-          <div class="bt-transport">
-            <div class="bt-controls">
-              <button id="restart" type="button" class="bt-round small" title="Back to the start (Home)" aria-label="Back to the start"></button>
-              <button id="play" type="button" class="bt-round" title="Play the fight back on the map (Space)" aria-label="Play"></button>
-              <span id="clock" class="bt-clock" title="The clock: the map, the score and the lists show the battle up to it"></span>
-              <nav id="speeds" class="bt-seg" aria-label="How fast it plays"></nav>
-              <button id="whole" type="button" class="bt-link" title="The whole timeline again" hidden>reset timeline</button>
-              <span id="time-legend" class="bt-legend bt-time-legend"></span>
+            <!-- What's picked: a chip for each thing narrowing the battle, in one line. -->
+            <div class="bt-picks">
+              <div id="filters" class="bt-chips" aria-label="What's picked"></div>
+              <button id="clear" type="button" class="gk-btn small" title="Let go of everything picked (legions, players, the square, the side, the stretch and the clock): the whole battle again" hidden>Clear all</button>
             </div>
-            <div id="time" class="bt-time" title="Click to move the clock there · drag the clock's line to take it along · drag across the bars to pick a stretch · right-click to let the stretch go · Space plays, the arrows step half a minute"><canvas id="time-canvas"></canvas></div>
-          </div>
-        </section>
-        <aside id="side" class="bt-lists" aria-label="Who">
-          <nav id="tabs" class="tabs bt-tabs" role="tablist" aria-label="What the list shows"></nav>
-          <div class="lg-tools bt-list-tools">
-            <input id="filter" class="lg-filter" type="search" placeholder="filter" autocomplete="off" spellcheck="false" maxlength="48">
-            <span id="count" class="note"></span>
-          </div>
-          <div class="scroll" id="table-view">
-            <div id="table" class="bt-table"></div>
-          </div>
-        </aside>
+            <div id="map" class="bt-map">
+              <canvas id="map-base"></canvas>
+              <canvas id="map-over"></canvas>
+              <div id="map-tools" class="bt-float tr">
+                <button id="fog" type="button" class="gk-btn small gk-on-map" aria-pressed="false" title="The players whose addons reported this battle: where each was, the ground within 50 m of them, and the rest shaded. kisk.app has only what they saw">Addons</button>
+                <span class="bt-zoom gk-on-map">
+                  <button id="zoom-out" type="button" class="gk-btn square small quiet" title="Zoom out (or the wheel)" aria-label="Zoom out"><span class="gk-i i-minus" aria-hidden="true"></span></button>
+                  <button id="zoom-in" type="button" class="gk-btn square small quiet" title="Zoom in (or the wheel, or a double click)" aria-label="Zoom in"><span class="gk-i i-plus" aria-hidden="true"></span></button>
+                  <button id="zoom-fit" type="button" class="gk-btn square small quiet" title="Back to all of what's shown" aria-label="All of what's shown"><span class="gk-i i-whole" aria-hidden="true"></span></button>
+                </span>
+              </div>
+              <div id="map-legend" class="bt-float bl gk-on-map bt-legend"></div>
+            </div>
+            <!-- The clock: play the fight back, over kills a minute. -->
+            <div class="bt-transport">
+              <div class="bt-controls">
+                <button id="restart" type="button" class="gk-btn square quiet" title="Back to the start (Home)" aria-label="Back to the start"><span class="gk-i i-start" aria-hidden="true"></span></button>
+                <button id="play" type="button" class="gk-btn square primary" title="Play the fight back on the map (Space)" aria-label="Play"></button>
+                <span id="clock" class="bt-clock" title="The clock: the map, the score and the lists show the battle up to it"></span>
+                <nav id="speeds" class="gk-seg" role="radiogroup" aria-label="How fast it plays"></nav>
+                <button id="whole" type="button" class="gk-btn small" title="The whole timeline again" hidden>Reset</button>
+                <span id="time-legend" class="bt-legend bt-time-legend"></span>
+              </div>
+              <div id="time" class="bt-time" title="Click to move the clock there. Drag the clock's line to take it along, or drag across the bars to pick a stretch. A right click lets the stretch go. Space plays, the arrows step half a minute"><canvas id="time-canvas"></canvas></div>
+            </div>
+          </section>
+          <aside id="side" class="gk-panel bt-lists" aria-label="Who">
+            <div class="gk-tabbar ruled bt-tabbar"><nav id="tabs" class="gk-tabs" role="tablist" aria-label="What the list shows"></nav></div>
+            <div id="find" class="bt-find">
+              <label class="gk-search"><span class="gk-i i-search" aria-hidden="true"></span><input id="filter" type="search" placeholder="Search legions" aria-label="Search the list" autocomplete="off" spellcheck="false" maxlength="48"><span id="count" class="gk-count"></span></label>
+            </div>
+            <div id="table-view" class="gk-scroll bt-scroll">
+              <div id="table" class="gk-rows"></div>
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
 
-    <p id="empty" class="empty"></p>
-    <div id="tip" class="bt-tip" role="status"></div>
-    <div class="history-foot">
-      <p class="note" id="credit">from kisk.app: what its users' addons saw and sent in, so not every kill · read from its pages when this window shows a list or a battle</p>
-      <span class="foot-buttons"><button id="site" type="button" title="Open kisk.app's own page for this in your browser">[open on kisk.app]</button></span>
-    </div>
+    <div id="tip" class="gk-pop bt-tip" role="status"></div>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="eager.js"></script>
   <script src="battles.js"></script>
 </body>

@@ -1,0 +1,684 @@
+/* The pages' parts in the launcher's look: tabs, choices, buttons, switches, fields, rows,
+   tables, figures, tiles, and what's said. Every name begins gk-.
+
+   A page takes them by itself, with the class kit on its <html> and this sheet linked right
+   before its own (after panel.css and window.css): a page without them is as it was. A rule of
+   the page's own over one of these is written html.kit .its-class. Two places, one markup:
+     html.kit.in-shell        a page of the launcher, and a widget's settings, in its Widgets
+                              page and beside the widget on the overlay: the scene's colours,
+                              glass, Sora and JetBrains Mono.
+     html.kit:not(.in-shell)  the same file in the black market's small window: the overlay's
+                              own theme (it may be a light one) and font, flat.
+   So nothing here is written white: --w is what stands on the ground in either place.
+
+   Letters and heights go by the text size (--fs, 10 to 18 px): --u is one pixel of the design
+   at 14. Gaps, edges and corners stay in px. In a container query 1rem is the text size.
+   (Not a smaller root size to count in rem by: a browser with a least text size would hold
+   it, and scripts read the root's.) */
+
+/* The launcher's two fonts, as shell.css has them. Only asked for by a page of the launcher. */
+@font-face {
+  font-family: "Sora";
+  src: url("fonts/sora/sora.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+  ascent-override: 104%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------- what the parts are made of */
+
+html.kit {
+  --u: calc(var(--fs, 14px) / 14);
+  --i-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  /* Letters. (None under 9 px, whatever the text size.) */
+  --f-label: max(9px, calc(11 * var(--u)));
+  --f-head: max(9px, calc(11.5 * var(--u)));
+  --f-note: max(9px, calc(12 * var(--u)));
+  --f-text: calc(12.5 * var(--u));
+  --f-name: calc(13 * var(--u));
+  --f-lead: calc(16 * var(--u));
+  --f-title: calc(18 * var(--u));
+  --f-fig: calc(20 * var(--u));
+  --f-big: calc(30 * var(--u));
+
+  /* Made of --w and the three text levels, in both places. */
+  --edge: color-mix(in srgb, var(--w) 10%, transparent);
+  --rule: color-mix(in srgb, var(--w) 8%, transparent);
+  --edge-low: color-mix(in srgb, var(--w) 16%, transparent);
+  --edge-btn: color-mix(in srgb, var(--w) 30%, transparent);
+  --wash: color-mix(in srgb, var(--w) 5%, transparent);
+  --over: color-mix(in srgb, var(--w) 9%, transparent);
+  --picked: color-mix(in srgb, var(--w) 12%, transparent);
+  --chosen: color-mix(in srgb, var(--w) 16%, transparent);
+  --track: color-mix(in srgb, var(--w) 14%, transparent);
+  --on-ok: color-mix(in srgb, var(--ok) 60%, var(--t0));
+  --on-bad: color-mix(in srgb, var(--bad) 60%, var(--t0));
+}
+
+/* In the launcher. --acc, --acc2, --acc-ink and --ground are the scene's: inshell.js sets
+   them on the root (these are what stands before that). */
+html.kit.in-shell {
+  --acc: var(--accent-fill);
+  --acc2: var(--accent);
+  --acc-ink: var(--ink);
+  --ground: rgb(var(--win-rgb));
+  --sans: "Sora", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --code: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  /* The scene's second colour, for words. */
+  --lab: color-mix(in srgb, var(--acc2) 80%, #fff);
+  --w: #fff;
+  --t0: #fff;
+  --t1: #f4f5fb;
+  --t2: rgba(255, 255, 255, 0.84);
+  --t3: rgba(255, 255, 255, 0.74);
+  --t-off: rgba(255, 255, 255, 0.45);
+  /* Edges and lines of what's picked. (Not the same as the fill everywhere: see below.) */
+  --mark: var(--acc);
+  /* The launcher's glass, a step denser than its own panels' (.58, .7: these words are
+     smaller, and in more colours), .bright over a scene that's light behind the text; and
+     what's read closely (tables, charts) on a darker ground of its own in it. Measured over
+     every scene: at least 4.5 to 1. */
+  --glass: 0.65;
+  --panel: rgba(10, 11, 20, var(--glass));
+  --well: rgba(8, 9, 16, 0.36);
+  /* Under a head that rows run beneath, and pop-ups. */
+  --solid: color-mix(in srgb, var(--ground) 40%, #0d0e18);
+  --ok: #5fe0a0;
+  --warn: #ffd27a;
+  /* (Lighter than the launcher's own #ff8080, which small words over a lit scene lose.) */
+  --bad: #ffabab;
+  --gap: 12px;
+  /* For what's still in a page's own rules, and its charts. */
+  --muted: var(--t2) !important;
+  --faint: var(--t3) !important;
+}
+html.kit.in-shell.bright { --glass: 0.74; }
+/* A widget's settings stand on the Widgets page's own glass, which lets more of a bright scene
+   through: the coloured words are a step lighter there. (Measured over every scene.) */
+html.kit.in-shell:is(.widget, .framed) { --lab: color-mix(in srgb, var(--acc2) 66%, #fff); --bad: #ffbaba; }
+/* The rarities as the official character index colours them, for a page that shows its items
+   (<html class="kit index-grades">): --grade, on an icon's frame and in a name. (It says Legend
+   where the game's own item data says Epic. By that go the market, the collection and the black
+   market: panel.css's.) */
+html.kit.index-grades .grade-common { --grade: #b9bcc2; }
+html.kit.index-grades .grade-rare { --grade: #6cc35a; }
+html.kit.index-grades .grade-legend { --grade: #4aa8e8; }
+html.kit.index-grades .grade-unique { --grade: #e9a43a; }
+html.kit.index-grades .grade-epic { --grade: #f0704a; }
+html.kit.index-grades .grade-special { --grade: #34b798; }
+
+/* On the overlay and in the small window: the theme's own. */
+html.kit:not(.in-shell) {
+  --acc: var(--accent-fill);
+  --acc2: var(--accent);
+  --acc-ink: var(--ink);
+  --mark: var(--accent);
+  --lab: var(--accent);
+  --sans: var(--mono);
+  --code: var(--mono);
+  --w: var(--text);
+  --t0: var(--text);
+  --t1: var(--text);
+  --t2: color-mix(in srgb, var(--text) 86%, transparent);
+  --t3: color-mix(in srgb, var(--text) 78%, transparent);
+  --t-off: color-mix(in srgb, var(--text) 45%, transparent);
+  --panel: color-mix(in srgb, var(--text) 4%, transparent);
+  --well: transparent;
+  --solid: color-mix(in srgb, rgb(var(--win-rgb, var(--tint-rgb))) 93%, var(--text));
+  --gap: 8px;
+  --on-bad-fill: rgb(var(--win-rgb, var(--tint-rgb)));
+}
+
+html.kit body { color: var(--t1); font: 400 var(--f-name)/1.35 var(--sans); }
+html.kit.in-shell body { background: transparent; text-shadow: none; }
+html.kit [hidden] { display: none !important; }
+
+/* One ring for all that takes the keys. */
+html.kit :is(button, select, input, textarea, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--acc2); outline-offset: 1px; }
+
+/* ---------------------------------------------------------------- words and figures */
+
+/* Figures: every number that's compared, wherever it stands. */
+html.kit .gk-n { font-family: var(--code); font-variant-numeric: tabular-nums; }
+/* The small label over a group. The only capitals, and the only colour on plain words. */
+html.kit .gk-label { margin: 0; color: var(--lab); font: 400 var(--f-label)/1.3 var(--code); letter-spacing: 0.12em; text-transform: uppercase; }
+/* What's looked at, or the page's own name before its tabs. */
+html.kit .gk-title { overflow: hidden; margin: 0; color: var(--t1); font: 600 var(--f-title)/1.3 var(--sans); letter-spacing: normal; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
+html.kit .gk-text { margin: 0; color: var(--t2); font: 400 var(--f-text)/1.5 var(--sans); }
+html.kit .gk-note { margin: 0; color: var(--t3); font-size: var(--f-note); font-weight: 400; }
+/* (Its padding is out in the line's own spaces: no gap before a full stop.) */
+html.kit .gk-link { margin: 0 -2px; padding: 0 2px; border: 0; border-radius: 2px; background: none; color: var(--lab); font: inherit; text-decoration: underline; text-underline-offset: 2px; text-shadow: none; cursor: pointer; }
+html.kit .gk-link:hover { background: var(--over); color: var(--t0); }
+html.kit .gk-cut { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+html.kit .gk-ok { color: var(--ok); }
+html.kit .gk-bad { color: var(--bad); }
+html.kit .gk-warn { color: var(--warn); }
+html.kit .gk-star { color: var(--warn); }
+/* A state in words, with a small square before them. Never the colour alone. */
+html.kit .gk-state { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+html.kit .gk-state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--t-off); }
+html.kit .gk-state.ok::before { background: var(--ok); }
+html.kit .gk-state.warn::before { background: var(--warn); }
+html.kit .gk-state.bad::before { background: var(--bad); }
+html.kit .gk-state.now::before { background: var(--mark); }
+/* The game's two sides: a colour each, whatever the scene. */
+html.kit .gk-state.elyos::before { background: #338ced; }
+html.kit .gk-state.asmodian::before { background: #e76624; }
+
+/* Signs: an empty span with gk-i and i- with the sign's name, in the colour of the words beside it.
+   (Drawn, as Sora has no arrows, ticks or stars. As a mask and not an svg, so that a script
+   makes one as it makes any other element.) */
+html.kit .gk-i { display: inline-block; flex: none; width: calc(16 * var(--u)); height: calc(16 * var(--u)); background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; vertical-align: -0.2em; }
+html.kit .gk-i.small { width: calc(13 * var(--u)); height: calc(13 * var(--u)); }
+html.kit .gk-i.i-check { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-cross { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 6.5 11 11M17.5 6.5l-11 11'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-plus { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5.5v13M5.5 12h13'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-minus { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 12h13'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-right { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9.5 6 6 6-6 6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-left { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m14.5 6-6 6 6 6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-down { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9.5 6 6 6-6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-up { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 14.5 6-6 6 6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-back { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12H5.5M11 6l-6 6 6 6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-out { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 6H6v12h12v-4M13.5 5H19v5.5M19 5l-8 8'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-search { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='m15.5 15.5 4.5 4.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-again { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12a7 7 0 1 1-2.2-5.1L19 9M19 4.5V9h-4.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-swap { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9h13l-3.5-3.5M19 15H6l3.5 3.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-copy { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='10.5' height='10.5' rx='1.5'/%3E%3Cpath d='M5 15V6a1.5 1.5 0 0 1 1.5-1.5H15'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-image { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='14' rx='1.5'/%3E%3Cpath d='m5 17 4.5-5 3.5 3.5 2-2 4.5 4.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-save { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4.5v10M7.5 10.5l4.5 4.5 4.5-4.5M5 19.5h14'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-load { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V5M7.5 9 12 4.5 16.5 9M5 19.5h14'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-bin { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-pencil { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 19 1-4L16 5l3 3L9 18z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-filter { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6h15M7.5 12h9M10.5 18h3'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-chart { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 19v-8M10 19V5M15 19v-6M20 19V8'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-meter { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='14' rx='1.5'/%3E%3Cpath d='M7 9h9M7 12.5h6M7 16h3'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-eye { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z'/%3E%3Ccircle cx='12' cy='12' r='2.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-pin { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-bell { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-flag { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20.5V4.5h11.5L15 8.5l2.5 4H6'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-sound { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 10v4H8l4.5 4V6L8 10zM16 9.5a4 4 0 0 1 0 5M18.5 7a7.5 7.5 0 0 1 0 10'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-info { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 11v5M12 8v.2'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-warning { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5 3.5 19.5h17zM12 10.5v4M12 17v.2'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-crown { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 17.5 4 8l4.5 3.5L12 6l3.5 5.5L20 8l-1 9.5z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-skull { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4a7 7 0 0 0-4 12.7V20h8v-3.3A7 7 0 0 0 12 4z'/%3E%3Cpath d='M9.3 11.5v.3M14.7 11.5v.3M12 20v-2'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-whole { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-clock { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-list { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.5M4.5 12h.5M4.5 17.5h.5'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-gear { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h9M17.5 8H20M4 16h2.5M11 16h9'/%3E%3Ccircle cx='15' cy='8' r='2.3'/%3E%3Ccircle cx='8.7' cy='16' r='2.3'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-star-empty { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9L6.7 20l1.1-6-4.4-4.2 6-.8z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-star { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9L6.7 20l1.1-6-4.4-4.2 6-.8z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-play { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5v14l11-7z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-pause { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 5.5h3.5v13H7zM13.5 5.5H17v13h-3.5z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-stop { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.5 6.5h11v11h-11z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-start { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 6h2.5v12H6zM19 6v12l-9-6z'/%3E%3C/svg%3E"); }
+html.kit .gk-i.i-end { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M15.5 6H18v12h-2.5zM5 6v12l9-6z'/%3E%3C/svg%3E"); }
+/* A caret that turns as what it opens is open. */
+html.kit .gk-i.turns { transition: transform 0.12s; }
+html.kit [aria-expanded="true"] .gk-i.turns, html.kit [open] > summary > .gk-i.turns { transform: rotate(90deg); }
+
+/* ---------------------------------------------------------------- the page and its panels */
+
+/* On <main id="panel">. The frame's own box is the page: the panels go to its edges. */
+html.kit .gk-page { display: flex; flex-direction: column; gap: var(--gap); height: 100%; min-height: 0; }
+/* (window.css pads #panel, by its id.) */
+html.kit.in-shell:not(.widget, .framed) #panel.gk-page { padding: 0; background: none; }
+/* Panels side by side: the page says how wide (grid-template-columns). */
+html.kit .gk-cols { display: grid; flex: 1; grid-template-rows: minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+/* No taller than what's in them: under them the scene shows. */
+html.kit .gk-cols.short { flex: 0 1 auto; }
+/* The same for each by itself: one ends with what's in it, and is no taller than there's room. */
+html.kit .gk-cols.ends { align-items: start; }
+html.kit .gk-cols.ends > .gk-panel { max-height: 100%; }
+/* Panels as tall as what's in them, that scroll as one. */
+html.kit .gk-cols.gk-scroll { grid-template-rows: none; grid-auto-rows: max-content; align-items: start; }
+
+/* Glass. Two on a page as a rule and three at most, never one in another: each blurs what's
+   behind it, and holds what's position: fixed in it to itself. */
+html.kit .gk-panel { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }
+html.kit.in-shell .gk-panel { backdrop-filter: blur(18px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+/* A widget's settings stand on the Widgets page's own panel. */
+html.kit.in-shell:is(.widget, .framed) .gk-panel { padding: 0; border: 0; background: none; backdrop-filter: none; box-shadow: none; }
+/* In a window of the page's own there's a plain ground behind: nothing to blur. */
+html.kit.in-shell.popped .gk-panel { backdrop-filter: none; }
+html.kit .gk-pad { padding: 14px 16px; }
+html.kit .gk-side { gap: 14px; padding: 14px 16px; }
+/* A darker ground inside a panel, for a chart or a list that's no table. */
+html.kit .gk-well { background: var(--well); }
+
+/* One line that says what's looked at: the name gives way, its facts and buttons don't. */
+html.kit .gk-head { display: flex; flex: none; align-items: center; gap: 6px 12px; min-width: 0; min-height: calc(30 * var(--u)); }
+html.kit .gk-head > .gk-title { flex: 0 1 auto; min-width: 0; }
+html.kit .gk-head > .end, html.kit .gk-tabbar > .end { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; margin-left: auto; }
+html.kit .gk-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0; color: var(--t2); font-size: var(--f-text); }
+
+/* A part of a panel, under its label. */
+html.kit .gk-part { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+html.kit .gk-part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: calc(20 * var(--u)); }
+html.kit .gk-part-head > .end { margin-left: auto; }
+/* (A label and its note stay in one line each. What there's no room for goes under them.) */
+html.kit .gk-part-head > :is(.gk-label, .gk-note) { flex: none; max-width: 100%; white-space: nowrap; }
+/* (With buttons in it: centred, as they are.) */
+html.kit .gk-part-head.tools { align-items: center; }
+/* What scrolls, a panel's list or a table wider than its place: a thin bar. */
+html.kit :is(.gk-scroll, .gk-thin) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--w) 28%, transparent) transparent; }
+html.kit .gk-scroll { flex: 1; min-height: 0; overflow: hidden auto; }
+/* (What the keys go to, or GCKit.show, isn't left under the heads that stay.) */
+html.kit :is(.gk-scroll, .gk-thin):has(> :is(.gk-rhead, .gk-table)) { scroll-padding-top: calc(27 * var(--u)); }
+/* What stands under a list and stays: more of it, and what's done with all of it. */
+html.kit .gk-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-top: 1px solid var(--edge); }
+html.kit .gk-foot > .end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+
+/* Whose figures they are, or what a long note says: one sentence in sight, the rest opens. */
+html.kit .gk-more > summary { display: inline-flex; align-items: center; gap: 6px; min-height: calc(26 * var(--u)); padding: 0 6px 0 2px; border-radius: 4px; color: var(--t2); font-size: var(--f-note); cursor: pointer; list-style: none; }
+html.kit .gk-more > summary::-webkit-details-marker { display: none; }
+html.kit .gk-more > summary:hover { background: var(--over); color: var(--t0); }
+html.kit .gk-more > p { max-width: calc(720 * var(--u)); margin: 0; padding: 4px 0 8px 21px; color: var(--t2); font-size: var(--f-text); line-height: 1.5; }
+
+/* ---------------------------------------------------------------- tabs, and one of a few */
+
+/* What the page (or a panel) shows: plain words, the open one on a pale ground over a line of
+   the scene's colour, as on the launcher's own pages. None changes its width. */
+html.kit .gk-tabbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: calc(46 * var(--u)); padding: 5px 16px; }
+/* (On a panel whose table or list follows at once.) */
+html.kit .gk-tabbar.ruled { border-bottom: 1px solid var(--edge); }
+html.kit .gk-tabs { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+html.kit .gk-tabs > button { position: relative; display: flex; flex: none; align-items: center; gap: 7px; min-height: calc(34 * var(--u)); padding: 0 11px; border: 0; border-radius: 4px; background: none; color: var(--t2); font: 600 var(--f-name)/1.2 var(--sans); text-shadow: none; white-space: nowrap; cursor: pointer; }
+html.kit .gk-tabs > button:hover { background: var(--over); color: var(--t0); }
+html.kit .gk-tabs > button:is([aria-selected="true"], [aria-pressed="true"], [aria-current="true"]) { background: var(--chosen); box-shadow: inset 0 -2px 0 var(--mark); color: var(--t0); }
+/* How many, after a word. */
+html.kit .gk-count { color: var(--t3); font: 400 var(--f-head)/1 var(--code); font-variant-numeric: tabular-nums; letter-spacing: normal; text-transform: none; }
+html.kit .gk-count:empty { display: none; }
+
+/* One of a few inside a page, as on Widgets: smaller, and the picked one bold. More than about
+   six are a gk-select. */
+html.kit .gk-seg { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+html.kit .gk-seg > button { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: calc(28 * var(--u)); padding: 0 9px; border: 0; border-radius: 4px; background: none; color: var(--t2); font: 400 var(--f-text)/1.2 var(--sans); text-shadow: none; white-space: nowrap; cursor: pointer; }
+html.kit .gk-seg > button:hover { background: var(--over); color: var(--t0); }
+html.kit .gk-seg > button:is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]) { background: var(--chosen); box-shadow: inset 0 -2px 0 var(--mark); color: var(--t0); font-weight: 600; }
+/* Across the whole width, none narrower than its word: the sections of a widget's settings. */
+html.kit .gk-seg.wide > button { flex: 1; min-width: max-content; }
+
+/* ---------------------------------------------------------------- buttons */
+
+/* What brackets used to say: that a word does something. Its edge says so now. */
+html.kit .gk-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 7px; min-height: calc(30 * var(--u)); padding: 0 12px; border: 1px solid var(--edge-btn); border-radius: 4px; background: none; color: var(--t1); font: 600 var(--f-name)/1.2 var(--sans); text-align: center; text-shadow: none; white-space: nowrap; cursor: pointer; }
+html.kit .gk-btn:hover { background: var(--over); }
+html.kit .gk-btn.primary { border-color: transparent; background: var(--acc); color: var(--acc-ink); }
+html.kit .gk-btn.primary:hover { background: var(--acc); filter: brightness(1.1); }
+/* For the rows of tools at a head's end, that a sign says enough of. A word alone keeps a faint
+   edge, or it would be a loose word. */
+html.kit .gk-btn.quiet { padding: 0 9px; border-color: var(--edge-low); color: var(--t2); font-weight: 500; }
+html.kit .gk-btn.quiet:has(> .gk-i) { border-color: transparent; }
+html.kit .gk-btn.quiet:hover { color: var(--t0); }
+html.kit .gk-btn.small { min-height: calc(26 * var(--u)); padding: 0 9px; font-size: var(--f-note); }
+/* Takes something away: this, and then .sure for the second press. */
+html.kit .gk-btn.danger { border-color: color-mix(in srgb, var(--bad) 60%, transparent); color: var(--bad); }
+html.kit .gk-btn.danger.sure, html.kit .gk-btn.danger.sure:hover { border-color: transparent; background: var(--bad); color: var(--on-bad-fill, #16070a); }
+html.kit .gk-btn[aria-pressed="true"], html.kit .gk-btn[aria-expanded="true"] { border-color: var(--mark); background: var(--picked); color: var(--t0); }
+/* A sign alone. Its name is in title and aria-label. */
+html.kit .gk-btn.square { width: calc(30 * var(--u)); padding: 0; }
+html.kit .gk-btn.square.small { width: calc(26 * var(--u)); }
+/* (In a table's row.) */
+html.kit .gk-btn.square.row { width: calc(24 * var(--u)); min-height: calc(24 * var(--u)); border-color: transparent; }
+html.kit .gk-btn.square.quiet[aria-pressed="true"] { border-color: var(--mark); background: var(--picked); color: var(--mark); }
+/* (A star is filled as it's on, and gold: it needs no ground. The others' shape stays.) */
+html.kit .gk-btn.square.quiet[aria-pressed="true"]:has(> .i-star) { border-color: transparent; background: none; color: var(--warn); }
+/* On a map or a picture: a ground of their own, for one button or a few in a box. */
+html.kit .gk-on-map { border-radius: 4px; background: color-mix(in srgb, rgb(var(--win-rgb)) 86%, transparent); }
+html.kit .gk-on-map.gk-btn:hover { background: color-mix(in srgb, rgb(var(--win-rgb)) 86%, #fff); }
+html.kit .gk-on-map.gk-btn[aria-pressed="true"] { background: color-mix(in srgb, rgb(var(--win-rgb)) 80%, var(--mark)); }
+html.kit :is(.gk-btn, .gk-seg > button, .gk-tabs > button, .gk-stepper > button):disabled { border-color: var(--edge); background: none; box-shadow: none; color: var(--t-off); filter: none; cursor: default; }
+html.kit .gk-btn.primary:disabled { background: var(--picked); }
+/* (Waits, but keeps the keys' place: a disabled one would lose it.) */
+html.kit .gk-btn[aria-disabled="true"] { background: none; color: var(--t-off); cursor: default; }
+
+/* ---------------------------------------------------------------- on, off, and several of several */
+
+/* A toggle by its aria-checked or aria-pressed, its own or those of the row it stands in (a
+   span in a button). Neither yet: not known, and drawn empty. What a script writes in it (on,
+   off) isn't shown. */
+html.kit .gk-switch { position: relative; flex: none; width: 40px; min-width: 0; height: 22px; padding: 0; overflow: hidden; border: 0; border-radius: 4px; background: none; box-shadow: inset 0 0 0 1px var(--edge-low); color: transparent; font-size: 0; cursor: pointer; }
+html.kit .gk-switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 3px; background: none; transition: transform 0.12s; }
+html.kit :is(.gk-switch:is([aria-checked="false"], [aria-pressed="false"]), :is([aria-checked="false"], [aria-pressed="false"]) > .gk-switch) { background: color-mix(in srgb, var(--w) 26%, transparent); box-shadow: none; }
+html.kit :is(.gk-switch:is([aria-checked="false"], [aria-pressed="false"]), :is([aria-checked="false"], [aria-pressed="false"]) > .gk-switch)::before { background: var(--knob, #fff); }
+html.kit :is(.gk-switch:is([aria-checked="false"], [aria-pressed="false"]), :is([aria-checked="false"], [aria-pressed="false"]):hover > .gk-switch):hover { background: color-mix(in srgb, var(--w) 34%, transparent); }
+html.kit :is(.gk-switch:is([aria-checked="true"], [aria-pressed="true"]), :is([aria-checked="true"], [aria-pressed="true"]) > .gk-switch) { background: var(--acc); box-shadow: none; }
+html.kit :is(.gk-switch:is([aria-checked="true"], [aria-pressed="true"]), :is([aria-checked="true"], [aria-pressed="true"]) > .gk-switch)::before { background: var(--acc-ink); transform: translateX(18px); }
+html.kit .gk-switch:disabled, html.kit :disabled > .gk-switch { opacity: 0.4; cursor: default; }
+/* A switch and its word as one button, in a head or a line of tools: role="switch" and
+   aria-checked on it, a span.gk-switch in it, then the word, and a gk-count if there's one. */
+html.kit .gk-switched { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: calc(28 * var(--u)); padding: 0 4px; border: 0; border-radius: 4px; background: none; color: var(--t2); font: 400 var(--f-text)/1.2 var(--sans); text-shadow: none; white-space: nowrap; cursor: pointer; }
+html.kit .gk-switched:hover { color: var(--t0); }
+
+/* A box to tick, with a third state for some of several (aria-checked="mixed"): by its own
+   state or, a span in a button, by the button's. */
+html.kit .gk-check { position: relative; flex: none; width: 18px; height: 18px; padding: 0; border: 1px solid var(--edge-btn); border-radius: 3px; background: none; color: transparent; font-size: 0; cursor: pointer; }
+html.kit .gk-check:hover { background: var(--over); }
+html.kit :is(.gk-check:is([aria-checked="true"], [aria-checked="mixed"], [aria-pressed="true"]), button:is([aria-checked="true"], [aria-pressed="true"]) > .gk-check) { border-color: transparent; background: var(--acc); }
+html.kit :is(.gk-check:is([aria-checked="true"], [aria-pressed="true"]), button:is([aria-checked="true"], [aria-pressed="true"]) > .gk-check)::before { content: ""; position: absolute; inset: 1px; background: var(--acc-ink); -webkit-mask: var(--i-check) center / contain no-repeat; mask: var(--i-check) center / contain no-repeat; }
+html.kit .gk-check[aria-checked="mixed"]::before { content: ""; position: absolute; top: 7px; right: 3px; left: 3px; height: 2px; background: var(--acc-ink); }
+
+/* A filter that's on or off by itself, or one thing of several picked. */
+html.kit .gk-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+html.kit .gk-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: calc(26 * var(--u)); padding: 0 9px; border: 1px solid var(--edge-low); border-radius: 4px; background: none; color: var(--t2); font: 500 var(--f-note)/1.2 var(--sans); text-shadow: none; white-space: nowrap; cursor: pointer; }
+html.kit .gk-chip:hover { background: var(--over); color: var(--t0); }
+html.kit .gk-chip:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { border-color: var(--mark); background: var(--picked); box-shadow: inset 0 0 0 1px var(--mark); color: var(--t0); }
+
+/* A word that says what something is. No button: nothing happens under the pointer. The
+   coloured ones stand on a ground of their own, so they hold on a picked row. */
+html.kit .gk-tag { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 1px 6px; border: 1px solid var(--edge-low); border-radius: 3px; background: none; color: var(--t2); font: 500 var(--f-label)/1.4 var(--sans); letter-spacing: normal; text-transform: none; white-space: nowrap; }
+html.kit .gk-tag.ok { border-color: transparent; background: color-mix(in srgb, var(--ok) 17%, var(--solid)); color: var(--ok); }
+html.kit .gk-tag.bad { border-color: transparent; background: color-mix(in srgb, var(--bad) 17%, var(--solid)); color: var(--bad); }
+html.kit .gk-tag.gold { border-color: transparent; background: color-mix(in srgb, var(--warn) 15%, var(--solid)); color: var(--warn); }
+html.kit:not(.in-shell) .gk-tag.gold { color: color-mix(in srgb, var(--warn) 55%, var(--t1)); }
+html.kit .gk-tag.fill { border-color: transparent; background: var(--acc); color: var(--acc-ink); font-weight: 600; }
+
+/* A key to press. */
+html.kit .gk-key { display: inline-block; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--w) 20%, transparent); border-radius: 4px; background: var(--wash); color: var(--t1); font: 400 var(--f-note)/1.2 var(--code); }
+
+/* ---------------------------------------------------------------- fields */
+
+html.kit :is(.gk-field, .gk-select, .gk-search) { min-width: 0; min-height: calc(30 * var(--u)); padding: 0 10px; border: 1px solid color-mix(in srgb, var(--w) 22%, transparent); border-radius: 4px; background-color: color-mix(in srgb, var(--w) 7%, transparent); color: var(--t1); font: 400 var(--f-name)/1.2 var(--sans); text-shadow: none; }
+html.kit .gk-field { user-select: text; }
+html.kit .gk-field.gk-n { font-family: var(--code); }
+html.kit :is(.gk-field, .gk-search input)::placeholder { color: color-mix(in srgb, var(--w) 66%, transparent); opacity: 1; }
+html.kit .gk-field[aria-invalid="true"] { border-color: var(--bad); }
+html.kit :is(.gk-field, .gk-select):disabled { border-color: var(--edge); color: var(--t-off); cursor: default; }
+/* The browser's own list. (Its caret is two gradients, so that it's of the text's colour.) */
+html.kit .gk-select { max-width: 100%; padding-right: 26px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-position: right 13px center, right 9px center; background-repeat: no-repeat; background-size: 4.5px 4.5px; text-align: left; text-overflow: ellipsis; cursor: pointer; }
+html.kit .gk-select:not(:disabled):hover { background-color: color-mix(in srgb, var(--w) 12%, transparent); }
+html.kit .gk-select :is(option, optgroup) { background: var(--menu, #14151f); color: var(--t1); }
+html.kit:not(.in-shell) .gk-select { --menu: rgb(var(--win-rgb, var(--tint-rgb))); }
+/* The box round a search is the field; the ring goes round all of it. */
+html.kit .gk-search { display: flex; align-items: center; gap: 8px; }
+html.kit .gk-search > .gk-i { width: calc(15 * var(--u)); height: calc(15 * var(--u)); color: var(--t3); }
+/* (What empties it, or sends it, at its end: a gk-btn quiet square row.) */
+html.kit .gk-search:has(> .gk-btn) { padding-right: 4px; }
+html.kit .gk-search input:disabled { color: var(--t-off); cursor: default; }
+html.kit .gk-search input { flex: 1; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; outline: 0 !important; background: none; color: inherit; font: inherit; text-shadow: none; user-select: text; }
+html.kit .gk-search input::-webkit-search-cancel-button { display: none; }
+html.kit .gk-search:focus-within { border-color: var(--acc2); outline: 1px solid var(--acc2); }
+
+/* Less, the value, more. */
+html.kit .gk-stepper { display: inline-flex; flex: none; align-items: stretch; min-height: calc(28 * var(--u)); border: 1px solid var(--edge-low); border-radius: 4px; }
+html.kit .gk-stepper > button { display: grid; place-items: center; width: calc(28 * var(--u)); padding: 0; border: 0; border-radius: 3px; background: none; color: var(--t1); cursor: pointer; }
+html.kit .gk-stepper > button:hover { background: var(--over); }
+html.kit .gk-stepper > :not(button) { display: grid; place-items: center; min-width: calc(50 * var(--u)); margin: 0; padding: 0 4px; border: solid var(--edge-low); border-width: 0 1px; border-radius: 0; background: none; color: var(--t1); font: 600 var(--f-text)/1 var(--code); text-align: center; }
+/* (In a row of a table or a list.) */
+html.kit .gk-stepper.small { min-height: calc(24 * var(--u)); }
+html.kit .gk-stepper.small > button { width: calc(24 * var(--u)); }
+html.kit .gk-stepper.small > :not(button) { min-width: calc(38 * var(--u)); }
+
+/* The range's own element: the part before the knob is the thumb's border drawn far out to the
+   left, so no script keeps it. */
+html.kit input[type="range"].gk-slider { flex: 1; min-width: 80px; height: 20px; margin: 0; padding: 0; overflow: hidden; appearance: none; border-radius: 3px; background: linear-gradient(var(--track), var(--track)) center / 100% 4px no-repeat; cursor: pointer; }
+html.kit .gk-slider::-webkit-slider-thumb { width: 12px; height: 18px; appearance: none; border: 0; border-radius: 3px; background: var(--knob, #fff); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); border-image: linear-gradient(var(--mark), var(--mark)) 0 0 0 1 / 7px 0 7px 100vw / 0 0 0 100vw; }
+html.kit .gk-slider:disabled { opacity: 0.4; cursor: default; }
+
+/* Colours to pick from. The picked one's ring stands off it, so it shows on any colour. The
+   colour itself is --swatch, or the background a script sets. */
+html.kit .gk-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+html.kit .gk-swatch { position: relative; flex: none; width: 20px; height: 20px; padding: 0; border: 1px solid color-mix(in srgb, var(--w) 30%, transparent); border-radius: 3px; background: var(--swatch, transparent); cursor: pointer; }
+html.kit .gk-swatch:hover { border-color: var(--t0); }
+html.kit .gk-swatch:is([aria-checked="true"], [aria-pressed="true"]) { outline: 2px solid var(--t1); outline-offset: 2px; }
+/* (The keys on the one that's picked: its ring says so by its colour.) */
+html.kit .gk-swatch:is([aria-checked="true"], [aria-pressed="true"]):focus-visible { outline-color: var(--acc2); }
+html.kit .gk-swatch.own { background: conic-gradient(#f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7, #f29a9a); }
+html.kit .gk-swatch.own:is([aria-checked="true"], [aria-pressed="true"]) { background: var(--swatch, conic-gradient(#f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7, #f29a9a)); }
+/* (Out of the pointer's way: the button opens it, and a click on both would open it twice.) */
+html.kit .gk-swatch > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+
+/* ---------------------------------------------------------------- rows of settings */
+
+/* Groups of rows side by side, as many as there's room for, none so wide that a name and its
+   control are far apart. */
+html.kit .gk-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(360 * var(--u))), 1fr)); gap: 18px 28px; align-items: start; }
+html.kit .gk-form > * { max-width: calc(640 * var(--u)); }
+/* A name, one short line under it at most, and the control at the right edge. Also a button
+   as a whole, with a gk-switch in it. */
+html.kit .gk-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: calc(38 * var(--u)); padding: 4px 0; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none; color: var(--t1); font: 400 var(--f-name)/1.35 var(--sans); text-align: left; text-shadow: none; }
+html.kit .gk-row:last-child { border-bottom: 0; }
+html.kit button.gk-row { cursor: pointer; }
+html.kit button.gk-row:hover { background: var(--over); }
+html.kit .gk-row > .name { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; font-weight: 600; }
+html.kit .gk-row > .name > small { color: var(--t3); font-size: var(--f-note); font-weight: 400; }
+/* A name, its slider and its value: the same three columns on every row. */
+html.kit .gk-row.slide { display: grid; grid-template-columns: minmax(calc(92 * var(--u)), 1fr) minmax(80px, calc(180 * var(--u))) calc(48 * var(--u)); }
+html.kit .gk-value { color: var(--t1); font: 400 var(--f-text)/1.2 var(--code); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+/* A choice too long for its row goes under the name. */
+html.kit .gk-row.under { flex-direction: column; align-items: stretch; gap: 5px; padding: 8px 0; }
+/* And one that has no room beside the name just then: whole, from the left. */
+html.kit .gk-row:not(.under, .slide):has(> .gk-seg) { flex-wrap: wrap; gap: 4px 12px; }
+html.kit .gk-row:not(.under, .slide):has(> .gk-seg) > .name { flex: 1 0 auto; max-width: none; }
+/* Does nothing as things are: greyed, with why under its name or in its title. */
+html.kit .gk-row.off > :not(.name), html.kit .gk-row.off > .name > :not(small) { opacity: 0.45; }
+html.kit .gk-row.off :is(button, input, select) { pointer-events: none; cursor: default; }
+/* (Faded once, as a whole: what's picked in it can still be told.) */
+html.kit .gk-row.off :is(button, input, select):disabled { color: var(--t1); }
+html.kit .gk-row.off .gk-seg > :is([aria-checked="true"], [aria-pressed="true"]):disabled { background: var(--chosen); }
+
+/* ---------------------------------------------------------------- tables and lists */
+
+/* Names in Sora at the left, figures in mono at the right, close rows, a hairline between, on
+   a darker ground than the panel's. Names that are too long are cut by a gk-cut in their cell
+   (a cell itself cuts nothing: it would cut the ring round a button in it as well). */
+html.kit .gk-table { width: 100%; margin: 0; border-spacing: 0; border-collapse: separate; background: var(--well); font-size: var(--f-name); }
+html.kit .gk-table :is(th, td) { height: calc(27 * var(--u)); padding: 0 8px; border: 0; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: right; white-space: nowrap; }
+html.kit .gk-table :is(th, td):first-child { padding-left: 16px; }
+html.kit .gk-table :is(th, td):last-child { padding-right: 16px; }
+html.kit .gk-table td { color: var(--t2); font-family: var(--code); font-size: var(--f-text); font-variant-numeric: tabular-nums; }
+html.kit .gk-table .left { text-align: left; }
+html.kit .gk-table .who { color: var(--t1); font-family: var(--sans); font-size: var(--f-name); font-weight: 600; text-align: left; }
+html.kit .gk-table .text { font-family: var(--sans); text-align: left; }
+html.kit .gk-table tbody:last-child > tr:last-child > * { border-bottom: 0; }
+html.kit .gk-table td.gk-ok { color: var(--ok); }
+html.kit .gk-table td.gk-bad { color: var(--bad); }
+html.kit .gk-table td.gk-warn { color: var(--warn); }
+/* For what's no table in its markup: rows on one set of columns, --cols, set by the page. */
+html.kit .gk-rows { margin: 0; padding: 0; background: var(--well); list-style: none; }
+html.kit :is(.gk-r, .gk-rhead) { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 0 12px; width: 100%; min-height: calc(30 * var(--u)); margin: 0; padding: 0 16px; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; color: var(--t2); font: 400 var(--f-name)/1.3 var(--sans); text-align: left; text-shadow: none; }
+html.kit .gk-r > * { min-width: 0; }
+html.kit .gk-r:last-child { border-bottom: 0; }
+/* (Each in an li of its own: the last one's is the list's last.) */
+html.kit .gk-rows > li:not(:last-child) > .gk-r:last-child { border-bottom: 1px solid var(--rule); }
+html.kit .gk-r .who { color: var(--t1); font-weight: 600; }
+html.kit .gk-num { font-family: var(--code); font-size: var(--f-text); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* The heads stay as rows run under them: solid then, and see-through while none does (where
+   the browser can tell; solid always where it can't). */
+html.kit .gk-rhead .gk-num { font: inherit; }
+html.kit .gk-table thead th, html.kit .gk-rhead { position: sticky; top: 0; z-index: 1; height: calc(26 * var(--u)); min-height: calc(26 * var(--u)); border-bottom-color: var(--edge); background: var(--solid); color: var(--t3); font: 400 var(--f-head)/1 var(--sans); }
+@supports (container-type: scroll-state) {
+  html.kit .gk-table thead th, html.kit .gk-rhead { container-type: scroll-state; background: none; }
+  html.kit .gk-table thead th::before, html.kit .gk-rhead::before { content: ""; position: absolute; z-index: -1; inset: 0; }
+  @container scroll-state(stuck: top) { html.kit .gk-table thead th::before, html.kit .gk-rhead::before { background: var(--solid); } }
+}
+html.kit :is(.gk-table thead, .gk-rhead) button { min-height: calc(22 * var(--u)); padding: 0 2px; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; text-shadow: none; cursor: pointer; }
+html.kit :is(.gk-table thead, .gk-rhead) button:hover { color: var(--t0); }
+/* (Its word stands where a head without a button has it.) */
+html.kit .gk-table thead .left > button { margin-left: -2px; }
+html.kit .gk-table thead th:not(.left, .who, .text) > button { margin-right: -2px; }
+/* A table that goes by sideways: its first column stays, on a solid ground only while it
+   covers something. */
+html.kit .gk-table.gk-stay :is(th, td):first-child { position: sticky; left: 0; z-index: 1; container-type: scroll-state; }
+html.kit .gk-table.gk-stay :is(th, td):first-child::before { content: ""; position: absolute; z-index: -1; inset: 0; }
+html.kit .gk-table.gk-stay thead th:first-child { z-index: 2; }
+@container scroll-state(stuck: left) { html.kit .gk-table.gk-stay :is(th, td):first-child::before { background: var(--solid); } }
+/* Sorted by: aria-sort on the head. */
+html.kit :is(.gk-table, .gk-rhead) [aria-sort]:not([aria-sort="none"]) { color: var(--t0); font-weight: 600; }
+html.kit :is(.gk-table, .gk-rhead) [aria-sort]:not([aria-sort="none"])::after { content: ""; display: inline-block; margin-left: 5px; border: solid transparent; border-width: 5px 3.5px 0; border-top-color: var(--mark); vertical-align: middle; }
+html.kit :is(.gk-table, .gk-rhead) [aria-sort="ascending"]:not([aria-sort="none"])::after { border-width: 0 3.5px 5px; border-top-color: transparent; border-bottom-color: var(--mark); }
+
+/* What the eye looks for: a row's main figure, and the best of a column. */
+html.kit :is(.gk-table, .gk-rows) .main { color: var(--t0); font-weight: 600; }
+html.kit :is(.gk-table, .gk-rows) .best { color: var(--t0); font-weight: 700; }
+/* A star by the figure it's about, before it: the figures stay in line. */
+html.kit .gk-star.gk-i { margin-right: 4px; }
+/* Stands back: a mob between bosses, a ticket with none left. */
+html.kit :is(.gk-table, .gk-rows) .gk-low :is(.who, .main) { color: var(--t2); font-weight: 400; }
+/* A row over others: a run over its fights, a place over its bosses. */
+html.kit .gk-table .gk-over > * { background: var(--wash); }
+html.kit .gk-r.gk-over { background: var(--wash); }
+/* A label's row: a day, a group. */
+html.kit .gk-table .gk-group > * { height: calc(30 * var(--u)); padding-top: 6px; border-bottom-color: var(--edge); background: none; text-align: left; }
+html.kit .gk-r.gk-group { padding-top: 6px; border-bottom-color: var(--edge); }
+html.kit .gk-r.gk-group > * { grid-column: 1 / -1; }
+
+html.kit .gk-pick { cursor: pointer; }
+html.kit tr.gk-pick:hover > *, html.kit .gk-r.gk-pick:hover { background: var(--over); }
+html.kit tr:is([aria-selected="true"], [aria-current="true"]) > *, html.kit .gk-r:is([aria-selected="true"], [aria-current="true"], [aria-pressed="true"]) { background: var(--picked); color: var(--t0); }
+html.kit tr:is([aria-selected="true"], [aria-current="true"]) > :first-child, html.kit .gk-r:is([aria-selected="true"], [aria-current="true"], [aria-pressed="true"]) { box-shadow: inset 2px 0 0 var(--mark); }
+html.kit :is(tr, .gk-r):focus-visible { outline-offset: -2px; }
+/* (What's quiet, and red and green, on a lighter ground.) */
+html.kit :is([aria-selected="true"], [aria-current="true"], [aria-checked="true"]) :is(.gk-note, .gk-count, small) { color: var(--t1); }
+html.kit :is([aria-selected="true"], [aria-current="true"]) .gk-ok, html.kit tr:is([aria-selected="true"], [aria-current="true"]) > td.gk-ok.gk-ok { color: var(--on-ok); }
+html.kit :is([aria-selected="true"], [aria-current="true"]) .gk-bad, html.kit tr:is([aria-selected="true"], [aria-current="true"]) > td.gk-bad.gk-bad { color: var(--on-bad); }
+
+/* A picture or a sign with its name beside it, in a cell or anywhere. */
+html.kit .gk-with { display: flex; align-items: center; gap: 8px; min-width: 0; }
+html.kit .gk-with > :is(.gk-note, .gk-tag) { flex: none; }
+/* The picture of a skill, a class, an item beside its name; .blank, a letter for one that has
+   none. */
+html.kit .gk-face { flex: none; width: calc(18 * var(--u)); height: calc(18 * var(--u)); border-radius: 3px; object-fit: cover; }
+/* (Beside a name with a line under it.) */
+html.kit .gk-face.big { width: calc(28 * var(--u)); height: calc(28 * var(--u)); }
+html.kit .gk-face.blank { display: inline-grid; place-items: center; background: var(--track); color: var(--t2); font: 600 var(--f-label)/1 var(--sans); }
+
+/* Things to pick one of, whose detail stands beside them: a name, a line under it, a count. */
+html.kit .gk-list { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; list-style: none; }
+html.kit .gk-item { display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: calc(36 * var(--u)); padding: 4px 12px; border: 0; border-radius: 4px; background: none; color: var(--t1); font: 600 var(--f-name)/1.3 var(--sans); text-align: left; text-shadow: none; cursor: pointer; }
+html.kit .gk-item > .main { flex: 1; min-width: 0; }
+html.kit .gk-item small { display: block; overflow: hidden; color: var(--t3); font-size: var(--f-note); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+html.kit .gk-item:hover { background: var(--over); }
+html.kit .gk-item:is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) { background: var(--chosen); box-shadow: inset 2px 0 0 var(--mark); color: var(--t0); }
+html.kit .gk-item:is([aria-current="true"], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) :is(small, .gk-count) { color: var(--t0); }
+html.kit .gk-item:focus-visible { outline-offset: -2px; }
+
+/* A share as a thin bar: --at, 0 to 100, set by the page's script. --m is its colour. Two in
+   one are two sides of one whole. */
+html.kit .gk-meter { display: flex; flex: none; height: 5px; overflow: hidden; border-radius: 1px; background: var(--track); }
+html.kit .gk-meter > * { flex: none; width: calc(var(--at, 0) * 1%); background: var(--m, var(--mark)); }
+
+/* ---------------------------------------------------------------- figures */
+
+/* What boxes of figures were: numbers standing free in a line, a hairline between them, each
+   with its word under it, and the lesser figure that goes with it. One of them may lead. */
+html.kit .gk-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(92 * var(--u)), 1fr)); gap: 10px 0; margin: 0; overflow: hidden; }
+/* (No wider than they are: in a head, or few of them.) */
+html.kit .gk-figs.few { display: flex; flex-wrap: wrap; }
+html.kit .gk-figs.few > .gk-fig { padding-right: 32px; }
+html.kit .gk-figs.few > .gk-fig:last-child { padding-right: 0; }
+html.kit .gk-fig { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; margin: 0 0 0 -15px; padding: 0 20px 0 14px; border-left: 1px solid var(--edge); }
+/* (Each one's line is left of its place: the first of a row has its own cut off, however
+   many there are in it.) */
+html.kit .gk-fig > b { color: var(--t1); font: 600 var(--f-fig)/1.25 var(--code); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; }
+html.kit .gk-fig > span { overflow: hidden; color: var(--t2); font-size: var(--f-note); text-overflow: ellipsis; white-space: nowrap; }
+html.kit .gk-fig > small { overflow: hidden; color: var(--t3); font: 400 var(--f-head)/1.35 var(--code); text-overflow: ellipsis; white-space: nowrap; }
+/* (One that went up or down, or that can't be: with a word or a sign as well.) */
+html.kit .gk-fig.ok > b { color: var(--ok); }
+html.kit .gk-fig.bad > b { color: var(--bad); }
+html.kit .gk-fig.warn { --m: var(--warn); }
+html.kit .gk-fig.warn > b { color: var(--warn); }
+html.kit .gk-fig.lead > b { font-size: var(--f-big); line-height: 1.1; }
+html.kit .gk-fig .gk-meter { margin-top: 5px; }
+
+/* ---------------------------------------------------------------- cells and tiles to pick from */
+
+/* The few things a whole page turns on, side by side: the players of a fight, the characters,
+   the kinds of a collection. A name, a figure or two under it, a bar. */
+html.kit .gk-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--cell, calc(112 * var(--u))), 1fr)); gap: 4px; min-width: 0; }
+html.kit .gk-cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 5px 8px 6px; border: 1px solid transparent; border-radius: 4px; background: var(--wash); color: var(--t1); font: 600 var(--f-note)/1.35 var(--sans); text-align: left; text-shadow: none; cursor: pointer; }
+html.kit .gk-cell > .nums { display: flex; justify-content: space-between; gap: 8px; color: var(--t2); font: 400 var(--f-head)/1.35 var(--code); font-variant-numeric: tabular-nums; }
+html.kit .gk-cell > .nums > b { color: var(--t0); font-weight: 600; }
+html.kit .gk-cell > .gk-meter { height: 3px; }
+html.kit .gk-cell:hover { background: var(--over); }
+/* A picture with its name under it. */
+html.kit .gk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile, calc(104 * var(--u))), 1fr)); gap: 8px; min-width: 0; }
+html.kit .gk-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px 4px 5px; border: 1px solid var(--edge-low); border-radius: 4px; background: none; color: var(--t1); font: 600 var(--f-note)/1.25 var(--sans); text-align: center; text-shadow: none; cursor: pointer; }
+html.kit .gk-tile > .art { display: block; height: calc(32 * var(--u)); overflow: hidden; border-radius: 3px; }
+html.kit .gk-tile:hover { background: var(--over); }
+html.kit :is(.gk-cell, .gk-tile):is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]) { border-color: var(--mark); background: var(--picked); box-shadow: inset 0 0 0 1px var(--mark); color: var(--t0); }
+
+/* What's collected: a picture, its name and a line. Had, it's in colour with a tick; missing,
+   it stands back (.missing). --grade is the frame's colour. */
+html.kit .gk-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--pic, calc(220 * var(--u))), 1fr)); gap: 2px 12px; margin: 0; padding: 0; list-style: none; }
+html.kit .gk-pic { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: calc(56 * var(--u)); font: 600 var(--f-name)/1.3 var(--sans); }
+html.kit .gk-pic > .art { position: relative; display: grid; flex: none; place-items: center; width: calc(46 * var(--u)); height: calc(46 * var(--u)); border-radius: 4px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--grade, var(--edge-low)); }
+html.kit .gk-pic > .art > img { width: 100%; height: 100%; border-radius: 4px; }
+/* (Its frame, over the picture.) */
+html.kit .gk-pic > .art:has(> img)::after { content: ""; position: absolute; inset: 0; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--grade, var(--edge-low)); }
+/* Had: a sign in a square of its own on the frame's corner. */
+html.kit .gk-pic > .art > .gk-tick { position: absolute; z-index: 1; right: -4px; bottom: -4px; display: grid; place-items: center; width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 3px; background: var(--ok); color: #0a0b12; }
+html.kit .gk-pic small { display: block; overflow: hidden; color: var(--t3); font-size: var(--f-note); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+/* (Its name still leads the line under it.) */
+html.kit .gk-pic.missing { color: var(--t2); font-weight: 400; }
+html.kit .gk-pic.missing > .art { opacity: 0.5; filter: grayscale(1); }
+
+/* ---------------------------------------------------------------- charts */
+
+html.kit .gk-chart { position: relative; min-width: 0; }
+html.kit .gk-chart > canvas { display: block; }
+html.kit .gk-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; color: var(--t2); font-size: var(--f-note); }
+html.kit .gk-legend > * { display: inline-flex; align-items: center; gap: 6px; }
+/* (--on and --off: a line that's dashed in the chart is so here.) */
+html.kit .gk-legend i { flex: none; width: 14px; height: 3px; border-radius: 1px; background: repeating-linear-gradient(90deg, var(--m) 0 var(--on, 99px), transparent 0 calc(var(--on, 99px) + var(--off, 0px))); }
+/* (Names that are buttons: a line picked by them.) */
+html.kit .gk-legend > button { min-width: 0; min-height: calc(20 * var(--u)); padding: 0 2px; border: 0; border-radius: 2px; background: none; color: inherit; font: inherit; text-shadow: none; cursor: pointer; }
+html.kit .gk-legend > button:hover { color: var(--t0); }
+html.kit .gk-legend :is(.on, [aria-pressed="true"], [aria-checked="true"]) { color: var(--t0); font-weight: 600; }
+/* At the end of a chart's head, or on a line of its own under it: never more than one line, or
+   the chart would lose the height. Its names are whole; where that line hasn't the room, the
+   longest are cut, the short ones not (a gk-cut in each, whole in the title). */
+html.kit .gk-part-head > .gk-legend.end { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, max-content); min-width: 0; max-width: 100%; }
+
+/* ---------------------------------------------------------------- what floats, and what's said */
+
+/* Solid, as it lies over figures. A fixed one is a child of the page itself: a panel would
+   hold it. */
+html.kit .gk-pop { padding: 8px 11px; border: 1px solid color-mix(in srgb, var(--w) 20%, transparent); border-radius: 4px; background: var(--solid); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5); color: var(--t1); font-size: var(--f-note); }
+/* Under the pointer, in a chart: a gk-pop with this too, right in the chart's box. A head, and
+   rows of a name and its figure (an i before the name is its colour, as in the chart's key). */
+html.kit .gk-tip { position: absolute; z-index: 5; min-width: 10em; max-width: 26em; pointer-events: none; white-space: nowrap; }
+html.kit .gk-tip-head { margin-bottom: 3px; color: var(--t0); font-weight: 600; }
+html.kit .gk-tip-row { display: flex; justify-content: space-between; gap: 16px; }
+html.kit .gk-tip-row > span:first-child { display: inline-flex; align-items: center; gap: 6px; color: var(--t2); }
+html.kit .gk-tip-row > span:last-child { font-family: var(--code); font-variant-numeric: tabular-nums; }
+html.kit .gk-tip-row i { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--m); }
+
+/* How things stand, in a line across a panel, with a button or two. */
+html.kit .gk-said { display: flex; flex: none; align-items: center; gap: 12px; min-height: calc(36 * var(--u)); margin: 0; padding: 4px 16px; border-bottom: 1px solid var(--edge); font-size: var(--f-text); }
+html.kit .gk-said > .gk-state { min-width: 0; white-space: normal; }
+html.kit .gk-said.warn { background: color-mix(in srgb, var(--warn) 9%, transparent); }
+html.kit .gk-said.bad { background: color-mix(in srgb, var(--bad) 11%, transparent); }
+html.kit .gk-said > .end { display: flex; flex: none; gap: 8px; margin-left: auto; }
+
+/* Nothing to show: what that means, and the one thing to do about it. */
+html.kit .gk-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: calc(220 * var(--u)); margin: 0; padding: 20px; text-align: center; }
+html.kit .gk-empty > b { font-size: var(--f-lead); font-weight: 600; }
+html.kit .gk-empty > p { max-width: calc(420 * var(--u)); margin: 0; color: var(--t2); font-size: var(--f-text); line-height: 1.5; }
+html.kit .gk-empty > :is(.gk-btn, .gk-chips) { margin-top: 8px; }
+html.kit .gk-empty > .gk-chips { justify-content: center; }
+
+/* Being read: the shape of what comes, standing still (nothing's drawn while you wait). */
+html.kit .gk-wait { display: block; flex: none; height: 10px; margin: 9px 0; border-radius: 2px; background: var(--over); }
+html.kit .gk-wait.w1 { width: 34%; }
+html.kit .gk-wait.w2 { width: 58%; }
+html.kit .gk-wait.w3 { width: 46%; }
+
+/* ---------------------------------------------------------------- coming in, and standing still */
+
+/* Its panels rise as you come to the page (.enter, for a moment, by inshell.js), each by
+   itself: one risen by what it's in would have nothing to blur meanwhile. */
+html.kit.in-shell.enter .gk-panel { animation: page-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+html.kit.in-shell.enter .gk-panel ~ .gk-panel, html.kit.in-shell.enter * ~ .gk-cols > .gk-panel { animation-delay: 0.07s; }
+html.kit.in-shell.enter * ~ .gk-cols > .gk-panel ~ .gk-panel { animation-delay: 0.14s; }
+@media (prefers-reduced-motion: reduce) { html.kit :is(.gk-switch::before, .gk-i.turns) { transition: none; } }

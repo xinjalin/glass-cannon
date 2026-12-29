@@ -18,7 +18,8 @@ serde_json.workspace = true
 flate2 = "1"
 # What goes online, each only when asked and with its own switch: the official character
 # index (inspect.rs, for the arcana window too), kisk.app (legions.rs, battles.rs), aion2index.com (ranks.rs) and
-# A2-Tracker's prices (a2tracker.rs).
+# A2-Tracker's prices (a2tracker.rs). And one by itself, with its own switch too: GitHub is
+# asked for a newer release (update.rs) as the launcher comes up.
 ureq = "2"
 tauri = { version = "2", features = [] }
 

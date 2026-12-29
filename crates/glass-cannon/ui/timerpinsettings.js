@@ -1,6 +1,6 @@
 // The timer pins' settings (widgets.rs → timer_pins), beside them while the overlay's
-// arranged: pin events and field bosses, the world boss train, and the look. Each change
-// shows on the pins at once.
+// arranged and in the launcher's Widgets page: pin events and field bosses, the world boss
+// train, and the look. Each change shows on the pins at once.
 
 let view = null;
 let region = "as";
@@ -9,17 +9,27 @@ let lead = 5;
 let sound = true;
 let bosses = [];
 let tab = "pins";
+// How often the player has changed the pins or the look, and the alerts: what was asked for
+// before a change doesn't undo it when it comes after.
+let changes = 0;
+let rings = 0;
 
-function press(b, on) {
-  b.setAttribute("aria-pressed", String(!!on));
-}
-function toggle(b, on) {
-  press(b, on);
-  b.textContent = on ? "[on]" : "[off]";
+// A setting with no effect as things are: greyed and still, with why in a few words under its
+// name (left out where the switch right over it says so), and in a sentence under the pointer.
+function grey(line, why, few = "") {
+  line.classList.toggle("off", !!why);
+  for (const c of line.querySelectorAll("button, input")) c.disabled = !!why;
+  const name = line.querySelector(".name");
+  let said = name.querySelector(".why");
+  if (!said) name.append((said = el("small", "why")));
+  setText(said, few);
+  said.hidden = !few;
+  line.title = why ? `No effect: ${why}` : "";
 }
 
 async function setLook(patch, soon) {
   view.look = { ...view.look, ...patch };
+  changes++;
   draw();
   clearTimeout(setLook.timer);
   const go = async () => {
@@ -37,94 +47,106 @@ async function setLook(patch, soon) {
 
 async function pin(id, on) {
   view.pins = on ? [...view.pins.filter((p) => p !== id), id] : view.pins.filter((p) => p !== id);
+  changes++;
   draw();
   await invoke("set_timer_pinned", { id, on }).catch(() => {});
 }
 
 async function alert(id, on) {
   alerts = on ? [...alerts.filter((a) => a !== id), id] : alerts.filter((a) => a !== id);
+  rings++;
   draw();
   await invoke("set_alert", { id, on }).catch(() => {});
 }
 
-// One event or field boss to pin: its icon, name, and whether it's pinned; and its alert
-// (the bell, as in the world timers).
-function choice(id, name, meta) {
+// One event or field boss to pin: whether it's pinned, its icon and name (and level and
+// place), and its alert (the bell, as in the world timers). `whole`: all that's known of it,
+// for the pointer, as the row may cut it.
+function choice(id, name, meta = "", whole = name) {
   const on = view.pins.includes(id);
-  const b = el("button", `tp-item${on ? " on" : ""}`);
+  const b = el("button", "tp-item");
   b.type = "button";
+  b.dataset.key = `pin ${id}`;
   b.setAttribute("aria-pressed", String(on));
-  b.title = on ? `${name} is pinned · click to unpin` : `Pin ${name}`;
+  b.title = on ? `${whole} is pinned · click to unpin` : `Pin ${whole}`;
   const ring = el("span", "tp-icon");
   ring.append(timerIcon(id));
   const text = el("span", "tp-text");
   text.append(el("span", "tp-name", name));
   if (meta) text.append(el("span", "tp-meta", meta));
-  b.append(ring, text, el("span", "tp-state", on ? "📌" : ""));
+  b.append(el("span", "gk-check"), ring, text);
   b.addEventListener("click", () => pin(id, !on));
   const ringing = alerts.includes(id);
-  const bell = el("button", `tp-bell${ringing ? " on" : ""}`, "🔔");
+  const bell = el("button", "tp-bell gk-btn square row quiet");
   bell.type = "button";
+  bell.dataset.key = `bell ${id}`;
+  bell.append(GCKit.icon("bell"));
   bell.setAttribute("aria-pressed", String(ringing));
   bell.setAttribute("aria-label", `Alert for ${name}`);
-  bell.title = ringing ? `Alert ${lead} min before ${name}, and as it starts · click to stop` : `Alert ${lead} min before ${name}, and as it starts`;
+  bell.title = `Alert ${lead} min before ${name}, and as it starts${ringing ? " · click to stop" : ""}`;
   bell.addEventListener("click", () => alert(id, !ringing));
   const row = el("div", "tp-row");
   row.append(b, bell);
   return row;
 }
 
+function bossChoice(b) {
+  const level = b.level ? `Level ${b.level}` : "";
+  const name = b.name || `Field boss ${b.id}`;
+  const about = [level, b.place, b.map_name].filter(Boolean).join(", ");
+  return choice(`boss:${b.id}`, name, [level, b.place || b.map_name].filter(Boolean).join(", "), about ? `${name} (${about})` : name);
+}
+
+const list = (box, rows) => GCKit.keep(box, () => box.replaceChildren(...rows));
+
 function draw() {
   if (!view) return;
+  $("tp-error").hidden = true;
+  document.querySelector(".bs-tabs").hidden = false;
   for (const b of document.querySelectorAll(".bs-tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   for (const s of document.querySelectorAll(".bs-tab")) s.hidden = s.dataset.tab !== tab;
   const look = view.look;
-  toggle($("tp-train"), look.train);
-  $("tp-train-line").classList.toggle("off", !look.train);
-  $("tp-train-min").disabled = !look.train;
+  $("tp-train").setAttribute("aria-pressed", String(!!look.train));
+  grey($("tp-train-line"), look.train ? "" : "the world boss train is off");
   if (document.activeElement !== $("tp-train-min")) $("tp-train-min").value = String(look.train_min);
-  $("tp-train-value").textContent = `${look.train_min} min`;
+  setText($("tp-train-value"), withinText(look.train_min));
   if (document.activeElement !== $("tp-within")) $("tp-within").value = String(look.within_min || 0);
-  $("tp-within-value").textContent = look.within_min ? withinText(look.within_min) : "always";
-  $("tp-alerts-note").textContent = `🔔 alerts show on the meter ${lead} min before and as it starts, ${sound ? "with a chime" : "silently (alert sound is off)"}; the lead time and sound are in the world timers' settings.`;
+  setText($("tp-within-value"), look.within_min ? withinText(look.within_min) : "Always");
+  setText($("tp-alerts-note"), `The bell sets an alert on the meter, ${lead} min before and as it starts, ${sound ? "with a chime" : "without a sound (it's off)"}. Change that in the world timers' own settings.`);
   const { events } = regionEvents(region);
-  $("tp-events").replaceChildren(...Object.keys(events).map((id) => choice(id, EVENTS[id] || id, "")));
+  list($("tp-events"), Object.keys(events).map((id) => choice(id, EVENTS[id] || id)));
   const known = [...bosses].sort((a, b) => (a.map_name || "").localeCompare(b.map_name || "") || (a.name || "").localeCompare(b.name || ""));
-  $("tp-bosses").replaceChildren(
-    ...(known.length
-      ? known.map((b) => choice(`boss:${b.id}`, b.name || `Field boss ${b.id}`, [b.level ? `Lv ${b.level}` : "", b.place || b.map_name || ""].filter(Boolean).join(" · ")))
-      : [el("span", "bs-note", "none yet: open the world map in game")]),
-  );
-  for (const c of document.querySelectorAll(".bs-choice[data-key]")) for (const b of c.children) press(b, look[c.dataset.key] === b.dataset.v);
-  for (const t of document.querySelectorAll(".bs-toggle[data-key]")) toggle(t, look[t.dataset.key]);
+  list($("tp-bosses"), known.length ? known.map(bossChoice) : [el("p", "gk-note", "None yet: open the world map in game.")]);
+  for (const c of document.querySelectorAll(".bs-choice[data-key]")) for (const b of c.children) b.setAttribute("aria-checked", String(look[c.dataset.key] === b.dataset.v));
+  for (const t of document.querySelectorAll(".bs-toggle[data-key]")) t.setAttribute("aria-pressed", String(!!look[t.dataset.key]));
   for (const r of document.querySelectorAll("input[type='range'][data-key]")) {
     if (document.activeElement !== r) r.value = String(look[r.dataset.key]);
   }
-  for (const v of document.querySelectorAll(".bs-value[data-for]")) v.textContent = v.dataset.for === "icon_size" ? `${look.icon_size}px` : String(look[v.dataset.for]);
-  // A setting the layout doesn't use: greyed, saying why.
-  for (const line of document.querySelectorAll("[data-only]")) {
-    const off = line.dataset.only !== look.layout;
-    line.classList.toggle("off", off);
-    for (const c of line.querySelectorAll("button, input")) c.disabled = off;
-    line.title = off ? `No effect: not with the ${look.layout} layout` : "";
-  }
+  for (const v of document.querySelectorAll(".bs-value[data-for]")) setText(v, v.dataset.for === "icon_size" ? `${look.icon_size} px` : String(look[v.dataset.for]));
+  // A setting the layout doesn't use.
+  for (const line of document.querySelectorAll("[data-only]")) grey(line, ...(line.dataset.only === look.layout ? [""] : ["not with the pins as a list", "As icons only"]));
 }
 
 async function load() {
+  const [asked, rung] = [changes, rings];
   try {
     const [v, s, b] = await Promise.all([invoke("timer_pins"), invoke("timer_settings"), invoke("field_bosses")]);
-    view = v;
+    if (!view || (asked === changes && !setLook.timer && !setLook.saving)) view = v;
     if (s) {
       region = s.region || region;
-      alerts = s.alerts || alerts;
+      if (rung === rings) alerts = s.alerts || alerts;
       lead = s.alert_lead_min || lead;
       sound = s.alert_sound !== false;
     }
     bosses = b || [];
   } catch {
-    // Next time, then.
+    // Next time, then. With nothing read yet there's nothing to show but that.
+    if (!view) {
+      $("tp-error").hidden = false;
+      for (const part of document.querySelectorAll(".bs-tabs, .bs-tab")) part.hidden = true;
+    }
   }
-  draw();
+  GCKit.redraw(draw);
 }
 
 for (const b of document.querySelectorAll(".bs-tabs [data-tab]")) {
@@ -149,7 +171,7 @@ tauri.event.listen("timer-settings", () => load());
 tauri.event.listen("timer-pins", (e) => {
   if (e.payload && view && !setLook.timer && !setLook.saving) {
     view = e.payload;
-    draw();
+    GCKit.redraw(draw);
   }
 });
 load();

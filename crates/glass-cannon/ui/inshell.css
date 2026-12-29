@@ -1,0 +1,37 @@
+/* A page inside the launcher (shell.html): added by inshell.js, after the page's own
+   stylesheets, and only there. The page lies see-through on the launcher's glass, whose
+   strip has its name and the window's controls. What one page alone needs in the launcher is
+   in its own stylesheet, under html.in-shell. */
+html.in-shell #panel { background: transparent; }
+html.in-shell #bar { background: transparent; cursor: default; }
+html.in-shell .lights { display: none; }
+
+/* The scene's colours come through theme.js; these are the levels of them that read on glass
+   (measured over every scene: at least 4.5 to 1 on the launcher's sheet, 6 on --dense). */
+html.in-shell {
+  --muted: color-mix(in srgb, var(--text) 80%, transparent) !important;
+  --faint: color-mix(in srgb, var(--text) 64%, transparent) !important;
+  --line: color-mix(in srgb, var(--line-base) 26%, transparent);
+  --line-faint: color-mix(in srgb, var(--line-base) 11%, transparent);
+  /* Under what's read closely: tables, charts, boxes of figures. */
+  --dense: rgba(var(--win-rgb), 0.55);
+}
+
+/* A page comes in (.enter: for a moment, by inshell.js): its blocks rise, one after another.
+   `backwards`, so that nothing of it stays: a transform left on would hold the page's fixed
+   pop-ups to it. A page with an order of its own says so in its own stylesheet, with
+   page-rise; one in the launcher's look (pagekit.css) has its panels rise, not what they're
+   in: glass risen by what it's in has nothing to blur meanwhile. */
+@keyframes page-rise { from { opacity: 0; transform: translateY(14px); } }
+html.in-shell.enter:not(.kit) #panel > :not(#bar), html.in-shell.enter #bs > * { animation: page-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+html.in-shell.enter #panel > :nth-child(3) { animation-delay: 0.05s; }
+html.in-shell.enter #panel > :nth-child(4) { animation-delay: 0.1s; }
+html.in-shell.enter #panel > :nth-child(n + 5) { animation-delay: 0.15s; }
+@media (prefers-reduced-motion: reduce) { html.in-shell.enter * { animation: none !important; } }
+
+/* A widget's settings in the Widgets page: on the pane's own glass, with no title or edge. */
+html.in-shell.widget body, html.in-shell.framed #panel { background: transparent; }
+html.in-shell.framed #panel { padding: 0 0.4em 0 0; }
+html.in-shell #bs { padding: 0 0.4em 0.8em 0; }
+/* (Its line over the settings' own tabs, which aren't there.) */
+html.in-shell.framed .subtabs-hint { display: none !important; }

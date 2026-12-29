@@ -1,16 +1,15 @@
-//! The launcher: the small window the app opens to. It shows whether the meter is
-//! capturing, the fight going on (or the last one), and starts and stops the overlay; the
-//! analysis, history and settings open from it. Closing it closes the app.
+//! What the launcher's home page shows: whether the meter is capturing, the fight going on
+//! (or the last one), and how the overlay stands. The window itself is shell.rs's.
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 use meter_core::meter::{EncounterView, FightEnd};
 
-use crate::{lock, ping, AppState, Status, LAUNCHER};
+use crate::{lock, ping, shell, AppState, Status};
 
 #[derive(Serialize)]
 pub struct LauncherState {
@@ -115,25 +114,9 @@ pub fn launcher_state(app: State<'_, Arc<AppState>>) -> LauncherState {
 /// Keeps the launcher on top of other windows, or not; saved for next time.
 #[tauri::command]
 pub fn set_launcher_on_top(handle: AppHandle, app: State<'_, Arc<AppState>>, on: bool) -> Result<(), String> {
-    let w = handle.get_webview_window(LAUNCHER).ok_or("no launcher")?;
-    w.set_always_on_top(on).map_err(|e| e.to_string())?;
+    shell::pin(&handle, &app, on)?;
     let mut s = lock(&app.settings);
     s.launcher_on_top = on;
     s.save(&app.config_dir);
     Ok(())
-}
-
-/// Shows the launcher where you left it, else in the middle of the main screen, on top of
-/// other windows if you left it so.
-pub fn show(handle: &AppHandle) -> tauri::Result<()> {
-    let Some(w) = handle.get_webview_window(LAUNCHER) else { return Ok(()) };
-    crate::style::launcher(&w);
-    let on_top = lock(&handle.state::<Arc<AppState>>().settings).launcher_on_top;
-    w.set_always_on_top(on_top)?;
-    let saved = lock(&handle.state::<Arc<AppState>>().placements).get(LAUNCHER);
-    if !saved.is_some_and(|p| crate::placement::restore(&w, p, false)) {
-        w.center()?;
-    }
-    w.show()?;
-    w.set_focus()
 }

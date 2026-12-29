@@ -257,7 +257,7 @@ test("an effect's time left alone doesn't draw the bar again", async () => {
 test("each sound has its list, its chime and the bars that have it", async () => {
   const CHIMES = new Function(`${theme.match(/\nconst CHIMES = \{[\s\S]*?\n\};\n/)[0]}; return CHIMES;`)();
   const BAR_SOUNDS = new Function(`${settings.match(/\nconst BAR_SOUNDS = \{.*\};\n/)[0]}; return BAR_SOUNDS;`)();
-  const lists = [...html.matchAll(/<select class="sound-select" data-sound="([^"]+)"/g)].map((m) => m[1]);
+  const lists = [...html.matchAll(/<select class="sound-select gk-select" data-sound="([^"]+)"/g)].map((m) => m[1]);
   const plays = [...html.matchAll(/data-hear="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(lists, ["ready", "gained", "ending", "ended"]);
   assert.deepEqual(plays, lists);
@@ -276,7 +276,7 @@ test("how long before: whole seconds as the app keeps them, and never in the bar
   assert.deepEqual([slider.match(/min="(\d+)"/)[1], slider.match(/max="(\d+)"/)[1], slider.match(/step="(\d+)"/)[1]], [least, most, "1"]);
   // With a data-key it would be saved with the style, and its value drawn from there in px.
   assert.doesNotMatch(slider, /data-key/);
-  assert.doesNotMatch(html.match(/<span class="bs-value" id="bs-ending-value"[^>]*>/)[0], /data-for/);
+  assert.doesNotMatch(html.match(/<span class="bs-value gk-value" id="bs-ending-value"[^>]*>/)[0], /data-for/);
   // Moved, it's saved as a number with the bar's sounds, and nothing else changes.
   const node = { value: "2", addEventListener: (name, fn) => (node[name] = fn) };
   const view = { setup: { tracks: "buffs", style: { ...STYLE }, sounds: { ...SOUNDS } } };

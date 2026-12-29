@@ -25,7 +25,7 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   and mode each of 1,536 dungeon mobs is in, for the history's dungeon runs). Only those
   entries are used; same terms.
 - The same bundle's items, **no licence**: `shop-items.json` (1,984 pets, skins and
-  Theostones: name, and what a skin is for, for the black market window). Only those
+  Theostones: name, and what a skin is for, for the black market). Only those
   entries are used; same terms.
 - `places.json` (which Sealed Dungeon, Stronghold or Dimensional Invasion each of 96
   bosses is in, which the scrape doesn't have) is written by hand from community guides
@@ -41,7 +41,7 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   tooltips). Only those fields are kept; same terms.
 - The same bundle's items, **no licence**: `items.json` (2,368 materials, consumables and
   currencies: name, and grade when it isn't Common, for the farming widget; and the
-  icon's name of 1,934 of them, for the market window). Only those fields are kept;
+  icon's name of 1,934 of them, for the market page). Only those fields are kept;
   same terms.
 - The same bundle's pets and NPCs, **no licence**: `pets.json` (208 pets' names and genus,
   for the pet soul ticker) and `npc-names.json` (3,719 NPCs' names, for the quest givers,
@@ -57,7 +57,7 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
 - [Questlog](https://questlog.gg/aion-2/en/map)'s interactive map, **no licence**: the
   pet map's pictures (`petmap_<map>.jpg`, its map images shrunk to 2 m a pixel, and
   Lower Reshanta's as it is, `petmap_Abyss_Reshanta_A.webp`, 1 m a pixel, which the
-  battles window lays a battle over; NCSOFT's artwork) and the zones in `pet-map.json` (their outlines and where their names go); and
+  battles page lays a battle over; NCSOFT's artwork) and the zones in `pet-map.json` (their outlines and where their names go); and
   `gather-map.json` (where 23 materials and collectables are on the world and Abyss maps:
   13,584 spots, from its `map.getMarkers`) with 15 material icons (`gather_<icon>.png`,
   shrunk to 64 px; NCSOFT's artwork).
@@ -86,7 +86,7 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   of the gear, skins, wings, Theostones and Pantheon decorations (`Icon_*.png`,
   `icon_AD_*.png`, 48 px) for the black market, your collection and the gear players wear;
   and the icons of the materials, consumables and currencies `items.json` names for the
-  market window: 480 more files (`Icon_*.png` and others, 48 px, fetched 2026-11-19), and,
+  market page: 480 more files (`Icon_*.png` and others, 48 px, fetched 2026-11-19), and,
   reused as they are, some of the pet portraits and consumable and buff icons above (64 and
   96 px);
   and the 52 Arcana cards' pictures (`Icon_Arcana_Card_*.webp`, 192 px, fetched 2026-12-28)
@@ -163,7 +163,7 @@ instead).
 
 ## The official character index (asked while running, never bundled)
 
-The inspect window shows a character as NCSOFT's own character index
+The launcher's Inspect page shows a character as NCSOFT's own character index
 (aion2.plaync.com) shows them to anyone: it asks the index's public pages' own JSON for
 one character at a time, when you look someone up, and shows the answer (with icons
 loaded from NCSOFT's image hosts). Nothing of what it looks up is stored or shipped (the
@@ -171,26 +171,28 @@ index was also read by hand on 2026-12-28 for `gamedata/arcana.json`: skills, ca
 sets, nothing about any character). The index has no
 published terms for programs; lookups are made a few requests at a time (three at most),
 on a click, or as the pointer rests on or presses what the click would be on (one such
-lookup at a time; a setting turns that off), and can be turned off in the settings.
+lookup at a time; a setting turns that off), or, with another setting on, of your own
+character as the page first opens. They can be turned off in the settings. What's still to
+be asked of a look waits while the page isn't the one shown.
 
 The arcana calculator reads your own character's Arcana cards from the index the same way:
-a lookup of that one character and of each Arcana worn, when its window is shown, on its
-[reload my cards], when you come back to it on another character, or when lookups are turned
-on while it's up; never while it's hidden.
+a lookup of that one character and of each Arcana worn, when you turn to its page or bring
+the launcher back up on it, on its refresh button, when you come back to it on another
+character, or when lookups are turned on while it's shown; never while it isn't.
 The same setting turns it off, and answers are kept in memory for 5 minutes. The cards
 aren't stored; the plan you make from them is, on your PC.
 
 The list of servers and their IDs built into the program (`crates/glass-cannon/data/servers.json`)
 is the index's own list.
 
-The inspect window's gear grades follow the method [kisk.app](https://kisk.app/scoring)
+The Inspect page's gear grades follow the method [kisk.app](https://kisk.app/scoring)
 publishes for its own, on
 [cielui.com](https://cielui.com/stats/engrave)'s counts of which lines Korea's ranked
 players carry (`gamedata/line-shares.json`: the counts only, fetched once with
 `packet-lab line-shares`). cielui publishes no licence for them; they're used without
-one, credited in the window, and removed on request. The largest roll of each line on
+one, credited on the page, and removed on request. The largest roll of each line on
 each slot, in the same file, is from the scraped item database the other item data
-comes from. The other way of grading the window offers follows how
+comes from. The other way of grading the page offers follows how
 [aion2index.com](https://aion2index.com) scores a piece, worked out from the scores its
 pages show (it publishes no formula): none of its code or data is used, and the shares
 are the same counts of cielui's. None of kisk's code is used, and of its data one thing: which lines its
@@ -200,33 +202,33 @@ file). Their shares are worked out from cielui's counts, not taken from kisk's t
 
 ## kisk.app's census (asked while running, never bundled)
 
-The legions window lists a server's legions and each legion's members as
+The Legions page lists a server's legions and each legion's members as
 [kisk.app](https://kisk.app/census)'s census has them (the characters its users'
 addons saw in the last 30 days). The lists are kisk's: the app reads its public census
 and legion pages (the ones its `robots.txt` leaves open, not its API or its character
 pages) as a browser would, under its own name (`glass-cannon/<version>`), one page at a
-time and only when the window shows that list, keeps a page for 15 minutes, and takes
+time and only when the page shows that list, keeps a page for 15 minutes, and takes
 from it only names, member counts, classes and combat power. Nothing of it is stored or
-shipped. The window says the data is kisk.app's and links to its page; the lists can be
-turned off in the settings, and the window will be removed on request.
+shipped. The page says the data is kisk.app's and links to its page; the lists can be
+turned off in the settings, and the page will be removed on request.
 
 ## kisk.app's battle reports (asked while running, never bundled)
 
-The battles window lists a server's battles and lays one out (where its deaths fell,
+The Battles page lists a server's battles and lays one out (where its deaths fell,
 when, and who scored them) as [kisk.app](https://kisk.app)'s battle reports have them,
 put together from what its users' addons saw. The reports are kisk's: the app reads its
 public battle pages (a server's list, a battle's coverage page and its list of people:
 ones its `robots.txt` leaves open, never its API, a single kill's page or its search) as
 a browser would, under its own name (`glass-cannon/<version>`), one request at a time
-and only when the window shows that list or battle, and keeps a page for 15 minutes.
-Nothing of it is stored or shipped. The window says the data is kisk.app's and that it
+and only when the page shows that list or battle, and keeps a page for 15 minutes.
+Nothing of it is stored or shipped. The page says the data is kisk.app's and that it
 isn't every kill, and links to kisk's page for the battle; battles can be turned off in
-the settings, and the window will be removed on request. The picture under a battle's
-map is not kisk's: it is the map window's own (the pet map's pictures, listed above), placed by the game's coordinates, which kisk's are too.
+the settings, and the page will be removed on request. The picture under a battle's
+map is not kisk's: it is the map page's own (the pet map's pictures, listed above), placed by the game's coordinates, which kisk's are too.
 
 ## aion2index.com's rankings (asked while running, never bundled)
 
-The inspect window's character search lists a server's characters by combat power, of
+The Inspect page's character search lists a server's characters by combat power, of
 one class or of all, as [aion2index.com](https://aion2index.com/rankings)'s rankings
 have them (a fan site that reads the official character pages). The lists are
 aion2index's: the app reads its public rankings page (which its `robots.txt` leaves open;
@@ -238,18 +240,19 @@ isn't copied in bulk (its terms ask that). The search says the data is aion2inde
 and links to its page; it can be turned off in the settings, and will be removed on
 request.
 
-The legions window can read a legion's members from aion2index's legion page in the same
+The Legions page can read a legion's members from aion2index's legion page in the same
 way (one page when a legion is opened, with that source chosen or asked for a legion kisk
 doesn't list), taking the same things from it.
 
 ## A2-Tracker's market prices (asked while running, never bundled)
 
-The market window shows a world's market prices as [A2-Tracker](https://a2-tracker.com)
+With A2-Tracker picked under **Prices from** (it is to begin with), the Market page shows a
+world's market prices as [A2-Tracker](https://a2-tracker.com)
 has them: the lowest ask it saw for each item, how many were listed and when, an item's
-ask on every world, and its price history; in its [world market] tab, A2-Tracker's World
+ask on every world, and its price history; in its **World Market** tab, A2-Tracker's World
 Market board for the world shown (each item's ask there beside the World Market's own and
-its pool's, region's and all worlds', and the World Market's terms); in its [drops] tab,
-A2-Tracker's market drops feed (asks that dropped, on every world or one); in its [kina]
+its pool's, region's and all worlds', and the World Market's terms); in its **Drops** tab,
+A2-Tracker's market drops feed (asks that dropped, on every world or one); in its **Kina**
 tab, the three Kina chests' asks, compared by what a million Kina costs in each. The
 prices are A2-Tracker's public guest view (5 minutes behind), read from its public data
 endpoints (`/api.database.ashx`, `/api.serverprices.ashx`, `/api.history.ashx`,
@@ -259,12 +262,12 @@ A2-Tracker licensed this in writing on 2026-12-19, for Glass Cannon (not for for
 widened it in a written addendum on 2026-12-20 (the World Market board and the market
 drops feed, and an overlay widget), on these conditions, which the app keeps:
 
-- every view of its prices in the market window links to the matching page of
-  A2-Tracker's site, opened in the player's browser: [market] and [favourites] to its
-  list, an item to the item's page, [world market] to its World Market page
+- every view of its prices on the Market page links to the matching page of
+  A2-Tracker's site, opened in the player's browser: **Search** and **Favourites** to its
+  list, an item to the item's page, **World Market** to its World Market page
   (https://a2-tracker.com/world-market) and each of its items to the item's page,
-  [drops] to its market deals page (https://a2-tracker.com/market-deals) and each drop to
-  the item's page, [kina] to its Kina pricing page;
+  **Drops** to its market deals page (https://a2-tracker.com/market-deals) and each drop to
+  the item's page, **Kina** to its Kina pricing page;
 - the addendum approves an overlay widget of its prices without that link back (this
   record is its attribution): the overlay's market pins widget, which keeps every other
   term below (a refresh on a click only, the same memory and one request at a time). Its
@@ -276,49 +279,141 @@ drops feed, and an overlay widget), on these conditions, which the app keeps:
   (A2-Tracker's "Kinah") or mixed with items in one figure; the drops feed's threshold and period are shown as it
   gives them, never worked out again;
 - its rate and technical limits are respected. As agreed with A2-Tracker: one request at
-  a time across the five endpoints, only when the player does something in the window (a
-  search, a page, a sort, a filter, a world, current asks or the whole catalogue, an item
-  opened, a history's days, their favourites shown: one list for all of them, by their
-  item IDs, at most 100; the [kina] tab opened with no answer for that world under 5
+  a time, a second apart, across the five endpoints, only when the player does something
+  on the page (a search, a page, a sort, a filter, a world, current asks or the whole
+  catalogue, an item opened, a history's days, their favourites shown: one list for all of them, by their
+  item IDs, at most 100; the **Kina** tab opened with no answer for that world under 5
   minutes old, its ↻ or another world picked there: one list of the three Kina chests,
-  by their item IDs; the [world market] tab opened the same way, its ↻ or another world:
-  the world's whole board in one request, then sorted, filtered and paged in the window
-  without asking; the [drops] tab opened the same way, its ↻, its pick of every world or
-  the world shown, or another world), never when the window opens or while it's hidden,
+  by their item IDs; the **World Market** tab opened the same way, its ↻ or another world:
+  the world's whole board in one request, then sorted, filtered and paged on the page
+  without asking; the **Drops** tab opened the same way, its ↻, its pick of every world or
+  the world shown, or another world), never when the page opens or while it's hidden,
   nothing on a timer but one more try at a busy history (30 to 60 s later, while it's
-  still open and the window up), and nothing fetched ahead. The market pins widget's ↻ is
+  still open and the page up), and nothing fetched ahead. The market pins widget's ↻ is
   one more action of the player's that asks, through the same reader and its limits, with
-  a gate of its own (prices on, the overlay up and showing, the widget on): one request a
+  a gate of its own (prices on with A2-Tracker the source picked, the overlay up and
+  showing, the widget on): one request a
   click, for the items pinned to it (one list by their item IDs, the three Kina chests in
   it when its Kina row is on), or, with its World Market column on, the world's board
   instead (never both; the chests in the board, else one more list of them, so two
   requests a click with the World Market column and the Kina row both on when the board
   doesn't carry the chests); never as the overlay loads, on a timer, while the overlay or
-  the widget is hidden, nor because the market window opened. A click asks nothing while
+  the widget is hidden, nor because the Market page opened. A click asks nothing while
   the reader's answer for the same ask (the same world, pins and choices) is under 5
   minutes old; a pin added or taken off, or a column or the Kina row switched, is another
   ask, and the next click asks. What it read is kept in memory only, and forgotten when
-  prices are turned off (an answer still coming then is let go). Each answer is served
-  from memory for 5 minutes (and kept up to 30 minutes to show, marked as old, when
-  A2-Tracker can't be asked); a 429's Retry-After is waited out in full, and after a
-  refusal (403) nothing is asked for an hour and its ref is shown; both waits hold across
-  a restart of the app (only their end time is kept, nothing of A2-Tracker's data);
+  prices are turned off or another source is picked (an answer still coming then is let
+  go). Each answer is served from memory for 5 minutes (and kept up to 30 minutes to show,
+  marked as old, when A2-Tracker can't be asked). A 429's Retry-After is waited out in full. After a refusal
+  (a 403 `access_restricted`, whatever its ref) the app waits by steps, as agreed with
+  A2-Tracker on 2026-12-29: it asks nothing for 1 minute after the first, 2 minutes after
+  the second in a row, 5 after the third, and 10 after the fourth and every later one (10
+  is the most); the first successful answer starts the count again. It never tries again by
+  itself: once the wait is over the next request goes out only when the player does
+  something, and it is a single one. The ref is shown each time. A busy history (503
+  `history_busy`) isn't one of these steps and keeps its own rule (the one more try above,
+  then it's said to be busy). Both waits hold across a restart of the app (only which of
+  the two it is, when it ends and the step are kept, nothing of A2-Tracker's data);
 - only the public endpoints and data: never around the delay, and never member data;
 - no redistribution: nothing of it is written to disk, exported, put in a shared setup,
   or passed on through a feed, file or API of the app's.
 
-The window also says, beside the prices, that they are A2-Tracker's public view, asks and
+The page also says, under the prices, that they are A2-Tracker's public view, asks and
 not sales, and 5 minutes behind. So do the market pins widget's settings page and its
 heading's tooltip.
 
-The app identifies itself on every request as
-`Mozilla/5.0 (compatible; glass-cannon/<version>)`, with no cookies, Referer or Origin,
-and sends nothing of the player's but the world and items asked about. The favourites
+Every request has this User-Agent, exactly, with nothing added:
+`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36`.
+It is a plain desktop browser's, and the app sends it because A2-Tracker told it to, in
+writing, on 2026-12-29: as of that day the site's own access check lets only such strings
+through and refuses the one the app sent before
+(`Mozilla/5.0 (compatible; glass-cannon/<version>)`). That instruction supersedes the
+User-Agent note in the approval of 2026-12-19. The app says who it is in a header on every
+request, `X-Client: glass-cannon/<version>`, which the site logs and decides nothing by.
+The site's check also wants one of the Fetch standard's `Sec-Fetch-*` headers on a request
+(its operator's words of 2026-12-29, and one request of ours that day: refused without,
+answered with): the app sends `Sec-Fetch-Site: none`, which says that no web page started
+the request, as is true.
+This is for A2-Tracker only: to every other site it asks, the app sends its own name
+(`glass-cannon/<version>`), never a browser's. (The icons on a looked-up character are
+loaded from NCSOFT's image hosts by the page itself, under WebView2's own User-Agent, as
+they always were.) No cookies, Referer or Origin are sent to A2-Tracker, and nothing of the
+player's but what they asked for: the world, the search and filters, and the items. The favourites
 and the widget's pins are kept by the app as item IDs only, and the player's price alerts
 as an item ID and the player's own two thresholds (none of A2-Tracker's names or prices);
 none of them goes in a shared setup. The items' icons
-are the app's own, never A2-Tracker's. Prices can be turned off in the settings
-(general → market prices), and then nothing is asked of A2-Tracker at all.
+are the app's own, never A2-Tracker's. Prices can be turned off (**Off** under **Prices
+from** at the top of the Market page, or Settings → General → **Market prices**), and then
+nothing is asked of A2-Tracker at all.
+
+A2-Tracker is one source, and the only site the app reads market prices from. The player
+picks whose prices the Market page shows (**Prices from** there, or Settings → General →
+**Market prices from**): A2-Tracker to begin with, or **Your prices**, which asks nobody.
+With that picked, A2-Tracker isn't asked anything (by the market pins widget neither) and what
+was read of it is forgotten, as with prices off; a wait it asked for, or one after a refusal,
+still runs to its end. The app never changes the pick by itself,
+never mixes two sources, and says with every price whose it is.
+
+**Your prices** is the player's own: what they paid and asked, worked out from their own
+trades, and prices they typed in themselves, which are kept in `own-prices.json` in the
+app's settings folder. Nothing of A2-Tracker's goes into that file, not a price either: an
+entry has no place for a name or for where it came from, the app never fills in the price
+to be kept, and nothing offers to save an ask that's shown. (What a player types in is theirs
+to say: the page asks for what they saw in the game's own listing window.) It isn't in a
+shared setup or any export.
+
+### For maintainers: adding another price site
+
+**None may be added without its owner's yes, in writing, first.** A site that's open to read,
+has a documented interface, or has let another project in has not said yes to this app; nor
+does a link to a site under **Opens on** count (that opens it in the player's browser and
+reads nothing). Until then nothing of it is built in, and the app doesn't ask it anything.
+With that yes:
+
+1. **Here**: a section of its own with the site, the day of the yes, what it covers and every
+   condition, as above. No name, email or address of a person.
+2. **One new file**, `crates/glass-cannon/src/<site>.rs`, implementing `PriceSource`
+   (`prices.rs`): what it can give, its credit line, its page to link back to, and limits of
+   its own as agreed (the gap between requests, one at a time, how long an answer is kept,
+   what a refusal and a 429 do, its own `<site>-hold.json`). It asks under the app's own
+   name, sends nothing of the player's but what was asked for, and keeps nothing it read on
+   disk. What it doesn't give is none, never 0 or worked out.
+3. **One entry** in `SOURCES` (`prices.rs`), after the ones there: that puts it under **Prices
+   from** and in the settings. It's off unless the player picks it, and an update never moves
+   anyone to it.
+4. **The link back**: its address in `MARKET_SITES` (`ui/marketdata.js`), or the app won't open
+   its pages.
+5. **Privacy**: what it's asked, when, and what is sent, in the README's Privacy part, the
+   guide, and the settings row's own text.
+6. **Tests**, all offline with a stand-in for the site: its limits, that nothing is asked while it
+   isn't picked, prices are off or the page is hidden, and that nothing but its hold is on disk.
+
+Not part of it: the market pins widget (an overlay needs a yes of its own, and shows
+A2-Tracker's alone), and mixing two sources or falling back from one to another. The steps in
+full are in [docs/development.md](docs/development.md) (The Market page's price sources).
+
+## Fonts (`crates/glass-cannon/ui/fonts`, built into the program)
+
+The launcher and its pages, and the overlay's arrange menu and settings panels, are set in two
+fonts, both under the SIL Open Font License 1.1 and shipped unmodified but for the files'
+names. Neither is covered by Glass Cannon's MIT licence; each licence is beside its font, as
+published.
+
+- [Sora](https://github.com/sora-xor/sora-font) (Copyright 2019 The Sora Project Authors,
+  and others its licence lists): `sora/sora.woff2`, its
+  `fonts/woff2/Sora[wght].woff2` (commit 4d048e898a09). Its licence:
+  `crates/glass-cannon/ui/fonts/sora/OFL.txt`.
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (Copyright 2020 The JetBrains
+  Mono Project Authors): `jetbrains-mono/jetbrains-mono.woff2`, its
+  `fonts/webfonts/JetBrainsMono[wght].woff2` (commit 19371302b95d). Its licence:
+  `crates/glass-cannon/ui/fonts/jetbrains-mono/OFL.txt`.
+
+## The launcher's artwork (`crates/glass-cannon/ui/art`, built into the program)
+
+The eleven pictures behind the launcher (Eclipse, Bloom, Glimmer, Koi maple, Lantern, Cranes,
+Deer, Koi lotus, Peacock, Tiger and Wisteria; each is kept as four strips) and the small copies
+of them in its Themes page are all the maintainer's own work, all rights reserved. They are not
+covered by Glass Cannon's MIT licence.
 
 ## Npcap (installed separately)
 

@@ -1,556 +1,593 @@
-/* The market window (market.html): six tabs. [market]: the site picked, its market, and
-   either A2-Tracker's prices (a world, a search, a page of its list; an item's ask on every
-   world and its history) or, with prices off, a search over the app's items; each item with
-   its star, its site link and its ID to copy. [favourites]: the same parts, with the items
-   starred in place of the search. [world market]: A2-Tracker's World Market board, its
-   columns giving way as the window narrows. [drops]: the market drops, one to a row. [kina]:
-   the Kina chests, one to a row. [my trades]: your trades' totals, per item, and the log. */
+/* The market, a page of the launcher. Its look is pagekit.css's: here is only how the parts
+   stand on this page. Two panels: the tabs with the world the prices are for, and what the tab
+   shows, in one panel as tall as what's in it. Search and Favourites: a list with its columns.
+   World Market: the board, whose columns give way as there's less room. Drops: a table, two
+   lines to a row. Kina: the three chests side by side. My trades: what they come to, the log
+   and each item. An item has two panels in place of the list's: its ask, chart, alert and
+   listing, and every world.
 
-/* The tabs: in a narrow window the longer names are shortened, so the six fit on a line. */
-.tab-short { display: none; }
-@media (max-width: 499px) {
-  #tabs .tab-long { display: none; }
-  #tabs .tab-short { display: inline; }
-  #tabs button { padding: 0 0.15em; }
+   Steps are asked of the panel and in rem (1rem is the text size), so a page at 18 px letters
+   falls back to its narrower form by itself. */
+
+
+/* Read out, not shown: what's said to the eye by something beside it. */
+html.in-shell .heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html.in-shell .none { color: var(--t3); font-weight: 400; }
+html.in-shell .stale { color: var(--warn); }
+html.in-shell .mk-stale-mark { margin-left: 3px; font-weight: 700; }
+html.in-shell .bad:is(.gk-field) { border-color: var(--bad); }
+
+/* ---------------------------------------------------------------- the tabs, and the world */
+
+html.in-shell .mk-top { z-index: 3; flex: none; container: top / inline-size; }
+html.in-shell .mk-top .end { flex: 0 1 auto; gap: 14px; }
+html.in-shell .mk-yours { font-size: var(--f-text); white-space: nowrap; }
+html.in-shell .mk-world { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+html.in-shell #world { max-width: calc(210 * var(--u)); field-sizing: content; }
+html.in-shell #p-from { max-width: calc(170 * var(--u)); field-sizing: content; }
+html.in-shell .mk-world.ask #world { border-color: var(--warn); color: var(--warn); }
+html.in-shell #world-said { display: none; }
+@container top (min-width: 76rem) { html.in-shell #world-said { display: inline; } }
+/* (One line with the tabs: beside whose they are, the world says what it is by itself.) */
+@container top (max-width: 104rem) {
+  html.in-shell #p-from-box:not([hidden]) ~ .mk-world > label,
+  html.in-shell #p-from-box:not([hidden]) ~ .mk-world > #world-said { display: none; }
+}
+/* (Whose prices they are keeps its label: "Off" alone wouldn't say what is.) */
+@container top (max-width: 64rem) { html.in-shell .mk-world:not(#p-from-box) > label { display: none; } }
+
+/* ---------------------------------------------------------------- a tab, and its panel */
+
+html.in-shell .mk-tab { display: flex; flex: 1; flex-direction: column; min-height: 0; container: tab / inline-size; }
+/* As tall as what's in it; a list with no end fills the page and scrolls. */
+html.in-shell .mk-main { flex: 0 1 auto; container: main / inline-size; }
+html.in-shell :is(.mk-plist, .mk-board, .mk-drops, .mk-chests) { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
+html.in-shell .mk-box { flex: 0 1 auto; min-height: 0; }
+html.in-shell .mk-refused { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; }
+
+/* What's looked for, and where items open. */
+html.in-shell .mk-bar { position: relative; flex-wrap: wrap; z-index: 2; }
+html.in-shell .mk-tools { position: relative; display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+html.in-shell .mk-tools[hidden] { display: none; }
+html.in-shell .mk-search { position: relative; flex: 1 1 calc(230 * var(--u)); max-width: calc(400 * var(--u)); }
+html.in-shell #wm-tools .mk-search { flex-basis: calc(150 * var(--u)); }
+html.in-shell .mk-slash { padding-right: 6px; }
+html.in-shell .mk-search > input { text-overflow: ellipsis; }
+html.in-shell .mk-search:focus-within .mk-slash { display: none; }
+html.in-shell .mk-recent { position: absolute; top: calc(100% + 4px); left: 0; z-index: 5; display: flex; flex-direction: column; width: min(100%, calc(320 * var(--u))); padding: 8px; }
+html.in-shell .mk-recent-head { padding: 2px 8px 6px; }
+html.in-shell .mk-recent-item { min-height: calc(28 * var(--u)); padding: 2px 8px; font-weight: 400; }
+html.in-shell .mk-recent-clear { align-self: flex-end; margin-top: 4px; }
+/* Names suggested as you type: under the box itself, wherever the line breaks, and over what's
+   below, no wider than the panel nor longer than most of the page. */
+html.in-shell .mk-suggest { position: absolute; top: calc(100% + 4px); left: -1px; z-index: 5; width: min(calc(460 * var(--u)), 100cqw - 32px); padding: 6px; cursor: default; }
+html.in-shell .mk-suggest-list { max-height: max(6rem, min(60vh, 100vh - 18rem)); overflow: hidden auto; }
+html.in-shell .mk-suggest-item { flex: none; min-height: calc(30 * var(--u)); padding: 3px 8px; font-weight: 400; }
+/* (The row is what's pressed: a picture that comes meanwhile takes its letter's place.) */
+html.in-shell .mk-suggest-item > * { flex: none; pointer-events: none; }
+html.in-shell .mk-suggest-item > .mk-suggest-name { flex: 1; min-width: 0; color: var(--t2); }
+html.in-shell .mk-suggest-item b { color: var(--t0); font-weight: 700; }
+html.in-shell .mk-suggest-item[aria-selected="true"] :is(.mk-suggest-name, .gk-note) { color: var(--t0); }
+html.in-shell .mk-suggest-grade { font-size: var(--f-note); }
+html.in-shell .mk-suggest-foot { display: block; margin: 4px 0 0; padding: 6px 8px 2px; border-top: 1px solid var(--edge); }
+html.in-shell .mk-opens { position: relative; }
+html.in-shell .mk-opens-pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: calc(320 * var(--u)); padding: 12px; }
+html.in-shell .mk-sites { flex-direction: column; margin: 6px 0 10px; }
+html.in-shell .mk-sites > button { justify-content: space-between; min-height: calc(30 * var(--u)); }
+html.in-shell .mk-site-note { margin: 0 0 10px; font-size: var(--f-note); line-height: 1.5; }
+html.in-shell .mk-site-market { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+html.in-shell .mk-fav-note { min-width: 0; }
+html.in-shell .mk-fav-note.full { color: var(--warn); }
+html.in-shell .mk-alerts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+html.in-shell #p-alerts-said { margin-right: 4px; }
+html.in-shell #p-alerts-said.met { color: var(--ok); font-weight: 600; }
+
+/* What it's narrowed to, and its order. */
+html.in-shell .mk-filters { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 16px; border-bottom: 1px solid var(--edge); }
+html.in-shell .mk-filter { display: inline-flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }
+html.in-shell .mk-filter .gk-select { max-width: calc(170 * var(--u)); }
+html.in-shell .mk-level { width: calc(46 * var(--u)); padding: 0 4px; text-align: center; }
+html.in-shell .mk-kina-in { width: calc(128 * var(--u)); text-align: right; }
+html.in-shell .mk-count-in { width: calc(72 * var(--u)); text-align: right; }
+
+/* What the list is, and when it was read. */
+html.in-shell .mk-status { display: flex; flex: none; align-items: center; gap: 6px 14px; min-height: calc(36 * var(--u)); padding: 4px 12px 4px 16px; border-bottom: 1px solid var(--edge); }
+html.in-shell .mk-status-text { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; font-size: var(--f-text); }
+html.in-shell .mk-status-text > b { font-weight: 600; }
+html.in-shell .mk-read-at { margin-left: auto; }
+html.in-shell .mk-warn { flex-wrap: wrap; }
+html.in-shell .mk-more { flex: none; padding: 3px 16px; border-top: 1px solid var(--edge); }
+html.in-shell .mk-more > p { max-width: calc(860 * var(--u)); }
+html.in-shell .mk-more[open]:not(#k-more) { max-height: 45%; overflow: hidden auto; scrollbar-width: thin; }
+html.in-shell .mk-para { display: block; }
+
+/* The pages, whose prices they are and the way to their page: one line, never away. */
+html.in-shell .mk-foot { gap: 6px 18px; min-height: calc(42 * var(--u)); }
+html.in-shell .mk-pages { display: flex; flex: none; align-items: center; gap: 6px; }
+html.in-shell .mk-pages .gk-note { margin: 0 4px; }
+html.in-shell .mk-credit { display: flex; flex: 1 1 calc(330 * var(--u)); align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; }
+html.in-shell .mk-credit > .gk-note { min-width: 0; text-align: right; }
+html.in-shell :is(.wm, .drops, .kina) #p-pages, html.in-shell .item-view .mk-pages, html.in-shell .mk-tab:not(.wm) #wm-pages { display: none; }
+/* Said for a moment, over the page and clear of the foot. */
+html.in-shell .mk-copied { position: absolute; right: 16px; bottom: calc(56 * var(--u)); z-index: 6; max-width: calc(100% - 32px); margin: 0; pointer-events: none; }
+html.in-shell .mk-copied:empty { display: none; }
+
+/* ---------------------------------------------------------------- rows */
+
+/* Star and pin, the item with its figures (one button: it opens it), and what's copied and
+   opened. --pcols are the item's own columns, one for each that's shown, the heads' the same. */
+html.in-shell :is(.mk-prow, .mk-dhead, .mk-heads) { --cols: calc(24 * var(--u)) calc(24 * var(--u)) minmax(0, 1fr) var(--acts); gap: 0 2px; }
+html.in-shell .mk-main { --acts: calc(78 * var(--u)); }
+html.in-shell .mk-tab.favs .mk-main { --acts: calc(104 * var(--u)); }
+html.in-shell .mk-star-gap { grid-column: span 2; }
+html.in-shell :is(.mk-pcols, .mk-prow-main, .mk-drow-main, .mk-result-main) { display: grid; grid-template-columns: var(--pcols); align-items: center; column-gap: 10px; min-width: 0; padding: 0 6px; }
+html.in-shell :is(.mk-prow-main, .mk-drow-main, .mk-result-main) { align-self: stretch; width: 100%; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; text-shadow: none; }
+html.in-shell :is(.mk-prow-main, .mk-drow-main, .mk-result-main):focus-visible { outline-offset: -2px; }
+html.in-shell .mk-drow-main:disabled { cursor: default; }
+html.in-shell :is(.mk-prow, .mk-dhead, .mk-result):hover { background: var(--over); }
+html.in-shell :is(.mk-prow, .mk-dhead) .icon { grid-column: 1; }
+html.in-shell .mk-acts { display: flex; align-items: center; justify-content: flex-end; }
+/* Quiet till the row is pointed at or has the keys; never away. */
+html.in-shell :is(.mk-prow, .mk-dhead, .mk-result) :is(.mk-star, .mk-pin, .mk-acts > .gk-btn):not(:disabled, [aria-pressed="true"]) { color: var(--t3); }
+html.in-shell :is(.mk-prow, .mk-dhead, .mk-result):is(:hover, :focus-within) :is(.mk-star, .mk-pin, .mk-acts > .gk-btn):not(:disabled, [aria-pressed="true"]) { color: var(--t1); }
+html.in-shell .mk-id-copy.row { width: calc(26 * var(--u)); min-height: calc(24 * var(--u)); padding: 0; border-color: transparent; font: 600 var(--f-label)/1 var(--sans); }
+html.in-shell .mk-id-copy.row:hover { background: var(--over); }
+html.in-shell .mk-alert-open.on { color: var(--mark); }
+/* (One the app has no name for is its number: "item 100000001".) */
+html.in-shell .mk-name { color: var(--t1); font-weight: 600; }
+html.in-shell .mk-name::first-letter { text-transform: uppercase; }
+html.in-shell .icon[class*="grade-"] { box-shadow: 0 0 0 1px var(--grade, var(--edge-low)); }
+html.in-shell img.icon { object-fit: cover; }
+html.in-shell .icon.blank { text-transform: uppercase; }
+html.in-shell [class*="grade-"]:not(.icon, .mk-name) { color: color-mix(in srgb, var(--grade, currentColor) 60%, var(--t0)); }
+/* Asked for again: what's there stands back till the answer. */
+html.in-shell .asking :is(.mk-prows, .mk-drows, .mk-krows), html.in-shell :is(.mk-worlds, .mk-hist).asking { opacity: 0.5; }
+
+/* The heads' words stand over their columns. */
+html.in-shell .mk-pcols > * { min-width: 0; white-space: nowrap; }
+html.in-shell .mk-pcols > :is(.gk-num, .h-ask, .h-count, .h-seen, .h-level) { text-align: right; }
+html.in-shell .gk-rhead .mk-col { padding: 0; }
+
+/* Search and Favourites. */
+html.in-shell .mk-plist { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(104 * var(--u)) calc(52 * var(--u)) calc(60 * var(--u)) calc(76 * var(--u)) calc(44 * var(--u)); }
+html.in-shell .c-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+html.in-shell .c-name > :not(.mk-name) { flex: none; }
+html.in-shell .c-grade { font-size: var(--f-text); }
+html.in-shell :is(.c-kind, .h-kind) { display: none; }
+html.in-shell .mk-prow.met .c-ask { color: var(--ok); }
+/* (Beside an alert the name needs the room of two columns that the tooltip has too.) */
+@container main (max-width: 64rem) {
+  html.in-shell .mk-tab.favs .mk-plist { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(104 * var(--u)) calc(52 * var(--u)) calc(60 * var(--u)); }
+  html.in-shell .mk-tab.favs :is(.c-grade, .c-level, .h-grade, .h-level) { display: none; }
+}
+/* A wide window: the name no wider than it's read, then the figures, and what it is. */
+@container main (min-width: 92rem) {
+  html.in-shell .mk-plist, html.in-shell .mk-tab.favs .mk-plist { --pcols: calc(20 * var(--u)) minmax(0, calc(480 * var(--u))) calc(120 * var(--u)) calc(72 * var(--u)) calc(76 * var(--u)) calc(96 * var(--u)) calc(56 * var(--u)) minmax(0, 1fr); }
+  html.in-shell :is(.c-kind, .h-kind) { display: block; padding-left: 14px; }
+  html.in-shell :is(.mk-pcols, .mk-prow-main) { column-gap: 14px; }
 }
 
-.mk-tab { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.mk-tab[hidden] { display: none; }
-/* With no trades the note takes the list's place, the foot staying at the bottom. */
-#trades-empty { flex: 1; }
+/* A favourite's alert set in place, under its row; and its row's flash as a read meets it
+   (behind its text: opacity only). */
+html.in-shell .mk-row-alert { display: flex; grid-column: 3 / -1; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px 6px 10px; }
+html.in-shell .mk-row-alert-said { flex: 1 1 calc(200 * var(--u)); }
+html.in-shell .mk-row-alert-said.gk-bad { color: var(--bad); }
+html.in-shell .mk-prow.flash { position: relative; isolation: isolate; }
+html.in-shell .mk-prow.flash::after { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--ok); opacity: 0; pointer-events: none; animation: mk-flash 0.9s ease-in-out 1; }
+@keyframes mk-flash { 0%, 100% { opacity: 0; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { html.in-shell .mk-prow.flash::after { animation: none; } }
 
-/* The site picked, and its market. */
-.mk-sites { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.5em; }
-.mk-site-tabs { flex: 1 1 0; min-width: 0; margin-bottom: 0.2em; }
-.mk-open { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.6em; margin-bottom: 0.3em; }
-.mk-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mk-site-note { flex: none; margin: 0 0 0.4em; color: var(--warn); }
-.mk-link { flex: none; color: var(--accent); padding: 0 0.2em; white-space: nowrap; }
-.mk-link:hover { background: var(--line-faint); }
-.mk-link:disabled { color: var(--faint); cursor: default; background: none; }
+/* The app's own items: with prices off, for a source with no list, and with "Your prices", where
+   each has the newest of what you paid, asked or typed in. */
+html.in-shell .mk-result { --cols: calc(24 * var(--u)) calc(24 * var(--u)) minmax(0, 1fr) auto; --pcols: calc(20 * var(--u)) minmax(0, 1.35fr) minmax(0, 1fr) calc(72 * var(--u)) calc(100 * var(--u)); gap: 0 6px; min-height: calc(34 * var(--u)); }
+html.in-shell .mk-tab.yours .mk-result { --pcols: calc(20 * var(--u)) minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 1.7fr) calc(66 * var(--u)) calc(100 * var(--u)); }
+html.in-shell .mk-result .mk-acts { gap: 2px; margin-left: 8px; }
+html.in-shell .mk-what { display: flex; flex-direction: column; min-width: 0; }
+html.in-shell .mk-of-yours { color: var(--t0); text-align: left; }
+@container main (max-width: 64rem) {
+  html.in-shell .mk-result { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(100 * var(--u)); }
+  html.in-shell :is(.mk-sub-what, .mk-grade) { display: none; }
+}
+/* (What's yours needs the room of what it is, sooner; and in a small window, or with large text, a
+   line of its own, so that its figure is never cut.) */
+@container main (max-width: 70rem) {
+  html.in-shell .mk-tab.yours .mk-result { --pcols: calc(20 * var(--u)) minmax(0, 1fr) minmax(0, 1fr) calc(100 * var(--u)); }
+  html.in-shell .mk-tab.yours :is(.mk-sub-what, .mk-grade) { display: none; }
+}
+@container main (max-width: 58rem) {
+  html.in-shell .mk-tab.yours .mk-result { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(100 * var(--u)); min-height: calc(44 * var(--u)); }
+  html.in-shell .mk-tab.yours .mk-result-main { align-content: center; }
+  html.in-shell .mk-tab.yours .mk-result-main:not(:has(> .mk-of-yours:empty)) > .icon { grid-row: 1 / span 2; }
+  html.in-shell .mk-result-main > .mk-of-yours { grid-row: 2; grid-column: 2 / -1; }
+  html.in-shell .mk-result-main > .mk-of-yours:empty { display: none; }
+}
+/* The same under a refusal, which then takes no more room than its words. In a small window the
+   list gives way first, but never to less than a few rows: then the words scroll. */
+html.in-shell .mk-own-list { display: flex; flex: none; flex-direction: column; border-top: 1px solid var(--edge); }
+html.in-shell .mk-own-list:has(li:nth-child(3)) { flex: 0 1000 auto; min-height: calc(134 * var(--u)); }
+html.in-shell .mk-own-list > .gk-note { flex: none; padding: 7px 16px; border-bottom: 1px solid var(--edge); }
+html.in-shell .mk-own-list > .gk-scroll { flex: 0 1 auto; min-height: 0; }
+html.in-shell .mk-plist:has(> .mk-own-list:not([hidden])) #p-empty { min-height: calc(130 * var(--u)); }
 
-.mk-tools { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0.3em 0.5em; margin-bottom: 0.4em; }
-.mk-search {
-  flex: 0 1 26ch;
-  min-width: 12ch;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.15em 0.45em;
-  outline: none;
-}
-.mk-search::placeholder { color: var(--faint); }
-.mk-search:focus { border-color: var(--accent); }
-/* Your recent searches: a list under the search box while it's empty and has the cursor. */
-#tools { position: relative; }
-.mk-recent {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 26ch;
-  max-width: 100%;
-  margin-top: 0.15em;
-  padding: 0.25em 0.3em;
-  background: var(--raised);
-  border: 1px solid var(--line);
-  border-radius: 0.3em;
-}
-.mk-recent-item { max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-.mk-recent-item:focus-visible, .mk-recent-clear:focus-visible { outline: 1px solid var(--accent); }
-.mk-recent-clear { align-self: flex-end; margin-top: 0.15em; }
+/* ---------------------------------------------------------------- the World Market's board */
 
-/* An item: its icon (framed in its grade's colour), its name (in it too) and what it is,
-   then its two buttons. */
-.mk-results, .mk-log, .mk-items { margin: 0; padding: 0; list-style: none; }
-.mk-result, .mk-item { display: flex; align-items: center; gap: 0.5em; padding: 0.25em 0.1em 0.25em 0.3em; }
-.mk-result + .mk-result, .mk-item + .mk-item { border-top: 1px solid var(--line-faint); }
-.mk-result:hover { background: var(--line-faint); }
-.mk-tab .icon { flex: none; width: 1.7em; height: 1.7em; border-radius: 0.25em; object-fit: cover; }
-.mk-tab .icon.blank { display: grid; place-items: center; text-transform: uppercase; }
-.mk-tab .icon[class*="grade-"] { box-shadow: 0 0 0 2px var(--grade), inset 0 0 0.6em color-mix(in srgb, var(--grade) 45%, transparent); }
-.mk-what { flex: 1; min-width: 0; }
-.mk-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mk-what > .mk-name { display: block; }
-.mk-name[class*="grade-"] { color: color-mix(in srgb, var(--grade) 70%, var(--text)); }
-.mk-sub { overflow: hidden; text-overflow: ellipsis; }
-.mk-result .mk-sub { display: flex; white-space: nowrap; }
-.mk-sub-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mk-id { flex: none; white-space: pre; }
-.mk-sub.guess { font-style: italic; }
-.mk-guess { font-style: italic; }
-.mk-acts { display: flex; flex: none; gap: 0.3em; font-size: 0.9em; }
-/* (With prices off a result's three buttons go onto two lines before its name is squeezed.) */
-.mk-result .mk-acts { flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
-.mk-count { color: var(--muted); white-space: nowrap; }
+/* Three facts over it: its pool, when it opens, its fee. */
+html.in-shell .mk-facts { flex: none; gap: 4px 0; }
+html.in-shell .mk-facts > .gk-fig, html.in-shell .mk-facts > .gk-fig:last-child { padding-right: 26px; }
+html.in-shell .mk-facts > .gk-fig > b { font: 600 var(--f-name)/1.35 var(--sans); letter-spacing: 0; }
+html.in-shell #wm-pool:not([hidden]) + .mk-status-text { padding-left: 14px; border-left: 1px solid var(--edge); }
+html.in-shell #wm-line:has(> #wm-pool:not([hidden])) { flex-wrap: wrap; min-height: calc(48 * var(--u)); padding-top: 6px; padding-bottom: 6px; }
 
-.mk-prices-off { flex: none; margin: 0.4em 0 0.2em; }
+/* A row in two lines. Line one: the icon, the name (all the width the columns leave it), the
+   columns: the estimate and its percentage first; your ask and the pool's median; from 64rem
+   the World Market's ask and where it's cheaper; from 82rem the pool's lowest, your place in
+   it, the region's and every world's medians. A column's figure is short (market.js: "12.3M"
+   from a million) and its stale "!" has a place of its own, so neither is cut. Line two, small,
+   under the name and the columns: the figures with no column, run together on one line, cut at
+   its end. Every figure is in line two's markup, exact and named, the estimate first: those
+   with a column are hidden but read (the columns are hidden from a screen reader, so it reads
+   line two). While the row has the keyboard's focus, line two shows every figure, wrapping,
+   and the name wraps too; everything is also in the row's tooltip. The estimate is always
+   hidden but there, so the second figure is the first one that can show and never has a "·";
+   past that, the ones with a column come first (so the first one shown loses its "·" by the
+   same steps). */
+html.in-shell .mk-board { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(82 * var(--u)) calc(70 * var(--u)) calc(74 * var(--u)) calc(74 * var(--u)); }
+@container main (min-width: 64rem) { html.in-shell .mk-board { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(82 * var(--u)) calc(70 * var(--u)) calc(74 * var(--u)) calc(74 * var(--u)) calc(74 * var(--u)) calc(92 * var(--u)); } }
+@container main (min-width: 82rem) { html.in-shell .mk-board { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(76 * var(--u)) calc(64 * var(--u)) calc(66 * var(--u)) calc(70 * var(--u)) calc(66 * var(--u)) calc(88 * var(--u)) calc(66 * var(--u)) calc(92 * var(--u)) calc(62 * var(--u)) calc(62 * var(--u)); } }
+@container main (min-width: 108rem) { html.in-shell .mk-board { --pcols: calc(20 * var(--u)) minmax(0, calc(480 * var(--u))) calc(96 * var(--u)) calc(84 * var(--u)) calc(88 * var(--u)) calc(88 * var(--u)) calc(88 * var(--u)) calc(100 * var(--u)) calc(88 * var(--u)) calc(104 * var(--u)) calc(84 * var(--u)) calc(84 * var(--u)); } }
+html.in-shell .mk-board :is(.mk-pcols, .mk-prow-main) { column-gap: 8px; }
+html.in-shell .mk-board .mk-pcols > [class^="h-"]:not(.h-name) { text-align: right; }
+html.in-shell .mk-brow .mk-prow-main { position: relative; grid-template-rows: auto auto; align-content: center; padding-top: 4px; padding-bottom: 4px; }
+html.in-shell .mk-brow .mk-prow-main > .icon { grid-row: 1 / span 2; }
+html.in-shell .mk-brow .c-name { grid-row: 1; }
+html.in-shell :is(.c-profit, .c-pct, .c-yours, .c-med, .c-wm, .c-cheaper, .c-low, .c-place, .c-region, .c-global) { display: flex; grid-row: 1; justify-content: flex-end; min-width: 0; overflow: hidden; white-space: nowrap; }
+html.in-shell .mk-brow .mk-fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html.in-shell .mk-brow .mk-stale-mark { flex: none; }
+html.in-shell :is(.c-cheaper, .c-place) { font-family: var(--sans); }
+html.in-shell :is(.c-cheaper, .c-place) > .mk-fig::first-letter { text-transform: uppercase; }
+html.in-shell #wm-basis { max-width: calc(220 * var(--u)); field-sizing: content; }
+/* What it comes to: green where there's a gain, standing back where there's none. */
+html.in-shell :is(.c-profit, .c-pct).gain { color: var(--ok); }
+html.in-shell :is(.c-profit, .c-pct):is(.loss, .none) { color: var(--t3); font-weight: 400; }
+/* From a stale ask: in italics (the ask itself carries the mark, line two says why). */
+html.in-shell :is(.c-profit, .c-pct).on-stale { color: var(--t2); font-style: italic; }
+html.in-shell :is(.c-wm, .c-cheaper, .c-low, .c-place, .c-region, .c-global, .h-wm, .h-cheaper, .h-low, .h-place, .h-region, .h-global) { display: none; }
+html.in-shell .mk-bsub { display: block; position: relative; grid-row: 2; grid-column: 2 / -1; min-width: 0; overflow: hidden; font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
+/* (The space is where the line may break, on the keyboard's row.) */
+html.in-shell .mk-bsub > span + span::before { content: " "; margin-left: 11px; }
+html.in-shell .mk-bsub > .s-est + span::before { content: none; }
+/* A figure as short as a column has it, over the exact one, which is there to be read out. */
+html.in-shell .mk-exact { font-size: 0; }
+html.in-shell .mk-exact::after { content: attr(data-short); font-size: var(--f-note); }
+html.in-shell .mk-bsub .s-chest { color: var(--warn); }
+/* Hidden but read: the estimate always (it has its columns), and each figure with a column. */
+html.in-shell .mk-bsub .s-est, html.in-shell .mk-bsub .s-yours, html.in-shell .mk-bsub .s-med { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html.in-shell .mk-bsub > .s-est + .s-yours ~ .s-wm::before { content: none; }
+@container main (min-width: 64rem) {
+  html.in-shell :is(.c-wm, .c-cheaper) { display: flex; }
+  html.in-shell :is(.h-wm, .h-cheaper) { display: block; }
+  html.in-shell .mk-bsub .s-wm, html.in-shell .mk-bsub .s-cheaper { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html.in-shell .mk-bsub > .s-est + .s-yours ~ .s-low::before { content: none; }
+}
+/* All of them columns: line two only for a stale ask's words or a chest's. */
+@container main (min-width: 82rem) {
+  html.in-shell :is(.c-low, .c-place, .c-region, .c-global) { display: flex; }
+  html.in-shell :is(.h-low, .h-place, .h-region, .h-global) { display: block; }
+  html.in-shell .mk-bsub .s-low, html.in-shell .mk-bsub .s-place, html.in-shell .mk-bsub .s-region, html.in-shell .mk-bsub .s-global { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html.in-shell .mk-bsub:not(:has(.s-chest, .s-stale)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+/* The keyboard's focus on a row: the name whole, line two with every figure, exact. */
+html.in-shell .mk-brow .mk-prow-main:focus-visible .mk-exact { font-size: inherit; }
+html.in-shell .mk-brow .mk-prow-main:focus-visible .mk-exact::after { content: none; }
+html.in-shell .mk-brow .mk-prow-main:focus-visible .mk-name { white-space: normal; overflow-wrap: anywhere; }
+html.in-shell .mk-brow .mk-prow-main:focus-visible .mk-bsub { position: relative; width: auto; height: auto; clip-path: none; white-space: normal; }
+html.in-shell .mk-brow .mk-prow-main:focus-visible .mk-bsub > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+html.in-shell .mk-brow .mk-prow-main:focus-visible .mk-bsub > span + span::before { content: " "; }
 
-/* The star by an item (a favourite: [favourites]), at a row's start and in an item's head:
-   a small button of its own, never pushing the ask or the links off the row. */
-.mk-star { flex: none; width: 1.3em; padding: 0; color: var(--faint); font-size: 1.1em; line-height: 1.2; text-align: center; }
-.mk-star:hover { color: var(--accent); background: none; }
-.mk-star.on { color: #ffd76a; }
-/* On the light theme, a dark gold: 6.6:1 on its window, 3.9:1 on a darkened box, 5.7:1 on a
-   raised row (the pale gold is 1.3:1 there). */
-html[data-theme="seafoam-light"] .mk-star.on { color: #7a5000; }
-.mk-star:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 0.2em; }
-.mk-star-gap { flex: none; width: 1.3em; font-size: 1.1em; }
-/* The pin beside it (the overlay's market pins widget): grey until pinned, as the timers' pins. */
-.mk-pin { flex: none; width: 1.3em; padding: 0; font-size: 0.9em; line-height: 1.45; text-align: center; filter: grayscale(1); opacity: 0.45; }
-.mk-pin:hover { opacity: 0.85; background: none; }
-.mk-pin.on { filter: none; opacity: 1; }
-.mk-pin:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; border-radius: 0.2em; }
-/* Your price alert on an item, under its ask. */
-.mk-alert-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.9em; }
-.mk-alert-field { display: inline-flex; align-items: baseline; gap: 0.4em; color: var(--muted); }
-.mk-alert-field .mk-alert-in { width: 14ch; text-align: right; padding: 0.1em 0.35em; font-variant-numeric: tabular-nums; }
-/* (The calculator fills its price in itself: room for a ten-digit ask with its commas.) */
-.mk-alert-field #c-each { width: 16ch; }
-.mk-alert-where { font-weight: normal; }
-/* What listing it would cost and pay: a figure a line, what you'd receive brighter. */
-.mk-calc-count { width: 7ch; text-align: right; padding: 0.1em 0.35em; font-variant-numeric: tabular-nums; }
-.mk-calc-sums { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); align-items: baseline; gap: 0.1em 0.8em; margin: 0.35em 0 0.2em; font-variant-numeric: tabular-nums; }
-.mk-calc-row { display: contents; }
-.mk-calc-sums > .note { grid-column: 1 / -1; }
-.mk-calc-label { color: var(--muted); }
-.mk-calc-fig { justify-self: end; color: var(--accent-2); }
-.mk-calc-row .note { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mk-calc-main .mk-calc-label, .mk-calc-main .mk-calc-fig { color: var(--accent); font-weight: 700; }
-.mk-result .mk-star { margin-right: -0.2em; }
-.mk-fav-note { flex: none; margin: 0 0 0.35em; }
-.mk-fav-note.full { color: var(--warn); }
-.mk-copied { flex: none; min-height: 1.3em; margin: 0.1em 0 0; }
+/* ---------------------------------------------------------------- the market drops */
 
-/* With prices: what was copied or opened shows just above the foot for a moment (never
-   over the credit line, however many lines it takes), leaving its line to the list; on an
-   item, the search and the sites give the item their room. In a narrow window the sites
-   are a list on the market's line. */
-.mk-foot { flex: none; }
-.mk-tab.prices .mk-foot { position: relative; }
-.mk-tab.prices .mk-copied { position: absolute; right: 0; bottom: 100%; left: 0; min-height: 0; margin: 0 0 0.2em; padding: 0.25em 0.5em; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 0.3em; pointer-events: none; }
-.mk-tab.prices .mk-copied:empty { display: none; }
-.mk-tab.item-view .mk-sites, .mk-tab.item-view .mk-open, .mk-tab.item-view .mk-site-note, .mk-tab.item-view .mk-tools, .mk-tab.item-view .mk-filters { display: none; }
-.mk-site-pick { display: none; flex: none; white-space: nowrap; }
-@media (max-width: 499px) {
-  .mk-tab.prices .mk-sites { display: none; }
-  .mk-tab.prices .mk-site-pick { display: inline-block; }
-  .mk-tab.prices .mk-open { flex-wrap: nowrap; align-items: center; }
-  .mk-tab.prices .mk-host { min-width: 0; }
+html.in-shell .mk-honest { flex: none; padding: 7px 16px 8px; border-bottom: 1px solid var(--edge); line-height: 1.5; }
+html.in-shell .mk-drops { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(68 * var(--u)) calc(120 * var(--u)) calc(126 * var(--u)) calc(118 * var(--u)) calc(88 * var(--u)); }
+html.in-shell .mk-drow > .mk-dhead { min-height: calc(42 * var(--u)); }
+html.in-shell .mk-drow:last-child > .mk-dhead { border-bottom: 0; }
+html.in-shell .mk-drow:not(:last-child) > .mk-dhead { border-bottom: 1px solid var(--rule); }
+html.in-shell .mk-drow-main { line-height: 1.35; }
+html.in-shell .mk-drow-main > * { min-width: 0; }
+/* (The figure whole, its currency cut if anything is.) */
+html.in-shell :is(.d-ask, .d-before) { overflow: hidden; text-overflow: ellipsis; }
+html.in-shell .mk-dpct { color: var(--ok); font-weight: 600; }
+html.in-shell .mk-dpct.none { color: var(--t3); font-weight: 400; }
+html.in-shell .d-was .gk-note { font-family: var(--sans); }
+html.in-shell .d-when, html.in-shell #dr-cols .mk-pcols > :nth-child(7) { padding-left: 10px; }
+html.in-shell .d-before { display: none; }
+html.in-shell .mk-drow.chest .mk-sub, html.in-shell .mk-drow.chest :is(.d-ask, .d-was) { color: var(--warn); }
+@container main (max-width: 64rem) {
+  html.in-shell .mk-drops { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(86 * var(--u)) calc(100 * var(--u)) calc(110 * var(--u)) calc(112 * var(--u)); }
+  /* (The alert's time under the drop, its head gone: with its word.) */
+  html.in-shell .mk-drow-main { grid-template-rows: auto auto; align-content: center; }
+  html.in-shell .mk-drow-main > * { grid-row: 1 / span 2; }
+  html.in-shell .mk-drow-main > .mk-dpct { grid-row: 1; }
+  html.in-shell .mk-drow-main > .d-sent { grid-row: 2; grid-column: 3; color: var(--t3); font-family: var(--sans); font-size: var(--f-head); }
+  html.in-shell .mk-drow-main > .d-sent::before { content: "sent "; }
+  html.in-shell #dr-cols .mk-pcols > :last-child { display: none; }
 }
-/* [kina], [world market] and [drops] open nothing on the site picked (their items' links are
-   A2-Tracker's pages, where their prices are from): no sites there. */
-.mk-tab.kina .mk-sites, .mk-tab.kina .mk-open, .mk-tab.kina .mk-site-note, .mk-tab.kina .mk-site-pick,
-.mk-tab.wm .mk-sites, .mk-tab.wm .mk-open, .mk-tab.wm .mk-site-note, .mk-tab.wm .mk-site-pick,
-.mk-tab.drops .mk-sites, .mk-tab.drops .mk-open, .mk-tab.drops .mk-site-note, .mk-tab.drops .mk-site-pick { display: none; }
+@container main (min-width: 92rem) {
+  html.in-shell .mk-drops { --pcols: calc(20 * var(--u)) minmax(0, calc(480 * var(--u))) calc(84 * var(--u)) calc(150 * var(--u)) calc(170 * var(--u)) calc(140 * var(--u)) calc(130 * var(--u)) calc(110 * var(--u)); }
+  html.in-shell .d-before { display: block; }
+  html.in-shell .mk-drops :is(.mk-pcols, .mk-drow-main) { column-gap: 20px; }
+}
 
-/* ---------------------------------------------------------------- A2-Tracker's prices */
+/* ---------------------------------------------------------------- the Kina chests */
 
-/* The world shown, and the picker. */
-.mk-world { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.5em; margin-bottom: 0.35em; }
-.mk-world-said { min-width: 0; }
-.mk-world.ask .mk-select { border-color: var(--accent); }
-.mk-world.ask .mk-world-said { color: var(--accent); }
-.mk-select {
-  flex: none;
-  max-width: 15ch;
-  font: inherit;
-  color: var(--text);
-  background: var(--tint-strong);
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.1em 0.25em;
-  outline: none;
-}
-.mk-select:focus { border-color: var(--accent); }
-.mk-select:disabled { color: var(--faint); }
-.mk-select option, .mk-select optgroup { color: var(--text); background: rgb(var(--win-rgb)); }
-.mk-priced { margin: 0; }
-.mk-tools .mk-link[aria-expanded="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
+/* Side by side, a hairline between: what a million Kina costs leads in the cheapest. */
+html.in-shell .mk-krows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; background: var(--well); list-style: none; }
+html.in-shell .mk-krow { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px; }
+html.in-shell .mk-krow + .mk-krow { border-left: 1px solid var(--edge); }
+html.in-shell .mk-krow.cheapest { background: var(--wash); }
+html.in-shell .mk-khead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+html.in-shell .mk-khead .icon { width: calc(34 * var(--u)); height: calc(34 * var(--u)); font-size: var(--f-lead); }
+html.in-shell .mk-kfig { justify-content: flex-end; min-height: calc(54 * var(--u)); margin: 0; padding: 0; border: 0; }
+html.in-shell .mk-kfig > b { white-space: normal; }
+html.in-shell .mk-kfig > .none { font-size: var(--f-lead); }
+html.in-shell .mk-krow.stale .mk-kfig > b { color: var(--t2); }
+html.in-shell .mk-krow.stale { color: inherit; }
+html.in-shell .mk-kmark { display: flex; }
+html.in-shell .mk-kfacts { border-top: 1px solid var(--edge); }
+html.in-shell .mk-kfacts > .gk-row { justify-content: space-between; min-height: calc(30 * var(--u)); padding: 2px 0; }
+html.in-shell .mk-kfacts > .stale .gk-value { color: var(--warn); }
 
-/* The filters and the order, under the search; each value from A2-Tracker's answer. */
-.mk-filters { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0.3em 0.8em; margin: -0.1em 0 0.45em; padding: 0.3em 0.45em; border: 1px solid var(--line-faint); border-radius: 0.3em; }
-.mk-filter { display: flex; align-items: center; gap: 0.3em; }
-.mk-filter .mk-select { max-width: 11ch; }
-.mk-level {
-  width: 4.4ch;
-  font: inherit;
-  color: var(--text);
-  text-align: center;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 0.25em;
-  padding: 0.05em 0.1em;
-  outline: none;
-}
-.mk-level::placeholder { color: var(--faint); }
-.mk-level:focus { border-color: var(--accent); }
-.mk-level.bad { border-color: var(--bad); }
+/* ---------------------------------------------------------------- an item */
 
-/* The list: a line of what's shown, the columns' heads, the rows, the pages. The columns
-   give way as the window narrows: grade and level go first (they're in the name's colour
-   and its tooltip), then listings and when seen move under the name. The name, the ask and
-   the buttons stay. */
-.mk-plist, .mk-pitem { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em 3.6em 4.4em; --acts-w: 8.6em; }
-/* (A favourite's row has its alert's [⚑] too.) */
-.mk-tab.favs .mk-plist { --acts-w: 11.1em; }
-/* Under 680 px a row's [name] is left out (it stays on the item's page, and with prices off),
-   so the item's name keeps the room it had: the board's rows too. */
-@media (max-width: 679px) {
-  .mk-prow .mk-name-copy { display: none; }
-  .mk-plist { --acts-w: 4.6em; }
-  .mk-tab.favs .mk-plist { --acts-w: 7.1em; }
+/* What it costs, is that good, what to do; and every world beside it. Each panel's own list
+   scrolls. */
+html.in-shell .mk-pitem { display: grid; flex: 1; align-items: start; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.68fr) minmax(0, 1fr); gap: var(--gap); min-height: 0; }
+html.in-shell .mk-pitem > .gk-panel { max-height: 100%; }
+html.in-shell .mk-item { container: item / inline-size; }
+html.in-shell .mk-item .mk-foot { padding: 8px 10px; }
+html.in-shell .mk-item .mk-credit { gap: 9px; }
+html.in-shell .mk-item-top { display: flex; flex: none; align-items: center; gap: 12px; padding: 9px 16px 9px 10px; border-bottom: 1px solid var(--edge); }
+html.in-shell .mk-item-head { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
+html.in-shell .mk-item-head > .mk-what { flex: 1; }
+html.in-shell .mk-item-head > .icon { width: calc(34 * var(--u)); height: calc(34 * var(--u)); font-size: var(--f-lead); }
+html.in-shell .mk-item-box { display: grid; flex: 0 1 auto; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; padding: 12px 16px; }
+html.in-shell .mk-item-cost { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+html.in-shell .mk-item-do { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); align-items: start; gap: 14px 24px; }
+/* Its history, or its alert and listing: one at a time, both where there's room beside. */
+@container item not (min-width: 62rem) {
+  html.in-shell .mk-item-box[data-part="do"] .mk-hist-part { display: none; }
+  html.in-shell .mk-item-box:not([data-part="do"]) .mk-item-do { display: none; }
+  /* (The choice over it says its name.) */
+  html.in-shell .mk-hist-part h3 { display: none; }
 }
-@media (min-width: 680px) { .mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em 3.6em 4.4em 4.4em 2.6em; } }
-@media (max-width: 499px) { .mk-plist { --pcols: 1.7em minmax(0, 1fr) 6.8em; } }
-.mk-status { display: flex; flex: none; align-items: baseline; gap: 0.5em; min-height: 1.4em; }
-.mk-status-text { flex: 1; min-width: 0; }
-.mk-again { padding: 0 0.35em; }
-.mk-warn { flex: none; margin: 0.1em 0 0.2em; color: var(--warn); }
-.mk-warn.bad { color: var(--bad); }
-.mk-cols-line { display: flex; flex: none; align-items: baseline; gap: 0.4em; padding: 0.2em 0.75em 0.15em 0; border-bottom: 1px solid var(--line-faint); }
-.mk-pcols, .mk-prow-main { display: grid; flex: 1; min-width: 0; grid-template-columns: var(--pcols); align-items: center; column-gap: 0.45em; }
-.mk-pcols { padding: 0 0.3em; }
-/* (The rows' buttons are at 0.9em: the gap's width taken at the same size, so the heads sit
-   over their columns.) */
-.mk-acts-gap { flex: none; width: var(--acts-w); font-size: 0.9em; }
-.mk-col { justify-self: end; padding: 0; color: var(--muted); font-size: 0.85em; white-space: nowrap; }
-.mk-col.h-name { justify-self: start; }
-.mk-col:hover { color: var(--accent); }
-.mk-col.on { color: var(--accent); }
-.mk-prows, .mk-worlds { margin: 0; padding: 0; list-style: none; }
-.mk-prow { display: flex; align-items: center; gap: 0.4em; border-radius: 0.25em; }
-.mk-prow + .mk-prow { border-top: 1px solid var(--line-faint); }
-.mk-prow:hover { background: var(--line-faint); }
-.mk-prow-main { padding: 0.2em 0.3em; text-align: left; font-variant-numeric: tabular-nums; }
-.mk-prow .mk-acts { width: var(--acts-w); justify-content: flex-end; }
-.mk-prow .icon { width: 1.5em; height: 1.5em; }
-.c-name { min-width: 0; }
-.c-name .mk-name { display: block; }
-.c-ask, .c-count, .c-seen, .c-grade, .c-level { justify-self: end; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.c-ask { color: var(--accent-2); }
-.c-count, .c-seen, .c-level { color: var(--muted); }
-.c-grade { font-size: 0.9em; }
-.c-grade[class*="grade-"] { color: color-mix(in srgb, var(--grade) 70%, var(--text)); }
-.none { color: var(--faint); font-style: italic; }
-.stale { color: var(--warn); }
-.mk-stale-mark { margin-left: 0.2em; font-weight: 700; }
-.mk-psub { display: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+html.in-shell .mk-item-do:has(> #i-calc[hidden]) { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .mk-ask { display: flex; flex-direction: column; gap: 4px; }
+html.in-shell .mk-ask-line { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; }
+html.in-shell .mk-ask-fig { flex: 1 1 calc(200 * var(--u)); min-width: min-content; margin: 0; padding: 0; border: 0; }
+/* (As wide as the figure is; the words under it are cut to that.) */
+html.in-shell .mk-ask-fig > :is(span, small) { width: 0; min-width: 100%; }
+html.in-shell .mk-ask-fig > span { white-space: normal; }
+html.in-shell .mk-ask-fig > small { font-family: var(--sans); font-size: var(--f-note); }
+html.in-shell .mk-ask-fig > b.none { font-size: var(--f-title); font-weight: 400; }
+html.in-shell .mk-ask .mk-acts { gap: 4px; }
+html.in-shell .mk-unit { font-size: var(--f-lead); font-weight: 400; }
+html.in-shell .mk-said { flex: 0 1 auto; white-space: normal; }
+html.in-shell .mk-said.warn { color: var(--warn); }
+html.in-shell .mk-said.bad { color: var(--bad); }
 
-/* [favourites]: your price alerts on its read. A row's alert under its name, marked (and its
-   ask) while the read meets it; the line over the rows says how many; a read with new figures
-   that meets one flashes its row once, behind its text (opacity only). A row's [⚑] opens its
-   alert's boxes under it. */
-.mk-alerts-line { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0.2em 0.6em; margin: 0.1em 0 0.25em; }
-#p-alerts-said.met { color: var(--accent); font-weight: 700; }
-.mk-alerts-line .mk-link[aria-pressed="true"], .mk-alert-open[aria-expanded="true"] { color: var(--ink); background: var(--accent-fill); text-shadow: none; }
-.mk-palert { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-style: normal; }
-.mk-palert.met { color: var(--accent); font-weight: 700; }
-.mk-prow.met .c-ask { color: var(--accent); font-weight: 700; }
-.mk-alert-open.on { font-weight: 700; }
-.mk-prow.editing { flex-wrap: wrap; }
-.mk-row-alert { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: baseline; gap: 0.3em 0.9em; padding: 0.15em 0.3em 0.4em 2.9em; }
-.mk-row-alert-said { flex: 1 1 auto; min-width: 0; }
-.mk-prow.flash { position: relative; isolation: isolate; }
-.mk-prow.flash::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--accent-fill);
-  opacity: 0;
-  pointer-events: none;
-  animation: mk-flash 0.9s ease-in-out 1;
-}
-@keyframes mk-flash {
-  0%, 100% { opacity: 0; }
-  50% { opacity: 0.5; }
-}
-@media (prefers-reduced-motion: reduce) { .mk-prow.flash::after { animation: none; } }
-.c-grade, .c-level, .h-grade, .h-level { display: none; }
-@media (min-width: 680px) { .c-grade, .c-level, .h-grade, .h-level { display: block; } }
-@media (max-width: 499px) {
-  .c-count, .c-seen, .h-count, .h-seen { display: none; }
-  .mk-psub { display: block; }
-}
-/* [world market]: the board, as a list's parts, a row in two lines. Line one: the star, the
-   pin, the icon, the name (all the width the columns leave it), the columns, the links. The
-   columns: the estimate and its percentage always; from 500 px your ask and the pool's median;
-   from 680 px the World Market's ask and where it's cheaper; from 1040 px the pool's lowest,
-   your place in it, the region's and every world's medians. A column's figure is short
-   (market.js: "12.3M" from a million) and its stale "!" has a place of its own, so neither
-   is cut. Line two, small, under the name and the columns: the figures with no column, run
-   together on one line ("·" between), cut with an ellipsis at its end. Every figure is in
-   line two's markup, exact and named, the estimate first: those with a column are hidden
-   but read (the columns are hidden from a screen reader, so it reads line two). While the
-   row has the keyboard's focus, line two shows every figure, wrapping, and the name wraps
-   too; everything is also in the row's tooltip. The estimate is always hidden but there, so
-   the second figure is the first one that can show and never has a "·"; past that, the
-   ones with a column come first (so the first one shown loses its "·" by the same widths). */
-.mk-board, .mk-drops { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.mk-board[hidden], .mk-drops[hidden] { display: none; }
-.mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em; --acts-w: 7.8em; }
-@media (max-width: 679px) { .mk-board { --acts-w: 3.9em; } }
-@media (min-width: 680px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em 4.4em 6.2em; } }
-@media (min-width: 1040px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em 4.4em 4.4em 4.4em 6.2em 4.4em 6.6em 4.4em 4.4em; } }
-@media (max-width: 499px) { .mk-board { --pcols: 1.5em minmax(0, 1fr) 4.6em 3.7em; } }
-.mk-board .mk-pcols, .mk-board .mk-prow-main { column-gap: 0.3em; }
-/* The tools on one line: the basis whole where there's room, its short words under 500 px
-   (market.js fillBasis; the cap only a guard); the search narrower in a narrow window. */
-.mk-board #wm-basis { max-width: 19ch; }
-@media (max-width: 499px) {
-  .mk-board #wm-basis { max-width: 12ch; }
-  .mk-board .mk-search { flex: 1 1 9ch; min-width: 9ch; }
-}
-/* The heads start where the rows' icons do (past the star and the pin). */
-.mk-board .mk-star-gap { width: 3em; font-size: 1em; }
-.mk-brow { align-items: flex-start; }
-.mk-brow > .mk-star, .mk-brow > .mk-pin, .mk-brow > .mk-acts { margin-top: 0.2em; }
-.mk-brow .mk-prow-main { grid-template-rows: auto auto; padding: 0.15em 0.3em 0.2em; line-height: 1.3; }
-.mk-brow .mk-prow-main > .icon { grid-row: 1 / span 2; grid-column: 1; align-self: center; }
-/* A figure's cell: the figure (cut at its end only if it must), then the stale "!" in a
-   place of its own. */
-.c-profit, .c-pct, .c-yours, .c-med, .c-wm, .c-cheaper, .c-low, .c-place, .c-region, .c-global { display: flex; grid-row: 1; justify-self: end; justify-content: flex-end; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
-.mk-brow .mk-fig { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mk-brow .mk-stale-mark { flex: none; }
-.mk-brow .c-name { grid-row: 1; }
-.c-profit { color: var(--accent-2); }
-.c-profit.loss, .c-pct, .c-cheaper, .c-place { color: var(--muted); }
-.c-profit.none, .c-pct.none { color: var(--faint); }
-/* An estimate from a stale ask: in italics, in the muted colour that stays readable (the ask
-   itself carries the stale mark, line two says "from a stale ask"). */
-.c-profit.on-stale, .c-pct.on-stale { color: var(--muted); font-style: italic; }
-.c-wm, .c-cheaper, .c-low, .c-place, .c-region, .c-global, .h-wm, .h-cheaper, .h-low, .h-place, .h-region, .h-global { display: none; }
-.mk-brow .mk-prow-main { position: relative; }
-.mk-bsub { display: block; position: relative; grid-row: 2; grid-column: 2 / -1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mk-bsub > span + span::before { content: " · "; color: var(--faint); }
-.mk-bsub > .s-est + span::before { content: none; }
-.mk-bsub .s-chest { color: var(--warn); }
-/* Hidden but read: the estimate always (it has its columns), and below each figure that has a
-   column at the width. */
-.mk-bsub .s-est { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 499px) {
-  .c-yours, .c-med, .h-yours, .h-med { display: none; }
-}
-@media (min-width: 500px) {
-  .mk-bsub .s-yours, .mk-bsub .s-med { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
-@media (min-width: 500px) and (max-width: 679px) {
-  .mk-bsub > .s-est + .s-yours ~ .s-wm::before { content: none; }
-}
-@media (min-width: 680px) {
-  .c-wm, .c-cheaper { display: flex; }
-  .h-wm, .h-cheaper { display: block; }
-  .mk-bsub .s-wm, .mk-bsub .s-cheaper { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
-@media (min-width: 680px) and (max-width: 1039px) {
-  .mk-bsub > .s-est + .s-yours ~ .s-low::before { content: none; }
-}
-@media (min-width: 1040px) {
-  .c-low, .c-place, .c-region, .c-global { display: flex; }
-  .h-low, .h-place, .h-region, .h-global { display: block; }
-  .mk-bsub .s-low, .mk-bsub .s-place, .mk-bsub .s-region, .mk-bsub .s-global { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .mk-bsub:not(:has(.s-chest, .s-stale)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-}
-/* The keyboard's focus on a row: the name whole (wrapping), line two with every figure. */
-.mk-brow .mk-prow-main:focus-visible .mk-name { white-space: normal; overflow-wrap: anywhere; }
-.mk-brow .mk-prow-main:focus-visible .mk-bsub { position: relative; width: auto; height: auto; clip-path: none; white-space: normal; }
-.mk-brow .mk-prow-main:focus-visible .mk-bsub > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
-.mk-brow .mk-prow-main:focus-visible .mk-bsub > span + span::before { content: " · "; }
-.mk-board .mk-filters .mk-kinah-in { width: 11ch; }
-.mk-pool, .mk-wm-note { flex: none; margin: 0.1em 0 0.25em; }
-.mk-wm-note { margin: 0.4em 0.3em 0.2em; }
-
-/* [drops]: a drop to a row: the item, its world, the drop; under it, its ask against the
-   reference named, then how available it was (as of when) and when the alert was sent. */
-.mk-drops .mk-status { flex-wrap: wrap; }
-.mk-drows { margin: 0; padding: 0; list-style: none; transition: opacity 0.2s; }
-.mk-drops.asking .mk-drows { opacity: 0.5; }
-.mk-drow { padding: 0.3em 0.1em 0.3em 0.2em; border-radius: 0.25em; }
-.mk-drow + .mk-drow { border-top: 1px solid var(--line-faint); }
-.mk-dhead { display: flex; align-items: center; gap: 0.4em; }
-.mk-drow-main { display: flex; flex: 1; align-items: center; gap: 0.5em; min-width: 0; padding: 0.1em 0.2em; text-align: left; border-radius: 0.25em; }
-.mk-drow-main:hover { background: var(--line-faint); }
-.mk-drow-main:disabled { cursor: default; background: none; }
-.mk-drow .icon { width: 1.5em; height: 1.5em; }
-.mk-drow .mk-what { flex: 1; min-width: 0; }
-.mk-drow .mk-sub { display: block; white-space: nowrap; }
-.mk-dpct { flex: none; color: var(--ok); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mk-dpct.none { color: var(--faint); font-weight: 400; }
-.mk-dline { margin: 0.1em 0 0 3.6em; font-variant-numeric: tabular-nums; }
-.mk-drow.chest .d-ask { color: var(--warn); }
-.mk-honest { color: var(--muted); }
-
-/* While a page is being asked for, the one shown dims (it stays until the answer). */
-.mk-prows, .mk-worlds, .mk-hist { transition: opacity 0.2s; }
-.asking .mk-prows, .mk-worlds.asking, .mk-hist.asking { opacity: 0.5; }
-
-/* [kina]: a chest to a row: its name, what a million Kina costs in it, how it compares;
-   under it, its ask, listings and when seen, then its pool (if A2-Tracker gives one). */
-.mk-chests { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.mk-chests[hidden] { display: none; }
-.mk-krows { margin: 0; padding: 0; list-style: none; transition: opacity 0.2s; }
-.mk-chests.asking .mk-krows { opacity: 0.5; }
-.mk-krow { padding: 0.35em 0.3em; border-radius: 0.25em; }
-.mk-krow + .mk-krow { border-top: 1px solid var(--line-faint); }
-.mk-krow.cheapest { background: var(--line-faint); }
-.mk-khead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2em 0.5em; }
-.mk-khead .icon { width: 1.5em; height: 1.5em; }
-.mk-khead .mk-what { flex: 1 1 12em; min-width: 0; }
-.mk-khead .mk-name { display: block; }
-.mk-kfig { flex: none; color: var(--accent-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mk-kper { font-size: 1.15em; font-weight: 700; }
-.mk-kper.none { font-size: 1em; font-weight: 400; }
-.mk-kmark { flex: none; min-width: 8.5em; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mk-kbest { color: var(--ok); font-weight: 700; }
-.mk-kover { color: var(--muted); }
-.mk-kline { margin: 0.1em 0 0 2em; font-variant-numeric: tabular-nums; }
-.mk-k-note { margin-top: 0.6em; }
-@media (max-width: 499px) {
-  .mk-kmark { min-width: 0; margin-left: 2em; text-align: left; }
-}
-.mk-pempty { padding: 1.5em 0.5em; }
-.mk-pempty .mk-link { margin: 0.4em 0.2em 0; }
-.mk-pages { display: flex; flex: none; align-items: baseline; justify-content: center; gap: 0.35em; padding-top: 0.25em; border-top: 1px solid var(--line-faint); }
-.mk-pages .mk-link { padding: 0 0.45em; }
-.mk-pg-said { min-width: 0; text-align: center; }
-
-/* An item: its name, its ask, its history, then every world. */
-.mk-item-top { display: flex; flex: none; align-items: center; gap: 0.5em; margin-bottom: 0.4em; }
-.mk-item-head { display: flex; flex: 1; align-items: center; gap: 0.5em; min-width: 0; }
-.mk-item-head .mk-what { flex: 1; min-width: 0; }
-.mk-item-head .mk-name { display: block; font-weight: 700; }
-.mk-item-head .mk-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mk-ask-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.1em 0.8em; }
-.mk-ask-price { color: var(--accent-2); font-size: 1.35em; font-weight: 700; font-variant-numeric: tabular-nums; }
-.mk-ask-price.none { font-size: 1.1em; font-weight: 400; }
-.mk-box-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2em 0.6em; }
-.mk-days { margin: 0; font-weight: 400; letter-spacing: 0; }
-.mk-said { margin: 0 0 0.3em; }
-.mk-said:empty { display: none; }
-.mk-said.warn { color: var(--warn); }
-.mk-said.bad { color: var(--bad); }
-
-/* The history: the chart (with what's under the pointer read out below it) and the
-   period's four asks beside it, or under it in a narrow window. Its labels are the text's
-   colour dimmed, never below 4.5 to 1 on the box (the light theme's box is darker, so its
-   labels are dimmed less); the figures read are the text's colour itself. */
-.mk-tab { --read-dim: color-mix(in srgb, var(--text) 74%, transparent); }
-html[data-theme="seafoam-light"] .mk-tab { --read-dim: color-mix(in srgb, var(--text) 93%, transparent); }
-.mk-hist { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.4em 0.9em; }
-.mk-chart-box { flex: 1 1 26em; min-width: 0; container-type: inline-size; }
-.mk-chart { position: relative; min-height: 1em; }
-.mk-chart svg { display: block; width: 100%; overflow: visible; user-select: none; }
-.mk-chart svg:focus { outline: 1px solid var(--line); outline-offset: 2px; }
+/* The history: the chart, with what's under the pointer read out below it, and the period's
+   four asks. Its labels are never below 4.5 to 1 on its ground; the figures read are the
+   text's own colour. */
+html.in-shell .mk-hist { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+html.in-shell .mk-chart-box { min-width: 0; container-type: inline-size; }
+html.in-shell .mk-chart { --chart-h: 150; position: relative; min-height: 1em; }
+html.in-shell .mk-chart svg { display: block; width: 100%; overflow: visible; user-select: none; }
+html.in-shell .mk-chart svg:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+html.in-shell .mk-chart svg:focus:not(:focus-visible) { outline: 0; }
+html.in-shell .mk-no-chart { padding: 24px 16px; text-align: center; }
 /* What's read: four places (when, the price, its range or how long it held, the listings),
    each its label over its figure, always in the same place; two by two in a narrow box.
    An hour on a 12-hour clock ("Mon, 14 Dec 10:30 pm–11:30 pm") takes about 13.5em: four
    in a row only where "when" has that room, and in a very narrow box "when" has its own
    row (each with a height that fits its tallest reading, so nothing below moves). */
-.mk-read { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 0.2em 0.9em; min-height: 5.3em; margin: 0.3em 0 0; font-variant-numeric: tabular-nums; }
+html.in-shell .mk-read { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 0.2em 0.9em; min-height: 5.3em; margin: 6px 0 0; }
 @container (min-width: 42em) {
-  .mk-read { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 0.7fr); min-height: 2.6em; }
+  html.in-shell .mk-read { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 0.7fr); min-height: 2.6em; }
 }
 @container (max-width: 29em) {
-  .mk-read { min-height: 8em; }
-  .r-when { grid-column: 1 / -1; }
+  html.in-shell .mk-read { min-height: 8em; }
+  html.in-shell .r-when { grid-column: 1 / -1; }
 }
-.r-slot { display: flex; flex-direction: column; min-width: 0; }
-.r-label { overflow: hidden; color: var(--read-dim); font-size: 0.8em; white-space: nowrap; text-overflow: ellipsis; }
-.r-value { overflow: hidden; color: var(--text); white-space: nowrap; text-overflow: ellipsis; }
-.r-price .r-value { font-size: 1.12em; font-weight: 700; line-height: 1.15; }
-.r-value.none { color: var(--read-dim); font-style: italic; font-weight: 400; }
-.r-hint { grid-column: 1 / -1; color: var(--read-dim); font-size: 0.85em; }
-.mk-zoom { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5em; min-height: 1.3em; margin: 0.15em 0 0; color: var(--read-dim); font-size: 0.85em; font-variant-numeric: tabular-nums; }
-.mk-zoom[hidden] { display: none; }
-.mk-zoom .mk-link { color: var(--text); }
-#i-chart-note { color: var(--read-dim); }
-.mk-period { flex: 1 1 17em; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.mk-period th { padding: 0.08em 0.6em 0.08em 0.3em; color: var(--read-dim); font-size: 0.85em; font-weight: 400; text-align: left; white-space: nowrap; }
-.mk-period td { padding: 0.08em 0.3em 0.08em 0.6em; text-align: right; white-space: nowrap; }
-.mk-period .note { color: var(--read-dim); }
-.mk-period .p-ask { color: var(--accent-2); }
-.mk-period .none { text-align: left; }
-/* The row whose ask (or hour) the chart reads: marked at its edge, its text the text's own. */
-.mk-period tr.on { background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: inset 2px 0 var(--accent); }
-.mk-period tr.on th, .mk-period tr.on td { color: var(--text); }
-.mk-period tr.on .p-ask { font-weight: 700; }
-/* The chart's parts, in the theme's colours: the series in the accent (a thin line, sharp
-   at its corners, the same width however the chart is scaled; the band light behind it;
-   the jumps between asks fainter than the asks), the grid recessive, its labels dimmed
-   text; what's read marked with a rule and a dot in the text's colour. */
-.ch-grid { stroke: var(--line-faint); stroke-width: 1; shape-rendering: crispEdges; vector-effect: non-scaling-stroke; }
-.ch-label { fill: var(--read-dim); font-family: var(--mono); font-size: 10px; }
-.ch-band { fill: color-mix(in srgb, var(--accent) 15%, transparent); stroke: none; }
-.ch-line { fill: none; stroke: var(--accent); stroke-width: 1.25; stroke-linejoin: miter; stroke-miterlimit: 2; stroke-linecap: butt; vector-effect: non-scaling-stroke; }
-.ch-jump { fill: none; stroke: var(--accent); stroke-opacity: 0.38; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.ch-dot { fill: var(--accent); }
-.ch-rule { stroke: var(--text); stroke-opacity: 0.75; stroke-width: 1; shape-rendering: crispEdges; vector-effect: non-scaling-stroke; }
-.ch-rule.gap { stroke-opacity: 0.55; stroke-dasharray: 3 3; }
-.ch-mark { fill: var(--text); stroke: rgb(var(--win-rgb)); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.ch-hit { fill: transparent; cursor: crosshair; }
-.zoomed .ch-hit { cursor: grab; }
-.dragging .ch-hit { cursor: grabbing; }
+html.in-shell .r-slot { display: flex; flex-direction: column; min-width: 0; }
+html.in-shell .r-label { overflow: hidden; color: var(--t3); font-size: var(--f-head); white-space: nowrap; text-overflow: ellipsis; }
+html.in-shell .r-value { overflow: hidden; color: var(--t1); font-family: var(--code); font-size: var(--f-text); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; text-overflow: ellipsis; }
+/* (A day and an hour are words: in Sora, or the end of the hour is cut.) */
+html.in-shell .r-when .r-value { font-family: var(--sans); letter-spacing: 0; }
+html.in-shell .r-price .r-value { color: var(--t0); font-weight: 600; }
+html.in-shell .r-value.none { color: var(--t3); font-family: var(--sans); font-weight: 400; }
+html.in-shell .r-hint { grid-column: 1 / -1; color: var(--t3); font-size: var(--f-note); }
+html.in-shell .mk-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 4px; }
+html.in-shell .mk-period { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+html.in-shell .mk-period > .gk-fig { padding-right: 4px; }
+/* (A day and an hour are words, as above.) */
+html.in-shell .mk-period > .gk-fig > small { font-family: var(--sans); }
+html.in-shell .mk-period > .gk-fig > b { order: -1; font-size: calc(14 * var(--u)); }
+html.in-shell .gk-fig > b.none { color: var(--t3); font-weight: 400; }
+/* The one whose ask (or hour) the chart reads. */
+html.in-shell .mk-period > .on { background: var(--picked); box-shadow: inset 0 -2px 0 var(--mark); }
+html.in-shell .mk-period > .on > b { color: var(--t0); }
+/* The chart's parts: the series in the scene's own colour (a thin line, sharp at its corners,
+   the same width however the chart is scaled; the band light behind it; the jumps between asks
+   fainter than the asks), the grid recessive; what's read marked with a rule and a dot in the
+   text's colour. */
+html.in-shell .ch-grid { stroke: rgba(255, 255, 255, 0.09); stroke-width: 1; shape-rendering: crispEdges; vector-effect: non-scaling-stroke; }
+html.in-shell .ch-label { fill: var(--t3); font-family: var(--code); font-size: max(9px, calc(10 * var(--u))); }
+html.in-shell .ch-band { fill: color-mix(in srgb, var(--mark) 18%, transparent); stroke: none; }
+html.in-shell .ch-line { fill: none; stroke: var(--mark); stroke-width: 1.5; stroke-linejoin: miter; stroke-miterlimit: 2; stroke-linecap: butt; vector-effect: non-scaling-stroke; }
+html.in-shell .ch-jump { fill: none; stroke: var(--mark); stroke-opacity: 0.38; stroke-width: 1; vector-effect: non-scaling-stroke; }
+html.in-shell .ch-dot { fill: var(--mark); }
+html.in-shell .ch-rule { stroke: var(--t0); stroke-opacity: 0.75; stroke-width: 1; shape-rendering: crispEdges; vector-effect: non-scaling-stroke; }
+html.in-shell .ch-rule.gap { stroke-opacity: 0.55; stroke-dasharray: 3 3; }
+html.in-shell .ch-mark { fill: var(--t0); stroke: var(--ground); stroke-width: 2; vector-effect: non-scaling-stroke; }
+html.in-shell .ch-hit { fill: transparent; cursor: crosshair; }
+html.in-shell .zoomed .ch-hit { cursor: grab; }
+html.in-shell .dragging .ch-hit { cursor: grabbing; }
 
-/* Every world: name, region and side, ask, listings, seen; yours and the one shown marked.
-   In a narrow window region and side go under the name. */
-.mk-wrow { display: grid; grid-template-columns: minmax(0, 1fr) 6.2em 5.2em 6.8em 3.6em 4.4em; align-items: baseline; column-gap: 0.45em; padding: 0.15em 0.3em; font-variant-numeric: tabular-nums; }
-@media (max-width: 499px) {
-  .mk-wrow { grid-template-columns: minmax(0, 1fr) 6.8em 3.4em 4.2em; }
-  .mk-wrow > .w-region, .mk-wrow > .w-side { display: none; }
+/* Its alert, and what listing it comes to: what you receive set apart from what adds up to it. */
+html.in-shell .mk-alert-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+html.in-shell .mk-alert-field { display: inline-flex; flex-direction: column; gap: 3px; min-width: 0; }
+html.in-shell .mk-alert-acts { display: flex; gap: 6px; }
+html.in-shell .mk-row-alert .mk-alert-field { flex-direction: row; align-items: center; gap: 7px; }
+html.in-shell .mk-sums { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 2px 12px; margin-top: 4px; }
+html.in-shell .mk-sums > p { grid-column: 1 / -1; }
+html.in-shell .mk-calc-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; font-size: var(--f-text); }
+html.in-shell .mk-calc-label { color: var(--t2); }
+html.in-shell .mk-calc-note { display: none; }
+html.in-shell .mk-calc-main { padding: 3px 0; border: solid var(--edge); border-width: 1px 0; }
+html.in-shell .mk-calc-main > :is(.mk-calc-label, .mk-calc-fig) { color: var(--t0); font-size: var(--f-name); font-weight: 600; }
+
+/* A wide window: what to do beside what it costs, and a taller chart. */
+@container item (min-width: 62rem) {
+  html.in-shell .mk-item-box { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 0 28px; }
+  html.in-shell .mk-item-do { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 22px; padding: 0 0 0 28px; border: 0; border-left: 1px solid var(--edge); }
+  html.in-shell .mk-item-part { display: none; }
+  html.in-shell .mk-chart { --chart-h: 300; }
 }
-.mk-wcols { padding-bottom: 0.2em; border-bottom: 1px solid var(--line-faint); }
-.mk-wcols .mk-col:nth-child(-n + 3) { justify-self: start; }
-.mk-worlds .mk-wrow + .mk-wrow { border-top: 1px solid var(--line-faint); }
-.mk-wrow.shown { background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 0.25em; }
-.w-name { min-width: 0; }
-.w-name > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.w-tag { color: var(--accent); font-size: 0.85em; }
-.w-name > .w-where { display: none; }
-@media (max-width: 499px) { .w-name > .w-where { display: block; } }
-.w-region, .w-side { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: 0.9em; }
-.w-ask, .w-count, .w-seen { justify-self: end; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.w-ask { color: var(--accent-2); }
-.w-count, .w-seen { color: var(--muted); }
-
-/* Whose prices they are, and the link to A2-Tracker's page: never hidden (the note wraps,
-   the link keeps its place). */
-.mk-credit { flex: none; align-items: center; margin-top: 0.35em; padding-top: 0.3em; border-top: 1px solid var(--line-faint); }
-.mk-credit > .note { flex: 1; min-width: 0; margin: 0; }
-
-/* [my trades]: the totals of the time shown, four across (two in a narrow window). */
-.mk-totals { display: grid; flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3em 0.6em; margin-bottom: 0.5em; }
-.mk-total { display: flex; flex-direction: column; min-width: 0; padding: 0.25em 0.4em; border: 1px solid var(--line-faint); border-radius: 0.3em; background: rgba(0, 0, 0, 0.22); }
-.mk-total-main { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mk-total-extra { overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 500px) { .mk-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
-/* A trade: when, what happened, the item, and its Kina at the right. */
-.mk-entry { display: grid; grid-template-columns: 6.6em 5.6em minmax(0, 1fr) auto; align-items: baseline; column-gap: 0.5em; padding: 0.25em 0.2em; }
-.mk-entry + .mk-entry { border-top: 1px solid var(--line-faint); }
-/* A narrow window (two totals across): the kind goes under the time, leaving its column
-   to the item's name and what's said of it. */
-@media (max-width: 500px) {
-  .mk-entry { grid-template-columns: 6.6em minmax(0, 1fr) auto; }
-  .mk-entry > .mk-kind { grid-column: 1; grid-row: 2; }
-  .mk-entry > .mk-what { grid-column: 2; grid-row: 1 / span 2; }
-  .mk-entry > .mk-kina { grid-column: 3; grid-row: 1; }
+@container item (min-width: 70rem) {
+  html.in-shell .mk-chart { --chart-h: 350; }
+  html.in-shell .mk-sums { grid-template-columns: max-content max-content minmax(0, 1fr); row-gap: 5px; }
+  html.in-shell .mk-calc-note { display: inline; }
 }
-.mk-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mk-kind { font-size: 0.85em; color: var(--muted); }
-.mk-kind.sold, .mk-kind.collected { color: var(--ok); }
-.mk-kind.bought { color: var(--accent); }
-.mk-line { display: flex; align-items: center; gap: 0.4em; min-width: 0; }
-.mk-entry .icon { width: 1.4em; height: 1.4em; }
-.mk-kina { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mk-kina.collected { color: var(--ok); }
-.mk-kina.bought { color: var(--text); }
-.mk-kina.listed { color: var(--muted); }
-#per-item .mk-sub { white-space: normal; }
+/* Large letters: the alert over the listing, the four figures two by two, more for the worlds. */
+@container item (max-width: 38rem) {
+  html.in-shell .mk-item-do { grid-template-columns: minmax(0, 1fr); }
+  html.in-shell .mk-period { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container tab (max-width: 64rem) { html.in-shell .mk-pitem { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
+
+/* What's yours of it: which kind, its figure over what it's from, when and where (beside it where
+   there's room), and what can be done with one typed in. */
+html.in-shell .mk-yours-part { grid-column: 1 / -1; container: yours / inline-size; }
+html.in-shell .mk-own { --cols: calc(92 * var(--u)) minmax(0, 1fr) auto; gap: 0 12px; min-height: calc(40 * var(--u)); padding: 5px 12px; }
+html.in-shell .mk-own-kind { justify-self: start; }
+html.in-shell .mk-own-fig { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+html.in-shell .mk-own-fig > .gk-note { white-space: normal; }
+html.in-shell .mk-own-when { grid-row: 2; grid-column: 2; }
+html.in-shell .mk-own-when::first-letter { text-transform: uppercase; }
+html.in-shell .mk-own-acts { display: flex; grid-row: 1 / span 2; grid-column: 3; gap: 4px; }
+html.in-shell .mk-own.editing { background: var(--picked); }
+html.in-shell .mk-own-more { padding: 4px 12px; border-bottom: 1px solid var(--rule); }
+html.in-shell .mk-own-more:last-child { border-bottom: 0; }
+html.in-shell .mk-own-form { margin-top: 4px; }
+html.in-shell #own-market { max-width: calc(200 * var(--u)); }
+/* (The browser's own calendar, dark as the page is.) */
+html.in-shell .mk-day-in { width: calc(146 * var(--u)); color-scheme: dark; }
+/* (By the part's own width: in a wide window it stands in a narrow column.) */
+@container yours (min-width: 50rem) {
+  html.in-shell .mk-own { --cols: calc(92 * var(--u)) minmax(0, 1.3fr) minmax(0, 1fr) calc(150 * var(--u)); }
+  html.in-shell .mk-own-when { grid-row: 1; grid-column: 3; }
+  html.in-shell .mk-own-acts { grid-row: 1; grid-column: 4; justify-content: flex-end; }
+}
+@container yours (max-width: 24rem) {
+  html.in-shell .mk-own { --cols: minmax(0, 1fr); gap: 4px; }
+  html.in-shell :is(.mk-own-when, .mk-own-acts) { grid-row: auto; grid-column: 1; }
+}
+
+/* An item with no other worlds beside it; and one with no prices to ask for: what's known of it and
+   where to open it, what's yours, then its alert and what listing it comes to side by side. */
+html.in-shell .mk-pitem.alone { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .mk-pitem.own .mk-item-box { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+html.in-shell .mk-pitem.own .mk-item-do { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 20px 28px; padding: 0; border: 0; }
+html.in-shell .mk-pitem.own .mk-item-do:has(> #i-calc[hidden]) { grid-template-columns: minmax(0, 1fr); }
+html.in-shell .mk-pitem.own .mk-ask { gap: 8px; }
+html.in-shell .mk-pitem.own .mk-facts { margin-bottom: 6px; }
+@container item (max-width: 38rem) { html.in-shell .mk-pitem.own .mk-item-do { grid-template-columns: minmax(0, 1fr); } }
+/* (A wide window: what's known beside what's yours.) */
+@container item (min-width: 92rem) {
+  html.in-shell .mk-pitem.own .mk-item-box { grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr); gap: 0 28px; }
+  html.in-shell .mk-pitem.own .mk-item-do { padding-left: 28px; border-left: 1px solid var(--edge); }
+}
+
+/* Every world: region and side under its name, and in columns of their own where there's room.
+   Their heads are there either way: they sort by them. */
+html.in-shell .mk-worlds-panel { container: worlds / inline-size; }
+html.in-shell .mk-worlds-head { flex: none; padding: 11px 16px 9px; border-bottom: 1px solid var(--edge); }
+html.in-shell .mk-worlds-box { flex: 0 1 auto; }
+html.in-shell .mk-worlds-box > * { --figs: calc(99 * var(--u)) max(30px, calc(36 * var(--u))) calc(56 * var(--u)); }
+html.in-shell .mk-wrow { --cols: minmax(0, 1fr) var(--figs); gap: 0 6px; min-height: calc(40 * var(--u)); padding: 2px 14px 2px 16px; }
+html.in-shell .mk-wcols { --cols: auto auto minmax(min-content, 1fr) var(--figs); gap: 0 6px; padding: 0 14px 0 16px; }
+html.in-shell .mk-wcols > .wh-fig { text-align: right; }
+html.in-shell :is(.w-region, .w-side) { display: none; }
+html.in-shell .mk-wrow .gk-tag { display: none; }
+html.in-shell .w-name { min-width: 0; line-height: 1.35; }
+@container worlds (min-width: 40rem) {
+  html.in-shell :is(.mk-wrow, .mk-wcols) { --cols: minmax(0, 1fr) calc(90 * var(--u)) calc(90 * var(--u)) var(--figs); }
+  html.in-shell .mk-wrow { min-height: calc(30 * var(--u)); }
+  html.in-shell :is(.w-region, .w-side) { display: block; }
+  html.in-shell .mk-wrow .gk-tag { display: inline-flex; }
+  html.in-shell .w-where { display: none; }
+}
+
+/* ---------------------------------------------------------------- my trades */
+
+html.in-shell .mk-trades { flex: 0 1 auto; container: trades / inline-size; }
+html.in-shell #characters:not([hidden]) { flex-basis: 100%; }
+html.in-shell .mk-totals { flex: 1 1 auto; padding: 4px 0; }
+html.in-shell .mk-log-box { display: grid; flex: 0 1 auto; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); min-height: 0; }
+html.in-shell .mk-log-part { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+html.in-shell .mk-log-part + .mk-log-part { border-left: 1px solid var(--edge); }
+html.in-shell .mk-log-part > .gk-part-head { flex: none; gap: 8px; padding: 9px 16px 5px; border-bottom: 1px solid var(--edge); }
+html.in-shell .mk-log-part > .gk-scroll { flex: 0 1 auto; }
+html.in-shell .mk-entry { --cols: calc(114 * var(--u)) calc(74 * var(--u)) minmax(0, 1fr) auto; align-items: start; gap: 0 10px; min-height: 0; padding: 6px 16px; }
+html.in-shell .mk-entry > :is(.mk-time, .mk-kina) { padding-top: 1px; }
+html.in-shell .mk-time { color: var(--t3); text-align: left; }
+html.in-shell .mk-kind { justify-self: start; }
+html.in-shell .mk-line { gap: 7px; }
+html.in-shell .mk-entry .mk-sub { line-height: 1.45; }
+html.in-shell .mk-entry .mk-sub::first-letter { text-transform: uppercase; }
+/* A guess: in italics, with its word. */
+html.in-shell :is(.mk-sub.guess, .mk-guess) { font-style: italic; }
+html.in-shell .mk-kina { color: var(--t1); text-align: right; white-space: nowrap; }
+html.in-shell .mk-kina.collected { color: var(--ok); font-weight: 600; }
+html.in-shell .mk-kina:is(.listed, .gk-note) { color: var(--t3); }
+html.in-shell .mk-traded { --cols: calc(20 * var(--u)) minmax(0, 1fr); align-items: start; gap: 0 9px; padding: 6px 16px; }
+html.in-shell .mk-traded .gk-note { line-height: 1.45; }
+html.in-shell .mk-foot-note { flex: 1; min-width: 0; }
+/* (Asking whether to clear the log: as History asks.) */
+html.in-shell .gk-foot:has(> #clear-what:not([hidden])) { background: color-mix(in srgb, var(--bad) 11%, transparent); }
+@container trades (min-width: 100rem) { html.in-shell .mk-entry { --cols: calc(120 * var(--u)) calc(90 * var(--u)) minmax(0, calc(560 * var(--u))) calc(180 * var(--u)); } }
+@container trades (max-width: 64rem) { html.in-shell .mk-entry { --cols: calc(114 * var(--u)) minmax(0, 1fr) auto; } html.in-shell .mk-entry > .mk-what { grid-row: 1 / span 2; grid-column: 2; } html.in-shell .mk-entry > .mk-kind { grid-row: 2; grid-column: 1; margin-top: 3px; } html.in-shell .mk-entry > .mk-kina { grid-row: 1; grid-column: 3; } }
+
+/* ---------------------------------------------------------------- a small window of the page's own */
+
+/* The names are what the lists are read by: columns give way to them, and what those said is in
+   the row's tooltip, or on a line under the name. */
+@container main (max-width: 50rem) {
+  html.in-shell .mk-plist { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(104 * var(--u)) calc(52 * var(--u)) calc(60 * var(--u)); }
+  html.in-shell :is(.c-grade, .c-level, .h-grade, .h-level) { display: none; }
+}
+@container main (max-width: 46rem) {
+  html.in-shell .mk-plist, html.in-shell .mk-tab.favs .mk-plist { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(94 * var(--u)) calc(50 * var(--u)); }
+  html.in-shell .mk-plist :is(.c-count, .h-count) { display: none; }
+  /* The board: your ask and the pool's median go to line two, before the others there. */
+  html.in-shell .mk-board { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(82 * var(--u)) calc(70 * var(--u)); }
+  html.in-shell :is(.c-yours, .c-med, .h-yours, .h-med) { display: none; }
+  html.in-shell .mk-bsub .s-yours, html.in-shell .mk-bsub .s-med { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  html.in-shell .mk-bsub > .s-est + .s-yours ~ .s-wm::before { content: " "; }
+  /* A drop: three lines, with what it was under the ask, and whether it's there under them all. */
+  html.in-shell .mk-drops { --pcols: calc(20 * var(--u)) minmax(0, 1fr) calc(86 * var(--u)) calc(100 * var(--u)); }
+  html.in-shell #dr-cols .mk-pcols > :nth-child(n + 5) { display: none; }
+  html.in-shell .mk-drow > .mk-dhead { min-height: calc(62 * var(--u)); }
+  html.in-shell .mk-drow-main { grid-template-rows: auto auto auto; }
+  html.in-shell .mk-drow-main > .icon { grid-row: 1 / span 3; }
+  html.in-shell .mk-drow-main > .d-ask { grid-row: 1; grid-column: 4; }
+  html.in-shell .mk-drow-main > .d-was { grid-row: 2; grid-column: 4; overflow: hidden; color: var(--t3); font-size: var(--f-head); text-overflow: ellipsis; white-space: nowrap; }
+  html.in-shell .mk-drow-main > .d-was::before { content: "was "; font-family: var(--sans); }
+  html.in-shell .d-was > .gk-note { display: none; }
+  html.in-shell .d-was > .gk-cut { display: inline; }
+  html.in-shell .mk-drow-main > .d-when { display: flex; grid-row: 3; grid-column: 2 / -1; gap: 5px; padding: 0; font-size: var(--f-note); }
+}
+@container trades (max-width: 46rem) {
+  html.in-shell .mk-log-box { grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); grid-template-columns: minmax(0, 1fr); }
+  html.in-shell .mk-log-part + .mk-log-part { border-top: 1px solid var(--edge); border-left: 0; }
+}
+@container tab (max-width: 46rem) { html.in-shell #wm-pool { flex: 1 1 100%; flex-wrap: wrap; } }

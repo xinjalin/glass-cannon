@@ -1,0 +1,107 @@
+/* The boss casts, a page of the launcher. Its look is pagekit.css's: here is only how the parts
+   stand on this page. The bosses at the left, the picked one's casts at the right, each panel
+   as tall as what's in it and no taller than the page. */
+
+/* (The page itself is the two columns. Said so loudly as panel.css has it a column, by its id.
+   The first has room for the longest raid's name over its bosses, beside the scroll bar; with
+   larger text, as long as that leaves the casts most of the page.) */
+html.in-shell .bw-page { display: grid !important; grid-template-columns: clamp(252px, calc(310 * var(--u)), max(340px, 38%))minmax(0, max(1200px, calc(1200 * var(--u)))); grid-template-rows: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1500px) { html.in-shell .bw-page { grid-template-columns: max(340px, calc(340 * var(--u))) minmax(0, max(1200px, calc(1200 * var(--u)))); } }
+html.in-shell :is(.bw-side, .bw-main) { max-height: 100%; }
+
+/* ---------------------------------------------------------------- the bosses */
+
+html.in-shell .bw-filters { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--edge); }
+/* (In the place of the list of content, and as tall: the bosses don't jump.) */
+html.in-shell .bw-found { min-height: calc(30 * var(--u)); padding: calc(6 * var(--u)) 0 0; }
+html.in-shell .bw-bosses { flex: 0 1 auto; padding: 4px 4px 8px; }
+html.in-shell .bw-bosses > .gk-wait { flex: none; margin: 14px 12px; }
+html.in-shell .bw-side > .gk-foot { padding: 8px 16px; }
+html.in-shell .bw-side > .gk-foot:has(#count:empty) { display: none; }
+html.in-shell .bw-side > .bw-bosses[hidden] + .gk-foot { border-top: 0; }
+html.in-shell .bw-place { flex: none; padding: 10px 12px 4px; }
+html.in-shell .bw-bosses > .gk-item { flex: none; }
+
+/* ---------------------------------------------------------------- the picked one */
+
+html.in-shell .bw-main { container: main / inline-size; }
+html.in-shell .bw-head { display: flex; flex: none; align-items: center; gap: 6px 16px; min-height: calc(58 * var(--u)); padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--edge); }
+html.in-shell .bw-what { flex: 1; min-width: 0; }
+html.in-shell .bw-tools { display: flex; flex: none; align-items: center; gap: 4px; }
+html.in-shell .bw-tools > .danger { margin-left: 6px; }
+@container main (max-width: 48rem) { html.in-shell .bw-word { display: none; } }
+html.in-shell .bw-main > .gk-said > .gk-state { overflow-wrap: anywhere; user-select: text; }
+/* (Said, and neither good nor bad: no square of a colour.) */
+html.in-shell #share-note:not(.ok, .bad)::before { display: none; }
+
+html.in-shell .bw-casts { flex: 0 1 auto; container: casts / inline-size; }
+html.in-shell .bw-wait { padding: 10px 16px 16px; }
+html.in-shell .bw-casts > .gk-empty > p { text-wrap: balance; }
+html.in-shell .bw-more { margin: 0; padding: 10px 16px 0; }
+html.in-shell .bw-help { padding: 8px 14px 10px; }
+
+/* A cast: its name over its facts, then its three choices, each with a word under it. Where
+   there's room the facts have columns of their own; where there isn't, the choices go under
+   the name, still under their heads. */
+html.in-shell .bw-cols { --cols: calc(152 * var(--u)) calc(152 * var(--u)) minmax(0, calc(230 * var(--u))); }
+html.in-shell .bc-cast { align-items: start; padding-top: 6px; padding-bottom: 5px; }
+html.in-shell .bw-cols > .bw-h-name, html.in-shell :is(.bw-wide, .bw-widest) { display: none; }
+html.in-shell .bw-cols > .bw-name { grid-column: 1 / -1; margin-bottom: 3px; }
+html.in-shell .bw-h-set { padding-left: 7px; }
+@container casts (min-width: 48rem) {
+  html.in-shell .bw-cols { --cols: minmax(0, 1fr) calc(122 * var(--u)) calc(122 * var(--u)) calc(140 * var(--u)); }
+  html.in-shell .bw-cols > .bw-h-name { display: block; }
+  html.in-shell .bw-cols > .bw-name { grid-column: auto; margin-bottom: 0; }
+}
+@container casts (min-width: 60rem) {
+  html.in-shell .bw-cols { --cols: minmax(0, 1fr) calc(52 * var(--u)) calc(44 * var(--u)) calc(44 * var(--u)) calc(122 * var(--u)) calc(122 * var(--u)) calc(140 * var(--u)); }
+  html.in-shell .bw-wide { display: block; }
+  html.in-shell .bw-narrow { display: none; }
+}
+@container casts (min-width: 78rem) {
+  html.in-shell .bw-cols { --cols: minmax(0, 1fr) calc(64 * var(--u)) calc(64 * var(--u)) calc(64 * var(--u)) calc(64 * var(--u)) calc(132 * var(--u)) calc(132 * var(--u)) calc(190 * var(--u)); gap: 0 22px; }
+  html.in-shell .bw-widest { display: block; }
+}
+/* (All of a row's first line on one height, whatever stands in it.) */
+html.in-shell .bc-cast > .gk-num, html.in-shell .bw-line { min-height: calc(24 * var(--u)); line-height: calc(24 * var(--u)); }
+
+html.in-shell .bw-line { display: flex; align-items: center; gap: 8px; }
+html.in-shell .bw-line > .gk-tag { line-height: 1.4; }
+html.in-shell .bw-skill { flex: none; }
+/* (What there's no room for goes under it, rather than cut the name.) */
+html.in-shell .bw-line:has(> .bw-skill) { flex-wrap: wrap; gap: 0 8px; }
+/* (Its number goes under the name where its facts don't: beside it, it would cut the name.) */
+@container casts (min-width: 60rem) {
+  html.in-shell .bw-line:has(> .bw-skill) { display: grid; grid-template: calc(24 * var(--u)) auto / minmax(0, max-content) max-content; justify-content: start; gap: 0 8px; }
+  html.in-shell .bw-line:has(> .bw-skill) > .bc-name { max-width: none; }
+  html.in-shell .bw-line > .gk-tag { justify-self: start; }
+  html.in-shell .bw-line > .bw-skill { grid-area: 2 / 1 / auto / -1; line-height: 1.35; }
+}
+html.in-shell .bc-name { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; margin-left: -4px; padding: 0 4px; border-radius: 3px; color: var(--t1); font: 600 var(--f-name)/calc(22 * var(--u)) var(--sans); text-shadow: none; cursor: pointer; }
+html.in-shell .bc-name:hover { background: var(--over); color: var(--t0); text-decoration: none; }
+html.in-shell .bc-name.unnamed { color: var(--t2); font-weight: 400; font-style: normal; }
+html.in-shell .bc-name > .gk-i { color: var(--t3); }
+html.in-shell .bc-name:is(:hover, :focus-visible) > .gk-i { color: var(--t0); }
+html.in-shell .bc-rename { width: 100%; max-width: calc(340 * var(--u)); min-height: calc(24 * var(--u)); padding: 0 7px; border: 1px solid var(--acc2); background-color: color-mix(in srgb, var(--w) 7%, transparent); color: var(--t1); font: 400 var(--f-name)/1.2 var(--sans); }
+
+html.in-shell .bw-cols .gk-seg { flex-wrap: nowrap; gap: 1px; }
+html.in-shell .bw-cols .gk-seg > button { min-height: calc(24 * var(--u)); padding: 0 7px; }
+html.in-shell .bw-under { min-height: 1.35em; padding-left: 7px; }
+html.in-shell .bw-set > .bw-under { display: block; }
+html.in-shell .bw-sound { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 4px; }
+html.in-shell .bw-sound > .gk-select { width: 100%; min-height: calc(24 * var(--u)); padding-left: 7px; font-size: var(--f-text); }
+html.in-shell .bw-sound > .bw-under { grid-column: 1 / -1; }
+/* (Not warned of now: its sound stands back.) */
+html.in-shell .bw-sound.idle > .gk-select { border-color: var(--edge); background-color: transparent; color: var(--t3); }
+
+/* Over each boss's casts, in what was found. It stays under the heads while they run by: solid,
+   as the next one's comes over it (and a pixel under the heads, so that nothing shows between). */
+html.in-shell .bw-boss { position: sticky; top: calc(26 * var(--u) - 1px); z-index: 1; padding-top: 10px; padding-bottom: 4px; background: var(--solid); }
+html.in-shell .bw-casts > .gk-rhead { z-index: 2; }
+/* (What the keys go to isn't left under them.) */
+html.in-shell .bw-casts { scroll-padding-top: calc(62 * var(--u)); }
+html.in-shell .bw-group { display: flex; align-items: baseline; gap: 10px; }
+/* (Never all of the line: what its content and place are has room after it.) */
+html.in-shell .bw-group > .who { flex: 0 1 auto; max-width: 60%; color: var(--t0); font-size: var(--f-name); }
+html.in-shell .bw-group > .gk-note { flex: 1 2 0; }
+html.in-shell .bw-group > .gk-count { flex: none; }

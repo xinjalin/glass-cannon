@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "popout",
+  "description": "The pages in windows of their own (src/popout.rs): our own commands, events, and moving, resizing, minimising and maximising the window, asking for it to be closed, and its title. A page can't hide or destroy its window, which the app would then not know of (closing it goes through the app, which gives the page back to the launcher), nor keep it on top: that's as chosen for the launcher.",
+  "windows": [
+    "pop-*"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-set-title"
+  ]
+}

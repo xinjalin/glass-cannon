@@ -1,5 +1,6 @@
 // Applies the saved appearance (theme, font, tint, row colouring) to a page.
-// Loaded by every page: the launcher, the overlay and its widgets, and the windows.
+// Loaded by every page: the overlay and its widgets, and the launcher's. (The launcher's own
+// page, shell.html, only uses its sums on colours: its look is skin.js's.)
 
 let appliedAppearance = "";
 
@@ -200,9 +201,9 @@ function fillSounds(sel, current, base, builtIn, files, add) {
   };
   sel.replaceChildren(
     ...base.map(option),
-    ...group("built in", (builtIn || []).map((b) => [b.id, b.name])),
-    ...group("your files", files.map((name) => [name, name])),
-    ...(add ? [option([SOUND_ADD, "add a sound file…"])] : []),
+    ...group("Built in", (builtIn || []).map((b) => [b.id, b.name])),
+    ...group("Your files", files.map((name) => [name, name])),
+    ...(add ? [option([SOUND_ADD, "Add a sound file…"])] : []),
   );
   sel.value = values.has(current) ? current : base[0][0];
 }
@@ -335,6 +336,10 @@ function applyParts(root, a) {
 
 function applyAppearance(a) {
   if (!a) return;
+  // In the launcher a page takes its colours from the launcher's scene (inshell.js), whatever
+  // the overlay's are: here, and not in what the app answers, because the settings page has
+  // to have what's saved as it's saved.
+  if (window.GCInShell) a = window.GCInShell.dress(a);
   const key = JSON.stringify(a);
   if (key === appliedAppearance) return;
   appliedAppearance = key;
@@ -369,7 +374,8 @@ function applyAppearance(a) {
   root.classList.toggle("show-cp", a.combat_power !== false);
   root.style.setProperty("--fs", `${a.font_size}px`);
   // A chosen font goes first, with the built-in monospace behind it. The app only
-  // accepts names without quotes or other CSS syntax; this checks again.
+  // accepts names without quotes or other CSS syntax; this checks again. (On a page in the
+  // launcher's look it's the launcher's own for figures, whatever was chosen: inshell.js.)
   const font = a.font && !/["'\\;{}<>]/.test(a.font) ? `"${a.font}", ` : "";
   root.style.setProperty("--mono", `${font}"Cascadia Mono", "Cascadia Code", Consolas, monospace`);
   root.style.setProperty("--alpha", (a.opacity / 100).toFixed(2));

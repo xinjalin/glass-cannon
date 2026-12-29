@@ -1,4 +1,4 @@
-// Glass Cannon crit analysis: the maths behind the analysis window's [crits] tab, from
+// Glass Cannon crit analysis: the maths behind the analysis window's Crits tab, from
 // the fight's hits alone (so the live fight, saved fights and runs all work). No DOM here:
 // ui-tests/crits.test.mjs (beside this folder, so it is not shipped) runs it in Node.
 //

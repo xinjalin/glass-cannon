@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="widget">
+<html lang="en" class="widget kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,60 +7,85 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="barsettings.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <script src="inshell.js"></script>
 </head>
-<!-- The market pins widget's settings, in a panel beside it while the overlay's arranged:
-     what each row shows, the Kina row, the alerts' flash and sound, how many rows; the pins
-     in their order; where the prices come from (marketpinssettings.js). -->
+<!-- The market pins widget's settings, in a panel beside it while the overlay's arranged and in
+     the launcher's Widgets page: what each row shows, how many rows, the Kina row, the alerts'
+     flash and sound; the pins in their order; where the prices come from
+     (marketpinssettings.js). -->
 <body data-panel="market-pins-settings">
-  <main id="bs">
-    <nav class="bs-tabs" role="tablist">
-      <button type="button" role="tab" data-tab="show" aria-selected="true">[show]</button>
-      <button type="button" role="tab" data-tab="pins" aria-selected="false">[pins]</button>
-      <button type="button" role="tab" data-tab="about" aria-selected="false">[prices]</button>
+  <main id="bs" class="gk-thin">
+    <nav class="bs-tabs gk-seg wide" role="tablist" aria-label="This widget's settings">
+      <button type="button" role="tab" data-tab="show" aria-selected="true">Show</button>
+      <button type="button" role="tab" data-tab="pins" aria-selected="false">Pins</button>
+      <button type="button" role="tab" data-tab="about" aria-selected="false">Prices</button>
     </nav>
 
+    <p id="mps-state-line" class="gk-said" hidden><span id="mps-state" class="gk-state"></span></p>
+
     <section class="bs-tab" data-tab="show">
-      <p class="bs-head">figures · the first on is the row's own</p>
-      <div class="bs-line"><span title="Each pin's lowest ask on the world shown (the market window's world: the one you picked, else yours)">server ask</span><button type="button" class="bs-toggle" data-look="server"></button></div>
-      <div class="bs-line"><span title="The World Market's own lowest ask. With this on, ↻ asks for the world's World Market board instead of the list of your pins (never both; with the Kina row on too, one more request for the chests when the board doesn't carry them); a pin that isn't on the board shows no data">World Market ask</span><button type="button" class="bs-toggle" data-look="world"></button></div>
-      <div class="bs-line"><span title="The median ask over the worlds of the World Market pool the world shown is in">pool median</span><button type="button" class="bs-toggle" data-look="median"></button></div>
-      <div class="bs-line"><span title="The cheapest ask in that pool">cheapest in pool</span><button type="button" class="bs-toggle" data-look="cheapest"></button></div>
-      <p class="bs-head">change since the refresh before</p>
-      <div class="bs-line"><span title="▲ up, ▼ down, ▬ level">arrow</span><button type="button" class="bs-toggle" data-look="arrow"></button></div>
-      <div class="bs-line"><span>amount</span><button type="button" class="bs-toggle" data-look="amount"></button></div>
-      <div class="bs-line"><span>percent</span><button type="button" class="bs-toggle" data-look="percent"></button></div>
-      <p class="bs-head">more</p>
-      <div class="bs-line"><span title="A last row: which Kina chest is the cheapest per 1,000,000 Kina as of the last refresh, and its figure. The chests come in the same request as your pins (with the World Market ask on, in the board when it has them, else in one more request)">Kina chests' best deal</span><button type="button" class="bs-toggle" data-look="kina"></button></div>
-      <div class="bs-line"><span>rows shown at most</span>
-        <span class="bs-choice" id="mps-rows">
-          <button type="button" data-v="3">[3]</button>
-          <button type="button" data-v="5">[5]</button>
-          <button type="button" data-v="10">[10]</button>
-          <button type="button" data-v="20">[20]</button>
-        </span>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label">Figures</h3><span class="gk-note">The first one on is the main one</span></div>
+        <div class="bs-line gk-row"><span class="name" title="Each pin's lowest ask on the world shown (the Market page's world: the one you picked, else yours)"><span>Server ask</span><small>The lowest on the world shown</small></span><button type="button" class="bs-toggle gk-switch" data-look="server" aria-label="Server ask"></button></div>
+        <div class="bs-line gk-row"><span class="name" title="The World Market's own lowest ask. With this on, the refresh button asks for the world's World Market board instead of the list of your pins (never both; with the Kina row on too, one more request for the chests when the board doesn't carry them); a pin that isn't on the board shows no data"><span>World Market ask</span><small>The lowest on the World Market</small></span><button type="button" class="bs-toggle gk-switch" data-look="world" aria-label="World Market ask"></button></div>
+        <div class="bs-line gk-row"><span class="name" title="The median ask over the worlds of the World Market pool the world shown is in"><span>Pool median</span><small>Over the worlds in the same pool</small></span><button type="button" class="bs-toggle gk-switch" data-look="median" aria-label="Pool median"></button></div>
+        <div class="bs-line gk-row"><span class="name" title="The cheapest ask in that pool"><span>Cheapest in pool</span></span><button type="button" class="bs-toggle gk-switch" data-look="cheapest" aria-label="Cheapest in pool"></button></div>
       </div>
-      <p class="bs-head">price alerts</p>
-      <div class="bs-line"><span title="A row whose alert a refresh meets flashes a few seconds, then keeps a mark until the next refresh">flash</span><button type="button" class="bs-toggle" data-look="flash"></button></div>
-      <div class="bs-line"><span title="One sound when a refresh meets any alert (never again until another refresh meets one). Plays with sounds on (settings → sound)">sound</span><button type="button" class="bs-toggle" data-look="sound"></button></div>
-      <div class="bs-line"><span>sound to play</span><span class="bs-sound"><select id="mps-sound" class="sound-select" aria-label="The sound a met alert plays"></select><button type="button" id="mps-hear" title="Hear it">[▶]</button></span></div>
-      <p class="bs-note">Set an item's alert in the market window: open the item, then "price alert" (at or below, and or at or above). It's checked when ↻ brings new figures, against the item's current ask on the world the market window shows (the one picked there, else yours): never a stale one, never "no data".</p>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label">Change</h3><span class="gk-note">Since the refresh before</span></div>
+        <div class="bs-line gk-row"><span class="name" title="A sign for up, down or level"><span>Arrow</span></span><button type="button" class="bs-toggle gk-switch" data-look="arrow" aria-label="Arrow"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Amount</span></span><button type="button" class="bs-toggle gk-switch" data-look="amount" aria-label="Amount"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Percent</span></span><button type="button" class="bs-toggle gk-switch" data-look="percent" aria-label="Percent"></button></div>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Rows</h3>
+        <div class="bs-line gk-row"><span class="name"><span>Shown at most</span></span>
+          <span class="bs-choice gk-seg" id="mps-rows" role="radiogroup" aria-label="Rows shown at most">
+            <button type="button" role="radio" data-v="3">3</button>
+            <button type="button" role="radio" data-v="5">5</button>
+            <button type="button" role="radio" data-v="10">10</button>
+            <button type="button" role="radio" data-v="20">20</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row"><span class="name" title="A last row: which Kina chest is the cheapest per 1,000,000 Kina as of the last refresh, and its figure. The chests come in the same request as your pins (with the World Market ask on, in the board when it has them, else in one more request)"><span>Kina chests' best deal</span><small>The cheapest per 1,000,000, as a last row</small></span><button type="button" class="bs-toggle gk-switch" data-look="kina" aria-label="Kina chests' best deal"></button></div>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Price alerts</h3>
+        <p id="mps-sound-off" class="gk-said" hidden><span class="gk-state warn">Alert sound is off in Settings, Alerts: nothing sounds.</span></p>
+        <div class="bs-line gk-row"><span class="name" title="A row whose alert a refresh meets flashes a few seconds, then keeps a mark until the next refresh"><span>Flash</span><small>A few seconds, then a mark stays</small></span><button type="button" class="bs-toggle gk-switch" data-look="flash" aria-label="Flash"></button></div>
+        <div class="bs-line gk-row"><span class="name" title="One sound when a refresh meets any alert (never again until another refresh meets one). Plays with alert sound on (Settings, Alerts)"><span>Sound</span><small>Once a refresh</small></span><button type="button" class="bs-toggle gk-switch" data-look="sound" aria-label="Sound"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Sound to play</span></span><span class="bs-sound"><select id="mps-sound" class="sound-select gk-select" aria-label="The sound a met alert plays"></select><button type="button" id="mps-hear" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <p id="mps-unheard" class="gk-said" aria-live="polite" hidden><span id="mps-unheard-said" class="gk-state warn"></span></p>
+        <details class="gk-more"><summary><span class="gk-i i-right small turns" aria-hidden="true"></span>How to set an alert</summary><p>On the launcher's Market page, open the item and set its price alert: at or below a price, at or above one, or both. It's checked when the widget's refresh button brings new figures, against the item's current ask on the world that page shows (the one picked there, else yours): never a stale one, never "no data".</p></details>
+      </div>
     </section>
 
     <section class="bs-tab" data-tab="pins" hidden>
-      <p class="bs-head">pinned · in the widget's order</p>
-      <div id="mps-pins" class="tp-list"></div>
-      <p class="bs-note" id="mps-pins-note"></p>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label">Pinned</h3><span class="gk-note" id="mps-pins-note"></span></div>
+        <div id="mps-pins" class="tp-list"></div>
+        <p class="gk-note">To pin an item, click the pin beside its star on the launcher's Market page, in the lists or in the item's own view. Pinning asks nothing.</p>
+      </div>
     </section>
 
     <section class="bs-tab" data-tab="about" hidden>
-      <p class="bs-note"><b>A2-Tracker's asks, 5 minutes behind, asks not sales.</b> The prices come from A2-Tracker, under the licence it gave Glass Cannon. The widget asks it only when you click ↻: one request a click (two with the World Market ask and the Kina row both on, when the board doesn't carry the chests), never as the overlay starts, never on a timer, never while the overlay or the widget is hidden. While the answer for the same pins and figures is under 5 minutes old, ↻ asks nothing and shows that read; a pin added or taken off, or another figure chosen, asks again. If A2-Tracker asks the app to wait, or refuses it, ↻ asks nothing until then and the widget says so.</p>
-      <p class="bs-note">What it read is kept in memory only, never on disk: after a restart the widget says "not read yet". Changes are between two of its own refreshes. Prices are turned on and off in settings → general.</p>
-      <div class="bs-line"><span>A2-Tracker</span><span class="bs-choice"><button type="button" id="mps-link" title="Open a2-tracker.com in your browser">[a2-tracker.com ↗]</button></span></div>
-      <p class="bs-note" id="mps-state"></p>
+      <div class="gk-part">
+        <h3 class="gk-label">Where they come from</h3>
+        <div class="bs-line gk-row"><span class="name"><span>A2-Tracker</span><small>Asks, not sales. 5 minutes behind</small></span><button type="button" id="mps-link" class="gk-btn small" title="Open a2-tracker.com in your browser"><span class="gk-i i-out small" aria-hidden="true"></span>a2-tracker.com</button></div>
+        <p class="gk-text">The prices come from A2-Tracker, under the licence it gave Glass Cannon. The widget asks it only when you click its refresh button.</p>
+        <p class="gk-note">Prices are turned on and off in Settings, General. Where the Market page's prices come from is picked there too, or on that page: with another source than A2-Tracker this widget asks nobody and shows your pins by name only.</p>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Refreshing</h3>
+        <details class="gk-more"><summary><span class="gk-i i-right small turns" aria-hidden="true"></span>When it asks</summary><p>One request a click (two with the World Market ask and the Kina row both on, when the board doesn't carry the chests). Never as the overlay starts, never on a timer, never while the overlay or the widget is hidden.</p><p>While the answer for the same pins and figures is under 5 minutes old, the refresh button asks nothing and shows that one. A pin added or taken off, or another figure chosen, asks again.</p><p>If A2-Tracker asks the app to wait, or refuses it, the button asks nothing until then and the widget says so.</p></details>
+        <details class="gk-more"><summary><span class="gk-i i-right small turns" aria-hidden="true"></span>What it keeps</summary><p>What it read is kept in memory only, never on disk: after a restart the widget says "not read yet". Changes are between two of its own refreshes.</p></details>
+      </div>
     </section>
   </main>
   <script src="theme.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="marketpinssettings.js"></script>
 </body>
 </html>

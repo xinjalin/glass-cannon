@@ -5,7 +5,7 @@
 #
 # The zip is everything the meter needs: the program, the game data (the repository's
 # gamedata folder, with the GPL-3.0 licence its NOIA2/RATmeter files come under), the docs
-# and the licences. Npcap isn't included; its licence doesn't allow that, and users install
+# and the licences (the fonts' in fonts/). Npcap isn't included; its licence doesn't allow that, and users install
 # it once.
 
 param([switch]$NoBuild)
@@ -40,6 +40,15 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 Copy-Item (Join-Path $Root 'target/release/glass-cannon.exe') $stage
 Copy-Item README.md, LICENSE, THIRD_PARTY.md $stage
+
+# The launcher's two fonts are inside the program; their licence (the OFL) goes with them.
+$fonts = Join-Path $stage 'fonts'
+New-Item -ItemType Directory -Force $fonts | Out-Null
+foreach ($f in @(@('sora', 'Sora-OFL.txt'), @('jetbrains-mono', 'JetBrainsMono-OFL.txt'))) {
+  $licence = Join-Path $Root "crates/glass-cannon/ui/fonts/$($f[0])/OFL.txt"
+  if (-not (Test-Path $licence)) { throw "a font's licence is missing: $licence" }
+  Copy-Item $licence (Join-Path $fonts $f[1])
+}
 
 # Game data: names, icons and skill details, next to the exe where the meter looks.
 $data = Join-Path $stage 'gamedata'

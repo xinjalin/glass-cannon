@@ -25,9 +25,9 @@ assert.ok(kept, "actionbar.rs has no SHAPES");
 const shapes = [...kept[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 assert.deepEqual(shapes, ["square", "sharp", "round"]);
 
-const choice = html.match(/<span class="bs-choice" data-key="shape">([\s\S]*?)<\/span>/);
+const choice = html.match(/<span class="bs-choice gk-seg" data-key="shape"[^>]*>([\s\S]*?)<\/span>/);
 assert.ok(choice, "barsettings.html has no shape choice");
-const buttons = [...choice[1].matchAll(/<button type="button" data-v="([^"]+)"(?: title="([^"]*)")?>\[([^\]]+)\]<\/button>/g)].map((m) => ({ v: m[1], title: m[2] || "", label: m[3] }));
+const buttons = [...choice[1].matchAll(/<button type="button" role="radio" data-v="([^"]+)"(?: title="([^"]*)")?>([^<[\]]+)<\/button>/g)].map((m) => ({ v: m[1], title: m[2] || "", label: m[3] }));
 assert.deepEqual(
   buttons.map((b) => b.v),
   shapes,
@@ -35,7 +35,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   buttons.map((b) => b.label),
-  shapes,
+  shapes.map((s) => s[0].toUpperCase() + s.slice(1)),
 );
 assert.match(buttons.find((b) => b.v === "square").title, /slightly rounded/);
 assert.match(buttons.find((b) => b.v === "sharp").title, /sharp corners, none rounded/);

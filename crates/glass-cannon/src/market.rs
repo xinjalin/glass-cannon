@@ -3,17 +3,18 @@
 //!
 //! Prices: other players' listings, searches and prices never come over the game's
 //! connection (they ride the game's HTTPS connections, which a traffic reader can't see),
-//! so the meter has none. The window shows A2-Tracker's instead, read under its licence and
-//! only when you ask, with their own switch (see [`crate::a2tracker`]); and it links to the
+//! so the meter has none. The window shows those of the source you pick instead, only when
+//! you ask, with their own switch (see [`crate::prices`]): A2-Tracker's, read under its
+//! licence ([`crate::a2tracker`]), or yours alone ([`crate::ownprices`]); and it links to the
 //! market sites. The page makes each address from the one table of sites
 //! (`ui/marketdata.js`), and the app opens it in your browser when you click: only on those
 //! sites, whose origins it reads from that same file. Nothing here asks any site for
-//! anything: only `a2tracker` does.
+//! anything: only a price source does.
 //!
 //! Favourites: the items you star (the settings' `market_favourites`: their IDs only, on
 //! this computer, never in a shared setup), seen together in the [favourites] tab: with
-//! prices on, one A2-Tracker list asked for them all by ID when you open the tab (or page,
-//! sort, refresh, pick a world there); off, the app's own data for them. A star asks nothing.
+//! prices on, one list asked for them all by ID when you open the tab (or page, sort,
+//! refresh, pick a world there); off, the app's own data for them. A star asks nothing.
 //!
 //! Your trades: what the game sent about your own trades (see `meter_core::trades`), kept
 //! per character: listings with their fee and market, sales, the Kina collected and its
@@ -34,21 +35,21 @@ use std::sync::{Arc, OnceLock};
 
 use meter_core::trades::{market_of, sale_prices, Market, TradeEvent, TradeKind};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 
 use crate::gamedata::{GameData, MarketFind};
+use crate::shell::{self, Page};
 use crate::store::{read_json, write_atomic};
-use crate::{lock, AppState, MARKET};
+use crate::{lock, AppState};
 
-/// The market window's smallest size (as `tauri.conf.json`'s): tall enough for a few
-/// rows of each list under what's above and below it.
-const MIN_MARKET: (f64, f64) = (420.0, 480.0);
 /// Trades kept per character: the newest; older ones go.
 pub const KEPT: usize = 2000;
 /// Trades kept for this run while it isn't known whose they are.
 const UNFILED_KEPT: usize = 200;
 /// Items a search lists at most.
 const FOUND: usize = 60;
+/// Different names suggested at most while one is typed.
+const SUGGESTED: usize = 12;
 /// The longest search asked for.
 const QUERY_MOST: usize = 48;
 /// The longest address opened (ours are far shorter).
@@ -274,6 +275,13 @@ impl TradeLog {
         if filed || changed {
             self.rev += 1;
         }
+    }
+
+    /// Every trade kept, each with its character: each character's, oldest first, then this
+    /// run's that aren't known whose.
+    pub fn every(&self) -> impl Iterator<Item = (Option<&str>, &Trade)> {
+        let filed = self.file.characters.iter().flat_map(|(name, list)| list.iter().map(move |t| (Some(name.as_str()), t)));
+        filed.chain(self.unfiled.iter().map(|t| (None, t)))
     }
 
     /// Forgets a character's trades (None: this run's not known whose).
@@ -591,8 +599,17 @@ pub struct Setup {
     server_name: Option<String>,
     /// The site chosen (one of `ui/marketdata.js`'s).
     source: String,
-    /// A2-Tracker's prices: on or off, the world they're for, the worlds to pick from.
-    prices: crate::a2tracker::PricesSetup,
+    /// Whose prices are picked (one of `price_sources`'s IDs), and the switch alone.
+    price_source: &'static str,
+    prices_on: bool,
+    /// The sources there are to pick from, with what each can give.
+    price_sources: Vec<crate::prices::SourceInfo>,
+    /// The picked source's prices: whether it may be asked (the switch on, and it's one
+    /// that is), the world they're for, the worlds to pick from.
+    prices: crate::prices::PricesSetup,
+    /// What holds back all asking of the picked source now (A2-Tracker: a 429's wait, a
+    /// 403's refusal), if anything: known before anything is clicked.
+    held: Option<crate::prices::PriceError>,
     /// The items starred (the [favourites] tab), in the order added; and how many may be.
     favourites: Vec<u32>,
     favourites_most: usize,
@@ -622,23 +639,26 @@ fn alert_sound(s: &crate::store::Settings) -> AlertSound {
 }
 
 #[tauri::command]
-pub fn market_setup(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Setup {
+pub fn market_setup(app: State<'_, Arc<AppState>>) -> Setup {
     let your_server = crate::inspect::your_server(&app);
-    // Asked of the window before the settings are locked, not while.
-    let showing = handle.get_webview_window(MARKET).is_some_and(|w| crate::settings::showing(&w));
-    let (source, prices_on, picked, favourites, pins, alerts, pins_look, sound) = {
+    let showing = app.shown.page_showing(Page::Market);
+    let (source, from, may_ask, prices_on, picked, favourites, pins, alerts, pins_look, sound) = {
         let s = lock(&app.settings);
-        (s.market_source.clone(), s.market_prices, s.market_world, s.market_favourites.clone(), s.market_pins.clone(), s.market_alerts.clone(), s.market_pins_look.clone(), alert_sound(&s))
+        let from = crate::prices::picked(&s);
+        (s.market_source.clone(), from, crate::prices::may_ask(&s, from.id), s.market_prices, s.market_world, s.market_favourites.clone(), s.market_pins.clone(), s.market_alerts.clone(), s.market_pins_look.clone(), alert_sound(&s))
     };
     let server_name = your_server.and_then(|id| crate::inspect::servers().iter().find(|(s, _)| *s == id).map(|(_, n)| n.clone()));
-    let prices = crate::a2tracker::prices_setup(prices_on, picked, your_server);
-    Setup { showing, your_server, server_name, source, prices, favourites, favourites_most: FAVOURITES_MOST, pins, pins_most: crate::marketpins::PINS_MOST, alerts, pins_look, sound }
+    let asked = app.prices.by_id(from.id);
+    let prices = asked.setup(may_ask, picked, your_server);
+    let held = asked.held();
+    let price_sources = crate::prices::infos();
+    Setup { showing, your_server, server_name, source, price_source: from.id, prices_on, price_sources, prices, held, favourites, favourites_most: FAVOURITES_MOST, pins, pins_most: crate::marketpins::PINS_MOST, alerts, pins_look, sound }
 }
 
 /// Stars an item in the market window or takes its star off (kept in the settings, on this
 /// computer only: not in a shared setup). Nothing is asked of anyone: the [favourites] tab
-/// asks A2-Tracker when it's next opened or its list asked for. Answers with the favourites
-/// now, and tells the market window (`market-favourites`).
+/// asks the picked source when it's next opened or its list asked for. Answers with the
+/// favourites now, and tells the market window (`market-favourites`).
 #[tauri::command]
 pub fn set_market_favourite(handle: AppHandle, app: State<'_, Arc<AppState>>, item: i64, on: bool) -> Result<Vec<u32>, String> {
     let item = u32::try_from(item).map_err(|_| "that isn't an item ID".to_string())?;
@@ -649,7 +669,7 @@ pub fn set_market_favourite(handle: AppHandle, app: State<'_, Arc<AppState>>, it
         }
         s.market_favourites.clone()
     };
-    let _ = handle.emit_to(MARKET, "market-favourites", &list);
+    let _ = handle.emit("market-favourites", &list);
     Ok(list)
 }
 
@@ -662,12 +682,10 @@ pub fn market_favourite_items(app: State<'_, Arc<AppState>>) -> Vec<FavouriteFin
     favourite_finds(&ids, &data)
 }
 
-/// Shows the market window, or hides it if it's showing (as the history).
+/// Shows the market page.
 #[tauri::command]
-pub fn open_market(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(), String> {
-    crate::settings::toggle_window(&handle, &app, MARKET, &app.market_placed, MIN_MARKET)?;
-    let _ = handle.emit_to(MARKET, "market-shown", ());
-    Ok(())
+pub fn open_market(handle: AppHandle, app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Result<(), String> {
+    shell::open(&handle, &app, &from, Page::Market, None, true)
 }
 
 /// Items by name or ID, from the app's own item data.
@@ -675,6 +693,15 @@ pub fn open_market(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Result<(
 pub fn market_search(app: State<'_, Arc<AppState>>, query: String) -> Vec<MarketFind> {
     let query: String = query.chars().take(QUERY_MOST).collect();
     lock(&app.data).find_market_items(&query, FOUND)
+}
+
+/// What to suggest while a name is typed, from the app's own item data: the best
+/// [`SUGGESTED`] different names, each with all its items (see
+/// [`GameData::suggest_market_items`]). Asks nothing of anyone.
+#[tauri::command(async)]
+pub fn market_suggest(app: State<'_, Arc<AppState>>, query: String) -> Vec<MarketFind> {
+    let query: String = query.chars().take(QUERY_MOST).collect();
+    lock(&app.data).suggest_market_items(&query, SUGGESTED)
 }
 
 /// An item's icon, where the app has one (gear's, a shop item's, else a material's,
@@ -707,15 +734,14 @@ pub fn open_market_link(url: String) -> Result<(), String> {
     if !site_page(&url) {
         return Err("that isn't a market site's page".into());
     }
-    std::process::Command::new("explorer").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::store::open_in_browser(&url)
 }
 
 /// Your trades, per character; None when nothing changed since `rev` and `you` (what the
-/// window has), or when the window isn't showing (hidden by Alt+F4, say, which its page
-/// isn't told of).
+/// window has), or when the page can't be seen.
 #[tauri::command]
-pub fn market_trades(handle: AppHandle, app: State<'_, Arc<AppState>>, rev: Option<u64>, you: Option<String>) -> Option<TradesView> {
-    if !handle.get_webview_window(MARKET).is_some_and(|w| crate::settings::showing(&w)) {
+pub fn market_trades(app: State<'_, Arc<AppState>>, rev: Option<u64>, you: Option<String>) -> Option<TradesView> {
+    if !app.shown.page_showing(Page::Market) {
         return None;
     }
     let me = crate::tickets::you(&app);
@@ -734,12 +760,13 @@ pub fn market_trades(handle: AppHandle, app: State<'_, Arc<AppState>>, rev: Opti
 #[tauri::command]
 pub fn clear_market_trades(handle: AppHandle, app: State<'_, Arc<AppState>>, character: Option<String>) {
     lock(&app.trades).clear(character.as_deref());
-    let _ = handle.emit_to(MARKET, "market-trades", ());
+    let _ = handle.emit("market-trades", ());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::a2tracker::{PriceError, Refusal};
     use std::fs;
 
     #[test]
@@ -753,6 +780,39 @@ mod tests {
         // Read the same from a table with CRLF line ends.
         assert_eq!(sites_in(&SITES_FILE.replace("\r\n", "\n").replace('\n', "\r\n")), sites());
         assert!(sites_in("const OTHER = [];").is_empty());
+    }
+
+    #[test]
+    fn the_page_is_told_of_a_hold_as_it_starts() {
+        let setup = |held| {
+            let s = crate::store::Settings::default();
+            let prices = crate::a2tracker::prices_setup(true, None, None);
+            let all = Setup { showing: true, your_server: None, server_name: None, source: source_first(), price_source: "a2-tracker", prices_on: true, price_sources: crate::prices::infos(), prices, held, favourites: vec![], favourites_most: FAVOURITES_MOST, pins: vec![], pins_most: 0, alerts: vec![], pins_look: s.market_pins_look.clone(), sound: alert_sound(&s) };
+            serde_json::to_value(all).unwrap()["held"].clone()
+        };
+        assert!(setup(None).is_null());
+        let held = PriceError { wait_s: Some(110), reference: Some("0000-made-up".into()), refusal: Some(Box::new(Refusal { step: 2, route: Some("board"), at_ms: Some(1000) })), ..PriceError::new("refused", "made up") };
+        let said = setup(Some(held));
+        assert_eq!((said["kind"].as_str(), said["wait_s"].as_u64(), said["step"].as_u64(), said["reference"].as_str()), (Some("refused"), Some(110), Some(2), Some("0000-made-up")));
+        assert_eq!((said["route"].as_str(), said["at_ms"].as_u64()), (Some("board"), Some(1000)));
+    }
+
+    #[test]
+    fn the_page_is_told_whose_prices_and_whose_there_are_to_pick() {
+        // By the names the page reads them by (what's in the list: `prices`' own test).
+        let mut s = crate::store::Settings::default();
+        s.market_price_source = crate::prices::NOBODY.into();
+        let from = crate::prices::picked(&s);
+        let prices = crate::a2tracker::prices_setup(crate::prices::may_ask(&s, from.id), Some(1301), None);
+        let all = Setup { showing: true, your_server: None, server_name: None, source: source_first(), price_source: from.id, prices_on: s.market_prices, price_sources: crate::prices::infos(), prices, held: None, favourites: vec![], favourites_most: FAVOURITES_MOST, pins: vec![], pins_most: 0, alerts: vec![], pins_look: s.market_pins_look.clone(), sound: alert_sound(&s) };
+        let v = serde_json::to_value(all).unwrap();
+        // The switch is on, and nobody may be asked; the site links open on is another matter.
+        assert_eq!((v["price_source"].as_str(), v["prices_on"].as_bool(), v["prices"]["enabled"].as_bool(), v["source"].as_str()), (Some("yours"), Some(true), Some(false), Some("a2-tracker")));
+        assert_eq!(v["price_sources"], serde_json::to_value(crate::prices::infos()).unwrap());
+        // The rest of the prices' setup as ever: the worlds, the orders, the days.
+        assert_eq!((v["prices"]["world"].as_u64(), v["prices"]["worlds"].as_array().map(|w| !w.is_empty())), (Some(1301), Some(true)));
+        assert_eq!(v["prices"]["sorts"], serde_json::json!(["name", "price", "listings", "observed", "grade", "level", "rarity", "type"]));
+        assert_eq!((&v["prices"]["dirs"], &v["prices"]["priced"], &v["prices"]["days"]), (&serde_json::json!(["asc", "desc"]), &serde_json::json!(["current", "all"]), &serde_json::json!([1, 7, 30])));
     }
 
     #[test]

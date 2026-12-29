@@ -365,11 +365,11 @@ await test("a click on ↻ asks once, and shows the figures", async () => {
   await p.flush();
   assert.equal(p.asked("market_pins_refresh"), 1);
   assert.match(p.row(A).textContent, /1,000/);
-  assert.match(p.row(A).textContent, /seen 2 min ago/);
+  assert.match(p.row(A).textContent, /seen 2m ago/);
   assert.match(p.row(B).textContent, /no data/, "no ask is \"no data\", never 0");
   assert.doesNotMatch(p.row(B).textContent, /\b0\b/);
   assert.equal(p.$("mp-world").textContent, "Testworld");
-  assert.equal(p.$("mp-ago").textContent, "read 3 min ago");
+  assert.equal(p.$("mp-ago").textContent, "read 3m ago");
   assert.ok(p.$("mp-note").hidden);
   // The heading says whose figures these are.
   assert.match(p.$("mp-head").title, /A2-Tracker's asks, 5 minutes behind, asks not sales/);
@@ -390,7 +390,7 @@ await test("two refreshes give the arrows and the differences", async () => {
   assert.equal(chg(B).textContent, "▲ +100 +20.0%");
   assert.ok(chg(B).classList.contains("up"));
   // How far apart the two refreshes were.
-  assert.equal(p.$("mp-since").textContent, "changes: since the refresh 18 min before");
+  assert.equal(p.$("mp-since").textContent, "changes: since the refresh 18m before");
   // Arrow only.
   p.state.view = viewOf({ last: two, before: one, look: { percent: false } });
   for (const fn of p.listeners["market-pins"]) fn();
@@ -486,6 +486,26 @@ await test("prices off: the pins by name, and ↻ is gone", async () => {
   assert.equal(hot[hot.length - 1].rect, null);
 });
 
+await test("another source than A2-Tracker picked for the prices: the pins by name, ↻ gone, nothing asked, and it says why, not that prices are off", async () => {
+  // (What was read before is the app's to forget; even told of it here, no figure shows.)
+  const last = reading(1, [fig(A, 900)]);
+  const p = page({ ...viewOf({ enabled: false, last, alerts: [{ item: A, below: 1000, above: null }] }), switch_on: true, price_source_name: "Your prices" });
+  await p.flush();
+  p.show();
+  await p.flush();
+  assert.deepEqual(p.rows().map((r) => r.textContent.trim()), ["TTestblade", "TTestpebble"]);
+  assert.equal(p.$("mp-note").textContent, "this widget shows A2-Tracker's asks, and the market page's prices are set to come from Your prices: the pins by name only");
+  assert.ok(p.$("mp-refresh").hidden);
+  p.$("mp-refresh").click();
+  await p.flush();
+  assert.equal(p.asked("market_pins_refresh"), 0);
+  assert.ok(!p.posted.some((m) => m.type === "gc-sound"));
+  // The switch off as well: that's what's said.
+  const off = page({ ...viewOf({ enabled: false }), switch_on: false, price_source_name: "Your prices" });
+  await off.flush();
+  assert.match(off.$("mp-note").textContent, /^market prices are off/);
+});
+
 await test("during a hold the widget says so, and ↻ asks nothing", async () => {
   const held = { kind: "wait", message: "wait", wait_s: 120, ref: null, code: null, status: 429, link: null };
   const p = page(viewOf({ last: reading(1, [fig(A, 1_000)]), held }));
@@ -521,6 +541,44 @@ await test("during a hold the widget says so, and ↻ asks nothing", async () =>
   r.$("mp-refresh").click();
   await r.flush();
   assert.equal(r.asked("market_pins_refresh"), 2);
+});
+
+await test("a refusal: which step, its ref by either name, the time left as it goes down; over, ↻ asks once a click", async () => {
+  const held = (step, wait_s, more) => ({ kind: "refused", message: "the app won't ask it again for a while", wait_s, step, reference: `MADEUP-${step}`, ...more });
+  for (const [step, wait_s, words] of [
+    [1, 60, "A2-Tracker refused the app's asks (ref MADEUP-1): ↻ asks nothing for 60 s"],
+    [2, 120, "A2-Tracker refused the app's asks again (ref MADEUP-2): ↻ asks nothing for 2 min, longer each time up to 10 min"],
+    [4, 600, "A2-Tracker refused the app's asks again (ref MADEUP-4): ↻ asks nothing for 10 min, longer each time up to 10 min"],
+  ]) {
+    const p = page(viewOf({ held: held(step, wait_s) }));
+    await p.flush();
+    assert.equal(p.$("mp-note").textContent, words);
+    assert.equal(p.$("mp-refresh").title, words);
+  }
+  // No step told, no ref (after a restart): what there is.
+  const bare = page(viewOf({ held: held(null, 300, { reference: null }) }));
+  await bare.flush();
+  assert.equal(bare.$("mp-note").textContent, "A2-Tracker refused the app's asks: ↻ asks nothing for 5 min");
+  // A click refused, the app's view a moment behind: said by the click's own answer.
+  const p = page(viewOf({}));
+  await p.flush();
+  p.state.refresh = () => ({ __refuse: held(3, 300) });
+  p.$("mp-refresh").click();
+  await p.flush();
+  assert.match(p.$("mp-note").textContent, /refused the app's asks again \(ref MADEUP-3\): ↻ asks nothing for 5 min, longer/);
+  p.show();
+  await p.tick(181_000);
+  assert.match(p.$("mp-note").textContent, /for 2 min/);
+  await p.tick(120_000);
+  assert.equal(p.asked("market_pins_refresh"), 1, "nothing asked by itself as it ends");
+  assert.ok(!/refused/.test(p.$("mp-note").textContent), p.$("mp-note").textContent);
+  p.$("mp-refresh").click();
+  await p.flush();
+  assert.equal(p.asked("market_pins_refresh"), 2);
+  // An old read standing in: why, with no word of a wait that's over by then.
+  const old = page(viewOf({ last: reading(1, [fig(A, 1_000)], { warning: held(1, 60) }) }));
+  await old.flush();
+  assert.equal(old.$("mp-note").textContent, "asks as read 3m ago: A2-Tracker refused the app's asks (ref MADEUP-1)");
 });
 
 await test("the Kina row: the cheapest per million as of the last refresh", async () => {
@@ -622,8 +680,8 @@ await test("a click served from memory with figures the market window read: said
   p.state.refresh = () => (p.state.view = viewOf({ last: kept, before: one }));
   p.$("mp-refresh").click();
   await p.flush();
-  assert.equal(p.$("mp-note").textContent, "asked nothing: A2-Tracker was asked for these 2 min ago, and its answer is kept 5 minutes");
-  assert.equal(p.$("mp-since").textContent, "changes: since the refresh 18 min before");
+  assert.equal(p.$("mp-note").textContent, "asked nothing: A2-Tracker was asked for these 2m ago, and its answer is kept 5 minutes");
+  assert.equal(p.$("mp-since").textContent, "changes: since the refresh 18m before");
   assert.match(p.row(A).textContent, /▼/);
   // A pin added (the app tells every page): the note was about the last click: gone.
   for (const fn of p.listeners["market-pins"]) fn();

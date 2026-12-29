@@ -1,11 +1,11 @@
-// The arcana window: the levels you want your skills to get from your Arcana, whether the
+// The arcana page: the levels you want your skills to get from your Arcana, whether the
 // game's cards can give them together, and the six cards that give exactly those, held
 // against the ones you wear; and what your character's own skill levels become with them.
 //
-// This page loads with the app, its window hidden: it asks where it stands (arcana_setup:
-// local, quick) and no more until the window is up. Then your own cards are looked up in the
-// official character index (arcana_cards: the only ask that goes online, and only with
-// character lookups on), and again when you come back to the window on another character.
+// Loaded while it isn't the page shown, it asks where it stands (arcana_setup: local, quick)
+// and no more until it is. Then your own cards are looked up in the official character index
+// (arcana_cards: the only ask that goes online, and only with character lookups on), and
+// again when you come back to the page on another character.
 // Without them the plan starts from nothing, and the page says so.
 //
 // Every change asks the app for a new plan (arcana_plan), one at a time: a change made while
@@ -15,6 +15,10 @@
 //
 // What's worked out here, and the words, are arcanaplan.js's. Everything from the app is set
 // with textContent, never innerHTML.
+//
+// On the page a skill is one row: what's asked of it at its left, and what your own level of
+// it becomes at the end. They are two lists (#skills, and #level-list, which has nothing to
+// set) laid beside each other row by row, by arcana.css.
 
 const A = ArcanaPlan;
 const SAVE_MS = 400;
@@ -28,7 +32,7 @@ let setup = null;
 // The class shown (null: pick one), and what's asked for it.
 let cls = null;
 let plan = A.copy(null);
-// The window has been up: the page is built.
+// The page has been up: it's built.
 let started = false;
 // The planner's last answer, for the plan and cards it was asked with; and why there's none.
 let answer = null;
@@ -45,13 +49,28 @@ let cardsOf = null;
 // The view picked (null: changes once something's asked for, the worn cards before that).
 let picked = null;
 
-const button = (className, text, title, click) => {
-  const b = el("button", className, text);
+const button = (className, what, title, click) => {
+  const b = el("button", className);
+  if (what) b.append(...[what].flat());
   b.type = "button";
   if (title) b.title = title;
   b.addEventListener("click", click);
   return b;
 };
+// A sign (pagekit.css's) before a word of its size.
+const sign = (name) => GCKit.icon(name, "small");
+// The first letter of a sentence of the app's as a sentence of the page's has it.
+const sentence = (text) => String(text).replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+// Texts of the game's as they're drawn: round brackets for its square ones.
+const drawn = (text) => String(text).replaceAll("[", "(").replaceAll("]", ")");
+// A stat's name: "Time [Siel]" is Time, and Siel standing back beside it.
+function statName(name) {
+  const n = el("span", "ar-stat-name");
+  const [, what, whose] = /^(.*\S)\s*\[([^[\]]+)\]$/.exec(name) || [null, name, ""];
+  n.append(drawn(what));
+  if (whose) n.append(" ", el("span", "gk-note", whose));
+  return n;
+}
 const gradeClass = (g) => (g ? ` grade-${String(g).toLowerCase().replace(/[^a-z]/g, "")}` : "");
 const skillOf = (id) => (setup ? setup.skills.find((s) => s.id === id) : null) || null;
 const planned = () => setup.kinds.filter((k) => k.carries === "skills");
@@ -65,9 +84,9 @@ const viewShown = () => picked || (A.anyWish(plan) ? "changes" : "current");
 // A skill's name: the class's list has it, or (an odd one on a worn card) the card.
 function nameOf(id) {
   const s = skillOf(id);
-  if (s) return s.name;
+  if (s) return s.name || "Unnamed";
   for (const c of mine()) for (const on of c.skills) if (on.id === id && on.name) return on.name;
-  return `skill ${id}`;
+  return `Skill ${id}`;
 }
 
 // ---------------------------------------------------------------- asking
@@ -75,13 +94,25 @@ function nameOf(id) {
 // The setup in flight: a later one makes an earlier one's answer stale.
 let asked = 0;
 let loading = false;
-// Your cards are to be read: the window came up, or another character did.
+// Your cards are to be read: the page came up, or another character did.
 let owed = false;
-// The class shown is one whose tab was clicked, not the one the window opened on.
+// The class shown is one whose tab was clicked, not the one the page opened on.
 let byHand = false;
+// That class, should the launcher have let the page go since (for this run of the app).
+const CLASS_KEY = "arcana-class";
+let kept = null;
+try {
+  kept = JSON.parse(sessionStorage.getItem(CLASS_KEY));
+  byHand = kept !== null;
+} catch {
+  // Not remembered, then.
+}
+// Shows the page as you come to it: on the class you're playing, or on the one whose tab you
+// clicked.
+const come = () => show(byHand ? (started ? cls : kept) : null, true);
 
 // Asks where things stand and shows it: for a class picked, or (null) the one to open on.
-// `opening`: the window was just shown (or hidden: the same event says both).
+// `opening`: the page was just shown.
 async function show(code, opening) {
   const ask = ++asked;
   loading = true;
@@ -90,6 +121,11 @@ async function show(code, opening) {
   const s = await invoke("arcana_setup", { class: code }).catch(() => null);
   if (ask !== asked) return;
   loading = false;
+  // (Refused as the page opens: nothing's being read. The next answer writes over it.)
+  if (!s && !setup) {
+    $("empty-what").textContent = "Couldn't read your plan";
+    $("empty-why").textContent = "Leave the page and come back to try again.";
+  }
   if (!s || !s.showing) {
     if (setup) setup.showing = false;
     return;
@@ -144,17 +180,20 @@ async function loadCards(fresh) {
   let got = null;
   let error = "";
   try {
-    got = await invoke("arcana_cards", { fresh });
+    // (Refused as the page was left, it isn't asked again as it was, inshell.js's way: the
+    // page asks for the rest itself, below or as it's shown.)
+    got = await invoke("arcana_cards", { fresh }, { wanted: () => false });
   } catch (e) {
-    error = String(e);
+    // (Left meanwhile: no reason to give, it's asked for again as the page is shown.)
+    error = setup && setup.showing ? String(e) : "";
   }
   if (ask !== cardsAsked) return;
   reading = false;
   wornError = error;
   // (One that failed leaves the cards it had: they're still the last ones seen.)
   if (got) worn = got;
-  // The window was closed and opened again meanwhile. Cards read are as good; a read the
-  // closing cut short is made again.
+  // The page was left and shown again meanwhile. Cards read are as good; a read the
+  // leaving cut short is made again.
   if (owed && !got && setup.showing) return loadCards(false);
   owed = false;
   draw();
@@ -295,7 +334,7 @@ const levels = new Map();
 function buildClasses() {
   if ($("classes").children.length) return;
   const tabs = setup.classes.map((c) => {
-    const b = button("ar-class", undefined, "", () => {
+    const b = button("gk-cell ar-class", undefined, "", () => {
       if (c.code === cls) return;
       byHand = true;
       // (Saved even with nothing asked yet: it's the class to open on when yours isn't known.)
@@ -305,7 +344,7 @@ function buildClasses() {
     });
     b.setAttribute("role", "tab");
     b.dataset.code = c.code;
-    b.append(el("span", "ar-class-icon"), el("span", undefined, c.name));
+    b.append(el("span", "ar-class-icon"), el("span", "gk-cut", c.name));
     return b;
   });
   $("classes").replaceChildren(...tabs);
@@ -314,9 +353,9 @@ function buildClasses() {
 function build() {
   buildClasses();
   rows.clear();
-  $("skills").replaceChildren(...groups(skillRow));
+  $("skills").replaceChildren(...groups(skillRow, ASK_HEADS));
   levels.clear();
-  $("level-list").replaceChildren(...groups(levelRow));
+  $("level-list").replaceChildren(...groups(levelRow, LEVEL_HEADS));
 
   $("views").replaceChildren(
     ...Object.entries(VIEWS).map(([v, title]) => {
@@ -334,15 +373,30 @@ function build() {
   $("cards").replaceChildren(...planned().map(cardPlace));
 }
 
+// The columns' heads, and what each is in full. (The name's is its group's.)
+const ASK_HEADS = [
+  ["Worn", "The levels the cards you wear give it"],
+  ["Wanted", "The levels it should get from your six cards together: - is no wish"],
+  ["Max", "The most it can get with your other targets as they are"],
+  ["", ""],
+];
+const LEVEL_HEADS = [["Your level", "Your character's own level of it, as the character index has it: now, and with the six cards as planned"]];
+
 // The class's skills under the small card that carries them, a `row` each.
-function groups(row) {
+function groups(row, heads) {
   return planned()
     .filter((k) => k.pools.length === 1)
     .map((kind) => {
       const own = setup.skills.filter((s) => s.kind === kind.id);
       const group = el("section", "ar-group");
-      const head = el("h3", "ar-group-name", kind.name);
-      head.append(el("span", "note", own.some((s) => s.passive) ? "passives" : "actives"));
+      const name = el("h3", "gk-label ar-group-name", kind.name);
+      name.append(el("span", "gk-note", own.some((s) => s.passive) ? "passives" : "actives"));
+      const head = el("div", "ar-heads");
+      head.append(name, ...heads.map(([word, title]) => {
+        const h = el("span", "", word);
+        h.title = title;
+        return h;
+      }));
       const list = el("ol", "list");
       list.append(...own.map(row));
       group.append(head, list);
@@ -354,25 +408,29 @@ function skillRow(s) {
   const li = el("li", "ar-skill");
   const r = { id: s.id, li, typing: false };
   r.icon = el("span", "ar-skill-icon");
-  r.name = el("span", "ar-skill-name", s.name);
-  r.name.title = s.name;
-  r.now = el("span", "ar-now");
+  const name = nameOf(s.id);
+  r.name = el("span", "ar-skill-name gk-cut", name);
+  r.name.title = s.name || `Unnamed, skill ${s.id}`;
+  // (The word is for who reads a row by itself: the columns' heads say it to the eye.)
+  r.now = el("span", "ar-now gk-num");
+  r.nowIs = el("b");
+  r.now.append(el("span", "ar-word", "now"), " ", r.nowIs);
   const move = (dir) =>
     touch(s.id, () => {
       const to = reachableOf(s.id) && A.step(reachableOf(s.id), targetOf(s.id), dir);
       if (to !== null) take(A.withTarget(plan, s.id, to), s.id);
     });
-  r.less = button("ar-step", "−", "", () => move(-1));
-  r.less.setAttribute("aria-label", `${s.name}: fewer levels`);
-  r.more = button("ar-step", "+", "", () => move(1));
-  r.more.setAttribute("aria-label", `${s.name}: more levels`);
+  r.less = button("ar-step", sign("minus"), "", () => move(-1));
+  r.less.setAttribute("aria-label", `${name}: fewer levels`);
+  r.more = button("ar-step", sign("plus"), "", () => move(1));
+  r.more.setAttribute("aria-label", `${name}: more levels`);
   r.box = el("input", "ar-target");
   r.box.type = "text";
   r.box.inputMode = "numeric";
   r.box.maxLength = 3;
   r.box.autocomplete = "off";
   r.box.setAttribute("role", "spinbutton");
-  r.box.setAttribute("aria-label", `${s.name}: levels wanted`);
+  r.box.setAttribute("aria-label", `${name}: levels wanted`);
   r.box.addEventListener("focus", () => r.box.select());
   r.box.addEventListener("input", () => (r.typing = true));
   const typed = () => {
@@ -396,15 +454,17 @@ function skillRow(s) {
       typed();
       move(e.key === "ArrowUp" ? 1 : -1);
     } else if (e.key === "Escape" && r.typing) {
-      // (Esc takes back what was typed; the next one closes the window.)
+      // (Esc takes back what was typed; the next one leaves the page.)
       e.stopPropagation();
       r.typing = false;
       drawSkill(r);
     }
   });
-  r.max = el("span", "ar-max");
+  r.max = el("span", "ar-max gk-num");
+  r.maxWord = el("span", "ar-word");
+  r.maxIs = el("b");
   r.met = el("span", "ar-met");
-  const stepper = el("span", "ar-stepper");
+  const stepper = el("span", "gk-stepper small ar-stepper");
   stepper.append(r.less, r.box, r.more);
   li.append(r.icon, r.name, r.now, stepper, r.max, r.met);
   rows.set(s.id, r);
@@ -414,9 +474,9 @@ function levelRow(s) {
   const li = el("li", "ar-own");
   const r = { id: s.id, li };
   r.icon = el("span", "ar-skill-icon");
-  r.name = el("span", "ar-own-name", s.name);
-  r.now = el("span", "ar-own-now");
-  r.to = el("span", "ar-own-to");
+  r.name = el("span", "ar-own-name", nameOf(s.id));
+  r.now = el("span", "ar-own-now gk-num");
+  r.to = el("span", "ar-own-to gk-num");
   r.mark = el("span", "ar-mark");
   li.append(r.icon, r.name, r.now, r.to, r.mark);
   levels.set(s.id, r);
@@ -446,19 +506,19 @@ function cardPlace(kind) {
   const c = { kind, li, face: cardFace(kind) };
   c.act = el("div", "ar-act");
   c.list = el("ol", "list ar-rows");
-  c.family = el("select", "ar-family");
+  c.family = el("select", "gk-select ar-family");
   c.family.setAttribute("aria-label", `${kind.name}: family`);
   c.family.addEventListener("change", () => {
     const on = wornBy().get(kind.id);
     take(A.withFamily(plan, kind.id, Number(c.family.value) || null, on ? on.family : null));
   });
   const flag = (name, text) => {
-    const b = button("ar-flag", `[${text}]`, "", () => take(A.withFlag(plan, name, kind.id, !plan[name].includes(kind.id))));
+    const b = button("gk-chip ar-flag", text, "", () => take(A.withFlag(plan, name, kind.id, !plan[name].includes(kind.id))));
     b.setAttribute("aria-label", `${kind.name}: ${text}`);
     return b;
   };
-  c.keep = flag("keep", "keep");
-  c.fresh = flag("new_card", "new card");
+  c.keep = flag("keep", "Keep");
+  c.fresh = flag("new_card", "New card");
   c.flags = el("div", "ar-flags");
   c.flags.append(c.keep, c.fresh);
   const foot = el("div", "ar-card-foot");
@@ -474,10 +534,12 @@ function cardPlace(kind) {
 
 function draw() {
   if (!started) return;
-  const why = setup.problem || (cls === null ? "pick your class above" : "");
+  const why = setup.problem ? ["The Arcana data is missing", sentence(setup.problem)] : cls === null ? ["Pick your class", "The plan is for one class at a time. Yours is picked by itself once the meter knows your character."] : null;
   $("empty").hidden = !why;
-  setText($("empty"), why);
+  setText($("empty-what"), why ? why[0] : "");
+  setText($("empty-why"), why ? why[1] : "");
   $("view").hidden = !!why;
+  $("plan").hidden = !!why;
   drawClasses();
   drawMine();
   drawCredit();
@@ -496,7 +558,9 @@ function drawClasses() {
     const yours = code === setup.your_class;
     b.setAttribute("aria-selected", String(code === cls));
     b.title = yours ? "The class you're playing" : "";
-    b.classList.toggle("yours", yours);
+    const said = b.children[2];
+    if (yours && !said) b.append(el("span", "gk-tag", "You"));
+    else if (!yours && said) said.remove();
     put(b.children[0], picture(`class ${code}`, "class_icon", { code }), "");
   }
 }
@@ -504,63 +568,70 @@ function drawClasses() {
 // Whose cards the plan starts from, or that it starts from nothing and why.
 function drawMine() {
   const className = (code) => (setup.classes.find((c) => c.code === code) || {}).name;
-  const who = worn ? [worn.name, worn.server_name].filter(Boolean).join(" · ") : "";
+  const who = worn ? [worn.name, worn.server_name].filter(Boolean).join(", ") : "";
   let text;
   let warn = false;
   if (!setup.lookups) {
-    text = "character lookups are off (settings → general), so your cards can't be read: planning from nothing";
+    text = "Character lookups are off (Settings, General), so your cards can't be read: planning from nothing";
     warn = true;
-  } else if (reading && !worn) text = "reading your cards… planning from nothing until they're here";
+  } else if (reading && !worn) text = "Reading your cards… Planning from nothing until they're here";
   else if (!worn) {
-    text = wornError ? `couldn't read your cards: ${wornError} · planning from nothing` : "your cards haven't been read: planning from nothing";
+    text = wornError ? `Couldn't read your cards: ${wornError}. Planning from nothing` : "Your cards haven't been read: planning from nothing";
     warn = true;
   } else {
     if (cls !== null && worn.class !== cls && worn.cards.length) {
       const of = className(worn.class);
-      text = of ? `${worn.name} is ${/^[AEIOU]/.test(of) ? "an" : "a"} ${of}, so those cards don't count here: planning from nothing` : `the index doesn't say which class ${worn.name}'s cards are for: planning from nothing`;
+      text = of ? `${worn.name} is ${/^[AEIOU]/.test(of) ? "an" : "a"} ${of}, so those cards don't count here: planning from nothing` : `The index doesn't say which class ${worn.name}'s cards are for: planning from nothing`;
     } else if (!worn.cards.length) text = `${worn.name} wears no Arcana: planning from nothing`;
-    else text = `your cards: ${who} · read at ${timeOfDay(worn.fetched_ms)}`;
-    if (reading) text += " · reading them again…";
+    else text = `Your cards: ${who}. Read at ${timeOfDay(worn.fetched_ms)}`;
+    if (reading) text += ". Reading them again…";
     else if (wornError) {
-      text += ` · couldn't read them again: ${wornError}`;
+      text += `. Couldn't read them again: ${wornError}`;
       warn = true;
     }
   }
-  setText($("mine"), `${warn ? "⚠ " : ""}${text}`);
-  $("mine").title = text;
-  $("mine").classList.toggle("warn", warn);
+  setText($("mine-said"), text);
+  $("mine").className = `gk-state ${warn ? "warn" : reading ? "now" : worn && worn.class === cls && worn.cards.length ? "ok" : ""}`;
   $("reload").disabled = !setup.lookups || reading;
+  // (Only where the launcher has a way to its settings.)
+  $("open-settings").hidden = setup.lookups || !(window.GCInShell && window.GCInShell.settings);
 }
 
 function drawCredit() {
-  const from = `which skills a card can carry is from NCSOFT's published Arcana table (the Korean one${setup.table_date ? `, ${setup.table_date}` : ""})`;
-  setText($("credit"), `${from} · which skill an enchant raises, or refining gives, is random in the game: the plan is where your cards should end up`);
+  const from = `Which skills a card can carry is from NCSOFT's published Arcana table (the Korean one${setup.table_date ? `, ${setup.table_date}` : ""}).`;
+  setText($("credit-from"), `Which skill an enchant raises, or refining gives, is random in the game: the plan is where your cards should end up. ${from}`);
 }
 
 function drawAsked() {
   const total = Object.values(plan.targets).reduce((n, v) => n + v, 0);
-  const less = answer && answer.levels_fit < setup.rules.levels_most ? ` (${answer.levels_fit} fit with the cards you keep)` : "";
-  setText($("asked"), `levels asked: ${total} of ${setup.rules.levels_most}${less}`);
+  const most = setup.rules.levels_most;
+  const less = answer && answer.levels_fit < most ? `, ${answer.levels_fit} fit with the cards you keep` : "";
+  setText($("asked-levels"), String(total));
+  setText($("asked-of"), `of ${most} levels asked${less}`);
+  $("asked").title = `${total} of ${most} levels asked${less}`;
+  $("asked-bar").style.setProperty("--at", String(Math.min(100, (100 * total) / most)));
   $("clear").disabled = !A.anyTarget(plan);
   $("use-mine").disabled = !answer || !cardsKnown() || !answer.skills.some((s) => s.now > 0);
   const box = $("reasons");
   const lines = planError ? [planError] : answer && !answer.feasible ? answer.reasons.map((r) => r.text) : [];
   box.hidden = !lines.length;
+  $("asked").classList.toggle("warn", !!lines.length);
   const hint = lines.length && !planError ? wayOut() : "";
   // (Read out when it changes, so not written again when it hasn't.)
   const key = [...lines, hint].join("\n");
   if (box.shows === key) return;
   box.shows = key;
-  const head = planError ? "no plan could be made:" : "these levels can't all be reached:";
-  box.replaceChildren(...(lines.length ? [el("p", undefined, `⚠ ${head}`), ...lines.map((t) => el("p", "ar-reason", t))] : []));
-  if (hint) box.append(el("p", "note", hint));
+  const head = el("p", "ar-reasons-head");
+  head.append(sign("warning"), planError ? "No plan could be made" : "These levels can't all be reached");
+  box.replaceChildren(...(lines.length ? [head, ...lines.map((t) => el("p", "ar-reason", drawn(sentence(t))))] : []));
+  if (hint) box.append(el("p", "gk-note", hint));
 }
 // What to do about targets that don't work, under the reasons.
 function wayOut() {
-  if (answer.skills.some((s) => A.reach(s, false).text)) return "any one level marked \"try\" below would make them work";
+  if (answer.skills.some((s) => A.reach(s, false).text)) return "Any one level marked \"try\" below would make them work";
   // (Past what six cards hold, letting a card go is not enough.)
   const kept = A.ask(plan, wornBy()).keep.length > 0 && answer.levels_asked <= answer.levels_most;
-  return `no change to one level makes them work: take some targets off${kept ? ", or let a kept card go" : ""}`;
+  return `No change to one level makes them work: take some targets off${kept ? ", or let a kept card go" : ""}`;
 }
 
 // (An icon that's there stays: it's the same one.)
@@ -576,7 +647,7 @@ function drawSkill(r) {
   const target = targetOf(r.id);
   const known = cardsKnown();
   drawIcon(r);
-  setText(r.now, `now ${s && known ? s.now : "?"}`);
+  setText(r.nowIs, String(s && known ? s.now : "?"));
   r.now.title = known ? "Levels from the cards you wear" : "Your cards aren't known";
   const can = s ? s.reachable : [];
   // (A stepper waits for its first answer: until then what can be reached isn't known.)
@@ -590,13 +661,19 @@ function drawSkill(r) {
   r.box.setAttribute("aria-valuenow", String(target));
   r.box.setAttribute("aria-valuetext", target ? String(target) : "no wish");
   const reach = s ? A.reach({ ...s, target }, answer.feasible) : { text: "", title: "" };
-  setText(r.max, reach.text);
-  r.max.title = s && s.kept ? `${reach.title}${reach.title ? " · " : ""}the cards you keep give ${s.kept}` : reach.title;
+  const [word, ...is] = reach.text.split(" ");
+  setText(r.maxWord, word);
+  setText(r.maxIs, is.join(" "));
+  if (!!word !== r.max.children.length > 0) r.max.replaceChildren(...(word ? [r.maxWord, " ", r.maxIs] : []));
+  r.max.title = s && s.kept ? `${reach.title}${reach.title ? ". " : ""}The cards you keep give ${s.kept}` : reach.title;
   r.max.classList.toggle("try", !!s && !answer.feasible && !!reach.text);
   r.box.title = r.max.title;
   const met = s ? A.metMark(s, target, known) : null;
   r.met.className = `ar-met${met ? ` ${met.cls}` : ""}`;
-  setText(r.met, met ? `${met.sign} ${met.word}` : "");
+  if (r.met.shows !== (met ? met.word : "")) {
+    r.met.shows = met ? met.word : "";
+    r.met.replaceChildren(...(met ? [sign(met.sign), el("span", "ar-word", met.word)] : []));
+  }
   r.met.title = met ? met.title : "";
   r.li.classList.toggle("asked", target > 0);
 }
@@ -604,14 +681,14 @@ function drawSkill(r) {
 // Writes a card's face (null: no card), or `none` under the kind's name when there is none.
 function drawFace(f, face, none, card) {
   putArt(f.art, card, f.kind);
-  const plus = face ? el("span", `ar-plus${face.enchant.cls ? ` ${face.enchant.cls}` : ""}`, A.signed(face.enchant, true)) : null;
+  const plus = face ? el("span", `ar-plus${face.enchant.cls ? ` ${face.enchant.cls}` : ""}`, A.signed(face.enchant)) : null;
   f.name.replaceChildren(...(plus ? [plus, " "] : []), (face && face.name) || f.kind.name);
   f.name.title = f.name.textContent;
   f.sub.replaceChildren(...(face ? [el("span", "ar-grade", face.grade), ` ${f.kind.name}`] : [none]));
   f.level.hidden = !face || face.level === null;
   const extra = face && face.enchant.now ? el("span", `ar-item-plus${face.enchant.cls ? ` ${face.enchant.cls}` : ""}`, `(+${face.enchant.now})`) : null;
-  f.level.title = face && face.enchant.was !== null ? `item level ${face.level}${face.enchant.was ? ` (+${face.enchant.was})` : ""} now` : "";
-  f.level.replaceChildren(...(f.level.hidden ? [] : ["item level ", el("b", undefined, String(face.level)), ...(extra ? [" ", extra] : [])]));
+  f.level.title = face && face.enchant.was !== null ? `Item level ${face.level}${face.enchant.was ? ` (+${face.enchant.was})` : ""} now` : "";
+  f.level.replaceChildren(...(f.level.hidden ? [] : ["Item level ", el("b", undefined, String(face.level)), ...(extra ? [" ", extra] : [])]));
   f.marks.hidden = !face || !face.marks.length;
   f.marks.replaceChildren(...(face ? face.marks.map((m) => el("i", m)) : []));
   f.marks.title = face ? A.enchantsSaid(face.marks) : "";
@@ -626,7 +703,7 @@ function drawFace(f, face, none, card) {
         value.append(" ", el("span", "ar-stat-note", s.note));
         p.title = "What it gives now: what the enchants to come add to this card's stat isn't known";
       }
-      p.append(el("span", "ar-stat-name", s.name), value);
+      p.append(statName(s.name), value);
       return p;
     }),
   );
@@ -640,9 +717,10 @@ function line(id, level, more = {}) {
   const said = [more.mark ? more.mark.word : "", more.title].filter(Boolean).join("; ");
   li.title = said ? `${name}: ${said}` : name;
   const num = el("span", "ar-row-level");
-  num.append(el("span", "ar-lv", "Lv"), " ", el("span", "ar-level", A.signed(level)));
+  num.append(el("span", "ar-word", "Lv"), " ", el("span", "ar-level", A.signed(level)));
   if (more.mark) {
-    const mark = el("span", `ar-mark ${more.mark.cls}`, more.mark.sign);
+    const mark = el("span", `ar-mark ${more.mark.cls}`, more.mark.short);
+    if (more.mark.sign) mark.append(sign(more.mark.sign));
     mark.setAttribute("role", "img");
     mark.setAttribute("aria-label", more.mark.word);
     num.append(" ", mark);
@@ -656,7 +734,7 @@ function drawCards() {
   const view = viewShown();
   for (const b of $("views").children) b.setAttribute("aria-selected", String(b.dataset.view === view));
   const by = wornBy();
-  setText($("todo"), answer && view !== "current" ? A.todo(answer) : "");
+  drawTodo(view);
   let filler = false;
   for (const c of cards.values()) {
     const on = by.get(c.kind.id) || null;
@@ -666,12 +744,12 @@ function drawCards() {
     const face = view === "current" ? A.face(view, on, null, setup) : works ? A.face(view, on, to, setup) : null;
     c.li.className = `ar-card ${view}${gradeClass(face && face.grade)}`;
     const lines = [];
-    let none = "nothing worn";
+    let none = "Nothing worn";
     let act = null;
     if (view === "current") {
       if (on) for (const s of on.skills) lines.push(line(s.id, A.move(null, s.level)));
-      else none = reading && !worn ? "reading…" : cardsKnown() ? "nothing worn" : worn ? "none for this class" : "not known";
-    } else if (!works) none = answer ? "no plan while the levels don't work" : planError ? "no plan" : "…";
+      else none = reading && !worn ? "Reading…" : cardsKnown() ? "Nothing worn" : worn ? "None for this class" : "Not known";
+    } else if (!works) none = answer ? "No plan while the levels don't work" : planError ? "No plan" : "…";
     else {
       const kept = to.action === "kept";
       for (const row of to.rows) {
@@ -694,12 +772,35 @@ function drawCards() {
     drawFace(c.face, face, none, shown);
     c.act.hidden = !act;
     c.act.className = `ar-act${act ? ` ${act.cls}` : ""}`;
-    c.act.replaceChildren(...(act ? [el("span", "ar-act-what", `${act.sign} ${act.text}`), ...(act.why ? [el("span", "note", act.why)] : [])] : []));
+    c.act.replaceChildren(...(act ? [sign(act.sign), el("span", "ar-act-what", act.text), ...(act.why ? [el("span", "gk-note", act.why)] : [])] : []));
     c.list.replaceChildren(...lines);
     drawPicks(c, on);
   }
-  setText($("cards-note"), filler ? "a skill in italics has no target: it only fills its card" : "");
+  setText($("cards-note"), filler ? "In italics: no target, it only fills its card" : "");
   $("cards-note").hidden = !filler;
+}
+
+// What there is to do for the plan, in the head; or, with nothing asked yet, what to do here.
+function drawTodo(view) {
+  const wish = A.anyWish(plan);
+  // (With nothing asked the planner still fills every place: nobody's plan, so not told of
+  // beside the cards you wear.)
+  const work = answer && (wish || view !== "current") ? A.todo(answer) : null;
+  $("how").hidden = wish || !!work || !$("reasons").hidden;
+  const key = JSON.stringify(work);
+  if ($("todo").shows === key) return;
+  $("todo").shows = key;
+  if (work && !work.length) {
+    $("todo").replaceChildren(el("span", "gk-state ok", "Nothing to do: your cards already give this"));
+    return;
+  }
+  $("todo").replaceChildren(
+    ...(work || []).map(({ n, word }) => {
+      const f = el("div", "gk-fig");
+      f.append(el("b", undefined, String(n)), " ", el("span", undefined, word));
+      return f;
+    }),
+  );
 }
 
 // (The global game's characters had it, not only Korea's.)
@@ -715,7 +816,7 @@ function drawPicks(c, on) {
   const key = `${own} ${families.length}`;
   if (c.family.shows !== key) {
     c.family.shows = key;
-    c.family.replaceChildren(...(own ? [] : [new Option("any family", "")]), ...families.map((f) => new Option(`${f.name}${f.id === own ? " (worn)" : seenEverywhere(f) ? "" : " (seen only in Korea so far)"}`, String(f.id))));
+    c.family.replaceChildren(...(own ? [] : [new Option("Any family", "")]), ...families.map((f) => new Option(`${f.name}${f.id === own ? " (worn)" : seenEverywhere(f) ? "" : " (seen only in Korea so far)"}`, String(f.id))));
   }
   const value = String((!kept && plan.families[id]) || own || "");
   if (c.family.value !== value) c.family.value = value;
@@ -723,21 +824,20 @@ function drawPicks(c, on) {
   c.family.title = kept ? "The card is kept as it is" : on ? "The planned card's family: another than the worn card's means a new card" : "The planned card's family";
   c.flags.hidden = !on;
   c.keep.setAttribute("aria-pressed", String(kept));
-  setText(c.keep, kept ? "[✓ keep]" : "[keep]");
-  c.keep.title = kept ? "Kept exactly as you wear it · click to let the plan change it" : "Keep this card exactly as you wear it";
+  setText(c.keep, kept ? "✓ Keep" : "Keep");
+  c.keep.title = kept ? "Kept exactly as you wear it. Click to let the plan change it" : "Keep this card exactly as you wear it";
   c.fresh.setAttribute("aria-pressed", String(fresh));
-  setText(c.fresh, fresh ? "[✓ new card]" : "[new card]");
-  c.fresh.title = fresh ? "Planned as a new card · click to work on the worn one" : "Plan a new card here instead of working on the worn one";
+  setText(c.fresh, fresh ? "✓ New card" : "New card");
+  c.fresh.title = fresh ? "Planned as a new card. Click to work on the worn one" : "Plan a new card here instead of working on the worn one";
 }
 
-const OWN_LEVELS = "your character's own levels, as the character index has them: now, and with the six cards as planned";
 // Why there are no levels to show; "" when there are.
 function noLevels() {
-  if (!setup.lookups) return "character lookups are off (settings → general), so your character's skill levels can't be read";
-  if (!worn) return reading ? "reading your character's skill levels…" : "your character's skill levels haven't been read";
-  if (worn.class === null) return `the index doesn't say which class ${worn.name} is, so there are no levels to show`;
+  if (!setup.lookups) return "Your character's own levels aren't here while character lookups are off";
+  if (!worn) return reading ? "Reading your character's skill levels…" : "Your character's skill levels haven't been read";
+  if (worn.class === null) return `The index doesn't say which class ${worn.name} is, so there are no levels to show`;
   if (worn.class !== cls) return `${worn.name}'s skill levels are shown only under their own class`;
-  return Object.keys(worn.levels || {}).length ? "" : `the index gave no skill levels for ${worn.name}`;
+  return Object.keys(worn.levels || {}).length ? "" : `The index gave no skill levels for ${worn.name}`;
 }
 
 // The character's level of each skill, and what it becomes with the planned cards.
@@ -747,8 +847,8 @@ function drawLevels() {
   // that don't belong together would add up to a level that never was.)
   if (!why && answer && answerFor !== worn) return;
   $("level-list").hidden = !!why;
-  setText($("levels-why"), why || OWN_LEVELS);
-  $("levels-why").className = `${why ? "ar-said" : "note"} ar-note`;
+  setText($("levels-why"), why);
+  $("levels-why").hidden = !why;
   if (why) {
     setText($("levels-said"), "");
     $("levels-note").hidden = true;
@@ -772,17 +872,17 @@ function drawLevels() {
     setText(r.now, l.now);
     setText(r.to, l.to);
     r.mark.className = `ar-mark${l.mark ? ` ${l.mark.cls}` : ""}`;
-    setText(r.mark, l.mark ? `${l.mark.sign} ${l.mark.word}` : "");
+    r.mark.replaceChildren(...(l.mark ? [sign(l.mark.sign), l.mark.word] : []));
     return l;
   });
   let text = "";
-  if (!wish) text = "nothing asked above yet: these are the levels now";
+  if (!wish) text = "Nothing asked yet: these are the levels now";
   else if (given) text = A.levelsSaid(all);
   // (There is a plan, but not from your cards: what they give can't be taken off your levels.)
-  else if (answer && answer.feasible) text = "the plan doesn't start from the cards you wear: these are the levels now";
-  else if (answer || planError) text = "no plan for the levels asked: these are the levels now";
+  else if (answer && answer.feasible) text = "The plan doesn't start from the cards you wear: these are the levels now";
+  else if (answer || planError) text = "No plan for the levels asked: these are the levels now";
   setText($("levels-said"), text);
-  setText($("levels-note"), other ? "a skill in italics has no target: it changes only because its cards do" : "");
+  setText($("levels-note"), other ? "A level in italics has no target: it changes only because its cards do" : "");
   $("levels-note").hidden = !other;
 }
 
@@ -815,10 +915,10 @@ function drawSets() {
       const family = setup.families.find((f) => f.id === s.family);
       const head = el("div", "ar-set-head");
       head.append(el("span", "ar-set-name", s.name));
-      if (family) head.append(el("span", "note", family.name));
+      if (family) head.append(el("span", "gk-note", family.name));
       const known = cardsKnown();
       const pieces = !works ? `${known ? s.now : "?"} worn` : `${known ? s.now : "?"} worn → ${s.planned} planned`;
-      const num = el("span", "ar-set-count", pieces);
+      const num = el("span", "ar-set-count gk-n", pieces);
       if (s.stat_cards) num.title = `${A.count(s.stat_cards, "stat Arcana", "stat Arcana")} counted`;
       head.append(num);
       li.append(head);
@@ -826,11 +926,13 @@ function drawSets() {
         const mark = A.effectMark(e, works, known);
         const p = el("div", `ar-effect ${mark.cls}`);
         const words = el("div", "ar-effect-words");
-        words.append(el("div", undefined, e.text), el("div", `ar-mark ${mark.cls}`, `${mark.sign} ${mark.word}`));
+        const state = el("div", `ar-mark ${mark.cls}`);
+        state.append(sign(mark.sign), mark.word);
+        words.append(el("div", undefined, drawn(e.text)), state);
         p.append(el("span", "ar-pieces", `${e.pieces} cards`), words);
         li.append(p);
       }
-      if (!seenEverywhere(s)) li.append(el("div", "note", "seen only on Korean characters so far"));
+      if (!seenEverywhere(s)) li.append(el("div", "gk-note", "Seen only on Korean characters so far"));
       return li;
     }),
   );
@@ -841,6 +943,7 @@ function drawSets() {
 // (With none held the last read failed: what it did get is still in the app's memory, and
 // only the rest is asked for.)
 $("reload").addEventListener("click", () => loadCards(!!worn));
+$("open-settings").addEventListener("click", () => window.GCInShell.settings("general"));
 $("use-mine").addEventListener("click", () => {
   if (answer) take(A.withMine(plan, answer.skills));
 });
@@ -848,16 +951,33 @@ $("clear").addEventListener("click", () => {
   later.length = 0;
   take({ ...A.copy(plan), targets: {} });
 });
-// Shown (or hidden) by the launcher's button: it opens on the class you're playing.
-tauri.event.listen("arcana-shown", () => show(null, true));
-// Character lookups switched on or off.
+// Character lookups switched on or off. (Left, the page asks as it's shown again.)
 tauri.event.listen("inspect-changed", () => {
-  if (started) show(cls, false);
+  if (started && !document.hidden) show(cls, false);
 });
-// You, or your class, may have become known or changed since the window was last looked at.
+// You, or your class, may have become known or changed since the page was last looked at.
 window.addEventListener("focus", () => {
   if (!loading) show(cls, !started);
 });
 window.addEventListener("blur", flush);
+// The page shown or left in the launcher (inshell.js). Left, nothing more is planned (nor by
+// an answer still on its way), and what isn't saved yet is.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    come();
+    return;
+  }
+  if (started) {
+    try {
+      sessionStorage.setItem(CLASS_KEY, JSON.stringify(byHand ? cls : null));
+    } catch {
+      // Not remembered, then.
+    }
+  }
+  asked++;
+  loading = false;
+  if (setup) setup.showing = false;
+  flush();
+});
 
-show(null, true);
+come();

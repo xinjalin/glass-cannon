@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="kit">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,45 +7,73 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="window.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="history.css">
+  <script src="inshell.js"></script>
 </head>
 <body data-panel="history">
-  <main id="panel">
-    <header id="bar" data-tauri-drag-region>
-      <span class="brand" data-tauri-drag-region>fight history</span>
-      <span id="count" class="note" data-tauri-drag-region></span>
-      <span class="lights">
-        <button id="pin" type="button" class="light green" title="Kept on top · click to let other windows cover it" aria-label="Keep on top" aria-pressed="true"></button>
-        <button id="close" type="button" class="light red" title="Close (Esc)" aria-label="Close"></button>
-      </span>
-    </header>
-    <nav id="tabs" class="tabs" role="tablist" aria-label="Show">
-      <button type="button" role="tab" data-tab="all">[all]</button>
-      <button type="button" role="tab" data-tab="runs">[dungeon runs]</button>
-      <button type="button" role="tab" data-tab="raids" title="Raids (Sanctuaries): their runs and boss attempts">[raids]</button>
-      <button type="button" role="tab" data-tab="bosses">[bosses]</button>
-      <button type="button" role="tab" data-tab="pvp">[pvp]</button>
-      <button type="button" role="tab" data-tab="dummy" title="Your training dummy runs (dummy mode)">[dummy]</button>
-    </nav>
-    <div class="scroll">
-      <ol id="list" class="list"></ol>
-      <p id="empty" class="empty" hidden></p>
+  <main id="panel" class="gk-page">
+    <!-- (The launcher's strip has these: what's here is for the scripts that ask for them.) -->
+    <div id="bar" hidden>
+      <button id="pin" type="button" aria-label="Keep on top" aria-pressed="true"></button>
+      <button id="close" type="button" aria-label="Close"></button>
     </div>
-    <div class="history-foot">
-      <p id="hint" class="note">click: show on the meter · right-click: analysis</p>
-      <span class="foot-buttons">
-        <button id="open-attempts" type="button" title="Every character's tries at each dungeon and raid boss: kills, wipes, the best wipe, the fastest kill">[attempts]</button>
-        <button id="clear" type="button" title="Delete every fight, dungeon run and PvP session in the history (not the attempts)">[clear]</button>
-      </span>
-      <span id="clear-ask" class="clear-ask" hidden>
-        clear every fight, dungeon run and PvP session?
-        <button id="clear-yes" type="button" class="danger">[yes]</button>
-        <button id="clear-no" type="button">[no]</button>
-      </span>
+
+    <div id="cols" class="gk-cols ends hs-cols">
+      <section class="gk-panel hs-main">
+        <div class="gk-tabbar ruled">
+          <h2 class="gk-title">History</h2>
+          <nav id="tabs" class="gk-tabs" role="tablist" aria-label="Show">
+            <button type="button" role="tab" data-tab="all">All</button>
+            <button type="button" role="tab" data-tab="runs">Dungeon runs</button>
+            <button type="button" role="tab" data-tab="raids" title="Raids (Sanctuaries): their runs and boss attempts">Raids</button>
+            <button type="button" role="tab" data-tab="bosses">Bosses</button>
+            <button type="button" role="tab" data-tab="pvp">PvP</button>
+            <button type="button" role="tab" data-tab="dummy" title="Your training dummy runs (dummy mode)">Dummy</button>
+          </nav>
+          <div class="end"><span id="count" class="gk-count"></span></div>
+        </div>
+        <p id="said" class="gk-said bad" role="status" hidden><span class="gk-state bad">The history can't be read just now. It's tried again every two seconds.</span></p>
+        <!-- Dummy runs: each label's average. -->
+        <div id="labels" class="hs-labels gk-thin" hidden></div>
+        <div id="scroll" class="gk-scroll hs-scroll">
+          <div id="heads" class="gk-rhead" hidden></div>
+          <ol id="list" class="gk-rows">
+            <li class="hs-wait"><span class="gk-wait w2"></span><span class="gk-wait w3"></span><span class="gk-wait w1"></span><span class="gk-wait w2"></span><span class="gk-wait w3"></span></li>
+          </ol>
+          <div id="empty" class="gk-empty" hidden><b id="empty-what"></b><p id="empty-why"></p></div>
+        </div>
+        <div id="foot" class="gk-foot">
+          <span id="more" class="gk-chips"></span>
+          <span class="end">
+            <button id="open-attempts" type="button" class="gk-btn small quiet" title="Every character's tries at each dungeon and raid boss: kills, wipes, the best wipe, the fastest kill">Attempts</button>
+            <button id="clear" type="button" class="gk-btn small danger" title="Delete every fight, dungeon run and PvP session in the history (not the attempts, not the dummy runs)">Clear history</button>
+          </span>
+        </div>
+        <div id="clear-ask" class="gk-said bad hs-ask" role="group" aria-label="Clear the history" hidden>
+          <span class="gk-state bad">Clear every fight, dungeon run and PvP session for good?</span>
+          <span class="end">
+            <button id="clear-yes" type="button" class="gk-btn small danger sure">Clear all</button>
+            <button id="clear-no" type="button" class="gk-btn small">Keep</button>
+          </span>
+        </div>
+        <div id="delete-ask" class="gk-said bad hs-ask" role="group" aria-label="Delete a run" hidden>
+          <span id="delete-what" class="gk-state bad"></span>
+          <span class="end">
+            <button id="delete-yes" type="button" class="gk-btn small danger sure">Delete</button>
+            <button id="delete-no" type="button" class="gk-btn small">Keep</button>
+          </span>
+        </div>
+      </section>
+
+      <!-- What's picked in the list, or the newest of it. -->
+      <aside id="side" class="gk-panel gk-side gk-thin hs-side" aria-label="What's picked"><span class="gk-wait w3"></span><span class="gk-wait w1"></span></aside>
     </div>
   </main>
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
   <script src="history.js"></script>
 </body>
 </html>

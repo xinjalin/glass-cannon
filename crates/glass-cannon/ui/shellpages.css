@@ -1,0 +1,155 @@
+/* The launcher's Widgets and Themes pages and its question about closing. Loaded after
+   shell.css, whose variables and .g, .k, .n, .dot, .primary, .plain it uses. */
+
+/* ---------------------------------------------------------------- shared by these pages */
+
+.page h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.page h3 { margin: 0; color: var(--acc2); }
+.pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 18px; }
+.pane-head { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.pane-head > h2, .pane-head > h3 { margin-right: auto; }
+.hint { margin: 0; color: rgba(255, 255, 255, 0.8); font-size: 12.5px; line-height: 1.5; }
+.note { color: rgba(255, 255, 255, 0.72); font-size: 12px; }
+.said { margin: 0; color: var(--bad); font-size: 12.5px; }
+.scrolls { overflow: hidden auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+.compact { min-height: 30px; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.plain:disabled:hover, .primary:disabled:hover { filter: none; }
+.link { margin: 0 -2px; padding: 0 2px; border-radius: 2px; color: var(--acc2); text-decoration: underline; text-underline-offset: 2px; }
+
+/* A row of choices, one of them on. */
+.seg-row { display: flex; align-items: center; gap: 10px; }
+.seg-name { flex: none; font-size: 12.5px; }
+.seg { display: flex; flex-wrap: wrap; gap: 2px; }
+.seg button { min-height: 28px; padding: 0 9px; color: rgba(255, 255, 255, 0.84); font-size: 12.5px; white-space: nowrap; }
+.seg button[aria-checked="true"] { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 -2px 0 var(--acc); color: #fff; font-weight: 600; }
+
+/* On or off. */
+.switch { position: relative; flex: none; width: 40px; height: 22px; border-radius: 4px; background: rgba(255, 255, 255, 0.25); }
+.switch:hover { background: rgba(255, 255, 255, 0.34); }
+.switch-knob { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 3px; background: #fff; transition: transform 0.12s; }
+.switch[aria-checked="true"] { background: var(--acc); }
+.switch[aria-checked="true"] .switch-knob { background: var(--acc-ink); transform: translateX(18px); }
+
+/* ---------------------------------------------------------------- widgets */
+
+.split { flex-direction: row; gap: 12px; }
+.split > .pane { min-height: 0; }
+.wd-side { flex: 0 1 480px; }
+.wd-settings-pane { flex: 1 1 480px; position: relative; }
+.wd-fades { display: flex; flex-direction: column; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.wd-fades .seg-name { width: 104px; }
+.wd-fades .seg button { padding: 0 7px; }
+#wd-list { flex: 1; min-height: 0; margin-right: -10px; padding-right: 10px; }
+.wd-group { display: flex; gap: 10px; padding: 12px 0 3px; }
+.wd-group:first-child { padding-top: 0; }
+.wd-count { margin-left: auto; color: rgba(255, 255, 255, 0.72); letter-spacing: 0; text-transform: none; }
+.wd-list { margin: 0; padding: 0; list-style: none; }
+.wd-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.wd-row:last-child { border-bottom: 0; }
+.wd-pick { display: flex; flex: 1; flex-direction: column; justify-content: center; min-width: 0; min-height: 42px; padding: 3px 8px; }
+.wd-pick[aria-current] { background: rgba(255, 255, 255, 0.14); box-shadow: inset 2px 0 0 var(--acc); }
+.wd-pick:focus-visible { outline-offset: -2px; }
+.wd-name { font-size: 13.5px; font-weight: 600; }
+.wd-row.off .wd-name { font-weight: 500; }
+.wd-what { overflow: hidden; color: rgba(255, 255, 255, 0.84); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.wd-fade { flex: none; width: 52px; min-height: 26px; padding: 0; text-align: center; border: 1px solid transparent; color: rgba(255, 255, 255, 0.8); font-size: 12px; }
+.wd-fade[aria-pressed="true"] { border-color: rgba(255, 255, 255, 0.28); color: #fff; }
+/* Where it makes no difference now it's quieter, and still to be read. */
+:is(.wd-row.off, .no-fade) .wd-fade[aria-pressed="true"] { border-color: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.8); }
+
+#wd-settings { position: relative; flex: 1; min-height: 0; }
+#wd-settings:empty { flex: 0; }
+.wd-frame { position: absolute; inset: 0; width: 100%; max-width: 560px; height: 100%; border: 0; background: transparent; transition: opacity 0.15s; }
+.wd-frame.loading { opacity: 0; }
+/* On its way out: it stays a moment so that a last change in it is saved. */
+.wd-frame.gone { visibility: hidden; }
+.middle { max-width: 380px; margin: auto; text-align: center; }
+
+/* ---------------------------------------------------------------- themes */
+
+#page-themes { gap: 12px; padding-right: 2px; }
+#page-themes > * { flex: none; }
+#th-scenes { display: flex; flex-direction: column; gap: 7px; }
+.th-row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* (The pond's ten take four rows: closer together, or the page is a hair too tall for the smallest window.) */
+#th-presets { gap: 5px 8px; }
+.th-pair { display: flex; gap: 24px; }
+.th-pair > * { display: flex; flex-direction: column; gap: 7px; }
+.th-scene { display: flex; flex-direction: column; gap: 4px; width: 112px; padding: 4px 4px 5px; border: 1px solid rgba(255, 255, 255, 0.12); }
+#th-plain .th-scene { width: 142px; }
+.th-scene .th-tile { display: block; height: 58px; overflow: hidden; border-radius: 3px; }
+/* (The artworks are one row whatever the window's size, in the pictures' own shape: eleven are 83 px
+   wide in the smallest window, 141 in a maximised one.) */
+#th-artwork { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 150px); }
+/* (In a low window as tall as leaves the Pond's presets and colours their room without scrolling.) */
+@media (max-height: 820px) { #th-artwork { grid-auto-columns: minmax(0, 88px); } }
+#th-artwork .th-scene { width: auto; }
+#th-artwork .th-tile { height: auto; aspect-ratio: 16 / 9; }
+.th-art { display: block; background: rgba(255, 255, 255, 0.06); width: 100%; height: 100%; object-fit: cover; }
+.th-name { overflow: hidden; font-size: 12px; font-weight: 600; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+:is(.th-scene, .th-preset, .th-style)[aria-checked="true"] { border-color: var(--acc); background: rgba(255, 255, 255, 0.12); box-shadow: inset 0 0 0 1px var(--acc); }
+
+.th-under { display: flex; align-items: stretch; gap: 12px; }
+.th-under > .pane { flex: 1 1 0; }
+#th-preset-row { display: flex; flex-direction: column; gap: 7px; }
+.th-preset { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 10px 0 5px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.th-preset .th-tile { width: 28px; height: 20px; border-radius: 3px; }
+.th-pickers { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.th-picker { display: flex; flex-direction: column; align-items: center; gap: 4px; color: rgba(255, 255, 255, 0.82); font-size: 11px; white-space: nowrap; }
+.th-colour { appearance: none; display: block; width: 48px; height: 32px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.34); border-radius: 4px; background: none; cursor: pointer; }
+.th-colour::-webkit-color-swatch-wrapper { padding: 2px; }
+.th-colour::-webkit-color-swatch { border: 0; border-radius: 2px; }
+.th-colour:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+#th-reset:disabled { color: rgba(255, 255, 255, 0.45); }
+
+.th-choice { display: flex; flex-direction: column; gap: 8px; }
+.th-choice.seg-row { flex-direction: row; }
+.th-choice.off { opacity: 0.6; }
+.th-choices { display: flex; flex-wrap: wrap; gap: 4px 22px; }
+.th-for { color: rgba(255, 255, 255, 0.72); letter-spacing: 0; text-transform: none; }
+.th-styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.th-style { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.th-style > span { overflow: hidden; padding: 0 2px; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.th-style canvas { display: block; width: 100%; height: 76px; border-radius: 3px; background: #07080f; }
+.th-style canvas[data-style="dither"] { image-rendering: pixelated; }
+
+/* The generated scenes' tiles. */
+.tile-flare { background: linear-gradient(200deg, #6a1a16 0%, #e8382c 22%, #ff8f2b 40%, #fff0dc 52%, #1f4bff 64%, #07080f 82%); }
+.tile-ember { background: radial-gradient(circle at 25% 30%, #07070c 0 30%, transparent 55%), radial-gradient(circle at 85% 90%, #07070c 0 22%, transparent 48%), #e8392f; }
+.tile-prism { background: radial-gradient(circle at 0% 110%, #2b1a66 0 18%, #2f6fe0 26%, #58e6d6 33%, #ffe9a6 39%, #ff8a3c 45%, #a3202c 51%, #0a0c18 58%); }
+.tile-dawn { background: radial-gradient(circle at 50% 190%, #05060d 0 62%, #5c7dff 64%, #1b2350 70%, #0a0c18 80%), radial-gradient(circle at 70% 55%, #ffb072, transparent 30%); }
+.tile-drift { background: radial-gradient(circle at 30% 40%, #6a3fd0, transparent 55%), radial-gradient(circle at 75% 70%, #e06a55, transparent 50%), #0a0b18; }
+.tile-maelstrom { background: radial-gradient(circle at 66% 44%, #05060d 0 18%, #f3e2c4 26%, #2f6fd6 40%, #b5632a 58%, #0a0c18 80%); }
+.tile-halo { background: radial-gradient(circle at 55% 48%, #06030c 0 16%, transparent 17%), repeating-radial-gradient(ellipse 120% 40% at 55% 48%, #06030c 0 2px, #8a4dff 3px, #06030c 4px), #06030c; }
+.tile-mirror { background: radial-gradient(ellipse 50% 22% at 50% 58%, #4aa8ff, transparent 70%), radial-gradient(circle at 62% 30%, #c9702f, transparent 45%), linear-gradient(180deg, #060814 0 57%, #02030a 58% 100%); }
+
+/* ---------------------------------------------------------------- home: the koi's food */
+
+/* Beside the other small thing in Home's upper corner, and as quiet: there only over a pond that
+   moves (shell.js). */
+#feed { position: absolute; top: 4px; right: 44px; display: grid; place-items: center; width: 40px; height: 36px; background: radial-gradient(closest-side, rgba(6, 7, 12, 0.7) 45%, transparent); color: rgba(255, 255, 255, 0.76); }
+#feed:hover { background: rgba(38, 39, 50, 0.62); }
+#feed svg { fill: currentColor; stroke: none; }
+
+/* ---------------------------------------------------------------- the closing question */
+
+/* (Over the window and in its corners: the dialog's own backdrop would be square.) */
+#closing { max-width: 440px; margin: auto; padding: 22px 24px; background: rgba(10, 11, 20, 0.92); color: inherit; }
+#closing::backdrop { border-radius: 6px; background: rgba(6, 7, 12, 0.6); }
+.maximized #closing::backdrop { border-radius: 0; }
+#closing h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+#closing p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.5; }
+.closing-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; cursor: pointer; }
+.closing-kept input { width: 16px; height: 16px; margin: 0; accent-color: var(--acc); }
+#closing .actions { margin-top: 18px; }
+#closing .actions button { min-height: 38px; padding: 0 16px; }
+.plain.quiet { border-color: transparent; background: none; }
+
+/* ---------------------------------------------------------------- coming in */
+
+/* (shell.css has the rising itself.) */
+.enter > .pane + .pane, .enter .th-under > .pane { animation-delay: 0.07s; }
+.enter .th-under > .pane + .pane { animation-delay: 0.14s; }
+@media (prefers-reduced-motion: reduce) {
+  .switch-knob, .wd-frame { transition: none; }
+}

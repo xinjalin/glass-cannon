@@ -1,8 +1,8 @@
 //! The overlay (HUD): one transparent window over the game's picture that holds the
 //! widgets (the meter, boss alerts…). It follows the game window, shows only while the game
 //! (or one of our windows) is in front, never takes the focus from the game, and lets the
-//! mouse through except over a widget. The launcher turns it on and off; settings, history
-//! and analysis are windows. Replaying a recording, it covers the launcher's screen instead.
+//! mouse through except over a widget. The launcher turns it on and off, and has everything
+//! else in its pages. Replaying a recording, it covers the launcher's screen instead.
 //!
 //! Like Questlog's overlay: the page reports where its widgets are, and a watcher checks
 //! the pointer against them and makes the window take the mouse only there.
@@ -105,35 +105,52 @@ impl MerchantWatch {
     }
 }
 
+/// Whether a window of ours covers a part of the game's picture (left, top, right, bottom,
+/// from the picture's top left), so that nothing can be told from it: the black market's, or
+/// the launcher or a page's own window kept on top of the game.
+fn covered<R: Runtime>(handle: &AppHandle<R>, app: &AppState, area: Rect, part: (i32, i32, i32, i32)) -> bool {
+    let over = |x: i32, y: i32, w: u32, h: u32| {
+        let (l, t) = (x - area.left, y - area.top);
+        l + w as i32 > part.0 && l < part.2 && t + h as i32 > part.1 && t < part.3
+    };
+    if app.shown.over_the_game().iter().any(|p| over(p.x, p.y, p.width, p.height)) {
+        return true;
+    }
+    let Some(bm) = handle.get_webview_window(crate::BLACK_MARKET).filter(|w| w.is_visible().unwrap_or(false)) else { return false };
+    match (bm.outer_position(), bm.outer_size()) {
+        (Ok(at), Ok(size)) => over(at.x, at.y, size.width, size.height),
+        _ => true,
+    }
+}
+
+/// What's drawn over the game that isn't the game's, for the menu check to leave out: the
+/// widgets on screen, and the launcher and the pages' own windows where they're kept on top
+/// (their own x and glass would pass for a menu's).
+fn over_the_picture(app: &AppState, area: Rect) -> Vec<HitRect> {
+    let mut boxes = lock(&app.hud_drawn).clone();
+    boxes.extend(app.shown.over_the_game().iter().map(|p| HitRect { x: f64::from(p.x - area.left), y: f64::from(p.y - area.top), width: f64::from(p.width), height: f64::from(p.height) }));
+    boxes
+}
+
 /// Whether the Shop's second sign shows at the game's top left (you've left the merchant
-/// for the Shop), our widgets left out; None when the black market window covers it.
+/// for the Shop), our widgets left out; None when a window of ours covers it.
 fn merchant_shop_sign<R: Runtime>(handle: &AppHandle<R>, app: &AppState, area: Rect) -> Option<bool> {
     let (bx, by, bw, bh) = crate::menus::shop_sign_band(area.height());
-    if let Some(bm) = handle.get_webview_window(crate::BLACK_MARKET).filter(|w| w.is_visible().unwrap_or(false)) {
-        let (Ok(at), Ok(size)) = (bm.outer_position(), bm.outer_size()) else { return None };
-        let (l, t) = (at.x - area.left, at.y - area.top);
-        let (r, b) = (l + size.width as i32, t + size.height as i32);
-        if r > bx && l < bx + bw && b > by && t < by + bh {
-            return None;
-        }
+    if covered(handle, app, area, (bx, by, bx + bw, by + bh)) {
+        return None;
     }
     let skip = widgets_in_strip(&lock(&app.hud_drawn), f64::from(bx), f64::from(by));
     crate::menus::read_shop_sign((area.left, area.top, area.width(), area.height()), &skip)
 }
 
 /// Whether the game's top-right corner shows a menu's close X or back arrow, our widgets
-/// left out; None when the black market window covers it, or a pop-up is up without the X
+/// left out; None when a window of ours covers it, or a pop-up is up without the X
 /// showing through its dimming (it can't be told then: buying asks first).
 fn merchant_corner<R: Runtime>(handle: &AppHandle<R>, app: &AppState, area: Rect) -> Option<bool> {
     let mut corner = crate::menus::read_corner((area.left, area.top, area.width(), area.height()))?;
     let side = corner.side() as f64;
-    if let Some(bm) = handle.get_webview_window(crate::BLACK_MARKET).filter(|w| w.is_visible().unwrap_or(false)) {
-        let (Ok(at), Ok(size)) = (bm.outer_position(), bm.outer_size()) else { return None };
-        let right = f64::from(area.right);
-        let (l, t, r, b) = (f64::from(at.x), f64::from(at.y), f64::from(at.x) + f64::from(size.width), f64::from(at.y) + f64::from(size.height));
-        if r > right - side && l < right && b > f64::from(area.top) && t < f64::from(area.top) + side {
-            return None;
-        }
+    if covered(handle, app, area, (area.width() - corner.side() as i32, 0, area.width(), corner.side() as i32)) {
+        return None;
     }
     corner.blank(&widgets_in_corner(&lock(&app.hud_drawn), f64::from(area.width()) - side, side));
     let height = f64::from(area.height());
@@ -174,7 +191,8 @@ fn widgets_in_strip(drawn: &[HitRect], ox: f64, oy: f64) -> Vec<(f64, f64, f64, 
         .collect()
 }
 
-/// Arranging the widgets: the whole HUD takes the mouse (and the keyboard) until done.
+/// Arranging the widgets: the whole HUD takes the mouse (and the keyboard) until done. A
+/// launcher lying over the game gets out of the way.
 #[tauri::command]
 pub fn hud_edit<R: Runtime>(handle: AppHandle<R>, app: State<'_, Arc<AppState>>, on: bool) {
     app.hud_editing.store(on, Ordering::SeqCst);
@@ -182,6 +200,9 @@ pub fn hud_edit<R: Runtime>(handle: AppHandle<R>, app: State<'_, Arc<AppState>>,
         let _ = w.set_focusable(on);
     }
     let _ = handle.emit("hud-edit", on);
+    if on {
+        crate::shell::make_way(&handle);
+    }
 }
 
 /// The overlay on or off (the launcher's button); saved for next time.
@@ -350,8 +371,13 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                         app.hud_shown.store(shown, Ordering::SeqCst);
                         if shown {
                             let _ = w.set_always_on_top(true);
+                            crate::shell::over_the_overlay(&handle);
                         }
                     }
+                }
+                // The launcher, on top of the overlay only while it was in front.
+                if game_in_front || !shown {
+                    crate::shell::lower(&handle);
                 }
                 // The world map: the widgets step aside in place, and their plates with them.
                 // The window stays up, so they all come back at once (a window shown again
@@ -373,12 +399,13 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                 let menu = match placed.filter(|_| menu_check) {
                     Some(area) => {
                         let mut look = || {
+                            let ours = over_the_picture(&app, area);
                             let Some(mut corner) = crate::menus::read_corner((area.left, area.top, area.width(), area.height())) else { return false };
                             let height = f64::from(area.height());
                             // The screen there shows our own widgets over the game's: those
                             // aren't the game's, so they're left out.
                             let side = corner.side() as f64;
-                            corner.blank(&widgets_in_corner(&lock(&app.hud_drawn), f64::from(area.width()) - side, side));
+                            corner.blank(&widgets_in_corner(&ours, f64::from(area.width()) - side, side));
                             let byte = |v: f32| v.clamp(0.0, 255.0).round() as u8;
                             let (x, _) = corner.x_score(height);
                             let arrow = corner.arrow_score(height);
@@ -397,7 +424,7 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                             let (w, h) = (area.width(), area.height());
                             if let Some(mut strip) = crate::menus::read_bottom((area.left, area.top, w, h)) {
                                 let (ox, oy) = crate::menus::bottom_origin(w, h);
-                                strip.blank(&widgets_in_strip(&lock(&app.hud_drawn), ox, oy));
+                                strip.blank(&widgets_in_strip(&ours, ox, oy));
                                 if strip.has_confirm_button(height) {
                                     return true;
                                 }
@@ -406,7 +433,7 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                             // bar flat grey.
                             if let Some(mut band) = crate::menus::read_band((area.left, area.top, w, h)) {
                                 let (bx, by, _, _) = crate::menus::band_box(w, h);
-                                band.blank(&widgets_in_strip(&lock(&app.hud_drawn), f64::from(bx), f64::from(by)));
+                                band.blank(&widgets_in_strip(&ours, f64::from(bx), f64::from(by)));
                                 if band.has_popup_bar(height) {
                                     return true;
                                 }
@@ -415,7 +442,7 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                             // its title bar, wherever it is in the top of the screen.
                             let Some(mut top) = crate::menus::read_top((area.left, area.top, w, h)) else { return false };
                             let (ox, _, _) = crate::menus::top_box(w, h);
-                            top.blank(&widgets_in_strip(&lock(&app.hud_drawn), f64::from(ox), 0.0));
+                            top.blank(&widgets_in_strip(&ours, f64::from(ox), 0.0));
                             let window = top.window_look(height);
                             *lock(&app.window_look) = Some(window);
                             window.found

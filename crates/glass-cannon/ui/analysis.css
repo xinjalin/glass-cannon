@@ -1,396 +1,418 @@
-/* Glass Cannon analysis: the same themed, monospace, framed style as the overlay, laid out
-   as a dashboard. Chart colours are the validated categorical slots (dark steps; they pass
-   the colour-blind and contrast checks on the dark tint). */
+/* The analysis, a page of the launcher. Its look is pagekit.css's: here is only how the parts
+   stand on this page, what it alone has (the charts' marks, shaded cells, the likely ranges),
+   and what every page needs under the kit, as it doesn't load panel.css. Chart colours are the
+   validated categorical slots (dark steps; they pass the colour-blind and contrast checks on
+   the dark ground), and one that's nobody's own for whoever has none of them. */
 
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
-
 html { font-size: var(--fs); }
-
-html,
-body {
-  margin: 0;
-  height: 100%;
-  background: transparent;
-  color: var(--text);
-  font-family: var(--mono);
-  line-height: 1.4;
-  text-shadow: var(--shadow);
-  overflow: hidden;
-  user-select: none;
-}
-
+html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; user-select: none; }
 :root {
   --series-1: #3987e5;
   --series-2: #d95926;
   --series-3: #199e70;
   --series-4: #c98500;
   --series-5: #d55181;
+  --series-rest: #a9abbd;
   --buff: var(--series-1);
   --debuff: var(--series-2);
 }
 
-#panel {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 0 0.9em 0.7em;
-  /* Charts need a steady background, so this window stays well tinted whatever the
-     background chosen ("clear" only turns off the frosting). */
-  background: rgb(var(--win-rgb));
-}
+/* ---------------------------------------------------------------- the fight, and who's in it */
 
-/* ---------------------------------------------------------------- title bar */
+/* (Over the panel under it, for what's said of a copy.) */
+html.in-shell .an-top { z-index: 2; flex: none; gap: 8px; padding: 10px 16px 12px; container: top / inline-size; }
+/* Its name with its tags, and Live beside it; where and when under them; the three figures and
+   what's done with it all at the end. #fight-label holds all of the fight's words, and its
+   parts stand in the head's own columns. */
+html.in-shell .an-head { display: grid; grid-template-columns: minmax(0, max-content) max-content minmax(12px, 1fr) max-content max-content; align-items: center; gap: 1px 10px; min-height: calc(45 * var(--u)); }
+html.in-shell .an-fight { display: contents; }
+html.in-shell .an-name { grid-area: 1 / 1; }
+html.in-shell .an-live { grid-area: 1 / 2; }
+html.in-shell .an-where { grid-area: 2 / 1 / 3 / 4; }
+html.in-shell .an-sums { grid-area: 1 / 4 / 3 / 5; }
+html.in-shell .an-copy { display: flex; grid-area: 1 / 5 / 3 / 6; margin-right: -8px; }
+html.in-shell .an-boss-sign { color: var(--acc2); }
+/* (With no fight there's only the page's name. With a button beside a fight's, the copying
+   ones give up their words for it.) */
+html.in-shell .an-head:has(> #no-fight:not([hidden])) { min-height: calc(28 * var(--u)); }
+@container top (max-width: 90rem) { html.in-shell .an-head:has(> #to-live:not([hidden])) .an-word { display: none; } html.in-shell .an-head:has(> #to-live:not([hidden])) .an-copy > .gk-btn { padding: 0 7px; } }
+html.in-shell .an-copied { position: absolute; top: calc(48 * var(--u)); right: 14px; }
+html.in-shell .an-copied:empty { visibility: hidden; }
+/* With few players a cell isn't drawn out over the whole width; with many, two rows of them
+   and the rest scrolls. */
+html.in-shell .an-players { position: relative; max-height: calc(112 * var(--u)); overflow: hidden auto; }
+html.in-shell .an-players > .gk-cell:focus-visible { outline-offset: -2px; }
+html.in-shell .an-players:not(:has(> :nth-child(5))) { max-width: calc(880 * var(--u)); }
+html.in-shell .an-players:not(:has(> :nth-child(3))) { max-width: calc(440 * var(--u)); }
+html.in-shell .an-players:not(:has(> :nth-child(2))) { max-width: calc(220 * var(--u)); }
+html.in-shell .an-cell-name { gap: 5px; }
+/* (The name before the picture, where eight stand side by side beside the menu.) */
+@container top (max-width: 80rem) { html.in-shell .an-players:has(> :nth-child(7)) .an-cell-name > .gk-face { display: none; } }
+html.in-shell .an-cell-name > .gk-face { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+@container top (max-width: 69rem) { html.in-shell .an-word { display: none; } html.in-shell .an-copy > .gk-btn { padding: 0 7px; } }
+@container top (max-width: 64rem) { html.in-shell .an-players { grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: max(102px, calc(114 * var(--u))); } }
 
-#bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.8em;
-  height: 2.4em;
-  cursor: grab;
-}
-.brand { color: var(--muted); letter-spacing: 0.12em; font-size: 0.9em; white-space: nowrap; }
-.fight-label { color: var(--accent-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.live { color: var(--accent); font-size: 0.9em; }
-.grow { flex: 1; align-self: stretch; }
+/* ---------------------------------------------------------------- the tabs, and what each is made of */
 
-button {
-  font: inherit;
-  text-shadow: inherit;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 0.3em;
-  cursor: pointer;
-  padding: 0 0.2em;
-}
-button:hover { background: var(--line-faint); color: var(--text); }
-button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
-.win-button { display: grid; place-items: center; width: 1.9em; height: 1.6em; }
-.copy { color: var(--accent); font-size: 0.9em; white-space: nowrap; }
-.copy:disabled { color: var(--faint); cursor: default; background: transparent; }
-.copied { color: var(--muted); font-size: 0.85em; white-space: nowrap; }
-svg { width: 1.05em; height: 1.05em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+html.in-shell .an-view { flex: 1 1 0; container: view / inline-size; }
+/* (No fight: the panel ends with what's said of that.) */
+html.in-shell .an-top:has(#no-fight:not([hidden])) + .an-view { flex: 0 1 auto; }
+/* (As wide as the one picked, where the browser can.) */
+html.in-shell .an-target { max-width: calc(210 * var(--u)); field-sizing: content; }
+html.in-shell .an-scroll { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden auto; }
+/* As tall as what's in it, the whole of it scrolling; or, of a list with no end, no taller than
+   the panel, the list scrolling by itself (its heads stay). */
+html.in-shell .tab { display: flex; flex: none; flex-direction: column; gap: 12px; padding: 10px 0 0; }
+html.in-shell .tab.an-fits { flex: 0 1 auto; min-height: 0; }
+html.in-shell .tab.an-overview { flex: 1 0 auto; }
+html.in-shell .an-inset { padding-right: 16px; padding-left: 16px; }
+html.in-shell .an-notes { padding-bottom: 12px; }
+html.in-shell .an-line { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px; }
+html.in-shell .an-line > .end { margin-left: auto; }
+html.in-shell .an-whose { font-weight: 600; }
+/* A table wider than its place goes by sideways in it, never the page. */
+html.in-shell .an-wide { flex: 0 1 auto; min-height: 0; overflow: auto; border-top: 1px solid var(--edge); }
+html.in-shell .an-over { flex: none; }
+/* (What a line is about, where it isn't who's picked.) */
+html.in-shell .an-instead { color: var(--t1); }
+/* (Parts that are only there where there's room for them.) */
+html.in-shell .an-roomy { display: none; }
+html.in-shell .an-zoom { display: flex; align-items: center; gap: 6px; }
 
-/* ---------------------------------------------------------------- toolbar & tabs */
-
-#toolbar {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5em 1.5em;
-  padding: 0.2em 0 0.5em;
+/* The figures of a tab in one row, the first of them leading; four to a row where there's no
+   room. */
+html.in-shell .an-figs { flex: none; grid-template-columns: 1.45fr repeat(7, minmax(0, 1fr)); margin: 0 16px; }
+/* (Padded, the first one's own line would show at the panel's edge.) */
+html.in-shell .gk-figs.an-inset { margin: 0 16px; padding: 0; }
+html.in-shell #crits-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+html.in-shell .an-figs.an-four { grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr)); }
+@container view (max-width: 66rem) {
+  html.in-shell .an-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html.in-shell #crits-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.chips { display: flex; flex-wrap: wrap; gap: 0.35em; }
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4em;
-  padding: 0.1em 0.5em;
-  border: 1px solid var(--line-faint);
-  border-radius: 0.4em;
-  color: var(--text);
-  white-space: nowrap;
-}
-.chip .sub { color: var(--muted); font-size: 0.9em; }
-.chip[aria-checked="true"] {
-  border-color: var(--accent);
-  background: var(--accent-fill);
-  color: var(--ink);
-  text-shadow: none;
-}
-.chip[aria-checked="true"] .sub { color: var(--ink); }
-.chip img { width: 1.25em; height: 1.25em; }
-.target-pick { display: flex; align-items: center; gap: 0.6em; }
-.key { color: var(--muted); }
-
-#tabs {
-  display: flex;
-  flex: none;
-  gap: 0.3em;
-  padding-bottom: 0.5em;
-  border-bottom: 1px dashed var(--line-faint);
-  margin-bottom: 0.6em;
-}
-#tabs button { color: var(--accent); padding: 0.05em 0.3em; }
-#tabs button[aria-selected="true"] { background: var(--accent-fill); color: var(--ink); text-shadow: none; }
-
-#scroll { flex: 1; min-height: 0; overflow: auto; padding-right: 0.3em; }
-.tab { display: flex; flex-direction: column; gap: 0.8em; }
-.empty { margin: 3em 0; text-align: center; color: var(--muted); }
-.note { color: var(--faint); font-size: 0.85em; }
-
-/* Sections: a category name on a thin rule, as in the settings. */
-.box {
-  margin: 0;
-  min-width: 0;
-  padding: 0.3em 0.1em 0.6em;
-  border: 0;
-  border-top: 1px solid var(--line-faint);
-}
-legend { padding: 0 0.6em 0 0; color: var(--accent); font-size: 0.8em; letter-spacing: 0.12em; text-transform: uppercase; }
-/* A wide table scrolls inside its box (narrow window) rather than pushing the page sideways. */
-.box:has(> table.grid) { overflow-x: auto; }
-
-/* ---------------------------------------------------------------- stat tiles */
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.5em, 1fr));
-  gap: 0.6em;
-}
-/* Flat tiles, as on the launcher. */
-.tile {
-  padding: 0.5em 0.8em;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.tile .label { color: var(--muted); font-size: 0.85em; }
-.tile .value { font-size: 1.45em; font-variant-numeric: tabular-nums; color: var(--text); }
-.tile .detail { color: var(--faint); font-size: 0.8em; }
 
 /* ---------------------------------------------------------------- tables */
 
-table.grid {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-.grid th {
-  padding: 0.3em 0.5em;
-  color: var(--muted);
-  font-weight: normal;
-  font-size: 0.85em;
-  text-align: right;
-  white-space: nowrap;
-  border-bottom: 1px dashed var(--line-faint);
-}
-.grid th.left, .grid td.left { text-align: left; }
-.sortable th { cursor: pointer; }
-.sortable th:hover { color: var(--text); }
-.sortable th.sorted { color: var(--accent); }
-.grid td {
-  padding: 0.25em 0.5em;
-  text-align: right;
-  white-space: nowrap;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-}
-.grid tr.clickable { cursor: pointer; }
-.grid tr.clickable:hover td { background: var(--line-faint); }
-.grid tr.selected td { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.cell-name { display: flex; align-items: center; gap: 0.5em; max-width: 22em; overflow: hidden; }
-.cell-name span { overflow: hidden; text-overflow: ellipsis; }
-.cell-name img, .cell-name .blank { flex: none; width: 1.45em; height: 1.45em; border-radius: 0.25em; }
-.cell-name .blank { background: var(--line-faint); }
-.blank { display: inline-grid; place-items: center; color: var(--muted); font-size: 0.75em; font-weight: 700; }
-.bar-cell { position: relative; }
-.bar-cell .bar {
-  position: absolute;
-  left: 0;
-  top: 15%;
-  bottom: 15%;
-  border-radius: 0 0.2em 0.2em 0;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-}
-.bar-cell span { position: relative; }
-.muted { color: var(--muted); }
-.summary { display: flex; flex-wrap: wrap; gap: 0.3em 1.4em; padding: 0.2em 0 0.6em; color: var(--muted); }
-.summary b { color: var(--text); font-weight: normal; }
+/* Each column its width, and what's over goes round all of them: no name far from its figures.
+   (A name's is the widest, and cuts.) */
+html.in-shell .gk-table:not(.an-t-skills.all) { table-layout: fixed; }
+html.in-shell .gk-table .an-bar { width: calc(76 * var(--u)); padding-left: 0; }
+/* (The kit's hover is for rows to pick. In a long row the eye wants it here as well.) */
+html.in-shell .gk-table tbody tr:not(.gk-pick, [aria-current="true"]):hover > td { background-color: var(--wash); }
+html.in-shell .an-thin { color: var(--t3); }
+/* A name, and a quieter line under it. */
+html.in-shell .an-two-lines { min-width: 0; line-height: 1.3; }
+
+html.in-shell .an-t-players th { width: calc(69 * var(--u)); }
+html.in-shell .an-t-players th:nth-child(1) { width: calc(36 * var(--u)); }
+html.in-shell .an-t-players th:nth-child(2) { width: calc(200 * var(--u)); }
+html.in-shell .an-t-players th.an-bar { width: calc(84 * var(--u)); }
+
+html.in-shell .an-t-skills th { width: calc(68 * var(--u)); }
+html.in-shell .an-t-skills th:nth-child(1) { width: calc(250 * var(--u)); }
+html.in-shell .an-t-skills th:nth-child(2) { width: calc(60 * var(--u)); }
+html.in-shell .an-t-skills th.an-bar { width: calc(110 * var(--u)); }
+html.in-shell .an-t-skills th:nth-child(3) { width: calc(84 * var(--u)); }
+/* All of its columns: the name stays as the rest goes by. */
+html.in-shell .an-t-skills.all :is(th, td) { padding: 0 6px; }
+html.in-shell .an-t-skills.all :is(th, td):last-child { padding-right: 16px; }
+html.in-shell :is(.an-t-skills.all, .an-t-party) :is(th, td):first-child { max-width: calc(190 * var(--u)); padding-left: 16px; }
+
+html.in-shell .an-t-best th { width: calc(68 * var(--u)); }
+html.in-shell .an-t-best th:nth-child(1) { width: calc(236 * var(--u)); }
+html.in-shell .an-t-best th.an-bar { width: calc(110 * var(--u)); }
+
+/* (By what a column holds: a count, a rate with its range, a longer head.) */
+html.in-shell :is(.an-t-crits, .an-t-critters) :is(th, td) { padding: 0 6px; }
+html.in-shell :is(.an-t-crits, .an-t-critters) :is(th, td):first-child { padding-left: 16px; }
+html.in-shell :is(.an-t-crits, .an-t-critters) :is(th, td):last-child { padding-right: 16px; }
+html.in-shell :is(.an-t-crits, .an-t-critters) th { width: calc(62 * var(--u)); }
+html.in-shell .an-t-crits th:nth-child(1) { width: calc(214 * var(--u)); }
+html.in-shell .an-t-critters th:nth-child(1) { width: calc(184 * var(--u)); }
+html.in-shell :is(.an-t-crits, .an-t-critters) th.n { width: calc(46 * var(--u)); }
+html.in-shell :is(.an-t-crits, .an-t-critters) th.rate { width: calc(104 * var(--u)); }
+html.in-shell :is(.an-t-crits, .an-t-critters) th.long { width: calc(72 * var(--u)); }
+html.in-shell .an-t-crits th.last { width: calc(72 * var(--u)); }
+html.in-shell .an-t-critters th.add { width: calc(84 * var(--u)); }
+html.in-shell .an-t-critters th.more { width: calc(56 * var(--u)); }
+html.in-shell .an-t-critters th.more:last-child { width: calc(64 * var(--u)); }
+/* The range a rate is likely in, on a line from nought to a hundred. */
+html.in-shell .an-rate { display: inline-flex; align-items: center; gap: 7px; }
+html.in-shell .an-range { position: relative; width: calc(40 * var(--u)); height: 3px; border-radius: 1px; background: linear-gradient(var(--mark), var(--mark)) calc(var(--lo) / (100 - var(--hi) + var(--lo)) * 100%) 0 / calc((var(--hi) - var(--lo)) * 1%) 100% no-repeat var(--track); }
+html.in-shell .an-range::before { content: ""; position: absolute; top: -2px; left: calc(var(--at) * 1% - 1px); width: 2px; height: 7px; background: var(--t0); }
+html.in-shell .an-range.none { visibility: hidden; }
+
+html.in-shell .an-t-presses th { width: calc(88 * var(--u)); }
+html.in-shell .an-t-presses th:nth-child(1) { width: calc(230 * var(--u)); }
+
+html.in-shell .an-t-flow th { width: calc(58 * var(--u)); }
+html.in-shell .an-t-flow th:nth-child(1) { width: calc(30 * var(--u)); }
+html.in-shell .an-t-flow th:nth-child(2) { width: calc(136 * var(--u)); }
+html.in-shell .an-t-flow th.an-bar { width: calc(40 * var(--u)); }
+html.in-shell .an-t-flow th:nth-child(7) { width: calc(50 * var(--u)); }
+html.in-shell .an-t-parts th { width: calc(62 * var(--u)); }
+html.in-shell .an-t-parts th:nth-child(1) { width: calc(180 * var(--u)); }
+html.in-shell .an-t-parts th.an-bar { width: calc(48 * var(--u)); }
+
+html.in-shell .an-t-killers th { width: calc(58 * var(--u)); }
+html.in-shell .an-t-killers th:nth-child(1) { width: calc(106 * var(--u)); }
+html.in-shell .an-t-killers th:nth-child(2) { width: calc(40 * var(--u)); }
+html.in-shell .an-t-killers :is(th, td) { padding: 0 5px; }
+html.in-shell .an-t-killers :is(th, td):first-child { padding-left: 12px; }
+html.in-shell .an-t-killers :is(th, td):last-child { padding-right: 12px; }
+
+html.in-shell .an-t-hits th { width: calc(74 * var(--u)); }
+html.in-shell .an-t-hits th:nth-child(2) { width: calc(220 * var(--u)); }
+html.in-shell .an-t-hits.several td { height: calc(38 * var(--u)); }
+html.in-shell .an-t-hits :is(th, td):first-child { padding-left: 10px; }
+
+html.in-shell .an-t-casts th { width: calc(68 * var(--u)); }
+html.in-shell .an-t-casts th:nth-child(1) { width: calc(58 * var(--u)); }
+html.in-shell .an-t-casts th:nth-child(2) { width: calc(220 * var(--u)); }
+html.in-shell .an-t-casts th:last-child { width: calc(126 * var(--u)); }
+html.in-shell .an-t-casts.several td { height: calc(40 * var(--u)); }
+
+html.in-shell .an-t-debuffs th { width: calc(68 * var(--u)); }
+html.in-shell .an-t-debuffs th:nth-child(1) { width: calc(220 * var(--u)); }
+html.in-shell .an-t-debuffs th:last-child { width: calc(210 * var(--u)); }
+
+/* What was on whom: shaded by the share, the player picked lighter all the way down. */
+html.in-shell .an-t-party th { width: calc(80 * var(--u)); }
+html.in-shell .an-t-party th:first-child { width: calc(186 * var(--u)); }
+html.in-shell .an-t-party :is(th, td):not(:first-child) { padding-left: 5px; }
+html.in-shell .an-t-party.many { table-layout: auto; }
+html.in-shell .an-t-party thead button { display: inline-flex; gap: 4px; max-width: 100%; line-height: 1.15; }
+/* (A long name takes a second line: cut, two of them would look the same.) */
+html.in-shell .an-t-party thead .gk-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; text-align: right; white-space: normal; }
+html.in-shell .an-t-party thead .gk-face { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+html.in-shell .an-t-party thead button[aria-pressed="true"] { color: var(--t0); font-weight: 600; box-shadow: inset 0 -2px 0 var(--mark); }
+html.in-shell .an-heat { background-color: color-mix(in srgb, var(--mark) calc(var(--at) * 0.42%), transparent); }
+html.in-shell .an-t-party .an-picked { color: var(--t0); font-weight: 600; background-image: linear-gradient(var(--over), var(--over)); }
+
+/* A rate, with the hits it rests on under it. */
+html.in-shell .an-t-held th { width: calc(128 * var(--u)); }
+html.in-shell .an-t-held th:nth-child(1) { width: calc(200 * var(--u)); }
+html.in-shell .an-t-held th:last-child { width: calc(84 * var(--u)); }
+html.in-shell .an-t-held tr:not(.gk-group) > td { height: calc(40 * var(--u)); line-height: 1.3; }
+html.in-shell .an-t-held td > .an-rate > span { color: var(--t1); }
+html.in-shell .an-t-held td.an-thin > .an-rate > span { color: var(--t3); }
+html.in-shell .an-t-held small { display: block; color: var(--t3); font-size: var(--f-head); }
 
 /* ---------------------------------------------------------------- charts */
 
-.chart { position: relative; width: 100%; }
-.chart canvas { display: block; width: 100%; }
-#dps-chart,
-#healing-chart,
-#taken-chart { height: 15em; }
-#dps-chart.has-hp { height: calc(15em + 22px); }
-.timeline canvas { cursor: grab; }
-.timeline canvas:active { cursor: grabbing; }
-.chart-tools { display: flex; align-items: center; gap: 0.3em; padding-bottom: 0.4em; }
-.chart-tools button { color: var(--accent); }
-.chart-tools .note { margin-left: 0.8em; }
-.following { margin-left: 0.6em; color: var(--accent); font-size: 0.85em; }
+/* As tall as there's room for. (The canvas doesn't hold its box open.) */
+html.in-shell .an-chart { flex: 1 0 calc(180 * var(--u)); padding: 0 16px; }
+html.in-shell .an-plot { flex: 1; min-height: 0; }
+html.in-shell .an-plot > canvas { position: absolute; top: 0; left: 0; }
+html.in-shell .gk-chart > canvas { width: 100%; }
+html.in-shell .an-timeline > canvas { cursor: grab; }
+html.in-shell .an-timeline > canvas:active { cursor: grabbing; }
+html.in-shell #death-chart > canvas { cursor: crosshair; }
+/* What the marks on a timeline mean, by the marks themselves. */
+html.in-shell .an-marks .crit { width: 10px; height: 10px; border: 1.5px solid var(--accent-2); background: none; }
+html.in-shell .an-marks .back { width: 5px; height: 5px; border-radius: 50%; background: var(--t1); }
+html.in-shell .an-marks .cooling { height: 10px; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+html.in-shell .gk-legend .buff { --m: var(--buff); height: 9px; }
+html.in-shell .gk-legend .debuff { --m: var(--debuff); height: 9px; }
+html.in-shell .gk-legend > span > span { display: inline; }
 
-.tooltip {
-  position: absolute;
-  z-index: 5;
-  pointer-events: none;
-  min-width: 10em;
-  max-width: 22em;
-  padding: 0.4em 0.6em;
-  border: 1px solid var(--line-faint);
-  border-radius: 3px;
-  background: rgba(var(--win-rgb), 0.97);
-  box-shadow: 0 0.3em 1em rgba(0, 0, 0, 0.45);
-  font-size: 0.9em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+html.in-shell :is(.gk-tip-row, .an-marks) i.hp { width: 10px; height: 8px; border-top: 1px solid var(--t3); border-radius: 0; background: var(--track); }
+/* Naming a buff: a field over its name on the timeline. */
+html.in-shell .lane-name { position: absolute; left: 4px; z-index: 6; min-height: 0; padding: 0 6px; background-color: var(--solid); font-size: var(--f-note); }
+
+/* ---------------------------------------------------------------- crits, rotation, buffs */
+
+/* What can be done better first: how it was opened, and the time nothing was pressed. (More of
+   the first than there's room for takes a second row.) */
+html.in-shell .an-first { display: flex; flex: none; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 32px; }
+html.in-shell .an-first > .gk-part { flex: 0 1 auto; }
+html.in-shell .an-opener { display: flex; flex-wrap: wrap; gap: 5px; }
+html.in-shell .an-opener > .gk-face { width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
+html.in-shell .an-capped { max-width: calc(1180 * var(--u)); }
+html.in-shell #intervals-note { padding-bottom: 12px; }
+
+html.in-shell .an-uptimes { display: flex; flex-direction: column; gap: 16px; }
+html.in-shell #buffs-timeline, html.in-shell #buffs-skills { padding-bottom: 14px; }
+/* What was up as each skill landed: a part a skill, parted by a hairline and not by boxes. */
+html.in-shell .an-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(320 * var(--u)), 1fr)); gap: 0 32px; }
+html.in-shell .an-card { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 10px 0 12px; border-top: 1px solid var(--rule); }
+html.in-shell .an-card-head { font-weight: 600; }
+html.in-shell .an-card-head > .gk-count { margin-left: auto; white-space: nowrap; }
+html.in-shell .an-always { gap: 4px 6px; }
+html.in-shell .an-up { display: grid; grid-template-columns: minmax(0, 1fr) calc(100 * var(--u)) calc(38 * var(--u)); align-items: center; gap: 10px; color: var(--t2); font-size: var(--f-text); }
+
+/* ---------------------------------------------------------------- healing and taken */
+
+html.in-shell .an-detail { gap: 6px; }
+html.in-shell .an-detail > table + table { margin-top: 8px; }
+html.in-shell .an-t-parts thead { color: var(--t3); }
+
+/* ---------------------------------------------------------------- deaths, and the boss */
+
+html.in-shell .an-two { display: grid; gap: 14px 0; min-height: 0; }
+html.in-shell .an-two > * { min-width: 0; min-height: 0; }
+html.in-shell .an-strip { flex: none; }
+html.in-shell .an-column { min-height: 0; overflow: hidden auto; }
+html.in-shell .an-dead { padding: 0 8px 12px; }
+html.in-shell .an-dead > #killers-box { margin-top: 14px; }
+html.in-shell .an-dead > #killers-box > .gk-label { padding-left: 12px; }
+html.in-shell .an-dead .gk-item { align-items: baseline; }
+html.in-shell .an-recap { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 12px; }
+html.in-shell .an-recap > * { flex: none; }
+html.in-shell .an-recap-figs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* What's said of it in words: a name for each fact, and the fact. */
+html.in-shell .an-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; color: var(--t1); font-size: var(--f-text); }
+html.in-shell .an-facts > dt { color: var(--t3); }
+html.in-shell .an-facts > dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; }
+
+html.in-shell .an-moves { padding: 0 16px; }
+html.in-shell .an-moves .gk-r { --cols: minmax(0, 1fr) auto auto; gap: 0 8px; min-height: calc(42 * var(--u)); padding: 0 8px 0 10px; }
+html.in-shell .an-move { min-width: 0; }
+html.in-shell .an-move > .who { font-weight: 600; }
+html.in-shell .an-move > small { display: block; }
+html.in-shell .an-naming { width: 100%; min-height: calc(24 * var(--u)); padding: 0 6px; }
+html.in-shell .an-alert > button { min-height: calc(26 * var(--u)); padding: 0 8px; }
+/* (One height, whatever's in them: their lists begin on one line.) */
+html.in-shell :is(.an-boss, .an-crits) .gk-part-head.tools { min-height: calc(28 * var(--u)); }
+/* One of the two at a time. */
+html.in-shell .an-boss[data-view="casts"] > .an-held, html.in-shell .an-boss[data-view="held"] > #boss-box { display: none; }
+html.in-shell .an-held { flex: 0 1 auto; min-height: 0; overflow: auto; }
+html.in-shell .an-held > * { flex: none; }
+/* (Its name is the choice's own there.) */
+html.in-shell #boss-line:not([hidden]) ~ .an-held .gk-label { display: none; }
+/* Side by side where there's room, each scrolling by itself. */
+@container view (min-width: 66rem) {
+  html.in-shell #deaths-box { flex: 0 1 auto; grid-template-rows: minmax(0, 1fr); grid-template-columns: calc(290 * var(--u)) minmax(0, 1fr); }
+  html.in-shell .an-dead { border-right: 1px solid var(--edge); }
+  html.in-shell #boss-box { flex: 0 1 auto; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
-.tooltip .t-head { color: var(--accent-2); margin-bottom: 0.2em; }
-.tooltip .t-row { display: flex; justify-content: space-between; gap: 1.2em; }
-.tooltip .t-row span:first-child { color: var(--muted); display: inline-flex; align-items: center; gap: 0.4em; }
-.tooltip .hp-swatch { display: inline-block; width: 0.9em; height: 0.6em; border-top: 1px solid var(--faint); background: color-mix(in srgb, var(--muted) 28%, transparent); }
-.tooltip .dot { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; }
-
-.legend { display: flex; flex-wrap: wrap; gap: 0.3em 1.2em; padding-top: 0.4em; color: var(--muted); }
-.legend.inline { padding: 0; margin-left: 1em; align-items: center; gap: 0.4em; }
-.legend .item { display: inline-flex; align-items: center; gap: 0.4em; }
-.legend .line { display: inline-block; width: 1.2em; height: 2px; border-radius: 1px; }
-.legend .item.pick { cursor: pointer; }
-.legend .item.pick:hover, .legend .item.on { color: var(--text); }
-.legend .item.on .line { height: 3px; }
-/* Naming a buff: an input over its label on the timeline. */
-.lane-name {
-  position: absolute;
-  left: 4px;
-  z-index: 6;
-  box-sizing: border-box;
-  padding: 0 0.4em;
-  border: 1px solid var(--accent);
-  border-radius: 0.25em;
-  background: rgb(var(--win-rgb));
-  color: var(--text);
-  font: inherit;
+/* No room for two beside each other: the whole of it scrolls, in one. */
+@container view (max-width: 66rem) {
+  html.in-shell :is(.an-deaths, .an-boss).an-fits { flex: none; }
+  html.in-shell .an-two { grid-template-columns: minmax(0, 1fr); }
+  /* (What there's to choose first, then the long list. Neither scrolls by itself.) */
+  html.in-shell #boss-box .an-column { overflow: visible; }
+  html.in-shell .an-moves { order: -1; }
+  html.in-shell .an-held { flex: none; overflow: auto hidden; }
+  /* (The deaths beside each other, and the one picked right under them.) */
+  html.in-shell .an-dead { display: contents; }
+  html.in-shell .an-dead > .gk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(170 * var(--u)), 1fr)); padding: 0 8px; }
+  html.in-shell .an-dead > #killers-box { order: 1; margin: 0; padding: 0 8px 12px; }
+  html.in-shell .an-hint { display: none; }
+  html.in-shell .an-over, html.in-shell .an-side { overflow: auto hidden; }
+  html.in-shell :is(.an-t-players, .an-t-skills) :is(th, td):not(:first-child, :last-child) { padding: 0 5px; }
+  html.in-shell .an-t-players .an-bar { display: none; }
+  html.in-shell .an-t-players th { width: calc(60 * var(--u)); }
+  html.in-shell .an-t-players th:nth-child(2) { width: calc(150 * var(--u)); }
+  html.in-shell .an-t-skills th:nth-child(1) { width: calc(180 * var(--u)); }
+  html.in-shell .an-t-skills th:nth-child(2) { width: calc(50 * var(--u)); }
+  html.in-shell .an-t-skills th.an-bar { width: calc(60 * var(--u)); }
+  html.in-shell :is(.an-t-crits, .an-t-critters).all { min-width: calc(900 * var(--u)); }
+  html.in-shell :is(.an-t-crits, .an-t-critters):not(.all) th:nth-child(1) { width: calc(150 * var(--u)); }
+  html.in-shell .an-t-presses th { width: calc(84 * var(--u)); }
+  html.in-shell .an-t-presses th:nth-child(1) { width: calc(170 * var(--u)); }
+  html.in-shell .an-t-held { min-width: calc(740 * var(--u)); }
+  html.in-shell .an-t-party th { width: calc(66 * var(--u)); }
+  html.in-shell .an-t-party th:first-child { width: calc(196 * var(--u)); }
+  /* (Wider than the panel: its sideways bar in sight, not under all of its rows.) */
+  html.in-shell .an-over:has(> :is(.all, .many)) { max-height: calc(100vh - 340 * var(--u)); }
 }
-.swatch-mark { display: inline-block; width: 0.9em; height: 0.6em; border-radius: 0.15em; margin-left: 0.6em; }
-.swatch-mark.buff { background: var(--buff); }
-.swatch-mark.debuff { background: var(--debuff); }
 
-/* ---------------------------------------------------------------- skill tooltip */
-
-[data-skill], [data-effect] { cursor: help; }
-.skill-tip {
-  position: fixed;
-  z-index: 20;
-  pointer-events: none;
-  width: min(24em, calc(100vw - 2em));
-  padding: 0.55em 0.7em;
-  border: 1px solid var(--line);
-  border-radius: 0.45em;
-  background: rgba(var(--win-rgb), 0.98);
-  box-shadow: 0 0.3em 1.2em rgba(0, 0, 0, 0.5);
-  font-size: 0.9em;
-  line-height: 1.35;
-  white-space: normal;
+/* (Text at 15 with the menu open, 17 without: the players' table is wider than that.) */
+@container view (max-width: 73rem) {
+  html.in-shell .an-t-players :is(th, td):not(:first-child, :last-child) { padding: 0 5px; }
+  html.in-shell .an-t-players .an-bar { width: calc(56 * var(--u)); }
+  html.in-shell .an-t-players th { width: calc(60 * var(--u)); }
+  html.in-shell .an-t-players th:nth-child(2) { width: calc(150 * var(--u)); }
 }
-.st-head { display: flex; align-items: center; gap: 0.55em; padding-bottom: 0.4em; margin-bottom: 0.4em; border-bottom: 1px solid var(--line-faint); }
-.st-head img, .st-head .blank { width: 2.1em; height: 2.1em; border-radius: 0.3em; flex: none; }
-.st-head .blank { background: var(--line-faint); }
-.st-name { color: var(--accent-2); font-size: 1.05em; }
-.st-kind { color: var(--muted); font-size: 0.85em; }
-.st-facts { display: flex; flex-wrap: wrap; gap: 0.15em 1em; margin-bottom: 0.35em; font-variant-numeric: tabular-nums; }
-.st-facts .k { color: var(--muted); }
-.st-props { color: var(--faint); font-size: 0.85em; margin-bottom: 0.35em; }
-.st-desc { margin: 0.35em 0; white-space: pre-line; }
-.st-scale { color: var(--accent); font-weight: normal; white-space: nowrap; }
-.st-max { color: var(--muted); font-size: 0.85em; }
-.st-group { margin: 0.55em 0 0.15em; padding-top: 0.4em; border-top: 1px solid var(--line-faint); color: var(--faint); font-size: 0.8em; letter-spacing: 0.05em; text-transform: uppercase; }
-.st-spec { display: grid; grid-template-columns: 1.2em minmax(0, 1fr) auto; gap: 0.4em; color: var(--faint); font-size: 0.85em; }
+
+/* Who healed, or was hit, beside the picked one's own. */
+html.in-shell .an-over:has(> .many) { max-height: calc(100vh - 300 * var(--u)); }
+html.in-shell .an-flow { display: grid; grid-template-columns: minmax(0, 1fr); }
+@container view (min-width: 66rem) {
+  html.in-shell .an-flow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  html.in-shell .an-flow > :is(.an-instead, .an-figs, .an-chart, .gk-empty, .an-notes) { grid-column: 1 / -1; }
+}
+html.in-shell .an-flow > .an-chart { height: calc(200 * var(--u)); }
+
+/* ---------------------------------------------------------------- a wide window */
+
+/* The panel is no taller than what's in it, and two things stand beside each other. */
+@media (min-width: 1400px) { html.in-shell .an-view { flex: 0 1 auto; } }
+@container view (min-width: 100rem) and (min-width: 1300px) {
+  html.in-shell .an-overview { display: grid; grid-template-columns: minmax(calc(910 * var(--u)), 11fr) minmax(0, 9fr); grid-template-rows: auto minmax(calc(380 * var(--u)), auto); align-items: stretch; gap: 14px 0; }
+  html.in-shell .an-overview > .an-figs { grid-column: 1 / -1; }
+  html.in-shell .an-overview > .an-chart { order: 2; max-height: calc(640 * var(--u)); padding-bottom: 16px; }
+  html.in-shell .an-overview > .an-side { display: flex; flex-direction: column; gap: 6px; padding-bottom: 16px; }
+  html.in-shell .an-overview .an-roomy { display: flex; }
+  html.in-shell #best-box { margin-top: 10px; }
+  html.in-shell .an-t-players :is(td, thead th) { height: calc(32 * var(--u)); }
+  html.in-shell .an-t-players th { width: calc(65 * var(--u)); }
+  html.in-shell .an-t-players th:nth-child(2) { width: calc(176 * var(--u)); }
+  html.in-shell .an-t-players th.an-bar { width: calc(48 * var(--u)); }
+  html.in-shell .an-flow { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: auto auto auto 1fr; }
+  html.in-shell .an-flow > .an-chart { grid-area: 3 / 1; height: calc(280 * var(--u)); }
+  html.in-shell .an-flow > .an-side { grid-area: 4 / 1; }
+  html.in-shell .an-flow > .an-detail { grid-area: 3 / 2 / 5 / 3; }
+  /* The recap in two: its picture and its words, its figures and the last hits. */
+  html.in-shell .an-recap { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); grid-template-rows: auto auto auto 1fr; align-items: start; gap: 12px 24px; }
+  html.in-shell .an-recap > * { grid-column: 1; }
+  html.in-shell .an-recap > .an-recap-figs { grid-area: 1 / 2; }
+  html.in-shell .an-recap > .an-hits { grid-area: 2 / 2 / 5 / 3; }
+  html.in-shell .an-t-hits th:nth-child(2) { width: calc(150 * var(--u)); }
+}
+/* Two of the widest tables beside each other, or the boss's three. (The launcher maximised on a
+   screen of 1920, at the text's own size.) */
+@container view (min-width: 118rem) and (min-width: 1500px) {
+  /* (The party's last three columns are the overview's own: beside your skills they go.) */
+  html.in-shell .an-crits { display: grid; grid-template-columns: minmax(0, 880fr) minmax(0, 784fr); align-items: start; gap: 14px 0; }
+  html.in-shell .an-t-critters .more { display: none; }
+  html.in-shell :is(.an-t-crits, .an-t-critters) :is(th, td):not(:first-child, :last-child) { padding: 0 5px; }
+  html.in-shell :is(.an-t-crits, .an-t-critters) th { width: calc(56 * var(--u)); }
+  html.in-shell :is(.an-t-crits, .an-t-critters) th:nth-child(1) { width: calc(180 * var(--u)); }
+  html.in-shell :is(.an-t-crits, .an-t-critters) th.n { width: calc(42 * var(--u)); }
+  html.in-shell :is(.an-t-crits, .an-t-critters) th.rate { width: calc(92 * var(--u)); }
+  html.in-shell :is(.an-t-crits, .an-t-critters) th.long { width: calc(68 * var(--u)); }
+  html.in-shell .an-t-crits th.last { width: calc(66 * var(--u)); }
+  html.in-shell .an-t-critters th.add { width: calc(92 * var(--u)); }
+  html.in-shell .an-t-critters.all :is(th, td):nth-last-child(4) { padding-right: 16px; }
+  html.in-shell .an-range { width: calc(32 * var(--u)); }
+  html.in-shell .an-crits > .an-notes { grid-column: 1 / -1; }
+  html.in-shell .an-uptimes { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); align-items: start; }
+  html.in-shell .an-t-debuffs th:nth-child(1) { width: calc(212 * var(--u)); }
+  html.in-shell .an-t-debuffs th.an-bar { width: calc(50 * var(--u)); }
+  html.in-shell .an-t-debuffs th:last-child { width: calc(166 * var(--u)); }
+  /* The boss's three beside each other, and no choice between them. */
+  html.in-shell .an-boss { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 910fr) minmax(0, 754fr); align-items: start; }
+  html.in-shell .an-boss > .an-line { display: none; }
+  html.in-shell #boss-line:not([hidden]) ~ .an-held .gk-label { display: block; }
+  html.in-shell .an-boss[data-view] > .an-held { display: flex; max-height: 100%; }
+  html.in-shell .an-boss[data-view] > #boss-box { display: grid; grid-template-columns: minmax(0, 490fr) minmax(0, 420fr); max-height: 100%; }
+  html.in-shell .an-t-held th { width: calc(112 * var(--u)); }
+  html.in-shell .an-t-held th:nth-child(1) { width: calc(178 * var(--u)); }
+  html.in-shell .an-t-held th:last-child { width: calc(80 * var(--u)); }
+}
+
+/* ---------------------------------------------------------------- a skill's tooltip */
+
+html.in-shell :is([data-skill], [data-effect]) { cursor: help; }
+html.in-shell .skill-tip { position: fixed; z-index: 20; width: min(calc(340 * var(--u)), calc(100vw - 2em)); padding: 10px 12px; pointer-events: none; font-size: var(--f-text); line-height: 1.4; }
+html.in-shell .st-head { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; padding-bottom: 7px; border-bottom: 1px solid var(--edge); }
+html.in-shell .st-head > .gk-face { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
+html.in-shell .st-name { color: var(--t0); font-size: var(--f-name); font-weight: 600; }
+html.in-shell :is(.st-kind, .st-props, .st-unlock, .st-note, .st-measured) { color: var(--t3); font-size: var(--f-note); }
+html.in-shell .st-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 5px; font-family: var(--code); }
+html.in-shell .st-facts .k { color: var(--t3); font-family: var(--sans); }
+html.in-shell .st-props { margin-bottom: 5px; }
+html.in-shell .st-desc { margin: 5px 0; color: var(--t2); white-space: pre-line; }
+/* (In mono: Sora has no arrow.) */
+html.in-shell .st-scale { color: var(--t0); font-family: var(--code); font-weight: 400; white-space: nowrap; }
+html.in-shell .st-group { margin: 8px 0 2px; padding-top: 6px; border-top: 1px solid var(--edge); color: var(--t2); font-size: var(--f-note); font-weight: 600; }
+html.in-shell .st-spec { display: grid; grid-template-columns: 1em minmax(0, 1fr) auto; gap: 7px; color: var(--t3); font-size: var(--f-note); }
 /* Specialties not chosen: one line each, so the chosen ones stand out. */
-.st-spec:not(.on) .st-spec-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-spec.on { color: var(--text); font-size: 0.9em; margin: 0.1em 0; }
-.st-spec.on .st-mark { color: var(--accent); }
-.st-unlock { color: var(--faint); font-size: 0.85em; }
-.st-measured { margin-top: 0.45em; color: var(--muted); font-size: 0.85em; }
-.st-note { margin-top: 0.2em; color: var(--faint); font-size: 0.78em; }
-
-/* ---------------------------------------------------------------- healing / taken */
-
-.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8em; }
-@media (max-width: 900px) { .pair { grid-template-columns: minmax(0, 1fr); } }
-.grid.others { margin-top: 0.6em; }
-/* The deaths tab: the list and the tally on the left, a death's recap (wider) beside. */
-.deaths-pair { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
-@media (max-width: 900px) { .deaths-pair { grid-template-columns: minmax(0, 1fr); } }
-.stack { display: flex; flex-direction: column; gap: 0.8em; min-width: 0; }
-.facts { margin: 0.6em 0 0.2em; }
-.fact { margin: 0.15em 0; display: flex; gap: 0.6em; }
-.fact .key { flex: none; width: 4.5em; }
-.fact span:last-child { white-space: normal; }
-.good { color: var(--ok); }
-.warn-text { color: var(--warn); }
-.bad-text { color: var(--bad); }
-#death-chart { margin: 0.4em 0 0.6em; }
-#death-chart canvas { cursor: crosshair; }
-.flow-note { margin: 0; }
-
-/* ---------------------------------------------------------------- opener */
-
-.opener { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em; }
-.opener .step { display: inline-flex; align-items: center; gap: 0.25em; color: var(--faint); }
-.opener img, .opener .blank {
-  width: 1.9em;
-  height: 1.9em;
-  border-radius: 0.3em;
-}
-.opener .blank { display: inline-grid; place-items: center; background: var(--line-faint); color: var(--muted); font-size: 0.7em; }
-
-/* ---------------------------------------------------------------- buffs per skill */
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(22em, 1fr));
-  gap: 0.7em;
-}
-.card {
-  padding: 0.5em 0.7em;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.05);
-}
-.card-head { display: flex; align-items: center; gap: 0.5em; margin-bottom: 0.4em; }
-.card-head img, .card-head .blank { width: 1.7em; height: 1.7em; border-radius: 0.3em; flex: none; }
-.card-head .blank { background: var(--line-faint); }
-.card-head .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-head .share { color: var(--accent-2); font-variant-numeric: tabular-nums; }
-.card .sub { color: var(--muted); font-size: 0.85em; }
-.card .group { margin-top: 0.4em; color: var(--faint); font-size: 0.8em; letter-spacing: 0.05em; }
-.uptime { display: grid; grid-template-columns: minmax(0, 1fr) 6em 3em; align-items: center; gap: 0.5em; font-size: 0.9em; }
-.uptime .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.uptime .track { height: 0.55em; border-radius: 0.2em; background: var(--line-faint); overflow: hidden; }
-.uptime .fill { height: 100%; border-radius: 0 0.2em 0.2em 0; }
-.uptime .fill.buff { background: var(--buff); }
-.uptime .fill.debuff { background: var(--debuff); }
-.uptime .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.always { display: flex; flex-wrap: wrap; gap: 0.3em; }
-.always .tag { padding: 0 0.4em; border-radius: 0.25em; background: var(--line-faint); font-size: 0.8em; color: var(--muted); }
-
-::-webkit-scrollbar { width: 0.5em; height: 0.5em; }
-::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--line); border-radius: 0.25em; }
-
-/* ---------------------------------------------------------------- boss casts */
-
-#boss-frequent { margin-left: 0.6em; font-size: 0.9em; padding: 0 0.4em; }
-#boss-frequent.on { background: var(--accent-fill); color: var(--ink); }
-#boss-table tr.faded td { color: var(--faint); }
-#boss-table td.rename { cursor: text; }
-#boss-table .rename-input {
-  width: 100%;
-  min-width: 10em;
-  font: inherit;
-  color: var(--text);
-  background: var(--tint-strong);
-  border: 1px solid var(--accent);
-  border-radius: 0.25em;
-  padding: 0 0.3em;
-}
-#boss-table td.alert-mark { cursor: pointer; color: var(--faint); white-space: nowrap; }
-#boss-table td.alert-mark.on { color: var(--bad); }
-
-/* How the boss held up (holdup.js): a rate's count and range after it, greyed when it
-   rests on too few hits. */
-#held-up-table .held-up-n { font-size: 0.85em; }
-#held-up-table td.thin, #held-up-table td.thin .muted { color: var(--faint); }
-
-/* Buff uptime: the picked player's column stands out, and a click on a name picks one. */
-.grid th.clickable { cursor: pointer; }
-.grid th.clickable:hover { color: var(--text); }
-.grid td.selected, .grid th.selected { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-#party-uptime th .cell-name { justify-content: flex-end; max-width: 9em; margin-left: auto; }
-
-/* Crits: the likely range beside a rate. */
-.grid td .range { color: var(--faint); font-size: 0.85em; }
+html.in-shell .st-spec:not(.on) .st-spec-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.in-shell .st-spec.on { margin: 1px 0; color: var(--t1); }
+html.in-shell .st-spec.on .st-mark { color: var(--lab); font-weight: 600; }
+html.in-shell .st-measured { margin-top: 6px; color: var(--t2); }
+html.in-shell .st-note { margin-top: 3px; }

@@ -1176,11 +1176,11 @@ test("the settings panel: each of the area's settings there, by its own name, an
   const names = [...html.matchAll(/ data-(?:choice|toggle|key|colour)="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(names.sort(), Object.keys(open().first).sort());
   // A line with its choice, and what each of its buttons sets.
-  const lineOf = (name) => html.match(new RegExp(`<div class="bs-line"[^>]*>(?:(?!</div>)[\\s\\S])*data-choice="${name}"(?:(?!</div>)[\\s\\S])*</div>`))[0];
+  const lineOf = (name) => html.match(new RegExp(`<div class="bs-line gk-row"[^>]*>(?:(?!</div>)[\\s\\S])*data-choice="${name}"(?:(?!</div>)[\\s\\S])*</div>`))[0];
   const busy = lineOf("busy");
   assert.deepEqual([...busy.matchAll(/ data-v="([^"]+)"/g)].map((m) => m[1]), ["column", "cluster"]);
   // (Greyed for a list, where it changes nothing.)
-  assert.match(busy, /^<div class="bs-line" data-not-motion="static">/);
+  assert.match(busy, /^<div class="bs-line gk-row" data-not-motion="static">/);
   // The same two as the app takes.
   const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
   assert.match(rust, /pub const BUSY: \[&str; 2\] = \["column", "cluster"\];/);

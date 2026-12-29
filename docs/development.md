@@ -66,27 +66,61 @@ released.
 CI lints, tests and builds every push; pushing a `vX.Y.Z` tag (after bumping
 `Cargo.toml` and writing `docs/releases/vX.Y.Z.md`) publishes a release.
 
-Some of the pages' JavaScript has tests of its own in `crates/glass-cannon/ui-tests`: the
-analysis window's crit maths (`ui/crits.js`), its killing blow and its tab keys
-(`ui/analysis.js`), the checklist's Odyle refill note (`ui/checklist.js`), and the death
+The launcher is one window, `ui/shell.html` (`shell.js`), with Home, Widgets
+(`widgetspage.js`) and Themes (`themes.js`) in it; every other page is an HTML file of its
+own in `ui`, in a frame made when it's first opened (`inshell.js` is the page's end of it).
+Which page shows is kept in `src/shell.rs`.
+
+A page in a window of its own is `ui/popout.html` (`popout.js`): a strip and the same frame,
+which finds the same `window.GCShell` there as in the launcher. `src/popout.rs` makes and
+closes those windows and keeps what's said to a page until it can hear it. Where a page was
+goes along as its `sessionStorage` keys: a new key belongs in its page's list in `ui/carry.js`
+(`carry.test.mjs` finds one that's missing). In the launcher and in these windows, listen by
+the script's own `listen` (`shell.js`, `popout.js`), never by `tauri.event.listen`: it gives
+the window's label as the `target`, and without that a page hears what's said to every other
+window, another Inspect's character among it.
+
+The arrange menu and a widget's settings beside it (`hud.html`, `hud.js`) are in the launcher's
+look too, but the overlay holds nothing of the launcher while you play: `dressUp` in `hud.js`
+brings it as arranging starts, and `undress` takes it away about 2 s after it ends. That is
+`arrange.css` (never linked by a page), `arrangelook.html` in a frame nobody sees (the scripts
+that work out the scene's colours, no scene drawn), those colours on the page, and
+`window.GCShell`, which the settings page in the panel finds as it would in the launcher. The
+menu shows after 600 ms at the latest, dressed or not, so **Done** is always there. A changed
+look is sent to the overlay only while it's arranged (`launcherlook.rs`). `arrange.css` has its
+own copy of the parts of `pagekit.css` it needs (that sheet, or its class `kit`, on `hud.html`
+would restyle the widgets that are drawn there): change both together. The widgets themselves
+keep the overlay's theme: `panel.css` has their two kinds of button with a word, `w-switch` (on
+or off) and `link` (does something). No label anywhere has square brackets round it.
+
+The pages' JavaScript has tests of its own in `crates/glass-cannon/ui-tests`; the comment at
+the top of each says what it holds its page to. Among them: the analysis page's crit maths
+(`ui/crits.js`), its killing blow and its tab keys (`ui/analysis.js`), the checklist's Odyle refill note (`ui/checklist.js`), and the death
 popup's cards: one death, deaths within 2 s on one card, a wipe counted (`ui/deathpopup.js`),
-and the market window's links, server-to-region rule and trade sums, and how it shows
+and the Market page's links, server-to-region rule and trade sums, and how it shows
 A2-Tracker's prices: figures, ages, the stale mark, A2-Tracker's page addresses, the
 history chart's scales and runs, the World Market board's estimate (both formulas, the
 basis, exact and rounded once), its sort over every row, filters and pages, the drops' rows
 as the feed gives them, and the Kina chests' exact arithmetic and rounding
-(`ui/marketdata.js`, in `market.test.mjs`); and the market
-window's page itself with prices on (`ui/market.js`, in `marketpage.test.mjs`, on
+(`ui/marketdata.js`, in `market.test.mjs`); and the page
+itself with prices on (`ui/market.js`, in `marketpage.test.mjs`, on
 `market.html`'s elements and a made-up app): nothing asked of A2-Tracker at load, hidden
-or after the window closed, a busy history asked once more and once only, the list shown
-and its controls one view, the chart keeping every wheel turn over it, [world market],
-[drops] and [kina] asking once on opening (not again within 5 minutes, and nothing when the
+or after the page was left, a busy history asked once more and once only, the list shown
+and its controls one view, the chart keeping every wheel turn over it, World Market,
+Drops and Kina asking once on opening (not again within 5 minutes, and nothing when the
 board is sorted, filtered, searched or paged), the drops' rows (the reference named, the
 availability's time, the alert's time, the period as given, a chest's figures apart), the
-keys 1 to 6, and the base window with prices off; and the arrange menu's groups
+keys 1 to 6, and the page with prices off; and the arrange menu's groups
 (`ui/hud.js`, in `arrange.test.mjs`): every widget in one, how many are on, all folded at
 first and then as you left them, where a widget's settings panel opens beside it, and its
-guides: there only during a drag, your own lines, and what's kept with the layout; and where
+guides: there only during a drag, your own lines, and what's kept with the layout; also that
+the launcher's look comes and goes with arranging, that the menu shows without it, makes way
+for a panel and steps back during a drag, and that Reset layout asks first (every answer but
+its red button keeps the layout); and that look itself (`ui/arrange.css` and
+`ui/arrangelook.html`, in `arrangelook.test.mjs`): the parts it shares with `pagekit.css` the
+same in both, nothing of it linked by a page, and the overlay told of a new look only while
+it's arranged; and that no label of the app's own is in square brackets (every page, script
+and sheet, and the texts `src` hands a page, in `brackets.test.mjs`); and where
 a dragged or resized widget goes and what it lines up with (`ui/lineups.js`, only sums, which
 `hud.js` draws, in `lineups.test.mjs`): each kind of guide, which goes first, and a few
 thousand made-up layouts; and the combat text (`ui/combattext.js`, in `combattext.test.mjs`, on a clock of its own): how
@@ -124,7 +158,7 @@ for t in crates/glass-cannon/ui-tests/*.test.mjs; do node "$t" || break; done
 
 `crates/arcana-plan` works out the arcana calculator's answers: arithmetic only, with no
 files, network or names in it. `crates/glass-cannon/src/arcana.rs` is between it and the
-window: it turns skill IDs into the planner's numbers and back, reads your cards and your
+Arcana page: it turns skill IDs into the planner's numbers and back, reads your cards and your
 character's skill levels through `Inspect::arcana` (inspect's own requests, memory and
 switch), counts the sets and keeps the plans in the settings.
 
@@ -146,7 +180,7 @@ together. Every placement is covered: nothing is sampled or cut short.
 
 ```bash
 cargo test -p arcana-plan            # the planner
-cargo test -p glass-cannon arcana    # the window's side, and the shipped arcana.json
+cargo test -p glass-cannon arcana    # the page's side, and the shipped arcana.json
 # How long a click takes (prints only)
 cargo test -p arcana-plan --release -- --ignored --nocapture
 ```
@@ -154,6 +188,59 @@ cargo test -p arcana-plan --release -- --ignored --nocapture
 The planner's tests hold it to a walk over every layout of small made-up games, and to
 `testdata/vectors.json`: 224 requests with answers made outside the crate, which it must
 match card for card (ties included, so a change of tie rule means making them anew).
+
+## The Market page's price sources
+
+Whose prices the Market page shows is a setting of its own (`market_price_source`), apart
+from the site its links open on (`market_source`), which never makes the app ask anyone.
+`src/prices.rs` is the switch: one interface (`PriceSource`), one list (`SOURCES`), and the
+page's price commands, which ask the one picked. A source says what it can give (`Can`: a
+list, one item on every world, an item's history, a World Market board, a drops feed, the
+Kina chests), and the page says "this source has no ..." for the rest. Only the player (or a
+reset of every setting) changes the pick: no refusal, error or shared setup does, and an ID
+this version doesn't know is read as "yours", which asks nobody. `prices::settle` is the one
+place that turns sources on and off, for whatever changed the switch or the pick; "prices
+are on" alone never means that a site may be asked (`prices::may_ask` does).
+
+There are two: A2-Tracker (`src/a2tracker.rs`) and "Your prices", which has none of those
+parts. What's yours is in `src/ownprices.rs`, with commands of its own: what you paid and
+asked, worked out from `trades.json` each time, and what you typed in, in `own-prices.json`.
+That file never holds anything a source gave: its entries have no field for a name or an
+origin, and a test keeps the module from knowing any source's types.
+
+### Adding a site
+
+Not before its owner's yes is in writing. A site being open, or having let another project
+in, is not a yes. Then:
+
+1. **`THIRD_PARTY.md`**: a section with who said yes, when, to what, and every condition.
+2. **`src/<site>.rs`**, one new file. Its `INFO`: ID (kept in people's settings, so it stays
+   once released), name, host, the credit line under its prices, and what it `can`. Its
+   address and how its answers are read into the shapes `prices.rs` re-exports: what it
+   doesn't give is none, never 0 and never worked out, and each answer's `price_source` is its
+   ID and `link` its matching page. Limits of its own, the ones agreed with its owner: the
+   gap between requests, one at a time, how long an answer is kept, what a refusal and a 429
+   do, and its own hold file (`<site>-hold.json` in `Start::dir`), so that a restart doesn't
+   shorten a wait. It asks as `concat!("glass-cannon/", env!("CARGO_PKG_VERSION"))`, never as
+   a browser. Then `impl PriceSource`: `turn(false)` forgets what was read and lets go of asks
+   still waiting; the parts it lacks are left out (the interface answers for them); `setup`
+   gives its own orders, days and delay if they aren't A2-Tracker's.
+3. **`src/prices.rs`**: one line in `SOURCES`. That puts it in the page's "Prices from" and
+   the settings' list, with its credit line. Leave the first one first: nobody is moved to a
+   new source by an update.
+4. **Its off switch** comes with that: a source that isn't picked is off, and "Market
+   prices" off turns off whichever is picked. Nothing to build, but test it.
+5. **The link back**: its origin has to be in `MARKET_SITES` (`ui/marketdata.js`), or the app
+   won't open its pages.
+6. **Privacy**: a line in the README's Privacy section (what it's asked, when, and what is
+   sent), one in the guide, and the text of the settings' row.
+7. **Tests**, all offline with a stand-in for the network: its limits; nothing asked while
+   it isn't picked, prices are off or the page is hidden; nothing on disk but its hold; the
+   file's name added to the list in `no_other_site_is_sent_a_browsers_user_agent`, and its ID
+   to the one in `the_sources_are_each_made_once_with_an_id_of_their_own`; and the page with
+   what it `can` and can't.
+8. **Not part of it**: the market pins widget (an overlay needs the owner's own yes, and is
+   A2-Tracker's now), and any mixing of two sources or falling back from one to another.
 
 ## packet-lab
 
@@ -182,12 +269,12 @@ target/release/packet-lab export captures/<session> captures/<other> --out all.j
 # Hits that repeat (counts only: the meter drops none), and two game connections at once
 target/release/packet-lab dups captures/<session>
 
-# How each boss held up against each player (the [boss] tab: parries, crits outside
+# How each boss held up against each player (the analysis's Boss tab: parries, crits outside
 # staggers, crowd control resisted), with the staggers' lengths
 target/release/packet-lab holdup --everyone captures/<session>
 
 # Each finished fight's analysis saved as the app saves it, then a fight's buff uptime
-# (players by number, no names; --json for what the analysis window gets)
+# (players by number, no names; --json for what the Analysis page gets)
 target/release/packet-lab meter captures/<session> --party --fights fights
 target/release/packet-lab uptime fights/3.json
 # A fight's skill intervals: presses and gaps per button, and yours with cooling, ready and
@@ -233,7 +320,7 @@ opcodes in our recordings, 53 are decoded by the meter and 49 more understood. T
 other players' and mobs' movement, targets, skill acknowledgements, chain skills, loot and
 the login lists. 110 are named by other projects but not checked yet, and 216 rare ones
 (0.25 % of the traffic) are unknown. Learn something new? Fix its row in the notes and
-rebuild; the window shows it from then on. It uses Glass Cannon's launcher colours, and
+rebuild; the window shows it from then on. It uses the colours of Glass Cannon's Night theme, and
 `--hidden` starts it without a window, for scripted checks.
 
 The app replays a recording with `glass-cannon.exe --replay <session> --speed 10` (the
@@ -254,9 +341,9 @@ What's known about the protocol is in [docs/protocol.md](protocol.md). Captures 
 - A2-Tracker's prices are read under its written licence to Glass Cannon (see
   [THIRD_PARTY.md](../THIRD_PARTY.md)), within the limits in `a2tracker.rs`: one request
   at a time, answers kept 5 minutes, its waits and refusals honoured, only on something
-  the player did in the market window. Tests use made-up answers in its shapes, never its
+  the player did on the Market page or the market pins widget. Tests use made-up answers in its shapes, never its
   data; and a fork isn't covered by the licence.
-- The market window's [world market] tab is A2-Tracker's World Market board
+- The Market page's World Market tab is A2-Tracker's World Market board
   (`/api.servercompare.ashx?server=`, `market_board`): the whole board in one answer
   (about 600 KB and 800 items for a world in December 2026, under the reader's 4 MB
   limit), sorted, filtered and paged in the page. Its estimate's two formulas are
@@ -267,25 +354,25 @@ What's known about the protocol is in [docs/protocol.md](protocol.md). Captures 
   `ui/marketdata.js` (`LISTING_FEE_PCT`, `MARKET_TAX_PCT`, used by `listingSums`); a change
   of rate in the game is made there. The board gives no rank in the pool, so "place" is your ask against the pool's
   lowest, median and highest. A stale ask (`isStale` against the answer's
-  `staleAfterSeconds`, as [market] marks one) is flagged in `boardFigures` but still
+  `staleAfterSeconds`, as the Search tab marks one) is flagged in `boardFigures` but still
   counts in the estimate, the sort and the filters, so the tab agrees with the site's own
   board row for row. Its `opensAt` came as a date alone, so it's shown as given. A row's
   columns are short (`columnKinaText`, `columnPctText`: "12.3M" from a million) and
   `aria-hidden`; its line two holds every figure exact and named, with a stale ask's
   reason in words, and is what a screen reader reads: those with a column are hidden but
   read (clipped, never `display: none`), and all of it shows on `:focus-visible`.
-  The [drops] tab is the market drops feed (`/api.a2market.ashx`, every world or
+  The Drops tab is the market drops feed (`/api.a2market.ashx`, every world or
   `?server=`, `market_drops`), shown as sent; a row opens its item on its own world with
-  the commands every item view uses. The [kina] tab asks for the three chests by item ID
+  the commands every item view uses. The Kina tab asks for the three chests by item ID
   (`a2tracker::KINA_CHESTS`); in December 2026 A2-Tracker's answer for them named no
   currency and gave no item pool, so the tab names no currency and shows a pool line only
   when one is given. A Kina chest ("kina-chests") is never taken for Kina, on any tab.
 - The overlay's market pins widget (`marketpins.rs`, `ui/marketpins.js`, its settings
   `ui/marketpinssettings.js`) is the overlay widget A2-Tracker approved (without a link
-  back) in its addendum of 2026-12-20. The market window's price commands answer only
-  while that window is up and showing (`a2tracker::gate`, `market_up`); the widget has a
+  back) in its addendum of 2026-12-20. The Market page's price commands answer only
+  while that page is the one shown and the launcher is up (`a2tracker::gate`, `market_up`); the widget has a
   gate of its own (`marketpins::may_ask`: prices on, the overlay up and showing, the
-  widget on), checked again when its ask's turn comes, and asks only on its ↻ through the
+  widget on, and A2-Tracker the source picked), checked again when its ask's turn comes, and asks only on its ↻ through the
   same reader: one request a click, the list by item IDs (`Reader::by_ids`, the pins and,
   with the Kina row on, the three chests) or, with the World Market column on, the board
   (`Reader::board`) instead, never both; the chests ride in the board when it has them,
@@ -293,16 +380,16 @@ What's known about the protocol is in [docs/protocol.md](protocol.md). Captures 
   carry them). The reader's 5-minute memory, kept by address, makes a click soon after a
   read of the same ask (world, pins, choices) ask nothing; a pin or a column changed is
   another address. Its figures are kept in `AppState::market_pins` (`marketpins::Memory`:
-  the last refresh and the one before, in memory only); a read by the market window of
+  the last refresh and the one before, in memory only); a read by the Market page of
   the same address can show on the next click, but only a refresh of the widget moves
   "before", and an answer older than the one shown (a kept answer for pins asked before)
-  never moves it. `marketpins::prices_switched` sets the reader on or off for every path
-  that changes prices (the switch, a setup taken in, a reset) and, off, forgets the
-  widget's figures; a refresh still out then lands nothing (`Memory`'s epoch).
+  never moves it. `marketpins::prices_switched` (called by `prices::settle`) sets the reader
+  on or off for every path that changes prices (the switch, the pick of a source, a setup
+  taken in, a reset) and, off, forgets the widget's figures; a refresh still out then lands nothing (`Memory`'s epoch).
   The pins (`market_pins`) and price alerts (`market_alerts`) are settings kept out of a
   shared setup (`setup::SETTINGS_KEYS` names `market_pins_look` alone); the alerts are
   checked in the page, when a refresh with new figures lands, against a current ask on
-  the world shown (the market window's), on every pin (one past the rows shown is named
+  the world shown (the Market page's), on every pin (one past the rows shown is named
   on the "+n more" line). The Kina row uses `kinaPricing` in `ui/marketdata.js`. Its
   page test is `ui-tests/marketpins.test.mjs`.
 - The other online readers (the character index in `inspect.rs`; kisk.app's and

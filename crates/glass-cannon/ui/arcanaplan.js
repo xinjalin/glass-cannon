@@ -1,12 +1,12 @@
-// What the arcana window works out by itself: where a stepper goes in the levels that can be
+// What the arcana page works out by itself: where a stepper goes in the levels that can be
 // reached, what's asked of the planner, and the words and marks for what it answers. Only
 // values in and out: arcana.js draws them, and the planning itself is the app's (arcana.rs).
 //
 // A plan is { targets: { skill: levels }, keep: [kind], new_card: [kind], families: { kind:
 // family } }, as the app keeps it. Nothing here changes one: each change gives a new one.
 //
-// Every mark is a sign or a word (or both), so none is told by its colour alone: green and
-// red are close in some themes.
+// Every mark is a sign or a word (or both), so none is told by its colour alone. A sign is
+// one of pagekit.css's, by its name.
 
 const ArcanaPlan = (() => {
   const EMPTY = Object.freeze({ targets: {}, keep: [], new_card: [], families: {} });
@@ -17,7 +17,7 @@ const ArcanaPlan = (() => {
     families: { ...((plan && plan.families) || {}) },
   });
   const anyTarget = (plan) => Object.values(plan.targets).some((v) => v > 0);
-  // Whether it asks for anything to change: [keep] alone doesn't.
+  // Whether it asks for anything to change: a kept card alone doesn't.
   const anyWish = (plan) => anyTarget(plan) || plan.new_card.length > 0 || Object.keys(plan.families).length > 0;
 
   // ---- the steppers
@@ -83,7 +83,7 @@ const ArcanaPlan = (() => {
     for (const s of skills) if (s.now > 0) p.targets[s.id] = s.now;
     return p;
   }
-  // [keep] and [new card] are one or the other for a card.
+  // Keep and new card are one or the other for a card.
   function withFlag(plan, flag, kind, on) {
     const p = copy(plan);
     p.keep = p.keep.filter((k) => k !== kind);
@@ -110,7 +110,7 @@ const ArcanaPlan = (() => {
     return out;
   }
 
-  // What the planner is asked: the plan, with [keep] and [new card] only where a card is
+  // What the planner is asked: the plan, with keep and new card only where a card is
   // worn. A mark left from another day, with your cards not read, would otherwise keep a
   // place empty. (What's saved has them all.)
   function ask(plan, worn) {
@@ -130,24 +130,24 @@ const ArcanaPlan = (() => {
     if (was === null || was === now) return { now, was: null, cls: "" };
     return { now, was, cls: now > was ? "up" : "down" };
   }
-  // "+3→5", or "+5" when it stays; `wide`, where there's room: "+3 → +5".
-  const signed = (m, wide = false) => (m.was === null ? `+${m.now}` : wide ? `+${m.was} → +${m.now}` : `+${m.was}→${m.now}`);
+  // "+3 → +5", or "+5" when it stays.
+  const signed = (m) => (m.was === null ? `+${m.now}` : `+${m.was} → +${m.now}`);
 
   const ROW_MARKS = {
-    up: ["▲", "goes up"],
-    down: ["▼", "goes down"],
-    changed: ["new", "comes onto the card"],
-    added: ["new", "comes onto the card"],
-    gone: ["gone", "goes off the card"],
+    up: { sign: "up", word: "goes up" },
+    down: { sign: "down", word: "goes down" },
+    changed: { short: "new", word: "comes onto the card" },
+    added: { short: "new", word: "comes onto the card" },
+    gone: { short: "gone", word: "goes off the card" },
   };
-  // A planned row's mark: { sign, word, cls }, the word for when it's hovered or read out;
-  // null for one that stays as it is, and on a card that's kept or all new (the card says so:
+  // A planned row's mark: { sign or short, word, cls }: a sign or a short word beside the
+  // level, and the word for when it's hovered or read out; null for one that stays as it is, and on a card that's kept or all new (the card says so:
   // a new card starts from nothing, so "up" and "down" against the one it replaces would mean
   // nothing).
   function rowMark(row, action) {
     if (action === "add" || action === "new_card" || action === "kept") return null;
     const mark = ROW_MARKS[row.change];
-    return mark ? { sign: mark[0], word: mark[1], cls: row.change } : null;
+    return mark ? { ...mark, cls: row.change } : null;
   }
   // A planned row's level on the card, and what it was.
   const levels = (row) => move(row.old && row.new && row.old.id === row.new.id ? row.old.level : null, (row.new || row.old).level);
@@ -225,56 +225,58 @@ const ArcanaPlan = (() => {
     const more = card.enchants_to_do > 0 ? `, enchant +${card.enchants_to_do}` : "";
     switch (card.action) {
       case "kept":
-        return { sign: "■", text: "kept", why: "as you wear it", cls: "kept" };
+        return { sign: "pin", text: "Kept", why: "as you wear it", cls: "kept" };
       case "unchanged":
-        return { sign: "=", text: "no change", why: "", cls: "same" };
+        return { sign: "check", text: "No change", why: "", cls: "same" };
       case "enchant":
-        return { sign: "▲", text: `enchant +${card.enchants_to_do}`, why: "same skills", cls: "up" };
+        return { sign: "up", text: `Enchant +${card.enchants_to_do}`, why: "same skills", cls: "up" };
       case "redistribute":
-        return { sign: "⇄", text: `move levels${more}`, why: "same skills", cls: "changed" };
+        return { sign: "swap", text: `Move levels${more}`, why: "same skills", cls: "changed" };
       case "change_skills": {
         const n = card.rows.filter((r) => r.change === "changed" || r.change === "added").length;
-        return { sign: "⇄", text: `change ${count(n, "skill")}${more}`, why: "on the same card", cls: "changed" };
+        return { sign: "swap", text: `Change ${count(n, "skill")}${more}`, why: "on the same card", cls: "changed" };
       }
       case "new_card":
-        return { sign: "+", text: `new card${more}`, why: BECAUSE[card.new_because] || "", cls: "added" };
+        return { sign: "plus", text: `New card${more}`, why: BECAUSE[card.new_because] || "", cls: "added" };
       case "add":
-        return { sign: "+", text: `${cardsKnown ? "add a card" : "a card"}${more}`, why: cardsKnown ? "nothing worn here" : "", cls: "added" };
+        return { sign: "plus", text: `${cardsKnown ? "Add a card" : "A card"}${more}`, why: cardsKnown ? "nothing worn here" : "", cls: "added" };
       default:
         return null;
     }
   }
 
-  // The whole plan's work in a line.
+  // The whole plan's work in figures, each { n, word }: none of them when the worn cards
+  // already give what's asked, null without a plan that works.
   function todo(plan) {
-    if (!plan.feasible) return "";
-    const work = plan.cards.filter((c) => c.action !== "kept" && c.action !== "unchanged");
-    if (!work.length) return "nothing to do: your cards already give this";
-    const parts = [`${count(work.length, "card")} to work on`];
-    if (plan.cost && plan.cost.skill_changes) parts.push(`${count(plan.cost.skill_changes, "skill")} to change`);
-    if (plan.cost && plan.cost.enchants) parts.push(`${count(plan.cost.enchants, "enchant")} to do`);
-    return parts.join(" · ");
+    if (!plan.feasible) return null;
+    const work = plan.cards.filter((c) => c.action !== "kept" && c.action !== "unchanged").length;
+    if (!work) return [];
+    const one = (n, what, rest) => ({ n, word: `${n === 1 ? what : `${what}s`} ${rest}` });
+    const parts = [one(work, "card", "to work on")];
+    if (plan.cost && plan.cost.skill_changes) parts.push(one(plan.cost.skill_changes, "skill", "to change"));
+    if (plan.cost && plan.cost.enchants) parts.push(one(plan.cost.enchants, "enchant", "to do"));
+    return parts;
   }
 
   // Whether a set's effect is on now, and in the plan (`planned`: there is one to speak of;
   // `cardsKnown`: what's worn is known, so there is a now to speak of).
   function effectMark(effect, planned, cardsKnown = true) {
     if (!cardsKnown) {
-      if (!planned) return { sign: "?", word: "not known", cls: "off" };
-      return effect.planned ? { sign: "▲", word: "active in the plan", cls: "won" } : { sign: "○", word: "not active in the plan", cls: "off" };
+      if (!planned) return { sign: "info", word: "Not known", cls: "off" };
+      return effect.planned ? { sign: "up", word: "Active in the plan", cls: "won" } : { sign: "minus", word: "Not active in the plan", cls: "off" };
     }
-    if (!planned) return effect.now ? { sign: "●", word: "active now", cls: "on" } : { sign: "○", word: "not active", cls: "off" };
-    if (effect.now && effect.planned) return { sign: "●", word: "active now and in the plan", cls: "on" };
-    if (effect.now) return { sign: "▼", word: "active now, lost in the plan", cls: "lost" };
-    if (effect.planned) return { sign: "▲", word: "active in the plan", cls: "won" };
-    return { sign: "○", word: "not active", cls: "off" };
+    if (!planned) return effect.now ? { sign: "check", word: "Active now", cls: "on" } : { sign: "minus", word: "Not active", cls: "off" };
+    if (effect.now && effect.planned) return { sign: "check", word: "Active now and in the plan", cls: "on" };
+    if (effect.now) return { sign: "down", word: "Active now, lost in the plan", cls: "lost" };
+    if (effect.planned) return { sign: "up", word: "Active in the plan", cls: "won" };
+    return { sign: "minus", word: "Not active", cls: "off" };
   }
 
   // Whether the worn cards already give a target; nothing to say without one, or without
   // knowing what's worn.
   function metMark(skill, target, cardsKnown) {
     if (!target || !cardsKnown) return null;
-    return skill.now === target ? { sign: "✓", word: "met", cls: "met", title: "The cards you wear give exactly this" } : { sign: "✗", word: "not yet", cls: "unmet", title: `The cards you wear give ${skill.now}` };
+    return skill.now === target ? { sign: "check", word: "Met", cls: "met", title: "The cards you wear give exactly this" } : { sign: "clock", word: "Not yet", cls: "unmet", title: `The cards you wear give ${skill.now}` };
   }
 
   // ---- the character's own skill levels
@@ -295,7 +297,7 @@ const ArcanaPlan = (() => {
   // level is known, so none is set here.
   function ownLevel(level, worn, planned) {
     if (level === undefined || level === null) return { now: "–", to: "", mark: null, title: "The character index doesn't say this skill's level", cls: "unknown" };
-    if (level === 0) return { now: "not learned", to: "", mark: null, title: "Your character hasn't learned this skill", cls: "unlearned" };
+    if (level === 0) return { now: "Not learned", to: "", mark: null, title: "Your character hasn't learned this skill", cls: "unlearned" };
     const now = String(level);
     if (planned === null) return { now, to: "", mark: null, title: `Level ${level}`, cls: "" };
     // (Every learned skill has a level of its own under what the cards give.)
@@ -303,7 +305,7 @@ const ArcanaPlan = (() => {
     const by = planned - worn;
     const title = `${worn} from the cards you wear, ${planned} from the planned ones`;
     if (!by) return { now, to: "", mark: null, title, cls: "same" };
-    const mark = by > 0 ? { sign: "▲", word: `+${by}`, cls: "up" } : { sign: "▼", word: `−${-by}`, cls: "down" };
+    const mark = by > 0 ? { sign: "up", word: `+${by}`, cls: "up" } : { sign: "down", word: `−${-by}`, cls: "down" };
     return { now, to: `→ ${level + by}`, mark, title, cls: mark.cls };
   }
 
@@ -311,7 +313,7 @@ const ArcanaPlan = (() => {
   function levelsSaid(all) {
     const of = (cls) => all.filter((l) => l.cls === cls).length;
     const [up, down] = [of("up"), of("down")];
-    if (!up && !down) return "no skill's level changes";
+    if (!up && !down) return "No skill's level changes";
     const goes = (n) => `${count(n, "skill")} ${n === 1 ? "goes" : "go"}`;
     if (!down) return `${goes(up)} up`;
     return up ? `${goes(up)} up, ${down} ${down === 1 ? "goes" : "go"} down` : `${goes(down)} down`;
