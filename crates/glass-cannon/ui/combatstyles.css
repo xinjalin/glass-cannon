@@ -1,0 +1,81 @@
+/* The combat text's number styles and tags (combattext.html draws with them, and the tiles in
+   combattextsettings.html are the same rules): data-style on #ct. "plain" has none here: it is
+   combattext.css alone. After combattext.css.
+
+   A style is a face, an edge and a light for the number (.ct-num), its hit count and the DPS
+   line; the skill's name and the player's stay in the overlay's own font. Each takes the
+   number's colour as it finds it (currentColor): the area's, a critical hit's, a miss's, or
+   one of your own, and makes its shades from that. Colours of its own a style has for damage
+   dealt only: what you take stays red and healing green in any of them.
+
+   Everything here is drawn once, into the number's own layer, and only moved from then on:
+   nothing in this sheet is animated but the DPS line's opacity. No bundled font: only faces
+   Windows has, each with one to fall back on. A face's widest digit has to be in FIGURES
+   (combattext.js), which reckons with it. */
+.ct[data-style="outline"], .ct[data-style="ember"] { --face: Bahnschrift, "Segoe UI", sans-serif; --heft: 700; }
+.ct[data-style="heavy"] { --face: "Segoe UI Black", "Arial Black", "Segoe UI", sans-serif; --heft: 900; }
+.ct[data-style="slab"] { --face: Impact, "Arial Narrow", "Segoe UI", sans-serif; --heft: 400; }
+.ct[data-style="serif"] { --face: Georgia, "Times New Roman", serif; --heft: 700; --slant: italic; }
+.ct[data-style="console"] { --face: "Cascadia Mono", "Cascadia Code", Consolas, monospace; --heft: 700; }
+.ct[data-style="neon"] { --face: Bahnschrift, "Segoe UI", sans-serif; --heft: 400; }
+
+.ct[data-style="outline"][data-area="dealt"] { --ct-colour: #7cc4ff; --ct-crit: #ffd45e; }
+.ct[data-style="ember"][data-area="dealt"] { --ct-colour: #ff8a26; --ct-crit: #ff4a2e; }
+.ct[data-style="heavy"][data-area="dealt"] { --ct-colour: #ff9dbb; --ct-crit: #ff4f86; }
+.ct[data-style="slab"][data-area="dealt"] { --ct-colour: #f3efe2; --ct-crit: #ffc928; }
+.ct[data-style="serif"][data-area="dealt"] { --ct-colour: #ecd9a8; --ct-crit: #ffa057; }
+.ct[data-style="console"][data-area="dealt"] { --ct-colour: #dbe3ec; --ct-crit: #6fdcff; }
+.ct[data-style="neon"][data-area="dealt"] { --ct-colour: #74f0ff; --ct-crit: #ff6be6; }
+
+.ct:not([data-style="plain"]) :is(.ct-num, .ct-x, .ct-dps) { font-family: var(--face); font-weight: var(--heft); font-style: var(--slant, normal); font-variant-numeric: lining-nums tabular-nums; letter-spacing: var(--apart, normal); }
+.ct:not([data-style="plain"]) .ct-line.miss .ct-num { font-style: italic; }
+
+/* The edge is drawn under the letters (paint-order), so it only adds to them outwards. */
+.ct:is([data-style="outline"], [data-style="ember"], [data-style="heavy"], [data-style="slab"], [data-style="serif"], [data-style="console"], [data-style="neon"]) :is(.ct-num, .ct-x, .ct-dps) { -webkit-text-stroke: var(--edge-wide) var(--edge-dark); paint-order: stroke fill; }
+.ct[data-style="outline"] { --edge-wide: 0.2em; --edge-dark: #081222; --apart: 0.02em; }
+.ct[data-style="outline"] :is(.ct-num, .ct-x, .ct-dps) { text-shadow: 0 0.06em 0.12em rgba(0, 0, 0, 0.7); }
+.ct[data-style="ember"] { --edge-wide: 0.12em; --edge-dark: #2a0a02; }
+.ct[data-style="ember"] :is(.ct-num, .ct-x, .ct-dps) { text-shadow: 0 0 0.35em color-mix(in srgb, currentColor 75%, transparent), 0 0 0.12em #000; }
+.ct[data-style="heavy"] { --edge-wide: 0.13em; --edge-dark: #26060f; }
+.ct[data-style="heavy"] :is(.ct-num, .ct-x, .ct-dps) { text-shadow: 0 0.08em 0.16em rgba(0, 0, 0, 0.75); }
+.ct[data-style="slab"] { --edge-wide: 0.12em; --edge-dark: #0b0b0d; --apart: 0.035em; }
+.ct[data-style="slab"] :is(.ct-num, .ct-x, .ct-dps) { text-shadow: 0.09em 0.1em 0 #0b0b0d; }
+.ct[data-style="serif"] { --edge-wide: 0.09em; --edge-dark: rgba(24, 14, 4, 0.9); }
+.ct[data-style="serif"] :is(.ct-num, .ct-x, .ct-dps) { text-shadow: 0 0.05em 0.18em rgba(0, 0, 0, 0.85); }
+.ct[data-style="console"] { --edge-wide: 0.14em; --edge-dark: #0a0d12; }
+.ct[data-style="console"] :is(.ct-num, .ct-x, .ct-dps) { text-shadow: none; }
+.ct[data-style="neon"] { --edge-wide: 0.1em; --edge-dark: rgba(3, 9, 18, 0.8); }
+.ct[data-style="neon"] :is(.ct-num, .ct-x, .ct-dps) { color: color-mix(in srgb, currentColor 45%, #fff); text-shadow: 0 0 0.08em #000, 0 0 0.16em rgba(0, 0, 0, 0.85), 0 0 0.3em var(--glow), 0 0 0.6em var(--glow); }
+.ct[data-style="neon"] .ct-line { --glow: var(--ct-colour); }
+.ct[data-style="neon"] .ct-line.crit { --glow: var(--ct-crit); }
+
+/* Shades down the number: the same digits once more over it (data-n), filled by the ground
+   behind them. Not in the number itself: its shadow would be drawn over that ground, and the
+   edge half into it. */
+.ct:is([data-style="outline"], [data-style="ember"], [data-style="heavy"], [data-style="serif"]) .ct-num { position: relative; }
+.ct:is([data-style="outline"], [data-style="ember"], [data-style="heavy"], [data-style="serif"]) .ct-num::after { content: attr(data-n); position: absolute; inset: 0; -webkit-text-stroke: 0; text-shadow: none; -webkit-text-fill-color: transparent; background: var(--shades); -webkit-background-clip: text; background-clip: text; }
+.ct[data-style="outline"] .ct-num { --shades: linear-gradient(#fff 24%, color-mix(in srgb, currentColor 55%, #fff) 48%, currentColor 80%); }
+.ct[data-style="ember"] .ct-num { --shades: linear-gradient(color-mix(in srgb, currentColor 20%, #fff6c8) 22%, color-mix(in srgb, currentColor 70%, #ffd34d) 46%, currentColor 64%, color-mix(in srgb, currentColor 72%, #6a0d00) 84%); }
+.ct[data-style="heavy"] .ct-num { --shades: linear-gradient(#fff 30%, currentColor 78%); }
+.ct[data-style="serif"] .ct-num { --shades: linear-gradient(color-mix(in srgb, currentColor 35%, #fff) 25%, currentColor 55%, color-mix(in srgb, currentColor 72%, #4a2f10) 82%); }
+
+/* What kind of hit it was, in small coloured words: after the number where numbers scroll,
+   under it in one spot. As tall in a critical hit as in any other. */
+.ct-tags { display: flex; gap: 0.35em; font: 700 calc(11px * var(--ct-size)) / 1.25 Bahnschrift, "Segoe UI", sans-serif; text-shadow: 0 0 2px #000, 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 1px #000; }
+.ct-tag { color: #f4f4f4; }
+.ct-tag.crit { color: var(--ct-crit); }
+.ct-tag.double { color: #8ccbff; }
+.ct-tag.perfect { color: #d3b0ff; }
+.ct-tag.back { color: #ffab6b; }
+.ct-tag.front { color: #9fe6b4; }
+.ct-tag.drain { color: #ff9fb8; }
+.ct[data-spot] .ct-tags { position: absolute; top: calc(100% - 0.15em); left: 50%; transform: translateX(-50%); }
+.ct[data-spot][data-align="left"] .ct-tags { left: 0; transform: none; }
+.ct[data-spot][data-align="right"] .ct-tags { right: 0; left: auto; transform: none; }
+
+/* One spot's DPS line. It stands still, there as long as a number is (combattext.js), and
+   where the number does by the justification, however much wider than the box it is. */
+.ct-dps { position: absolute; left: 50%; transform: translateX(-50%); color: var(--ct-colour); font-size: calc(13px * var(--ct-size)); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; text-shadow: 0 0 2px #000, 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 2px #000; opacity: 0; transition: opacity 0.3s; }
+.ct-dps.on { opacity: 1; transition: none; }
+.ct[data-align="left"] .ct-dps { left: 0; transform: none; }
+.ct[data-align="right"] .ct-dps { right: 0; left: auto; transform: none; }

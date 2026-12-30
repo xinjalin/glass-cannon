@@ -57,6 +57,10 @@ pub struct LauncherLook {
     /// The size of Dither's cells, and how much the scene moves.
     pub scale: String,
     pub motion: String,
+    /// A guild's preset has ornaments: its crest on Home, and its emblem by the app's name.
+    /// Each is on until you leave it out, and kept whatever scene is on.
+    pub crest: bool,
+    pub emblem: bool,
     /// The colours you've changed, by preset: one for each of its palette, None where it's
     /// still the preset's own.
     pub colours: BTreeMap<String, Vec<Option<String>>>,
@@ -64,7 +68,16 @@ pub struct LauncherLook {
 
 impl Default for LauncherLook {
     fn default() -> Self {
-        Self { scene: "flare".into(), presets: BTreeMap::new(), styles: Styles::default(), scale: SCALES[0].into(), motion: MOTIONS[0].into(), colours: BTreeMap::new() }
+        Self {
+            scene: "flare".into(),
+            presets: BTreeMap::new(),
+            styles: Styles::default(),
+            scale: SCALES[0].into(),
+            motion: MOTIONS[0].into(),
+            crest: true,
+            emblem: true,
+            colours: BTreeMap::new(),
+        }
     }
 }
 
@@ -96,6 +109,8 @@ impl LauncherLook {
             },
             scale: one_of(self.scale, &SCALES, first.scale),
             motion: one_of(self.motion, &MOTIONS, first.motion),
+            crest: self.crest,
+            emblem: self.emblem,
             colours: self
                 .colours
                 .into_iter()
@@ -161,14 +176,18 @@ mod tests {
             json!({ "launcher_look": null }),
             json!({ "launcher_look": "eclipse" }),
             json!({ "launcher_look": { "scene": 4 } }),
+            json!({ "launcher_look": { "crest": "off", "emblem": false } }),
+            json!({ "launcher_look": { "crest": null } }),
+            json!({ "launcher_look": { "emblem": 0 } }),
             json!({ "launcher_look": { "scene": "../x", "scale": "", "motion": "fast", "styles": { "artwork": "pixel" }, "presets": { "horizon": "<b>" }, "colours": { "rose": ["red", null], "a b": ["#112233"] } } }),
         ] {
             assert_eq!(read(junk.clone()), LauncherLook::default(), "{junk}");
         }
-        // Which is Flare, dithered finely and moving; the pictures and the pond start clean.
+        // Which is Flare, dithered finely and moving; the pictures and the pond start clean, and
+        // a guild's preset would have its crest and its emblem.
         let first = json!({
             "scene": "flare", "presets": {}, "styles": { "artwork": "clean", "colour": "dither", "pond": "clean" },
-            "scale": "fine", "motion": "full", "colours": {}
+            "scale": "fine", "motion": "full", "crest": true, "emblem": true, "colours": {}
         });
         assert_eq!(serde_json::to_value(LauncherLook::default()).unwrap(), first);
     }
@@ -177,7 +196,7 @@ mod tests {
     fn a_look_saved_with_the_scene_that_was_first_before_keeps_it() {
         let saved = json!({
             "scene": "eclipse", "presets": {}, "styles": { "artwork": "clean", "colour": "dither", "pond": "clean" },
-            "scale": "fine", "motion": "full", "colours": {}
+            "scale": "fine", "motion": "full", "crest": true, "emblem": true, "colours": {}
         });
         let l = read(json!({ "launcher_look": saved.clone() }));
         assert_eq!(serde_json::to_value(&l).unwrap(), saved);
@@ -187,7 +206,7 @@ mod tests {
     fn a_look_is_kept_as_the_page_has_it() {
         let saved = json!({
             "scene": "horizon", "presets": { "horizon": "aurora", "current": "ash" }, "styles": { "artwork": "dither", "colour": "clean", "pond": "dither" },
-            "scale": "medium", "motion": "still", "colours": { "aurora": [null, "#62dbb2", null, null, null] }
+            "scale": "medium", "motion": "still", "crest": false, "emblem": true, "colours": { "aurora": [null, "#62dbb2", null, null, null] }
         });
         let l = read(json!({ "launcher_look": saved.clone() }));
         assert_eq!(serde_json::to_value(&l).unwrap(), saved);
@@ -201,6 +220,24 @@ mod tests {
         // Colours are kept in small letters; one that isn't a colour is the preset's own.
         let l = read(json!({ "launcher_look": { "colours": { "koi": ["#F6EFE4", "blue"] } } }));
         assert_eq!(l.colours["koi"], [Some("#f6efe4".to_string()), None]);
+    }
+
+    #[test]
+    fn a_guilds_crest_and_emblem_are_on_until_left_out_and_each_is_kept_alone() {
+        // From before there were any: both, and the rest as it was saved.
+        let before = read(json!({ "launcher_look": { "scene": "horizon", "presets": { "horizon": "tier1" }, "motion": "still" } }));
+        assert_eq!((before.crest, before.emblem), (true, true));
+        assert_eq!((before.presets["horizon"].as_str(), before.motion.as_str()), ("tier1", "still"));
+        for (crest, emblem) in [(true, true), (false, true), (true, false), (false, false)] {
+            let l = read(json!({ "launcher_look": { "scene": "horizon", "presets": { "horizon": "tier1" }, "crest": crest, "emblem": emblem } }));
+            assert_eq!((l.crest, l.emblem), (crest, emblem));
+            // Written and read again, and with another scene on.
+            let again = read(json!({ "launcher_look": LauncherLook { scene: "flare".into(), ..l } }));
+            assert_eq!((again.scene.as_str(), again.crest, again.emblem), ("flare", crest, emblem));
+        }
+        // Only one of them said: the other's on.
+        let one = read(json!({ "launcher_look": { "emblem": false } }));
+        assert_eq!((one.crest, one.emblem), (true, false));
     }
 
     #[test]

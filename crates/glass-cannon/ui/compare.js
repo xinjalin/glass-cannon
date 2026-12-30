@@ -86,6 +86,7 @@ function compareClear() {
 // A becomes B and B is looked up as A (their pieces are kept by the app, so it's quick).
 function compareSwap() {
   if (!other || !character) return;
+  tookStep();
   const was = character;
   const had = pieces;
   const to = other;

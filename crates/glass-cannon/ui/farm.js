@@ -51,7 +51,8 @@ function draw() {
   const reset = $("farm-reset");
   reset.hidden = !state.show.reset;
   reset.classList.toggle("asking", !!confirming);
-  setText(reset, confirming ? "reset?" : "↺");
+  if (confirming) setText(reset, "reset?");
+  else if (!reset.firstElementChild) reset.replaceChildren(sign("again"));
   // The run's time, and what the rates go by when it isn't the whole run.
   const over = state.window_min ? ` · last ${state.window_min === 60 ? "hour" : `${state.window_min} min`}` : "";
   setText(time, state.elapsed_s == null ? "no gains yet" : `${clock(state.elapsed_s)}${state.show.rate ? over : ""}`);

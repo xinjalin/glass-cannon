@@ -173,7 +173,7 @@ export const LAUNCHER = () => ({
   overlay_on: true, overlay_showing: true, arranging: false, step_aside: "", hidden: false, hide_keys: "Alt+KeyE", on_top: false, widgets: 4,
   fight: { live: false, target: "Test Golem", boss: true, duration_s: 222, my_dps: 58300, total_dps: 312400, players: 4, end: "kill" }, fights: 12,
 });
-export const APPEARANCE = () => ({ theme: "night", font: "", font_size: 14, class_palette: {}, text_color: "theme", text_opacity: 100, text_edge: "theme", edge_color: "#000000", background_color: "theme", accent_color: "theme", number_color: "theme", line_color: "theme", fill_color: "theme", backdrop: "tinted", opacity: 60 });
+export const APPEARANCE = () => ({ theme: "night", font: "", font_size: 14, class_palette: {}, text_color: "theme", text_opacity: 100, text_edge: "theme", edge_color: "#000000", background_color: "theme", accent_color: "theme", number_color: "theme", line_color: "theme", fill_color: "theme", ok_color: "theme", warn_color: "theme", bad_color: "theme", hp_color: "theme", mp_color: "theme", line_strength: "normal", color_amount: "themed", ornaments: "regalia", backdrop: "tinted", opacity: 60 });
 const OWN = ["home", "widgets", "themes"];
 // The pages in frames, in the menu's order.
 export const FRAMED = ["analysis", "history", "attempts", "bosscasts", "inspect", "arcana", "collection", "checklist", "petmap", "legions", "battles", "market", "blackmarket", "settings"];
@@ -196,6 +196,7 @@ export async function launcher({ reduced = false, scene = true, refuse = {}, mea
   const root = parse(read("shell.html"), doc);
   doc.documentElement = root;
   doc.body = doc.activeElement = new Node("body", doc);
+  doc.head = new Node("head", doc);
   const p = {
     root, doc, $: doc.getElementById, calls: [], window: [], state: LAUNCHER(), release, look, appearance: APPEARANCE(), widgets: ["meter", "target"], fading: ["meter"],
     engine: null, stats: { fps: 30, frames: 0, drawMsAvg: 0.5, drawMsMax: 1, running: true, webgl: true }, stored: {}, session: {}, target: null, sounds: [], observers: [],
@@ -363,7 +364,12 @@ export async function launcher({ reduced = false, scene = true, refuse = {}, mea
     appearance: () => p.appearance,
     widgets_shown: () => p.widgets,
     widgets_fading: () => p.fading,
-    settings_status: () => ({ hide_after_s: 10, meter_hide_after_s: null }),
+    settings_status: () => ({ hide_after_s: 10, meter_hide_after_s: null, appearance: p.appearance }),
+    set_widget_glass({ name, glass }) {
+      const { [name]: _, ...rest } = p.appearance.glass || {};
+      p.appearance = { ...p.appearance, glass: glass ? { ...rest, [name]: glass } : rest };
+      return p.emit("appearance", p.appearance).then(() => p.appearance);
+    },
     toggle_widget: ({ name }) => p.emit("hud-widgets", (p.widgets = p.widgets.includes(name) ? p.widgets.filter((w) => w !== name) : [...p.widgets, name])),
     toggle_widget_fade: ({ name }) => p.emit("hud-fading", (p.fading = p.fading.includes(name) ? p.fading.filter((w) => w !== name) : [...p.fading, name])),
   };

@@ -1,0 +1,952 @@
+/* The overlay's widgets in the launcher's look. Last on every widget's page and on the overlay's
+   own (hud.html); in the meter, before rowstyles.css, so the row styles win over it. No other
+   page has it: the launcher's pages have pagekit.css.
+
+   The layout is the launcher's; the colours are the overlay's, each of the player's with one job,
+   the theme's until one's picked (theme.js puts a picked one in the same variable, so no rule here
+   asks which it is):
+     words      --t0 to --t3 and --t-off, strongest first: the text's colour and --pole, what that
+                leans to as it gets stronger (white; near black on a light theme). Text alone.
+     Numbers    --fig, a widget's main figures.
+     Lines      --w, in strengths: --edge (round a panel or a card), --rule (between two parts),
+                --edge-low and --edge-btn (round what's small), --track (the empty part of a bar),
+                and the grounds --wash, --over, --chosen, faintest first.
+     Accent     --mark: signs, pips, the line under what's picked, the edge of what's yours; --head,
+                small heads, and --named, the names said in the accent (both the words' colour with
+                Quiet); and --thin, a cooldown's thin bar. (--title, a widget's own name, is a word:
+                the accent with Bold.)
+     Fills      --acc, with --ink for the words on it: what's filled.
+     Glass      --card (under what stands on the game itself) and --halo (round words that do).
+     HP and MP  --hp and --mp, what such a bar is filled with (theme.css).
+     Stars      --star, the gold of what's no warning: a star, a guide, a gold cube (--cube-red: a red
+                one's). The theme's alone.
+   A state's colour (--ok, --warn, --bad) wins over all of them. One of the player's own is in
+   --ok-own, --warn-own and --bad-own too, made to read on something dark in every theme: so a colour
+   written out for what lies on an icon or the game is var(--warn-own, <that>).
+   How strong the lines are is data-lines (theme.css), how much of the colours is worn data-amount
+   (below); neither is there for the usual. */
+
+/* The launcher's two fonts, cut down to what a widget writes (fonts/widgets: Latin letters,
+   figures and signs, weights 400 to 700), under names of their own: the full ones are the
+   launcher's, and arrange.css has those in the overlay's own page. Each widget's page is a page of
+   its own and unpacks its own copy: the full Sora took some 230 MB more with all widgets on.
+   Letters they don't have come from the next font in --sans and --code. Fetched only by a page
+   that writes in them (data-font="launcher", theme.js). */
+@font-face {
+  font-family: "Glass Cannon Sans";
+  src: url("fonts/widgets/glass-cannon-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  ascent-override: 104%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Glass Cannon Mono";
+  src: url("fonts/widgets/glass-cannon-mono.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* ---------------------------------------------------------------- what it's made of */
+
+/* What the rest is worked out from. */
+:root {
+  --u: calc(var(--fs, 14px) / 14);
+  /* One font for all, as chosen (theme.js). --k: how much bigger the letters are than in the
+     launcher's fonts, which look larger at one size than most. */
+  --sans: var(--mono);
+  --code: var(--mono);
+  --k: 1.1;
+
+  --pole: #fff;
+  /* The light along a panel's top edge. */
+  --top: rgba(255, 255, 255, 0.09);
+  --acc: var(--accent-fill);
+  --mark: var(--accent);
+  /* How much thicker a thin bar is than it's made (with Bold: below). */
+  --thicker: 0px;
+  /* A cooldown's thin bar: the bars' colour if one's picked, or the accent, which is made to read on
+     the glass, as the fill's own colour is too dark for three pixels in some themes (Teal), or too
+     pale (Seafoam light); and how strong a full bar's is under figures. */
+  --thin: var(--bar, var(--accent));
+  --strong: 72%;
+
+  --f-label: max(9px, calc(10 * var(--k) * var(--u)));
+  --f-note: max(9px, calc(11 * var(--k) * var(--u)));
+  --f-text: calc(12 * var(--k) * var(--u));
+  --f-name: calc(12.5 * var(--k) * var(--u));
+  --f-lead: calc(14 * var(--k) * var(--u));
+}
+:root[data-font="launcher"] {
+  --sans: "Glass Cannon Sans", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --code: "Glass Cannon Mono", "Cascadia Mono", Consolas, monospace;
+  --k: 1;
+}
+[data-theme="seafoam-light"] { --pole: #0a1330; --top: rgba(255, 255, 255, 0.6); --strong: 46%; }
+/* A text colour set by hand is left as it is. */
+[data-own~="text"] { --pole: var(--text); }
+/* How light a line's colour is made at the least, on dark glass, and at the most, on pale (the light
+   theme's, or one picked by hand): so one set of strengths does for a deep gold and a pale mint. */
+:root { --w-lo: 0.72; --w-hi: 1; }
+:is([data-theme="seafoam-light"], [data-own~="close"], [data-own~="turned"]) { --w-lo: 0; --w-hi: 0.48; }
+/* On a pale glass of the player's with dark words of their own ("turned"; theme.js darkens the
+   marks and figures) a full bar is as pale under its figures as the light theme's. */
+[data-own~="turned"] { --strong: 46%; }
+
+/* Worked out from those: on a page's root, and again on each widget of the overlay's own page
+   (hud.html), where one can be on clear glass and the next on tinted (data-glass: hud.js). */
+:root,
+.widget[data-glass] {
+  --t0: color-mix(in srgb, var(--text) 15%, var(--pole));
+  --t1: color-mix(in srgb, var(--text) 45%, var(--pole));
+  --t2: color-mix(in srgb, var(--t1) 84%, transparent);
+  --t3: color-mix(in srgb, var(--t1) 70%, transparent);
+  --t-off: color-mix(in srgb, var(--t1) 42%, transparent);
+  --fig: var(--accent-2);
+  --head: var(--mark);
+  --named: var(--mark);
+  --title: var(--t0);
+
+  /* (Not the text's colour: its colour and how opaque it is are the words' alone.) */
+  --w: var(--line-base);
+  /* Each a share of that, times how strong the lines are chosen to be (theme.css, data-lines). */
+  --line-by: var(--line-k);
+  --ground-by: var(--ground-k);
+  --edge: color-mix(in srgb, var(--w) calc(34% * var(--line-by)), transparent);
+  --rule: color-mix(in srgb, var(--w) calc(24% * var(--line-by)), transparent);
+  --edge-low: color-mix(in srgb, var(--w) calc(40% * var(--line-by)), transparent);
+  --edge-btn: color-mix(in srgb, var(--w) calc(50% * var(--line-by)), transparent);
+  --wash: color-mix(in srgb, var(--w) calc(8% * var(--ground-by)), transparent);
+  --over: color-mix(in srgb, var(--w) calc(12% * var(--ground-by)), transparent);
+  --chosen: color-mix(in srgb, var(--w) calc(18% * var(--ground-by)), transparent);
+  --track: color-mix(in srgb, var(--w) calc(20% * var(--ground-by)), transparent);
+  --glass-edge: inset 0 0 0 1px var(--edge), inset 0 2px 0 var(--top);
+
+  /* The ground of a small card or a track that stands on the game itself, with no panel under
+     it: always there, however see-through the glass is set. In the glass's own colour; where a
+     glass of the player's is as pale as the words on it, in that colour made darker (theme.js). */
+  --card-rgb: var(--card-own, var(--tint-rgb));
+  --card: rgba(var(--card-rgb), max(var(--alpha), 0.62));
+  /* Words with no ground at all: the same round them, dark or light, and darker still. */
+  --halo-rgb: var(--halo-own, var(--tint-rgb));
+  --halo: 0 0 2px rgb(var(--halo-rgb)), 0 0 3px rgb(var(--halo-rgb)), 0 1px 3px rgba(var(--halo-rgb), 0.9);
+}
+@supports (color: oklch(from red l c h)) {
+  :root, .widget[data-glass] { --w: oklch(from var(--line-base) clamp(var(--w-lo), l, var(--w-hi)) c h); }
+}
+/* No glass at all, or a glass as pale as the words on it: the tracks and grounds are the cards',
+   which read over anything, with the lines' colour in them, and the fainter words are less so. */
+html.widget[data-backdrop="clear"],
+.widget[data-glass="clear"],
+[data-own~="close"],
+[data-own~="close"] .widget[data-glass] {
+  --track: color-mix(in srgb, var(--w) calc(22% * var(--ground-by)), rgba(var(--card-rgb), 0.6));
+  --wash: color-mix(in srgb, var(--w) calc(10% * var(--ground-by)), rgba(var(--card-rgb), 0.4));
+  --over: color-mix(in srgb, var(--w) calc(14% * var(--ground-by)), rgba(var(--card-rgb), 0.5));
+  --chosen: color-mix(in srgb, var(--w) calc(20% * var(--ground-by)), rgba(var(--card-rgb), 0.6));
+  --t2: color-mix(in srgb, var(--t1) 96%, transparent);
+  --t3: color-mix(in srgb, var(--t1) 90%, transparent);
+  --t-off: color-mix(in srgb, var(--t1) 60%, transparent);
+}
+/* And with none, no frame round nothing either; its lines are over the game. */
+html.widget[data-backdrop="clear"],
+.widget[data-glass="clear"] {
+  --w-lo: 0.72;
+  --w-hi: 1;
+  --glass-edge: none;
+  --edge-low: color-mix(in srgb, var(--w) calc(55% * var(--line-by)), transparent);
+  --rule: color-mix(in srgb, var(--w) calc(36% * var(--line-by)), transparent);
+}
+/* (A widget of the overlay's own page has its shadow from hud.css.) */
+html.widget[data-backdrop="clear"] { --shadow: 0 0 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.8), 0 1px 3px rgba(0, 0, 0, 0.85); }
+
+/* The light theme with no glass: its dark words are for its pale glass, and with none under them
+   they're lost over the game. So the same palette's dark side then, but with a dark text or a glass
+   colour of the player's own: then nothing's turned round. A widget's own page has the theme
+   Seafoam then (theme.js, turnsDark); in the overlay's own page, where the next one can be on pale
+   glass, it's Seafoam's colours here (theme.css has them), as far as the three drawn there go. */
+[data-theme="seafoam-light"]:not([data-own~="dark"], [data-own~="ground"]) .widget[data-glass="clear"] {
+  --tint-rgb: 12, 24, 33;
+  /* (A state's colour of the player's own, made light as it is on dark glass: theme.js.) */
+  --ok: var(--ok-own, #a8e6bd); --warn: var(--warn-own, #f6d38f); --bad: var(--bad-own, #ff9393); --star: #f6d38f; --cube-red: #ff9393; --top: rgba(255, 255, 255, 0.09); --strong: 72%;
+}
+/* (Its words too, as opaque as they're set, but in a pale colour of the player's own.) */
+[data-theme="seafoam-light"]:not([data-own~="dark"], [data-own~="pale"], [data-own~="ground"]) .widget[data-glass="clear"] {
+  --text: rgba(248, 243, 240, var(--text-alpha, 1)); --muted: rgba(248, 243, 240, calc(0.78 * var(--text-alpha, 1))); --faint: rgba(248, 243, 240, calc(0.55 * var(--text-alpha, 1))); --pole: rgba(255, 255, 255, var(--text-alpha, 1));
+}
+/* (Its figures too, but in a colour of the player's own for those.) */
+[data-theme="seafoam-light"]:not([data-own~="dark"], [data-own~="ground"], [data-own~="numbers"]) .widget[data-glass="clear"] { --accent-2: #9fc3dd; }
+html.widget[data-theme="seafoam-light"][data-backdrop="clear"] {
+  --shadow: 0 0 2px rgba(255, 255, 255, 0.95), 0 1px 3px rgba(255, 255, 255, 0.85);
+}
+
+/* How much of the colours the widgets wear (settings → appearance → colour amount): none of this for
+   the usual, Themed.
+
+   Quiet: the figures, lines and heads are the words' colour, but for a colour picked by hand (the
+   Numbers, the Lines), which stays on its parts. The fills, the marks and the states keep theirs.
+   (The words are paler than any line's colour: a smaller share of them is as quiet a line.) */
+[data-amount="quiet"], [data-amount="quiet"] .widget[data-glass] { --head: var(--t3); --named: var(--t1); }
+[data-amount="quiet"]:not([data-own~="numbers"]), [data-amount="quiet"]:not([data-own~="numbers"]) .widget[data-glass] { --accent-2: var(--t1); }
+[data-amount="quiet"]:not([data-own~="lines"]), [data-amount="quiet"]:not([data-own~="lines"]) .widget[data-glass] {
+  --line-base: var(--t1);
+  --line-by: calc(var(--line-k) * 0.45);
+  --ground-by: calc(var(--ground-k) * 0.8);
+}
+/* (On the game itself a fainter line is lost.) */
+html.widget[data-amount="quiet"]:not([data-own~="lines"])[data-backdrop="clear"], [data-amount="quiet"]:not([data-own~="lines"]) .widget[data-glass="clear"] { --line-by: calc(var(--line-k) * 0.7); }
+/* (How opaque the words are set is theirs alone.) */
+@supports (color: oklch(from red l c h)) {
+  [data-amount="quiet"]:not([data-own~="lines"]), [data-amount="quiet"]:not([data-own~="lines"]) .widget[data-glass] { --line-base: rgb(from var(--t1) r g b / 1); }
+}
+/* Bold: a widget's own name in the accent as its heads are, the accent's line along the top of each
+   panel and card, and the thin bars a step thicker. (What's filled then is by each widget's rules.) */
+[data-amount="bold"], [data-amount="bold"] .widget[data-glass] { --title: var(--mark); --top: var(--mark); --thicker: calc(2 * var(--u)); }
+/* (Among dark words an accent is the paler one, and a name in it the weaker: a deeper one there.) */
+[data-amount="bold"]:is([data-theme="seafoam-light"], [data-own~="turned"]) { --title: color-mix(in srgb, var(--mark) 50%, var(--pole)); }
+/* (Whole: over the panel's own edge, and not under it, here and on every card.) */
+[data-amount="bold"]:not([data-backdrop="clear"]) { --glass-edge: inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+
+body { font-family: var(--sans); color: var(--t1); }
+
+/* Signs: a mask in the colour of the words beside it, as the launcher's. (On a layer of its own: a
+   mask cuts off what shadow its own element has.) */
+.w-i { display: inline-block; flex: none; width: 1.2em; height: 1.2em; vertical-align: -0.24em; }
+.w-i::before { content: ""; display: block; height: 100%; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+/* With no glass a dark edge, as the words beside it have (pale round the light theme's dark ones:
+   it's the halo's colour); and on a glass as pale as they are. */
+:is([data-own~="close"], html.widget[data-backdrop="clear"], .widget[data-glass="clear"]) .w-i { filter: drop-shadow(0 0 1px rgb(var(--halo-rgb))) drop-shadow(0 1px 1px rgba(var(--halo-rgb), 0.7)); }
+/* (A text edge of the player's own is round them too, as theme.js makes it for a sign. With
+   html.widget named as well, which adds the weight to win over the ones above on any page.) */
+:is(html, html.widget)[data-own~="edge"] .w-i { filter: var(--sign-edge); }
+.w-i.i-star { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9L6.7 20l1.1-6-4.4-4.2 6-.8z'/%3E%3C/svg%3E"); }
+.w-i.i-star-empty { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 3.5 2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9L6.7 20l1.1-6-4.4-4.2 6-.8z'/%3E%3C/svg%3E"); }
+.w-i.i-bell { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4'/%3E%3C/svg%3E"); }
+.w-i.i-pin { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6'/%3E%3C/svg%3E"); }
+.w-i.i-again { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12a7 7 0 1 1-2.2-5.1L19 9M19 4.5V9h-4.5'/%3E%3C/svg%3E"); }
+.w-i.i-skull { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4a7 7 0 0 0-4 12.7V20h8v-3.3A7 7 0 0 0 12 4z'/%3E%3Cpath d='M9.3 11.5v.3M14.7 11.5v.3M12 20v-2'/%3E%3C/svg%3E"); }
+.w-i.i-check { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+.w-i.i-cross { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6.5 6.5 11 11M17.5 6.5l-11 11'/%3E%3C/svg%3E"); }
+.w-i.i-flag { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 20.5V4.5h11.5L15 8.5l2.5 4H6'/%3E%3C/svg%3E"); }
+.w-i.i-warning { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5 3.5 19.5h17zM12 10.5v4M12 17v.2'/%3E%3C/svg%3E"); }
+.w-i.i-clock { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E"); }
+.w-i.i-to { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12h14M13 6.5l5.5 5.5-5.5 5.5'/%3E%3C/svg%3E"); }
+.w-i.i-bell-off { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16.5V11a6 6 0 0 1 9.5-4.9M18 11v5.5l1.5 1.5h-12M10 20.5h4M4.5 4.5l15 15'/%3E%3C/svg%3E"); }
+.w-i.i-aim { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 3v5M12 16v5M3 12h5M16 12h5'/%3E%3C/svg%3E"); }
+.w-i.i-party { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8.5' r='3.2'/%3E%3Cpath d='M3 19c.4-3.6 2.7-5.5 6-5.5s5.6 1.9 6 5.5M15.5 5.7a3 3 0 0 1 0 5.6M17.5 14c2 .7 3.2 2.4 3.5 5'/%3E%3C/svg%3E"); }
+.w-i.i-cube { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7zM4.5 7.7l7.5 4.3 7.5-4.3M12 12v8.5'/%3E%3C/svg%3E"); }
+.w-i.i-wait { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='6'/%3E%3C/svg%3E"); }
+
+/* The small label, and a figure in a line of words. */
+.w-label { color: var(--t3); font: 500 var(--f-label)/1.3 var(--code); letter-spacing: 0.1em; text-transform: uppercase; }
+.w-n { font-family: var(--code); font-variant-numeric: tabular-nums; }
+
+/* (A space between figures is as wide as a figure in the launcher's: half of it is enough.) */
+[data-font="launcher"] :is(.timer-when, .farm-time, .pb:not(.cast) .pb-text, #tf-hp-text, #tf-ttk, #tf-cast-time, #tf-enrage, #tf-stagger-text .w-n, #warning-time, #info, #boss-bar, #boss-cast) { word-spacing: -0.28em; }
+/* (Not the names on those lines, in the words' font: its spaces are narrow, and would be gone.) */
+#boss-name, #bc-name { word-spacing: normal; }
+
+/* ---------------------------------------------------------------- panels and shared parts */
+
+.widget #panel { box-shadow: var(--glass-edge); }
+.widget :is(#panel.stagger-bar, .dp, .pins, .bar)#panel { box-shadow: none; }
+.icon, .icon.blank { border-radius: 3px; }
+.icon.blank { background: var(--track); color: var(--t2); font-family: var(--sans); font-weight: 600; }
+.note { color: var(--t3); font-size: var(--f-note); }
+.empty { color: var(--t2); font-size: var(--f-text); }
+
+/* What it is, at a glance: filled. */
+.boss { padding: 0 calc(5 * var(--u)); border-radius: 3px; background: var(--acc); color: var(--ink); font: 600 var(--f-label)/1.6 var(--code); letter-spacing: 0.08em; text-shadow: none; }
+/* (Quiet: an edge and no fill.) */
+[data-amount="quiet"] .boss { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--w) calc(45% * var(--line-k)), transparent); color: var(--t1); text-shadow: inherit; }
+
+/* Section heads: a label in the accent and a plain hairline. */
+.section { margin: calc(12 * var(--u)) 0 calc(4 * var(--u)); padding-bottom: calc(3 * var(--u)); border-bottom: 1px solid var(--rule); color: var(--head); font: 500 var(--f-label)/1.4 var(--code); letter-spacing: 0.1em; text-transform: uppercase; }
+.section .note { font-size: 1em; }
+
+/* On or off. (The switch's own drawing is panel.css's, which is the launcher's already.) */
+.tabs button.w-switch, .w-switch { text-transform: capitalize; color: var(--t2); font: 400 var(--f-text)/1.4 var(--sans); }
+.tabs button.w-switch[aria-pressed="true"], .w-switch[aria-pressed="true"] { color: var(--t0); }
+.w-switch::before { border-radius: 4px; }
+.tabs button.w-switch:hover, .w-switch:hover { background: var(--over); color: var(--t0); }
+button.link { border-color: var(--edge-btn); border-radius: 4px; color: var(--t1); font-size: var(--f-note); }
+button.link:hover { border-color: var(--edge-btn); background: var(--over); }
+
+/* ---------------------------------------------------------------- cooldowns, and the party's */
+
+.cd { gap: calc(8 * var(--u)); padding: calc(3 * var(--u)) calc(2 * var(--u)); }
+.cd-main { gap: calc(4 * var(--u)); }
+.cd-name { color: var(--t1); font-size: var(--f-name); line-height: 1.25; }
+.cd-bar { height: calc(3 * var(--u) + var(--thicker)); margin-block: calc(var(--thicker) / -2); border-radius: 1px; background: var(--track); }
+.cd-time { min-width: calc(40 * var(--u)); color: var(--fig); font: 500 var(--f-name)/1 var(--code); }
+.cd-fill { background: var(--cd-cooling, var(--thin)); }
+.cd-charges { color: var(--t2); font: 500 var(--f-note)/1 var(--code); }
+.cd.soon .cd-time { color: var(--ok); }
+.cd.ready .cd-time { color: var(--ok); font-family: var(--sans); font-weight: 400; font-size: var(--f-note); }
+.cd.ready .cd-name { color: var(--t1); }
+/* Ready: nothing to count, so no empty track across the row (but with the action bar's
+   colours, whose full bar says ready). */
+body:not(.cd-bar-look) .cd.ready .cd-bar { display: none; }
+.icon.class { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+
+/* The party's (partycooldowns.css has its layouts and sizes, all in em of #panel: only colours,
+   fonts and lines here, and nothing that makes a line taller). */
+.pc-class > .icon, .pc-icon > .icon, .pc-chip { border-radius: 3px; }
+.pc-head { box-shadow: inset 0 -1px 0 var(--rule); }
+.pc-block.bare > .pc-head { box-shadow: none; }
+/* (Yours: a mark in the accent, as what's picked has.) */
+.pc-head:has(> .pc-who.self) { box-shadow: inset 0 -1px 0 var(--mark); }
+/* (In the class's colour, or the accent with those off: partycooldowns.css.) */
+.pc-who { font-size: calc(0.88em * var(--k)); font-weight: 600; }
+.pc-who.self { font-weight: 600; }
+/* (A list's heads start where the skills' names under them do.) */
+.pc-block:not(.bare) > .pc-head { gap: 0.8em; }
+/* (Who has it, on a line by class, in one column whatever its time says; yours the stronger:
+   a line under it would lie on the bar.) */
+.pc-over > .pc-who { font-weight: 500; }
+.pc-over > .pc-who.self { font-weight: 600; }
+.pc-over > .pc-time { min-width: 2.5em; }
+.ready > .pc-over > .pc-time { min-width: 2.75em; }
+:is(.pc-row, .pc-owner) > .pc-who.self { box-shadow: inset 0 -1px 0 var(--mark); }
+.pc-name { color: var(--t1); font-size: calc(0.88em * var(--k)); }
+/* (It's the party's: this sign and the rim of its icon are the figures' colour, as the accent's rim
+   and line say it's yours.) */
+.pc-mark { color: var(--fig); font-size: 0.85em; }
+.pc-time { color: var(--fig); font-family: var(--code); font-size: calc(0.88em * var(--k)); font-weight: 500; }
+.ready > .pc-over > .pc-time { font-family: var(--sans); font-weight: 400; font-size: calc(0.8em * var(--k)); }
+/* The bar thin under the words, as the cooldowns' (in the action bar's colours too); ready, with
+   nothing to count, there's none, but where its full bar says ready. */
+.pc-bar { inset: auto 0 0 1.65em; height: calc(max(2px, 0.14em) + var(--thicker) / 2); border-radius: 1px; background: var(--track); }
+.pc-fill { background: var(--cd-cooling, var(--thin)); opacity: 1; }
+body:not(.cd-bar-look) .pc-line.ready > .pc-bar, .pc-line.unseen > .pc-bar { display: none; }
+.pc-cell { background: var(--wash); box-shadow: inset 0 0 0 1px var(--edge); }
+.pc-cell:has(> .pc-who.self) { box-shadow: inset 0 0 0 1px var(--mark); }
+.pc-on { font-family: var(--code); font-weight: 600; letter-spacing: -0.04em; }
+/* (A time over an icon: the figures' colour made light, as the timeline's below.) */
+@supports (color: oklch(from red l c h)) {
+  .pc-chip:not(.unseen) > .pc-on { color: oklch(from var(--fig) max(l, 0.88) c h); }
+  [data-own~="numbers"] .pc-chip:not(.unseen) > .pc-on { color: oklch(from var(--fig) max(l, 0.7) c h); }
+}
+[data-own~="edge"] .pc-on { text-shadow: var(--shadow-clear, var(--shadow)); }
+.pc-chip.party::after { box-shadow: inset 0 0 0 1px var(--fig); }
+/* (On a picture too: the light theme's dark figures would be lost round it.) */
+@supports (color: oklch(from red l c h)) {
+  .pc-chip.party::after { box-shadow: inset 0 0 0 1px oklch(from var(--fig) max(l, 0.75) c h); }
+}
+.pc-owner { border-radius: 3px; background: var(--over); }
+.pc-owner.ready { background: color-mix(in srgb, var(--ok) 20%, transparent); }
+.pc-owner > .pc-who { font-weight: 500; }
+#more { color: var(--t2); }
+
+/* The timeline: labels, and a line through its middle. */
+.timeline { --icon: 2em; }
+.timeline::before { content: ""; position: absolute; inset: calc(50% - 1px) 0 auto; height: 2px; background: var(--track); }
+.tl-scale { color: var(--t3); font: 500 0.7em/1 var(--code); letter-spacing: 0.08em; text-transform: uppercase; }
+.tl-scale > span { align-self: flex-end; }
+.tl-ready { color: var(--t2); }
+.tl-tick-text { color: var(--t3); font: 500 0.7em/1 var(--code); }
+.tl-tick { top: auto; bottom: 0; display: flex; transform: translateX(-50%); }
+.ready-right .tl-tick { transform: translateX(50%); }
+.tl-mark .icon { border-radius: 3px; }
+.tl-time { color: #fff; font-family: var(--code); font-weight: 600; font-size: 0.7em; }
+/* A time over an icon, here and in the action bars: it stands on a picture, dark or bright, in
+   every theme, so it's the figures' colour made light; one of the player's own much as picked. */
+@supports (color: oklch(from red l c h)) {
+  .tl-time, .bar-time { color: oklch(from var(--fig) max(l, 0.88) c h); }
+  [data-own~="numbers"] :is(.tl-mark:not(.soon) .tl-time, .bar-time:not(.soon, .urgent)) { color: oklch(from var(--fig) max(l, 0.7) c h); }
+}
+[data-own~="edge"] .tl-time { text-shadow: var(--shadow-clear, var(--shadow)); }
+
+/* ---------------------------------------------------------------- world timers */
+
+.tabs { align-items: center; margin-bottom: calc(6 * var(--u)); }
+.region-note { color: var(--t3); }
+.w-switch .w-i { margin-right: -0.2em; }
+.timer { column-gap: calc(4 * var(--u)); padding: calc(4 * var(--u)) calc(6 * var(--u)); border-radius: 4px; }
+.timer-text { padding-left: calc(4 * var(--u)); }
+.timer-name { color: var(--t1); font-size: var(--f-name); font-weight: 500; line-height: 1.35; }
+.timer-meta { color: var(--t3); font-size: var(--f-note); }
+.timer-when { color: var(--fig); font: 500 var(--f-name)/1.2 var(--code); }
+.timer.soon .timer-when { color: var(--warn); }
+.timer.on { border-radius: 2px; background: var(--wash); box-shadow: inset 2px 0 0 var(--ok); }
+.timer.on .timer-when, .timer.odyle .timer-when { color: var(--ok); }
+.timer.held .timer-when { color: var(--t1); }
+.timer.stale .timer-when { color: var(--t3); }
+:is(.star, .bell, .pin-toggle) { display: grid; place-items: center; width: calc(18 * var(--u)); height: calc(20 * var(--u)); padding: 0; border-radius: 3px; color: var(--t-off); font-size: calc(12.5 * var(--u)); opacity: 1; filter: none; }
+.bell-space { width: calc(18 * var(--u)); }
+:is(.star, .bell, .pin-toggle):hover { background: var(--over); color: var(--t0); }
+.star.on { color: var(--star); }
+:is(.bell, .pin-toggle).on { color: var(--mark); }
+
+/* ---------------------------------------------------------------- pets */
+
+.pets-head { align-items: center; padding: 0 calc(2 * var(--u)) calc(4 * var(--u)); margin-bottom: calc(4 * var(--u)); border-bottom: 1px solid var(--rule); }
+.pets-head b { color: var(--head); font: 500 var(--f-label)/1.4 var(--code); letter-spacing: 0.1em; text-transform: uppercase; }
+.pet { column-gap: calc(8 * var(--u)); padding: calc(2 * var(--u)); }
+.pet-icon { border-radius: 3px; }
+.pet-icon.blank { background: var(--track); color: var(--t2); }
+.pet-name { color: var(--t1); font-size: var(--f-name); }
+.pet.here .pet-name { color: var(--t0); font-weight: 600; }
+.pet-souls { color: var(--fig); font: 400 var(--f-text)/1 var(--code); }
+.pet.done .pet-name, .pet.done .pet-souls { color: var(--t3); }
+.pet.done .pet-souls { font-family: var(--sans); }
+/* Levels as the launcher's small squares. */
+.pet-pips { gap: 2px; }
+.pip { width: calc(6 * var(--u)); height: calc(6 * var(--u)); border: 0; border-radius: 1px; background: color-mix(in srgb, var(--edge-low) calc(100% / max(var(--line-by), 1)), transparent); }
+/* (An empty one is an edge's colour, but no stronger with strong lines: nearly the whole of that
+   colour, it looked as full as the rest.) */
+.pip.on { background: var(--mark); }
+.pet-near { padding: 0 calc(5 * var(--u)); border-radius: 3px; background: color-mix(in srgb, var(--ok) 17%, transparent); color: var(--ok); font: 600 var(--f-note)/1.5 var(--code); }
+
+/* ---------------------------------------------------------------- farming */
+
+body[data-panel="farm"] #panel, body[data-panel="market-pins"] #panel { padding: calc(6 * var(--u)) calc(9 * var(--u)) calc(7 * var(--u)); }
+.farm-head { margin-bottom: calc(3 * var(--u)); padding-bottom: calc(3 * var(--u)); border-bottom: 1px solid var(--rule); }
+.farm-time { color: var(--t3); font: 400 var(--f-note)/1.4 var(--code); }
+:is(.farm-reset, .mp-refresh) { display: grid; place-items: center; min-width: calc(20 * var(--u)); height: calc(18 * var(--u)); border-radius: 3px; color: var(--t2); font-size: calc(12 * var(--u)); opacity: 1; }
+:is(.farm-reset, .mp-refresh):hover { background: var(--over); color: var(--mark); }
+.farm-reset.asking { background: var(--acc); color: var(--ink); font: 600 var(--f-note)/1 var(--sans); text-shadow: none; }
+.farm-row { padding: calc(1.5 * var(--u)) 0; }
+.farm-name { color: var(--t1); font-size: var(--f-name); }
+.farm-name[class*="grade-"], .mp-name[class*="grade-"] { color: color-mix(in srgb, var(--grade) 55%, var(--t1)); }
+/* (With no glass their colour is lost over a bright sky. No weight for the glass or the theme, here
+   and below: what isn't pinned stays muted, panel.css.) */
+:where([data-backdrop="clear"]) :is(.farm-name, .mp-name)[class*="grade-"] { color: color-mix(in srgb, var(--grade) 36%, var(--t0)); }
+/* (And on pale glass with dark words the gold and the green are too pale: darker, the hue kept.) */
+@supports (color: oklch(from red l c h)) {
+  :where(:is([data-theme="seafoam-light"], [data-own~="turned"]):not([data-backdrop="clear"])) :is(.farm-name, .mp-name)[class*="grade-"] { color: oklch(from var(--grade) min(l, 0.45) c h); }
+}
+.farm-gained { color: var(--ok); font: 500 var(--f-text)/1.3 var(--code); }
+.farm-rate { color: var(--fig); font: 400 var(--f-text)/1.3 var(--code); }
+.farm-row.none .farm-gained, .farm-row.none .farm-rate { color: var(--t3); }
+
+/* ---------------------------------------------------------------- market pins */
+
+.mp-head { align-items: center; margin-bottom: calc(3 * var(--u)); padding-bottom: calc(3 * var(--u)); border-bottom: 1px solid var(--rule); }
+.mp-world { color: var(--named); font-size: var(--f-text); font-weight: 600; }
+.mp-ago { color: var(--t3); font-size: var(--f-note); }
+.mp-refresh.asking { color: var(--t-off); opacity: 1; }
+.mp-refresh.held { color: var(--warn); opacity: 0.7; }
+.mp-note, .mp-more, .mp-since { font-size: var(--f-note); }
+.mp-row { padding-block: calc(2 * var(--u)); border-radius: 3px; }
+.mp-name { color: var(--t1); font-size: var(--f-name); }
+.mp-fig { color: var(--fig); font: 600 var(--f-name)/1.3 var(--code); }
+.mp-row.none .mp-fig { font-weight: 400; }
+.mp-row.stale .mp-fig, .mp-chg:not(.up, .down) { color: var(--t3); }
+/* (An alert of yours is met: its words, sign and edge are the accent, and so is the ask it's about; the
+   words lean to the text's, as a deep accent is weak on a ground of its own colour.) */
+.mp-row.met-fig .mp-fig { color: color-mix(in srgb, var(--mark) 65%, var(--t0)); }
+.mp-row.met { border-radius: 2px; background: var(--chosen); box-shadow: inset 2px 0 0 var(--mark); }
+.mp-chg { min-width: calc(46 * var(--u)); font: 400 calc(10.5 * var(--k) * var(--u))/1.3 var(--code); letter-spacing: -0.03em; }
+.mp-sub { padding-left: calc(25 * var(--u)); color: var(--t3); font-size: var(--f-note); line-height: 1.35; }
+.mp-sub .met, .mp-more.met { color: color-mix(in srgb, var(--mark) 65%, var(--t0)); font-weight: 600; }
+.mp-sub .met .w-i, .mp-more .w-i { margin-right: 0.2em; background: none; color: var(--mark); }
+.mp-klabel { color: var(--t3); font: 500 var(--f-label)/1.3 var(--code); letter-spacing: 0.1em; }
+.mp-kina { border-top-color: var(--rule); }
+
+/* ---------------------------------------------------------------- target frame */
+
+[data-panel="target"] #panel { padding: calc(8 * var(--u)) calc(11 * var(--u)) calc(9 * var(--u)); }
+#frame { gap: calc(5 * var(--u)); }
+.tf-name { color: var(--title); font-size: var(--f-lead); font-weight: 600; line-height: 1.3; }
+.tf-pct { color: var(--fig); font: 600 var(--f-lead)/1.3 var(--code); }
+.tf-hp { height: calc(8 * var(--u)); border-radius: 2px; background: var(--track); }
+.tf-line { color: var(--t2); font-size: var(--f-text); line-height: 1.35; }
+#tf-hp-text, #tf-ttk, #tf-cast-time, #tf-enrage { font-family: var(--code); }
+.tf-line > span { display: inline-flex; align-items: center; gap: 0.45em; min-width: 0; }
+#frame .tf-line > span:empty { display: none; }
+#tf-cast-box { display: flex; flex-direction: column; gap: calc(4 * var(--u)); padding: calc(5 * var(--u)) 0 calc(2 * var(--u)); border-top: 1px solid var(--rule); }
+.tf-cast-line { color: var(--t1); }
+#tf-cast-name { overflow: hidden; font-weight: 600; white-space: nowrap; }
+#tf-cast-name .tf-cut { color: var(--named); }
+#tf-cast-time { color: var(--fig); }
+.tf-cast, .tf-stagger { height: calc(4 * var(--u)); border-radius: 1px; background: var(--track); }
+/* (Not --thin: the bars' colour is the meter's rows' and the cooldowns'.) */
+#tf-cast-fill { background: var(--mark); }
+/* (Bold: thicker, into the gaps round it, so the frame is no taller.) */
+.tf-cast { height: calc(4 * var(--u) + var(--thicker)); margin-block: calc(var(--thicker) / -2); }
+#tf-attacking .w-i { color: var(--t3); }
+/* (A long name ends in an ellipsis; what's before it and across from it stays whole.) */
+.tf-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-line :is(.w-label, .w-i), #tf-cast-time, #tf-enrage { flex: none; }
+#tf-best { color: var(--t2); }
+#tf-best .w-n + .w-label { margin-left: 0.5em; }
+#tf-best.beating > .w-n:first-of-type, #tf-best.beating .w-label + .w-n { color: var(--ok); }
+#tf-stagger-box { display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
+#tf-stagger-text { display: flex; align-items: center; justify-content: space-between; color: var(--t2); font-size: var(--f-text); }
+#tf-stagger-text .w-n { font-size: var(--f-note); }
+.tf-player { color: var(--t2); font-size: var(--f-text); }
+.tf-class { font-weight: 500; }
+/* (The class colours are pale: made dark enough for a pale glass, the light theme's or one of the
+   player's own, in their own hue, so one picked by hand is still that one. Where the browser can't,
+   by the text's.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) [data-class-look]:not([data-class-look="off"]) .tf-class,
+:is([data-theme="seafoam-light"], [data-own~="turned"]) [data-class-look="name"] #panel.has-class .tf-name { color: color-mix(in srgb, var(--class, var(--text)) 25%, var(--text)); }
+@supports (color: oklch(from red l c h)) {
+  :is([data-theme="seafoam-light"], [data-own~="turned"]) [data-class-look]:not([data-class-look="off"]) .tf-class,
+  :is([data-theme="seafoam-light"], [data-own~="turned"]) [data-class-look="name"] #panel.has-class .tf-name { color: oklch(from var(--class, var(--text)) min(l, 0.48) c h); }
+}
+.tf-cp { color: var(--fig); font: 600 var(--f-text)/1.3 var(--code); }
+[data-class-look="frame"] #panel.has-class { box-shadow: var(--glass-edge), inset 3px 0 0 var(--class); }
+
+/* ---------------------------------------------------------------- stagger bar */
+
+.widget #panel.stagger-bar { gap: calc(4 * var(--u)); }
+.sg-line { color: var(--t1); font-size: var(--f-text); text-shadow: var(--halo); }
+.sg-name { color: var(--t1); font-weight: 500; }
+/* (Dark words over a dark game need more round them than pale ones.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) :is(.sg-line, .ad-word) { text-shadow: 0 0 2px rgb(var(--halo-rgb)), 0 0 2px rgb(var(--halo-rgb)), 0 0 3px rgb(var(--halo-rgb)), 0 0 5px rgb(var(--halo-rgb)), 0 0 8px rgb(var(--halo-rgb)); }
+/* (On the game itself: an edge of the player's as firm as it is with no glass.) */
+[data-own~="edge"] .sg-line { text-shadow: var(--shadow-clear, var(--shadow)); }
+.sg-text { color: var(--fig); font: 600 1.05em/1.2 var(--code); }
+.sg-bar { max-height: calc(14 * var(--u)); border-radius: 3px; background: var(--card); box-shadow: 0 0 0 1px var(--edge-low), 0 0 0 2px rgba(var(--halo-rgb), 0.45); }
+.stagger-bar.idle .sg-text, .stagger-bar.locked .sg-text { color: var(--t2); }
+/* (See-through, dark ones let their own pale edge in.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .stagger-bar:is(.idle, .locked) .sg-text { color: var(--t1); }
+.stagger-bar.locked .sg-bar { box-shadow: 0 0 0 1px var(--edge-btn), 0 0 0 2px rgba(var(--halo-rgb), 0.45); }
+.stagger-bar.broken .sg-fill { background: var(--mark); }
+.stagger-bar.broken .sg-text { color: var(--mark); }
+
+/* ---------------------------------------------------------------- bars that say how far it is */
+
+/* A cast's bar (the player bars', the cast bar's, the vitals arcs') and a boss timer's, whose end is
+   what they tell: a fill too dark to be seen on the glass is made lighter there, in its own hue, as
+   the rows' blocks are (--lit, style.css). What's filled whole (a tag, a row) stays as picked. */
+:is(.pb.cast, .arcs) { --acc-bar: var(--acc); }
+#timers { --acc-bar: var(--bar, var(--acc)); }
+@supports (color: oklch(from red l c h)) {
+  :root:not([data-theme="seafoam-light"], [data-own~="turned"]) :is(.pb.cast, .castbar) { --acc-bar: oklch(from var(--acc) max(l, 0.55) c h); }
+  :root:not([data-theme="seafoam-light"], [data-own~="turned"]) #timers { --acc-bar: oklch(from var(--bar, var(--acc)) max(l, 0.55) c h); }
+  /* (The arc's track is dark in every theme.) */
+  #vitals .arcs { --acc-bar: oklch(from var(--acc) max(l, 0.55) c h); }
+}
+.pb.cast .pb-fill { background: var(--acc-bar); }
+#timers li:not(.danger) .fill { background: var(--acc-bar); }
+
+/* ---------------------------------------------------------------- your HP and MP */
+
+.widget #panel.player-bars { gap: 3px; padding: 5px; }
+.pb { border-radius: 2px; background: var(--track); font-size: var(--f-note); }
+.pb.hp .pb-fill { background: color-mix(in srgb, var(--hp) var(--strong), transparent); }
+.pb.mp .pb-fill { background: color-mix(in srgb, var(--mp) var(--strong), transparent); }
+/* (The theme's red is made dark there, for words, and so are the figures on it: the bar's is a light
+   one again. A colour of the player's own is as picked.) */
+[data-own~="turned"]:not([data-own~="hp"]) .pb.hp .pb-fill { background: color-mix(in srgb, var(--hp) 28%, transparent); }
+@supports (color: oklch(from red l c h)) {
+  [data-own~="turned"]:not([data-own~="hp"]) .pb.hp .pb-fill { background: color-mix(in srgb, oklch(from var(--hp) 0.68 c h) var(--strong), transparent); }
+}
+/* The shield: a paler part of the bar with a bright top, so the figures read over it. */
+.pb-shield, .fr-shield { background: linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) top / 100% 2px no-repeat, rgba(255, 255, 255, 0.24); }
+.pb-text { padding: 0 calc(7 * var(--u)); color: var(--t0); font-family: var(--code); font-weight: 500; text-shadow: var(--shadow); }
+.pb.hp .pb-text::before, .pb.mp .pb-text::before { content: "HP"; margin-right: 0.7em; color: var(--t2); font-size: 0.88em; letter-spacing: 0.08em; }
+.pb.mp .pb-text::before { content: "MP"; }
+/* (These figures lie on a full red or blue bar, where a theme's own pink or blue ones are lost: the
+   Numbers colour is theirs only when it's one of the player's own, and then leaning to the text's.) */
+[data-own~="numbers"] :is(.pb.hp, .pb.mp) .pb-text { color: color-mix(in srgb, var(--fig) 45%, var(--t0)); }
+/* (On a bar of the player's own colour, which can be as pale as they are, or as dark: the firm edge a
+   cast's name has; but with an edge of the player's own, that one.) */
+:is([data-own~="hp"] .pb.hp, [data-own~="mp"] .pb.mp) .pb-text { -webkit-text-stroke: 3px rgba(var(--halo-rgb), 0.85); paint-order: stroke fill; }
+[data-own~="edge"] :is(.pb.hp, .pb.mp) .pb-text { -webkit-text-stroke: 0; }
+.pb-shield-text { color: var(--t0); font-weight: 600; }
+.pb.cast .pb-text { font: 600 1em/1.15 var(--sans); }
+/* (Its name stops short of its time.) */
+.pb.cast .pb-text { min-width: 0; margin: -2px calc(40 * var(--k) * var(--u)) -2px 0; padding-block: 2px; overflow: hidden; text-overflow: ellipsis; }
+.pb-time { right: calc(7 * var(--u)); color: var(--fig); font: 500 1em/1.15 var(--code); }
+.pb.cast .pb-text, .pb-time { text-shadow: var(--halo); }
+/* (The name lies on the fill, which can be as pale as it is: the firm edge the cast bar's has.) */
+.pb.cast .pb-text { -webkit-text-stroke: 3px rgba(var(--halo-rgb), 0.85); paint-order: stroke fill; }
+/* (An edge of the player's own to all text: these have it too, here and in the widgets below.) */
+[data-own~="edge"] :is(.pb.cast .pb-text, .pb-time) { -webkit-text-stroke: 0; text-shadow: var(--shadow); }
+
+/* ---------------------------------------------------------------- party frames */
+
+.frames { gap: 4px; padding: 2px; }
+.frame { border-radius: 3px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--edge); }
+.fr-name { top: 0.32em; left: 0.5em; color: var(--t0); font-size: calc(0.88em * var(--k)); font-weight: 600; line-height: 1.3; text-shadow: var(--halo); }
+.fr-name .w-i { width: 1em; height: 1em; margin-right: 0.35em; color: var(--star); vertical-align: -0.12em; }
+.fr-value { top: 0.32em; right: 0.5em; color: var(--t0); font: 600 calc(0.88em * var(--k))/1.3 var(--code); text-shadow: var(--halo); }
+.fr-value .w-i { margin-right: 0.3em; }
+/* (The name stops short of the figure: five characters, as "21.5K" has, or "dead" and its sign. A name
+   of twelve letters, as long as most get, is whole beside it in a tile of the default width: the
+   launcher's letters are wide, so they're a step smaller here, and closer.) */
+.fr-name { right: calc(4.7ch + 0.75em); }
+[data-font="launcher"] :is(.fr-name, .fr-value) { font-size: 0.83em; }
+[data-font="launcher"] .fr-name { left: 0.45em; right: 3.45em; letter-spacing: -0.03em; }
+[data-font="launcher"] .fr-value { right: 0.45em; }
+.frame.dead .fr-name { right: 4.5em; }
+[data-font="launcher"] .fr-value { letter-spacing: -0.03em; }
+/* (An edge of the player's own to all text: these have it as well.) */
+[data-own~="edge"] :is(.fr-name, .fr-value, .fr-incoming) { text-shadow: var(--shadow); }
+/* (A frame with no effects on it is lower: its two lines fit one over the other.) */
+.frame:not(.has-effects) :is(.fr-name, .fr-value) { top: 0.2em; line-height: 1.15; }
+.fr-mp { height: 3px; background: var(--mp); }
+/* (Not over the edge that says the boss is on you, or that you need a cleanse: panel.css.) */
+.frame.self:not(.targeted, .needs-cleanse) { box-shadow: inset 0 0 0 1px var(--mark); }
+.fr-effects { left: 0.55em; }
+.fr-effect { border-radius: 2px; }
+.fr-effect-time, .fr-effect-stacks { font-family: var(--code); }
+[data-own~="edge"] :is(.fr-effect-time, .fr-effect-stacks) { text-shadow: var(--shadow-clear, var(--shadow)); }
+/* (A state's colour, leaning to white or to near black: never to the text's own colour.) */
+.fr-incoming { --lean: #fff; color: color-mix(in srgb, var(--bad) 62%, var(--lean)); font: 600 calc(0.85em * var(--k))/1.2 var(--code); right: 0.7em; bottom: 0.45em; text-shadow: var(--halo); }
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .fr-incoming { --lean: #0a1330; }
+.fr-target { right: 0.55em; bottom: 0.42em; width: 1.1em; height: 1.1em; }
+.frame.targeted .fr-incoming { right: 2em; }
+.frame:not(.has-effects) .fr-incoming { bottom: 0.4em; font-size: calc(0.74em * var(--k)); line-height: 1; }
+.frame:not(.has-effects) .fr-target { bottom: 0.35em; width: 0.9em; height: 0.9em; }
+/* (Filled in one colour for all, a fill that warns can be close to it, the HP bars' red or a gold accent:
+   so the tile it's on says it too, its ground, its edge where nothing else has it, and its figure.) */
+.frames:not([data-fill="class"]) .frame.half { --warns: var(--warn); }
+.frames:not([data-fill="class"]) .frame.low { --warns: var(--bad); }
+.frames:not([data-fill="class"]) .frame:is(.half, .low) { background: color-mix(in srgb, var(--warns) 22%, var(--wash)); }
+.frames:not([data-fill="class"]) .frame:is(.half, .low):not(.self, .targeted, .needs-cleanse) { box-shadow: inset 0 0 0 1px var(--warns); }
+.frames:not([data-fill="class"]) .frame:is(.half, .low) .fr-value { color: var(--warns); }
+/* (Under dark words: the HP bars' red and the accent are deep ones there, so less of them, as in the player's
+   bars; and the figure darker, on its tinted ground.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .frames:not([data-fill="class"]) .fr-hp { background: color-mix(in srgb, var(--class) 40%, transparent); }
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .frames:not([data-fill="class"]) .frame:is(.half, .low) .fr-value { color: color-mix(in srgb, var(--warns) 40%, var(--t0)); }
+.frame.dead { opacity: 0.75; }
+.frame.dead .fr-name, .frame.dead .fr-value { color: var(--t2); }
+
+/* ---------------------------------------------------------------- action bars */
+
+.bar-slot { background: var(--card); }
+.bar-slot::after { box-shadow: inset 0 0 0 1px var(--edge-low), inset 0 2px 0 rgba(255, 255, 255, 0.1); }
+.bar-time { font-family: var(--code); font-weight: 600; }
+.bar-count { right: 0.2em; font-family: var(--code); font-weight: 600; }
+/* (How many of it, on its icon: a word's colour, as light as the time over it.) */
+@supports (color: oklch(from red l c h)) {
+  .bar-count { color: oklch(from var(--t0) max(l, 0.92) c h); }
+}
+.bar-line .icon { border-radius: 3px; }
+/* (No picture for it: a card, as it stands on the game.) */
+.bar-line .icon.blank { background: color-mix(in srgb, var(--w) calc(20% * var(--ground-by)), var(--card)); }
+.bar-track { border-radius: 3px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge-low); }
+.bar.no-track .bar-track { box-shadow: none; }
+.bar-name, .bar-left { color: var(--t0); text-shadow: var(--halo); }
+.bar-name { font-size: 0.92em; font-weight: 500; }
+.bar-left { color: var(--fig); font: 600 0.92em/calc(var(--icon) * 0.65) var(--code); }
+/* (Ready is a word, and no time.) */
+.bar-line.ready .bar-left { color: var(--t0); }
+[data-own~="edge"] :is(.bar-time, .bar-count, .bar-name, .bar-left) { text-shadow: var(--shadow-clear, var(--shadow)); }
+/* (On a pale track a time's warning colours are the theme's own dark ones.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .bar-left.soon { color: var(--warn); }
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .bar-left.urgent { color: var(--bad); }
+/* (Words with something dark behind them in every theme, an icon or an edge of black: pale in the light one too.) */
+[data-theme="seafoam-light"]:not([data-own~="text"]) .arc-text.cast { fill: #f8f3f0; }
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .tl-mark.soon .tl-time { color: var(--ok-own, #a8e6bd); }
+.bar-hint { border: 1px solid var(--edge-btn); border-radius: 4px; background: var(--card); color: var(--t1); }
+
+/* ---------------------------------------------------------------- timer pins */
+
+/* Each pin a tile of glass with its state along its foot, where the round rings were. */
+.pins-page #panel.pins { gap: 4px; padding: 2px; --pin-on: var(--ok); --pin-soon: var(--warn); }
+.pin { width: calc(var(--pin) * 1.7); gap: calc(var(--pin) * 0.06); padding: calc(var(--pin) * 0.16) calc(var(--pin) * 0.06) calc(var(--pin) * 0.17); border-radius: 4px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 0 var(--top); }
+.pin-ring { width: calc(var(--pin) * 0.62); height: calc(var(--pin) * 0.62); border-radius: 0; background: none; color: var(--t1); }
+.pin-ring, .pin.up .pin-ring, .pin.on .pin-ring, .pin.soon .pin-ring, .pin.stale .pin-ring { box-shadow: none; }
+.pin-ring .timer-icon { width: 100%; height: 100%; }
+.pin.up, .pin.on { box-shadow: inset 0 0 0 1px var(--edge), inset 0 -2px 0 var(--pin-on); }
+.pin.soon { box-shadow: inset 0 0 0 1px var(--edge), inset 0 -2px 0 var(--pin-soon); }
+/* (Bold: the accent's line along the top of these too, over the edge.) */
+[data-amount="bold"] .pin { box-shadow: inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+[data-amount="bold"] :is(.pin.up, .pin.on):not(.pin-row) { box-shadow: inset 0 -2px 0 var(--pin-on), inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+[data-amount="bold"] .pin.soon:not(.pin-row) { box-shadow: inset 0 -2px 0 var(--pin-soon), inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+.pin.up .pin-ring, .pin.on .pin-ring { color: var(--pin-on); }
+/* (Soon, on and up have their own colours for it: a state wins over the figures' colour.) */
+.pin-time { color: var(--fig); font: 600 calc(var(--pin) * 0.31)/1.15 var(--code); text-shadow: var(--shadow); }
+.pin.soon .pin-time { color: var(--pin-soon); }
+/* (Not known any more: muted, as the world timers have it.) */
+.pin.stale .pin-time { color: var(--t3); }
+.pin-name { color: var(--t2); font-size: calc(var(--pin) * 0.24); text-shadow: var(--shadow); }
+/* The pulse goes round the whole tile; with less motion it stands there, steady. */
+.pin.alert { position: relative; }
+.pin.alert .pin-ring { position: static; box-shadow: none; }
+.pin.alert .pin-ring::after { border-radius: 4px; box-shadow: inset 0 0 0 2px var(--pin-soon), 0 0 0.7em 0.1em var(--pin-soon); }
+@media (prefers-reduced-motion: reduce) { .pin.alert .pin-ring::after { content: ""; opacity: 1; animation: none; } }
+.pin.pin-row { width: auto; gap: calc(10 * var(--u)); padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(5 * var(--u)) calc(11 * var(--u)); border: 0; border-radius: 4px; background: var(--card); }
+.pin-row.up, .pin-row.on { box-shadow: inset 0 0 0 1px var(--edge), inset 3px 0 0 var(--pin-on); }
+.pin-row.soon { box-shadow: inset 0 0 0 1px var(--edge), inset 3px 0 0 var(--pin-soon); }
+[data-amount="bold"] .pin-row:is(.up, .on) { box-shadow: inset 3px 0 0 var(--pin-on), inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+[data-amount="bold"] .pin-row.soon { box-shadow: inset 3px 0 0 var(--pin-soon), inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+.pin-row .pin-ring { width: calc(var(--pin) * 0.5); height: calc(var(--pin) * 0.5); }
+.pin-row .pin-name { color: var(--t1); font-weight: 500; font-size: calc(var(--pin) * 0.31); }
+.pin-meta { color: var(--t3); font-size: calc(var(--pin) * 0.26); }
+
+/* ---------------------------------------------------------------- the death popup */
+
+.dp-card { padding: calc(9 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u)) calc(14 * var(--u)); border-radius: 4px; background: rgba(var(--card-rgb), max(var(--alpha), 0.8)); box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 0 var(--top), inset 3px 0 0 var(--bad); }
+[data-amount="bold"] .dp-card { box-shadow: inset 3px 0 0 var(--bad), inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+.dp-title { align-items: center; gap: calc(7 * var(--u)); color: var(--title); font-size: var(--f-lead); font-weight: 600; line-height: 1.3; }
+.dp-title > :last-child::first-letter, .dp-name::first-letter { text-transform: uppercase; }
+.dp-skull { color: var(--bad); }
+.dp-death + .dp-death { border-top: 1px solid var(--rule); }
+.dp-name { color: var(--t0); font-weight: 600; }
+.dp-death.you .dp-name { color: var(--named); }
+/* (Quiet: the words' colour as the others', so the accent's line says which is you.) */
+[data-amount="quiet"] .dp-death.you .dp-name { box-shadow: inset 0 -2px 0 var(--mark); }
+.dp-by { color: var(--t1); font-size: var(--f-name); }
+.dp-by.scripted { color: var(--t2); font-style: normal; }
+.dp-hp { color: var(--t2); font-size: var(--f-note); }
+.dp-hits { margin-top: calc(6 * var(--u)); padding-top: calc(5 * var(--u)); border-top: 1px solid var(--rule); font-size: var(--f-text); }
+.dp-hit { grid-template-columns: calc(44 * var(--u)) 1fr auto; padding: 1px calc(5 * var(--u)); margin: 0 calc(-5 * var(--u)); border-radius: 2px; color: var(--t2); }
+.dp-hit-at, .dp-hit-amount { font-family: var(--code); }
+.dp-hit-amount { color: var(--fig); }
+.dp-hit.kill { background: color-mix(in srgb, var(--bad) 20%, transparent); color: var(--t0); font-weight: 600; }
+.dp-effects { gap: calc(5 * var(--u)); margin-top: calc(7 * var(--u)); }
+.dp-effect { gap: calc(5 * var(--u)); font-size: var(--f-note); }
+.dp-effect.mob { padding-right: calc(6 * var(--u)); border-radius: 3px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 45%, transparent); }
+.dp-effect .icon, .dp-effect.mob .icon { width: calc(18 * var(--u)); height: calc(18 * var(--u)); border-radius: 3px; box-shadow: none; }
+.dp-effect-name { color: var(--t1); }
+.dp-effect-stacks { color: var(--t2); font-family: var(--code); }
+.dp-more { color: var(--t2); font-size: var(--f-note); }
+
+/* ---------------------------------------------------------------- bare words and numbers */
+
+.cb-text { fill: var(--t0); font-family: var(--sans); font-size: calc(0.88em * var(--k) * var(--vt)); stroke: rgba(var(--halo-rgb), 0.85); }
+.cb-time { fill: var(--fig); font-family: var(--code); }
+.castbar .arc-track { stroke: var(--card); }
+.castbar .arc-frame { stroke: var(--edge-btn); }
+.castbar.look-thin .arc-track { stroke: color-mix(in srgb, var(--arc-line) calc(36% * var(--ground-by)), transparent); }
+/* The arcs stand on the game with nothing under them: their lines (a frame, a hairline's track, the
+   cast bar's too) are light in every theme, and their tracks and number plates dark, in the glass's
+   colour where that is (theme.js has a pale one's darker copy). panel.css draws them with these. */
+.arcs { --arc-line: var(--line-base); --arc-by: var(--line-k); }
+/* (Quiet, they're the words' colour: a smaller share, as of any line on the game itself.) */
+[data-amount="quiet"]:not([data-own~="lines"]) .arcs { --arc-by: calc(var(--line-k) * 0.7); }
+#vitals .arcs { --arc-ground: var(--card-rgb); }
+:is([data-theme="seafoam-light"], [data-own~="turned"]) #vitals .arcs { --arc-ground: 10, 10, 14; }
+@supports (color: oklch(from red l c h)) {
+  .arcs { --arc-line: oklch(from var(--line-base) max(l, 0.72) c h); }
+}
+/* (An edge of the player's own to all text: these words have it in place of theirs. The arcs' plates
+   are a ground, and stay.) */
+[data-own~="edge"] :is(.cb-text, .arc-text) { stroke: none; filter: none; text-shadow: var(--shadow-clear, var(--shadow)); }
+/* (Dark words of your own, for a pale glass: the edge round the cast's is that glass's.) */
+[data-own~="turned"] .arc-text.cast { --arc-edge: rgba(var(--halo-rgb), 0.85); }
+/* (The light theme's in the text's own colour, or see-through: pale round dark words, dark round pale.) */
+@supports (color: oklch(from red l c h)) {
+  [data-theme="seafoam-light"][data-own~="text"] .arc-text.cast { --arc-edge: oklch(from var(--text) clamp(0, (0.62 - l) * 100, 1) 0 h / 0.85); }
+}
+.cb-icon { border-radius: 4px; background: var(--card); box-shadow: 0 0 0 1px var(--edge-low), 0 0 0 2px rgba(var(--halo-rgb), 0.5); }
+.arc-text { font-family: var(--code); font-weight: 600; }
+.arc-text.cast:not(.arc-pct, .cast-end) { font-family: var(--sans); }
+.ad-word { font-family: var(--sans); font-size: calc(26px * var(--ad-size, 1)); text-shadow: var(--halo); }
+[data-own~="edge"] .ad-word { text-shadow: var(--shadow-clear, var(--shadow)); }
+.ct-line { font-family: var(--code); }
+.ct-line :is(.ct-name, .ct-who), .ct-line.miss { font-family: var(--sans); }
+.ct-dps { font-family: var(--code); }
+/* (The plain style's numbers in the launcher's figures, as tall as they were in the old font, and no
+   wider than combattext.js reckons a number to be: at full size those beside each other touched.) */
+[data-font="launcher"] .ct[data-style="plain"] .ct-num { margin-left: -0.1em; font-size: 0.88em; line-height: 1.364; letter-spacing: -0.045em; }
+[data-font="launcher"] .ct[data-style="plain"] .ct-x { font-size: 0.64em; letter-spacing: -0.045em; }
+
+/* ---------------------------------------------------------------- the meter round its rows */
+
+/* (index.html alone has #box. Its rows are style.css's and rowstyles.css's: here only their
+   figures' font, their lines and unlit blocks, and a raid's heads.) */
+[data-font="launcher"] :is(.dps, .share, .rank, .cp) { font-family: var(--code); }
+/* (Both fonts are wider than the old one. In the first row style the figures are a step smaller,
+   their columns with them; and where a name and its combat power don't both fit, the combat
+   power goes under the row, out of sight, and the name stays whole.) */
+/* (Weak rules, without #rows: styles that hide a figure by a size of 0 to put their own there win.) */
+[data-font="launcher"] .name { font-size: 0.9em; }
+[data-font="launcher"] :is(.dps, .share, .rank) { font-size: 0.9em; }
+[data-font="launcher"][data-row-style="blocks"] #rows .row:not(.party-row) .line { grid-template-columns: 1.2em minmax(0, 1fr) var(--meter-w, 4.5em) 3.7em 2.7em; }
+[data-font="launcher"][data-row-style="blocks"] #rows .who-text { flex-wrap: wrap; position: relative; top: 0.05em; height: 1.35em; overflow: hidden; column-gap: 0.4em; }
+[data-font="launcher"][data-row-style="blocks"] #rows .cp { font-size: 0.7em; }
+/* (The terminal's columns, and the widths at which it leaves things out, are counted in characters:
+   in the figures' font then, a step smaller as the figures are, and its names in the words'.) */
+[data-font="launcher"][data-row-style="terminal"] .line { grid-template-columns: 2ch minmax(0, 1fr) auto 5.6ch 3.7ch; font-family: var(--code); }
+[data-font="launcher"][data-row-style="terminal"] .party-row .line { grid-template-columns: 2ch minmax(0, 1fr) auto 4.4em 4em; }
+[data-font="launcher"][data-row-style="terminal"] .party-row .line.with-eye { grid-template-columns: 2ch minmax(0, 1fr) auto 4.4em 4em 1.5em; }
+[data-font="launcher"][data-row-style="terminal"] .who { font-size: 0.9em; }
+[data-font="launcher"][data-row-style="terminal"] .name { font-family: var(--sans); font-size: 1em; }
+/* (The ledger's figures of your choosing are drawn by its cells.) */
+[data-font="launcher"][data-row-style="ledger"] .seg { font-family: var(--code); }
+
+/* The lines in the rows (style.css and rowstyles.css draw them with these two), made to show on the
+   glass as every other line is. */
+#rows { --line: color-mix(in srgb, var(--w) calc(50% * var(--line-by)), transparent); --line-faint: color-mix(in srgb, var(--w) calc(20% * var(--line-by)), transparent); }
+/* (Pale words on a pale glass: the fainter ones there, the place, the share, the combat power, were
+   grey smudges. At nearly full strength in their dark edge.) */
+[data-own~="close"] #rows { --muted: var(--t1); --faint: var(--t2); }
+/* (The unlit blocks are a bar's empty part.) */
+.seg { background: var(--track); }
+/* (A raid's parties: a small head over each.) */
+.party-head-name { color: var(--head); }
+
+/* What's on the meter's narrow first lines gives way to its width in the meter's own letters. */
+#panel:has(> #box) { container: meter / inline-size; }
+
+#info { height: calc(20 * var(--u)); margin: calc(-3 * var(--u)) 0 0; color: var(--t2); font: 400 var(--f-note)/1.4 var(--code); padding: 0 calc(5 * var(--u)); }
+#info-time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#info-odyle, #info-ping { flex: none; }
+#info-odyle { color: var(--t1); }
+#info-odyle .stat-tag { margin-right: 0.6em; opacity: 1; color: var(--t3); font-size: 0.92em; letter-spacing: 0.1em; text-transform: uppercase; }
+#info-odyle .charged, #info-ping { color: var(--fig); }
+
+#totals { min-height: calc(26 * var(--u)); align-items: center; padding-bottom: calc(2 * var(--u)); }
+#target { gap: calc(8 * var(--u)); }
+.target-name { color: var(--title); font-size: var(--f-lead); font-weight: 600; }
+.end-tag { display: inline-flex; align-items: center; gap: 0.3em; padding: 0 calc(5 * var(--u)); border-radius: 3px; background: var(--over); color: var(--t2); font: 600 var(--f-note)/1.6 var(--sans); }
+.end-tag { text-transform: capitalize; }
+.end-tag.kill { background: color-mix(in srgb, var(--ok) 17%, transparent); color: var(--ok); }
+.end-tag.wipe { background: color-mix(in srgb, var(--bad) 17%, transparent); color: var(--bad); }
+[data-backdrop="clear"] .end-tag:is(.kill, .wipe) { background: var(--chosen); }
+
+/* The two mode buttons (whose damage counts, what the rows show): a ground of the theme's fill, an
+   edge and the launcher's line under a picked tab in its accent, each the player's own where
+   picked. The fill is thin, on the glass's own colour, so the text's colour reads on any of them,
+   on clear glass too. */
+#float { gap: 3px; }
+#float :is(.scope-switch, .view-switch) { display: inline-flex; align-items: center; justify-content: center; gap: calc(4 * var(--u)); width: auto; height: calc(21 * var(--u)); padding: 0 calc(7 * var(--u)); border-radius: 4px; background: linear-gradient(color-mix(in srgb, var(--acc) 34%, transparent) 0 0), var(--card); box-shadow: inset 0 -2px 0 var(--mark), inset 0 0 0 1px color-mix(in srgb, var(--mark) 60%, transparent); color: var(--t0); font: 600 var(--f-text)/1 var(--sans); white-space: nowrap; text-shadow: inherit; text-transform: capitalize; }
+#float :is(.scope-switch, .view-switch):hover { background: linear-gradient(color-mix(in srgb, var(--acc) 52%, transparent) 0 0), var(--card); color: var(--t0); filter: none; }
+#float :is(.scope-switch, .view-switch):focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+/* (Each as wide as the most it says, so a click moves nothing from under the pointer.) */
+#float .scope-switch { min-width: calc(80 * var(--k) * var(--u)); }
+#float .view-switch { min-width: calc(54 * var(--k) * var(--u)); }
+/* (Quiet: a picked tab's plain ground, over the accent's line. Bold: filled, with the fill's own ink.) */
+[data-amount="quiet"] #float :is(.scope-switch, .view-switch) { background: linear-gradient(var(--chosen) 0 0), var(--card); box-shadow: inset 0 -2px 0 var(--mark); }
+[data-amount="quiet"] #float :is(.scope-switch, .view-switch):hover { background: linear-gradient(var(--chosen) 0 0), linear-gradient(var(--over) 0 0), var(--card); }
+[data-amount="bold"] #float :is(.scope-switch, .view-switch) { background: var(--acc); box-shadow: none; color: var(--ink); text-shadow: none; }
+[data-amount="bold"] #float :is(.scope-switch, .view-switch):hover { background: color-mix(in srgb, var(--acc) 84%, var(--ink)); color: var(--ink); }
+[data-amount="bold"] #scope-now { color: inherit; }
+/* What auto comes to now. */
+#scope-now { color: var(--t1); font-weight: 400; font-size: 0.86em; text-transform: none; }
+/* (Large letters on a narrow meter: the switches closer, the strip's letters a step smaller, and of
+   a fight that's over how it ended and its name before what it was.) */
+#target { overflow: hidden; }
+@container meter (max-width: 19.5em) {
+  #float :is(.scope-switch, .view-switch) { min-width: calc(44 * var(--k) * var(--u)); padding: 0 calc(3 * var(--u)); }
+  #scope-now { display: none; }
+  #info { gap: 0.5em; }
+  #info-odyle .stat-tag { letter-spacing: 0; }
+  [data-font="launcher"] #info { font-size: calc(10 * var(--u)); }
+  #target:has(> .end-tag) .boss { display: none; }
+}
+/* (Narrower still, the name before the word that it's a boss, and beside your Odyle energy and the
+   ping there's no room for the clock: gone, and not half a letter of it.) */
+@container meter (max-width: 14em) {
+  #target > .boss { display: none; }
+  #info-time:has(+ #info-odyle:not([hidden], :empty)) { display: none; }
+}
+/* (As narrow as it goes: the energy without its name, or the ping was cut.) */
+@container meter (max-width: 11.5em) { #info-odyle .stat-tag { display: none; } }
+#actions { gap: 1px; padding: 0 2px; border-radius: 4px; background: rgba(var(--card-rgb), 0.92); box-shadow: inset 0 0 0 1px var(--edge); }
+#actions button { height: calc(21 * var(--u)); min-width: calc(23 * var(--u)); padding: 0; border-radius: 3px; color: var(--t2); }
+#actions button:hover { background: var(--over); color: var(--t0); }
+#actions .back { color: var(--t1); }
+
+/* The lines under it: one track, one height, a status colour only as status. */
+#boss-bar, #boss-cast, #dummy-bar, #pvp-bar { color: var(--t2); font: 400 var(--f-note)/1.4 var(--code); padding-inline: calc(5 * var(--u)); }
+/* (The boss's HP over the whole width, its figures under it: beside each other there's no room
+   for a bar.) */
+#boss-bar { flex-wrap: wrap; justify-content: space-between; gap: calc(3 * var(--u)) calc(9 * var(--u)); margin-top: 0; }
+#boss-bar .hp-track { flex: 1 0 100%; }
+#boss-name { order: -1; }
+#boss-name, #bc-name, #dm-pace { font-family: var(--sans); }
+.hp-track, #boss-cast .cast-track { height: calc(5 * var(--u)); border-radius: 1px; background: var(--track); }
+#boss-cast .cast-track { height: calc(5 * var(--u) + var(--thicker)); }
+/* (Bold: the name of a target that isn't the fight's boss, as the boss's over it.) */
+[data-amount="bold"] #boss-name { color: var(--title); }
+#boss-hp-text { color: var(--fig); font-weight: 600; }
+#boss-stagger { color: var(--fig); }
+#best { color: var(--t3); }
+#boss-cast { height: calc(20 * var(--u)); line-height: calc(16 * var(--u)); }
+/* (Letters of one width: "lands 12.4s" whole.) */
+[data-font="launcher"] #boss-cast { grid-template-columns: minmax(0, 42%) minmax(0, 1fr) 11ch; }
+/* (Its name and time in the colours the target frame has them in; what's only next is quiet, and
+   what's about to land has its state's: style.css.) */
+#bc-name { color: var(--named); font-weight: 500; font-size: var(--f-text); }
+#bc-time { color: var(--fig); }
+/* (The accent: the bar colour is the rows', and the fill can be too dark for a thin bar.) */
+#bc-fill, #dm-fill { background: var(--mark); }
+#boss-cast.next #bc-name, #boss-cast.next:not(.soon) #bc-time { color: var(--t2); }
+
+/* A notice: a small tag of glass on the panel's foot, with its sign. In the figures' colour; an
+   alert in the words', its sign in its state's. */
+#notice { gap: 0.4em; padding: 0 calc(8 * var(--u)); border-radius: 3px; background: rgba(var(--card-rgb), 0.92); box-shadow: inset 0 0 0 1px var(--edge-low); color: var(--fig); font: 500 var(--f-note)/1.35 var(--sans); }
+#notice .w-i { color: var(--mark); }
+#notice.alert .w-i { color: var(--warn); }
+#notice.soul .w-i { color: var(--ok); }
+#notice.alert, #notice.soul { color: var(--t1); }
+#status { font-size: var(--f-note); }
+#empty:not(.note, .empty) { color: var(--t2); font-size: var(--f-text); }
+
+/* The opened skill list: a table of the launcher's, under the row. */
+.skills { margin: 2px 0 calc(6 * var(--u)) calc(27 * var(--u)); padding: calc(4 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); border-left: 0; border-radius: 4px; background: var(--wash); box-shadow: inset 2px 0 0 var(--edge-btn); font-size: var(--f-text); }
+/* (These styles have a line of their own there.) */
+:is([data-row-style="tower"], [data-row-style="ledger"], [data-row-style="terminal"]) .skills { box-shadow: none; }
+.stats { gap: 0 calc(16 * var(--u)); margin: 0 0 calc(3 * var(--u)); color: var(--fig); font-family: var(--code); }
+/* (Said of the list alone, as an action bar's skills have the same name; and in a way that adds no
+   weight, so the row styles still win.) */
+:where(.skills) .skill { grid-template-columns: minmax(0, 1fr) calc(60 * var(--k) * var(--u)) calc(44 * var(--k) * var(--u)) calc(40 * var(--k) * var(--u)); min-height: calc(21 * var(--u)); align-items: center; border-top: 1px solid var(--rule); color: var(--t2); line-height: 1.4; }
+:where(.skills) .skill.head { min-height: calc(18 * var(--u)); border-top: 0; color: var(--head); font: 500 var(--f-label)/1.3 var(--code); letter-spacing: 0.08em; text-transform: uppercase; }
+:where(.skills) .skill > span:not(:first-child) { font-family: var(--code); }
+:where(.skills) .skill:not(.head) > span:nth-child(2) { color: var(--fig); font-weight: 600; }
+/* (With columns of the player's choosing the figures are one strip, and each cell is as wide in
+   the head as under it: so the head keeps the figures' size and its words, in a box of their own, are the
+   small ones.) */
+.skills.picked .skill { grid-template-columns: minmax(0, 1fr) auto; }
+.skills.picked .skill:not(.head) > .skill-figures { color: inherit; font-weight: 400; }
+.skills.picked .skill:not(.head) .amount { color: var(--fig); font-weight: 600; }
+.skills.picked .skill.head { font-size: inherit; }
+.skills.picked .skill.head :is(small, span:first-child:not(.skill-figures > span)) { font-size: var(--f-label); }
+.skill-icon { border-radius: 3px; }
+.skill-name { color: var(--t1); }
+.skill-name.code { color: var(--t3); }
+.name-input { border-color: var(--mark); border-radius: 4px; }
+
+/* ---------------------------------------------------------------- on the overlay's own page */
+
+/* The three drawn there. They have a glass choice of their own, so their cards follow it: the tint
+   as strong as it's set, stronger for frosted (no blur can be put behind them), and none on clear
+   glass, where the words have their heavier shadow, a card its state line, and a timer's bar a
+   faint track. */
+:is([data-widget="boss-warnings"], [data-widget="boss-timers"], [data-widget="cubes"])[data-glass] { --card: rgba(var(--card-rgb), var(--alpha)); --card-edge: inset 0 0 0 1px var(--edge); --card-top: inset 0 2px 0 var(--top); }
+:is([data-widget="boss-warnings"], [data-widget="boss-timers"], [data-widget="cubes"])[data-glass="frosted"] { --card: rgba(var(--card-rgb), calc(var(--alpha) + 0.15)); }
+:is([data-widget="boss-warnings"], [data-widget="boss-timers"], [data-widget="cubes"])[data-glass="clear"] { --card: transparent; --card-edge: 0 0 transparent; --card-top: 0 0 transparent; }
+[data-widget="boss-warnings"][data-glass="tinted"] { --card: rgba(var(--card-rgb), calc(var(--alpha) + 0.1)); }
+[data-widget="boss-timers"][data-glass="clear"] { --card: var(--wash); --card-edge: inset 0 0 0 1px var(--edge); }
+
+/* A boss's cast: a panel, its state down its left edge; what's happening and how long on one
+   line, the name under them. (The name still stands on a line of its own: fitLine measures it.) */
+#warning { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: calc(18 * var(--u)); min-width: calc(210 * var(--u)); padding: calc(9 * var(--u)) calc(17 * var(--u)) calc(11 * var(--u)); border-left: 0; background: var(--card); box-shadow: inset 4px 0 0 var(--warn-c), var(--card-edge), var(--card-top); }
+#warning-what { grid-area: 1 / 1; color: var(--warn-c); font: 600 calc(12 * var(--k) * var(--u))/1.2 var(--code); letter-spacing: 0.08em; }
+#warning-time { grid-area: 1 / 2; color: var(--warn-c); font: 700 calc(20 * var(--u))/1.2 var(--code); }
+#warning-name { grid-area: 2 / 1 / auto / span 2; color: var(--t0); font-size: calc(28 * var(--u)); font-weight: 700; line-height: 1.25; }
+#warning.now { box-shadow: inset 4px 0 0 var(--warn-c), var(--card-edge), var(--card-top); }
+[data-amount="bold"] #warning { box-shadow: inset 4px 0 0 var(--warn-c), var(--card-top), var(--card-edge); }
+#warning.now::after { inset: 0; }
+#warning.soon #warning-name { font-size: calc(21 * var(--u)); }
+#warning.soon #warning-time { font-size: calc(16 * var(--u)); }
+#warning.you #warning-name { font-size: calc(24 * var(--u)); color: var(--t0); }
+
+#timers { gap: 4px; }
+#timers li { height: calc(24 * var(--u)); padding: 0 calc(9 * var(--u)); border: 0; border-radius: 3px; background: var(--card); box-shadow: var(--card-edge); line-height: calc(24 * var(--u)); }
+#timers .fill { opacity: 0.5; }
+#timers li.danger .fill { opacity: 0.6; }
+/* (Its red is a dark one there, and so are the words. The light theme's are pale on clear glass.) */
+[data-own~="turned"] #timers li.danger .fill,
+[data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers li.danger .fill { opacity: 0.25; }
+#timers .name { color: var(--t0); font-size: var(--f-name); font-weight: 500; }
+/* (The bar fades out under the seconds: a figure's colour can be close to the fill's, or to red.) */
+#timers .left { margin: 0 calc(-8 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(14 * var(--u)); background: linear-gradient(90deg, rgba(var(--card-rgb), 0), rgba(var(--card-rgb), 0.65) calc(14 * var(--u))) 0 1px / 100% calc(100% - 2px) no-repeat; color: var(--fig); font: 600 var(--f-name)/calc(24 * var(--u)) var(--code); }
+/* (A state's colour wins over the figures': a dangerous one's, and one about to land.) */
+#timers li.danger .left { color: var(--bad); }
+#timers li.soon .left { color: var(--warn); }
+#timers li.danger { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--bad); }
+#timers li.soon { box-shadow: inset 3px 0 0 var(--warn), inset 0 0 0 1px var(--warn); }
+#timers li.danger.soon { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--warn); }
+
+#cubes { gap: 4px; }
+.cube { gap: calc(8 * var(--u)); padding: calc(6 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)) calc(11 * var(--u)); border-left: 0; background: var(--card); box-shadow: inset 3px 0 0 var(--cube), var(--card-edge), var(--card-top); }
+[data-amount="bold"] .cube { box-shadow: inset 3px 0 0 var(--cube), var(--card-top), var(--card-edge); }
+.cube .what { color: var(--t0); font-size: var(--f-name); font-weight: 600; }
+.cube .what::first-letter { text-transform: uppercase; }
+.cube .state { color: var(--t2); font: 500 var(--f-label)/1.4 var(--code); letter-spacing: 0.1em; text-transform: uppercase; }
+/* (Its glow when it's new, a layer of its own that fades in and out.) */
+.cube.new { position: relative; }
+.cube.new::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 1px var(--cube), 0 0 0.9em 0.15em color-mix(in srgb, var(--cube) 45%, transparent); opacity: 0; will-change: opacity; animation: w-glow 0.9s ease-in-out 6 alternate; }
+@keyframes w-glow { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .cube.new::after { animation: none; } }

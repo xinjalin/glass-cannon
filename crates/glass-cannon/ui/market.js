@@ -2198,11 +2198,17 @@ $("p-again").addEventListener("click", () => {
 
 // ---- an item
 
+// The launcher's back arrow does as Esc does: from an item back to its list (inshell.js).
+function sayWayBack() {
+  if (window.GCInShell && window.GCInShell.oneStep) window.GCInShell.oneStep(LIST_TABS.includes(tab) && P.view === "item" ? backToList : null);
+}
+
 function showList() {
   if (P.item) clearTimeout(P.item.retry);
   P.item = null;
   P.itemSeq++;
   P.view = "list";
+  sayWayBack();
   // (Its alert's boxes filled afresh when an item is opened again: the alert may have been
   // changed meanwhile, by a row's flag or the widget's settings.)
   alertFor = null;
@@ -2253,6 +2259,7 @@ function openItem(r, again, rowWorld, onWorld, kept) {
   const from = rowWorld !== undefined ? rowWorld : P.item ? P.item.rowWorld : null;
   if (P.item) clearTimeout(P.item.retry);
   P.view = "item";
+  sayWayBack();
   P.item = { row: r, own, yours: again && P.item && P.item.item === r.item ? P.item.yours : null, rowWorld: from, item: r.item, world, days: P.days, seq: ++P.itemSeq, worlds: null, worldsError: null, askingWorlds: false, history: null, historyError: null, askingHistory: false, histSeq: 0, retry: null, retryAt: null };
   drawPrices();
   $("i-box").scrollTop = 0;
@@ -4891,6 +4898,7 @@ for (const b of document.querySelectorAll("#span [data-span]")) {
 // ---------------------------------------------------------------- the window
 
 function drawTab() {
+  sayWayBack();
   drawWhere();
   for (const b of document.querySelectorAll("#tabs [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
   // Search, Favourites, World Market, Drops and Kina share one section (each with

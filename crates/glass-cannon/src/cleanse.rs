@@ -66,6 +66,12 @@ pub fn learner(config_dir: &Path) -> MutexGuard<'static, Learner> {
     l
 }
 
+/// The debuffs learned so far (a copy: nothing held). The status effects widget goes by
+/// them; learning more is the party frames'.
+pub fn learned(config_dir: &Path) -> BTreeSet<u32> {
+    learner(config_dir).learned.effects.clone()
+}
+
 impl Learner {
     pub const fn new() -> Self {
         Self { loaded: false, learned: Learned { effects: BTreeSet::new() }, seq: 0, dirty: false }

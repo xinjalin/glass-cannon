@@ -2,8 +2,8 @@
 //! the boss turning to you, a hidden cube, a world timer); any of them can play one of the
 //! app's built-in sounds ([`BUILT_IN`]) or a sound file of yours in its place, or nothing.
 //! So can a boss cast's warning (the boss casts window), an action bar (a skill ready again,
-//! an effect coming on you, about to end or ending), the vitals arcs' Rage alert, the market
-//! pins widget's price alerts and the death popup.
+//! an effect coming on you, about to end or ending), the vitals arcs' Rage alert, the status
+//! effects (a crowd control on you), the market pins widget's price alerts and the death popup.
 //!
 //! The built-in sounds are in the program itself (`data/sounds`; whose they are is in
 //! THIRD_PARTY.md): everyone has them, so a setup taken in from someone else keeps them.
@@ -203,15 +203,15 @@ fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
 }
 
 /// Every sound choice in the settings that isn't nothing or a chime: the alerts', the boss
-/// casts', every class's action bars', the vitals arcs' Rage alert's, the market pins
-/// widget's and the death popup's.
+/// casts', every class's action bars', the vitals arcs' Rage alert's, the status effects'
+/// (a crowd control on you), the market pins widget's and the death popup's.
 fn sound_choices(s: &Settings) -> impl Iterator<Item = &String> {
     let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ending, &b.sounds.ended]);
     s.sounds
         .values()
         .chain(s.boss_skill_sounds.values())
         .chain(bars)
-        .chain([&s.vitals.rage_sound, &s.market_pins_look.sound_choice, &s.death_popup.sound_choice])
+        .chain([&s.vitals.rage_sound, &s.status_effects.sound, &s.market_pins_look.sound_choice, &s.death_popup.sound_choice])
         .filter(|c| *c != NONE && *c != CHIME)
 }
 
@@ -230,8 +230,8 @@ fn uses(s: &Settings) -> BTreeMap<String, u32> {
 }
 
 /// Takes a sound file out of every choice: an alert plays its chime again, a boss cast
-/// its warning's sound, and an action bar and the Rage alert nothing. Whether anything
-/// used it.
+/// its warning's sound, and an action bar, the Rage alert and the status effects nothing.
+/// Whether anything used it.
 fn forget(s: &mut Settings, name: &str) -> bool {
     let before = uses(s).get(name).copied().unwrap_or(0);
     s.sounds.retain(|_, c| c != name);
@@ -243,8 +243,10 @@ fn forget(s: &mut Settings, name: &str) -> bool {
             }
         }
     }
-    if s.vitals.rage_sound == name {
-        s.vitals.rage_sound = NONE.into();
+    for c in [&mut s.vitals.rage_sound, &mut s.status_effects.sound] {
+        if c == name {
+            *c = NONE.into();
+        }
     }
     // The market pins widget's alert and the death popup have a switch of their own: they
     // play the chime again.
@@ -257,12 +259,13 @@ fn forget(s: &mut Settings, name: &str) -> bool {
 }
 
 /// Forgets a deleted sound file (see [`forget`]): whether anything used it, and the vitals
-/// arcs' setup when its Rage alert did. That widget reads its setup as it starts and when
-/// told, not on every poll as the action bars do theirs: untold, it would go on asking for
-/// the deleted file, and the chime would play in its place.
-fn forget_deleted(s: &mut Settings, name: &str) -> (bool, Option<crate::vitals::VitalsSetup>) {
-    let rage = s.vitals.rage_sound == name;
-    (forget(s, name), rage.then(|| s.vitals.clone()))
+/// arcs' setup when its Rage alert did, and the status effects' when theirs did. Those
+/// widgets read their setup as they start and when told, not on every poll as the action
+/// bars do theirs: untold, they would go on asking for the deleted file, and the chime would
+/// play in its place.
+fn forget_deleted(s: &mut Settings, name: &str) -> (bool, Option<crate::vitals::VitalsSetup>, Option<crate::statuseffects::StatusSetup>) {
+    let (rage, status) = (s.vitals.rage_sound == name, s.status_effects.sound == name);
+    (forget(s, name), rage.then(|| s.vitals.clone()), status.then(|| s.status_effects.clone()))
 }
 
 /// Takes out every choice of a sound file that isn't in the folder (a setup taken in from
@@ -363,7 +366,7 @@ pub fn delete_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Stri
     let path = sound_path(&app.config_dir, &name).ok_or("no such sound")?;
     std::fs::remove_file(&path).map_err(|e| format!("couldn't delete {}: {e}", path.display()))?;
     let mut s = lock(&app.settings);
-    let (used, vitals) = forget_deleted(&mut s, &name);
+    let (used, vitals, status) = forget_deleted(&mut s, &name);
     if used {
         s.save(&app.config_dir);
     }
@@ -371,6 +374,9 @@ pub fn delete_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Stri
     let _ = handle.emit("sounds-changed", ());
     if let Some(vitals) = vitals {
         let _ = handle.emit("vitals-setup", &vitals);
+    }
+    if let Some(status) = status {
+        let _ = handle.emit("status-effects-setup", &status);
     }
     Ok(())
 }
@@ -557,18 +563,25 @@ mod tests {
         // Deleted, the vitals widget is sent its setup with the Rage alert's sound gone (it
         // doesn't read it again by itself); a file it doesn't play sends nothing.
         s.boss_skill_sounds.insert(1_803_010, "horn.wav".into());
-        assert_eq!(forget_deleted(&mut s, "horn.wav"), (true, None));
-        let (used, vitals) = forget_deleted(&mut s, "run.mp3");
-        assert!(used);
+        assert_eq!(forget_deleted(&mut s, "horn.wav"), (true, None, None));
+        let (used, vitals, status) = forget_deleted(&mut s, "run.mp3");
+        assert!(used && status.is_none());
         assert_eq!(vitals.map(|v| v.rage_sound), Some(NONE.to_string()));
         assert_eq!(s.vitals.rage_sound, NONE);
-        assert_eq!(forget_deleted(&mut s, "run.mp3"), (false, None));
+        assert_eq!(forget_deleted(&mut s, "run.mp3"), (false, None, None));
+        // The status effects' the same.
+        s.status_effects.sound = "held.ogg".into();
+        assert_eq!(uses(&s)["held.ogg"], 1);
+        assert!(setup(&s).files.contains(&"held.ogg".to_string()));
+        let (used, vitals, status) = forget_deleted(&mut s, "held.ogg");
+        assert!(used && vitals.is_none());
+        assert_eq!((status.map(|v| v.sound), s.status_effects.sound.as_str()), (Some(NONE.to_string()), NONE));
         // The market pins widget's alert sound: a file in use, and the chime again once it's
         // deleted (the widget has a switch of its own for no sound).
         s.market_pins_look.sound_choice = "bell.ogg".into();
         assert_eq!(uses(&s)["bell.ogg"], 1);
         assert!(setup(&s).files.contains(&"bell.ogg".to_string()));
-        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None));
+        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None, None));
         assert_eq!(s.market_pins_look.sound_choice, CHIME);
         assert!(!uses(&s).contains_key("bell.ogg"));
         // The death popup's the same way; its switch stays as it was.
@@ -576,7 +589,7 @@ mod tests {
         s.death_popup.sound_choice = "bell.ogg".into();
         assert_eq!(uses(&s)["bell.ogg"], 1);
         assert!(setup(&s).files.contains(&"bell.ogg".to_string()));
-        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None));
+        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None, None));
         assert_eq!((s.death_popup.sound, s.death_popup.sound_choice.as_str()), (true, CHIME));
     }
 

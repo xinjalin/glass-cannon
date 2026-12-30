@@ -635,8 +635,9 @@ await run({
     const p = await open(ANSWERS);
     assert.match(p.text("empty"), /^Nobody looked up yetLook a character up by name, or click the eye/);
     assert.deepEqual(["who", "views", "view"].map((id) => p.$(id).hidden), [true, true, true]);
-    await p.tell("inspect-own-unknown");
-    says(p.text("empty"), /^The meter doesn't know your character yet.*log in/);
+    // (With it to open on you, and the meter not knowing who that is.)
+    const unknown = await open({ ...ANSWERS, inspect_setup: { ...SETUP, own: true, you: null, opens_on: null } });
+    says(unknown.text("empty"), /^The meter doesn't know your character yet.*log in/);
     await p.tell("inspect-select", { name: "Nobody", server: 2503 });
     assert.equal(p.text("empty"), "Couldn't look Nobody upNo character named Nobody on Testholm.");
     assert.equal(p.$("again").hidden, true);

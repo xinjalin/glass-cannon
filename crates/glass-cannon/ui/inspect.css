@@ -79,6 +79,9 @@ html.in-shell .finding :is(#who, #views, #view, #empty), html.in-shell .ip-two #
   html.in-shell .in-nums > .gk-fig { padding-right: 20px; }
 }
 
+/* (A window of its own made small: when they were read goes under, so a name has room.) */
+@container iptop (max-width: 52rem) { html.in-shell .ip-asks { flex-wrap: wrap; gap: 2px 12px; } }
+
 /* ---------------------------------------------------------------- what every view is made of */
 
 html.in-shell .ip-view { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; overflow: hidden auto; container: ipview / size; }

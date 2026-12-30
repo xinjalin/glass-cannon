@@ -128,7 +128,8 @@ function timeText(c) {
 function drawSpread(rows) {
   const track = $("tl-track");
   const fs = parseFloat(getComputedStyle(track).fontSize) || 13;
-  const icon = fs * 1.9;
+  // (An icon's size: --icon on .timeline, widgets.css.)
+  const icon = fs * 2;
   const usable = Math.max(1, track.clientWidth - icon - 2 * fs * 0.3);
   const byPlace = [...rows].sort((a, b) => shareOf(a) - shareOf(b));
   const runs = [];

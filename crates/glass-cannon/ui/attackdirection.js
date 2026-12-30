@@ -146,5 +146,7 @@ invoke("attack_direction_setup")
   .then(change)
   .catch(() => {});
 new ResizeObserver(fit).observe(box);
+// (The overlay's own font comes a moment after the first word in it, and is another width.)
+if (document.fonts) document.fonts.addEventListener("loadingdone", fit);
 onTick(POLL_MS, ask);
 ask();

@@ -57,6 +57,7 @@
 /* Where it makes no difference now it's quieter, and still to be read. */
 :is(.wd-row.off, .no-fade) .wd-fade[aria-pressed="true"] { border-color: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.8); }
 
+#wd-glass { flex: none; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
 #wd-settings { position: relative; flex: 1; min-height: 0; }
 #wd-settings:empty { flex: 0; }
 .wd-frame { position: absolute; inset: 0; width: 100%; max-width: 560px; height: 100%; border: 0; background: transparent; transition: opacity 0.15s; }
@@ -94,6 +95,10 @@
 #th-preset-row { display: flex; flex-direction: column; gap: 7px; }
 .th-preset { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 10px 0 5px; border: 1px solid rgba(255, 255, 255, 0.12); }
 .th-preset .th-tile { width: 28px; height: 20px; border-radius: 3px; }
+/* Tier 1's has its guild's emblem over its colours, whichever preset is on: it's what tells it
+   from another gold one. (Wider for it: at 28 px the wings are two smudges.) */
+.th-preset[data-value="tier1"] .th-tile { width: 44px; height: 28px; }
+.th-preset[data-value="tier1"] .th-tile::after { content: ""; display: block; height: 100%; background: image-set(url("art/tier1/crest-emblem-40.webp") 1x, url("art/tier1/crest-emblem-80.webp") 2x) center / 40px auto no-repeat, radial-gradient(closest-side, rgba(2, 6, 15, 0.85) 45%, transparent); }
 .th-pickers { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .th-picker { display: flex; flex-direction: column; align-items: center; gap: 4px; color: rgba(255, 255, 255, 0.82); font-size: 11px; white-space: nowrap; }
 .th-colour { appearance: none; display: block; width: 48px; height: 32px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.34); border-radius: 4px; background: none; cursor: pointer; }
@@ -101,6 +106,9 @@
 .th-colour::-webkit-color-swatch { border: 0; border-radius: 2px; }
 .th-colour:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
 #th-reset:disabled { color: rgba(255, 255, 255, 0.45); }
+/* A guild's switches, on one line under its colours. */
+#th-house { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
+.th-switch { display: flex; align-items: center; gap: 9px; min-height: 28px; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
 
 .th-choice { display: flex; flex-direction: column; gap: 8px; }
 .th-choice.seg-row { flex-direction: row; }

@@ -1647,7 +1647,8 @@ and may be the basic attack. Needs a name table from our own observations.
    `07 02 01 07` form (45 spawns) names its owner first and their legion second, and the
    meter matches the owner's name to a player in view (you by your class and server,
    2026-12-19). Still open: is the legion's server always the owner's (1 of 1 summons
-   checked; 187 of 187 party members' spawns agree)? Does a roster say which entry is
+   checked; in players' own spawns it was, in 200 of 200 of 26 party members on 18
+   servers, 2026-12-30, and the analysis goes by that)? Does a roster say which entry is
    yours (the meter goes by your name, and two of your name leave it none)? What are
    the two bytes after the class byte's `00 00 00` (`02 02`,
    `02 01`, `01 02` seen)? Two Sorcerer storms whose spawns

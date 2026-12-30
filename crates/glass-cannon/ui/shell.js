@@ -208,7 +208,6 @@ function enter(box) {
 function turned(now) {
   const was = up.showing;
   stands(now);
-  $("back").hidden = !now.back;
   const there = new Map(now.frames.map((f) => [f.page, f.load]));
   // (Its frame made anew is a page come to as well: an Inspect window put back on it.)
   const came = page !== now.page || (frames.get(page) || {}).load !== there.get(page);
@@ -237,6 +236,8 @@ function turned(now) {
     $("crumb").textContent = nameOf(page);
     drawPop();
   }
+  pageBefore = !!now.back;
+  drawBack();
   if (up.showing) {
     // (The focus first: then the page needn't be told of one it has.)
     if (came || (frames.has(page) && (!was || keysFree()))) giveFocus();
@@ -253,8 +254,23 @@ function turned(now) {
 }
 
 const visit = (name) => invoke("visit_page", { page: name }).catch(() => {});
-const goBack = () => invoke("page_back").catch(() => {});
-$("back").addEventListener("click", goBack);
+// Back (the arrow, Esc, a page's close): a step taken in the page shown first (someone clicked in
+// its list: inshell.js), and with none left the page before it, which the app has.
+let pageBefore = false;
+const stepsHere = () => (frames.get(page) || {}).steps || 0;
+function goBack() {
+  if (!stepsHere()) return invoke("page_back").catch(() => {});
+  safely(frames.get(page).stepBack);
+  return Promise.resolve();
+}
+function drawBack() {
+  $("back").hidden = !pageBefore && !stepsHere();
+}
+$("back").addEventListener("click", () => {
+  goBack();
+  // (Its last step back: the arrow is gone, and the keys go on in the page.)
+  if ($("back").hidden) giveFocus();
+});
 for (const b of document.querySelectorAll("#menu [data-page]")) {
   // (Its label is its name folded too, when only the tip would be left.)
   b.setAttribute("aria-label", nameOf(b.dataset.page));
@@ -431,12 +447,15 @@ window.GCShell = {
   // A page joins as it loads, by its window: `tell(shown, came)` is called whenever `shown`
   // changes from what it's answered now (`came`: the page was turned to), and `redress(saved)`
   // when it's to take the launcher's colours again. `part`: it's a widget's settings. `keep()`
-  // has it save where it is without being left.
-  join(w, tell, redress, keep) {
+  // has it save where it is without being left, `stepBack()` take back a step taken in it.
+  join(w, tell, redress, keep, stepBack) {
     const f = placeOf(w);
     if (!f) return { shown: false, part: false };
     f.tell = tell;
     f.keep = keep;
+    f.stepBack = stepBack;
+    // (Loaded again, it has none.)
+    this.steps(w, 0);
     f.told = up.showing && (f.part ? !!f.seen() : page === f.name);
     Skin.join(w, redress, () => f.told);
     return { shown: f.told, part: !!f.part };
@@ -462,6 +481,13 @@ window.GCShell = {
   counts,
   errorOf,
   back: goBack,
+  // So many steps were taken in it that can be taken back.
+  steps(w, n) {
+    const f = placeOf(w);
+    if (!f || f.part) return;
+    f.steps = n;
+    if (f.name === page) drawBack();
+  },
   // The appearance a page gets for the overlay's: the scene's colours on it.
   dress: Skin.page,
   // Listening through here stops as the page goes: from the frame's own code it couldn't be

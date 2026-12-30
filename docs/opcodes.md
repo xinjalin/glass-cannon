@@ -8,8 +8,8 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 
 | | opcodes | messages |
 | --- | ---: | ---: |
-| Decoded and used by the meter | 61 | 2,971,986 |
-| Understood, not used yet | 49 | 1,707,170 |
+| Decoded and used by the meter | 62 | 2,996,385 |
+| Understood, not used yet | 48 | 1,682,771 |
 | Named elsewhere only | 108 | 645,155 |
 | Unknown | 210 | 13,301 |
 | Named elsewhere, never seen | 17 | 0 |
@@ -27,6 +27,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0x382c` | 74,360 | buffs removed | AbnormalRemoveList_NT |  |
 | `0x364a` | 36,857 | your stats tick (~1/s): names your entity | CharStatsUpdate_NT | A2Tools: stats changed |
 | `0xe005` | 25,004 | a mob's stagger gauge | UpdateGroggyInfo_NT | a2_protocol-research: groggy or guard |
+| `0x920e` | 24,399 | a party member's effects: entity, n, n × u32 effect (24,098 of 24,345 were applied to it before). With one effect, it has just been put on that member, wherever they are; with several (or none), it's all that's on them, sent as they come back to your side. For a skill that puts an effect on its caster alone it tells of a cast out of view (the party cooldowns; 2026-12-30: 1,074 with the cast seen beside it, at most 0.4 s apart, 126 without, none counted twice: `packet-lab party-uses`) |  | Aion DPS Meter: target, count, buff IDs (a summary, not a removal) |
 | `0x921b` | 23,249 | a party member's HP and MP: varint entity, varint HP, varint max HP, u32 MP, u32 max MP, 17 bytes (checked 2026-10-30: HP = the member's `0x8d00` in 11,227 of 11,309; the party frames) | PartyUpdateMemberHPMP_NT | Aion2Flow: party status; A2Tools: HP / MP update |
 | `0x921c` | 18,434 | a party member's update (level, gear score, combat power, position) | PartyUpdateMemberStatus_NT |  |
 | `0x8d21` | 17,257 | in / out of combat; a boss's berserk time | CombatStateUpdate_NT | Aion2Flow: battle toggle |
@@ -99,7 +100,6 @@ Checked on our captures with our own code (2026-10-25 unless the row says otherw
 | `0x371b` | 64,744 | a player or mob setting off: flags, x y z, heading, facing; all 40,759 within 30 m of its last position | CharMoveStart_NT | a2_protocol-research: movement; Aion DPS Meter: position, heading, facing |
 | `0x3720` | 36,300 | a player moving: dx dy dz (cm), heading, velocity; they add up to the next keyframe within 28 cm (median, 231 cm moves) |  | Aion DPS Meter: position change (delta) |
 | `0x372f` | 26,753 | a player or mob moving: x y z, direction (unit vector), facing (f32) |  | Aion DPS Meter: position, direction, facing |
-| `0x920e` | 24,399 | a party member's effects: entity, n, n × u32 effect (24,098 of 24,345 were applied to it before) |  | Aion DPS Meter: target, count, buff IDs (a summary, not a removal) |
 | `0x921a` | 24,136 | an effect on a party member: entity, u32 effect (applied to it before in 23,979 of 24,136); comes before its removal |  |  |
 | `0x364b` | 17,957 | an entity's stats changed: entity, n, n × (u16 stat, i32 value); mostly stats 0xd6 and 0xcd |  | Aion DPS Meter: one stat of an entity (0xcd on a boss: its rage) |
 | `0x371e` | 15,343 | a player moving: x y z, heading, velocity (length rule fits 15,327 of 15,343) |  | Aion DPS Meter: walking, running, rising |

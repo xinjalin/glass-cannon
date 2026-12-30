@@ -26,6 +26,7 @@ export async function popout(p, label, { asking = () => {} } = {}) {
   const root = parse(read("popout.html"), doc);
   doc.documentElement = root;
   doc.body = doc.activeElement = new Node("body", doc);
+  doc.head = new Node("head", doc);
   const w = { label, doc, root, $: doc.getElementById, calls: [], window: [], session: {}, waits: new Map(), windowOn: {} };
   let ids = 0;
   const asks = p.asks(label, w.calls);

@@ -13,6 +13,11 @@ const LF_FACESIZE: usize = 32;
 /// break out of a quoted string.
 const MAX_NAME_CHARS: usize = 64;
 
+/// The app's own pair of fonts, which come with it (one for words, one for figures): what
+/// the windows have unless another is picked. Not a family on the PC: `ui/theme.js` knows it
+/// by this name.
+pub const LAUNCHER: &str = "Launcher";
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct FontFamily {
     pub name: String,
@@ -66,6 +71,13 @@ unsafe extern "system" fn collect(font: *const LogFontW, _metrics: *const c_void
     1
 }
 
+/// The fonts there are to pick: the app's own first, then the installed ones.
+pub fn choices() -> Vec<FontFamily> {
+    let own = FontFamily { name: LAUNCHER.into(), mono: false };
+    // (One on the PC called the same couldn't be told from it.)
+    std::iter::once(own).chain(installed().into_iter().filter(|f| f.name != LAUNCHER)).collect()
+}
+
 /// Installed font families, alphabetically.
 pub fn installed() -> Vec<FontFamily> {
     let mut families: BTreeMap<String, bool> = BTreeMap::new();
@@ -107,6 +119,15 @@ mod tests {
         assert!(fonts.iter().any(|f| f.name == "Consolas" && f.mono), "{fonts:?}");
         assert!(fonts.iter().any(|f| f.name == "Arial" && !f.mono));
         assert!(fonts.iter().all(|f| !f.name.starts_with('@')));
+    }
+
+    #[test]
+    fn the_apps_own_font_comes_first() {
+        let fonts = choices();
+        assert_eq!((fonts[0].name.as_str(), fonts[0].mono), (LAUNCHER, false));
+        assert_eq!(fonts.iter().filter(|f| f.name == LAUNCHER).count(), 1);
+        assert_eq!(fonts[1..], installed().into_iter().filter(|f| f.name != LAUNCHER).collect::<Vec<_>>());
+        assert!(usable_name(LAUNCHER));
     }
 
     #[test]

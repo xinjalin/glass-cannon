@@ -329,6 +329,22 @@ async function settingsPage() {
   };
 }
 
+test("the colours to pick are the widget's own, the light theme's turned to its dark side where the widget is", () => {
+  const swatch = { dataset: {}, style: { removeProperty() {} } };
+  const line = (name) => theme.match(new RegExp(`\\nconst ${name} = [^\\n]*\\n`))[0];
+  const put = SETTINGS.match(/\nfunction overlayColours\(a\) \{\n[\s\S]*?\n\}\n/)[0];
+  const nothing = () => {};
+  const colours = new Function("document", "PART_VARS", "customTheme", "applyParts", "applyText", ["isHexColor", "rgbOf", "brightness", "isPale", "glassOf", "DARK_SIDE"].map(line).join("") + helper("turnsDark") + put + "return overlayColours;")({ querySelectorAll: () => [swatch] }, [], nothing, nothing, nothing);
+  const wears = (a) => (colours({ backdrop: "tinted", glass: {}, ...a }), swatch.dataset.theme);
+  const light = { theme: "seafoam-light" };
+  assert.equal(wears(light), "seafoam-light");
+  assert.equal(wears({ ...light, background_color: "#0c1821" }), "seafoam", "on a dark glass colour");
+  assert.equal(wears({ ...light, backdrop: "clear" }), "seafoam", "with no glass");
+  assert.equal(wears({ ...light, glass: { "attack-direction": "clear" } }), "seafoam", "by its own glass");
+  assert.equal(wears({ ...light, glass: { party: "clear" } }), "seafoam-light", "and not another's");
+  assert.deepEqual([wears({ theme: "night" }), wears({ theme: "#ff5fa2" })], ["night", "custom"]);
+});
+
 test("the settings panel has each setting, by the app's own names", async () => {
   const fields = rust.match(/pub struct DirectionSetup \{\n([\s\S]*?)\n\}/)[1];
   const names = [...fields.matchAll(/^ {4}pub (\w+):/gm)].map((m) => m[1]).sort();
@@ -436,17 +452,19 @@ test("a change made elsewhere shows in the panel, but not under your hand", asyn
 
 // (On a smaller screen the others' boxes, most of them of a fixed size, leave no room for
 // it near your character.)
-test("its first place is clear of every other widget's, on screens from 1440 x 900 and 1536 x 864 up", () => {
+test("its first place, and the status effects', is clear of every other widget's, on screens from 1440 x 900 and 1536 x 864 up", () => {
   const defaults = new Function(`return ${read("hud.js").match(/\nconst DEFAULTS = (\{[\s\S]*?\n\});/)[1]}`)();
   const names = Object.keys(defaults);
-  assert.ok(names.length > 25 && names.includes("attack-direction"));
+  assert.ok(names.length > 25 && names.includes("attack-direction") && names.includes("status-effects"));
   for (const [W, H] of [[1440, 900], [1536, 864], [1600, 900], [1707, 960], [1920, 1080], [1920, 1200], [2560, 1080], [2560, 1440], [3440, 1440], [3840, 2160]]) {
     const box = ({ x, y, w, h }) => ({ left: x * W, top: y * H, right: x * W + (w <= 1 ? w * W : w), bottom: y * H + h });
-    const mine = box(defaults["attack-direction"]);
-    assert.ok(mine.right <= W && mine.bottom <= H);
-    for (const name of names.filter((n) => n !== "attack-direction")) {
-      const r = box(defaults[name]);
-      assert.ok(r.right <= mine.left || r.left >= mine.right || r.bottom <= mine.top || r.top >= mine.bottom, `over ${name} at ${W} x ${H}`);
+    for (const its of ["attack-direction", "status-effects"]) {
+      const mine = box(defaults[its]);
+      assert.ok(mine.right <= W && mine.bottom <= H, `${its} at ${W} x ${H}`);
+      for (const name of names.filter((n) => n !== its)) {
+        const r = box(defaults[name]);
+        assert.ok(r.right <= mine.left || r.left >= mine.right || r.bottom <= mine.top || r.top >= mine.bottom, `${its} over ${name} at ${W} x ${H}`);
+      }
     }
   }
 });

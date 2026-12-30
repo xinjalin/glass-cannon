@@ -30,23 +30,33 @@ Widgets and Themes in a window of its own, which opens where you last had it.
   each player's skills and combat power, in thirteen row styles: blocks and bars, floating
   cards that slide past each other as places change, a race timing tower, a podium, rival
   (everyone measured against you), tiles, a ladder of lights, stigma stones, a pulse chart
-  of each player's last minute, a stats ledger, a terminal readout and a calm hairline.
+  of each player's last minute, a stats ledger, a terminal readout and a calm hairline. The
+  ledger comes in four looks, and you pick its columns and those of a player's list of skills.
 - **Overlay**: the meter, target frame, a stagger bar, a word for where your last hit landed
   from (behind, front or side), boss warnings and timers, player bars, party frames, action
   bars of your cooldowns, buffs and debuffs, world timers and timer pins as widgets over the
   game, each set up beside it or on the launcher's **Widgets** page. Arrange them freely;
-  they step aside for the world map and full-screen menus.
+  they step aside for the world map and full-screen menus. They have the launcher's look in
+  themes of their own, with your font and colours if you like, on frosted, tinted or clear
+  glass, for all of them or widget by widget.
+- **Status effects**: what's on you, or on your party, and for how long: stuns, roots,
+  silences and other crowd control large, poisons, slows and a boss's marks small, with a sound
+  as a crowd control lands on you if you want one.
+- **Party cooldowns**: who has what ready, as a list, rows or a grid, by player or by class:
+  the long cooldowns and party buffs by themselves, or the skills you pick for each class.
 - **Vitals arcs and cast bar**: your HP, MP, stamina and flight power as arcs around your
   character, and a cast bar for the charged skills you hold, with animated effects
   (flames, frost, lightning, holy light and more) that you can tune.
 - **Scrolling combat text**: each hit you deal, each hit you take, the healing you get
   and the healing you give, as numbers scrolling past in areas you place yourself: along
-  an arc, in a straight line or as a list, crits bigger, quick hits of one skill merged.
+  an arc, in a straight line or as a list, crits bigger, quick hits of one skill merged. Or
+  each new number in one spot, with your DPS under it. Eight number styles, and small words for
+  crits, doubles, perfect hits and hits from behind or the front.
 - **Boss warnings**: dangerous casts, dungeon and raid mechanics with what to do, and when
   the boss turns to you; hidden cubes as they come into view (only while you have a key,
   if you like).
 - **Analysis**: every fight in detail: skills, rotation, buffs, healing, deaths and the
-  boss's casts.
+  boss's casts, with everyone's combat power and the inspect eye beside every player.
 - **History**: fights grouped into dungeon and raid runs, with stage times and personal
   bests.
 - **Attempts**: each character's tries at every dungeon and raid boss, with kills and wipes.
@@ -103,7 +113,8 @@ Widgets and Themes in a window of its own, which opens where you last had it.
   legion opens on the Legions page.
 - **Inspect**: anyone's gear (each piece with its lines, stones and skills), stats, titles,
   Daevanion, Arcana, pet, wings and skills, looked up in the official character index: by
-  name, or with the eye beside each member of your party or a party-finder group. Each
+  name, with the eye beside each member of your party or a party-finder group, or your own with
+  **My character** (the page can open on them). Each
   piece is graded (BiS to D) by how its lines compare with what Korea's top players of
   the class carry: on their PvE gear, their PvP gear, or all of it. An **Upgrades** tab
   lists the pieces with the most to gain and what to do to each: lines to reroll and
@@ -322,6 +333,7 @@ meters: use it at your own risk. Aion is a trademark of NCSOFT.
 
 ## License
 
-[MIT](LICENSE) © Xinjalin. The launcher's artwork (all rights reserved), the built-in alert
-sounds, the fonts, game data and third-party software have their own terms: see
+[MIT](LICENSE) © Xinjalin. The launcher's artwork (all rights reserved), the Tier 1 guild's
+crest (all rights the guild's), the built-in alert sounds, the fonts, game data and third-party
+software have their own terms: see
 [gamedata/README.md](gamedata/README.md) and [THIRD_PARTY.md](THIRD_PARTY.md).

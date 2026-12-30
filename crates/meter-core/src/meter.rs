@@ -25,7 +25,7 @@ use crate::cast::{
     parse_cast, parse_cast_start, parse_cast_stop, parse_charge_start, parse_telegraph, CHARGE_FULL_MS, CHARGE_LEAD_MS, CHARGE_LEVELS, OPCODE_CAST, OPCODE_CAST_START,
     OPCODE_CAST_STOP, OPCODE_CHARGE_START, OPCODE_CHARGE_STOP, OPCODE_OWN_CHARGE_END, OPCODE_TELEGRAPH,
 };
-use crate::cooldowns::{CastCooldowns, CasterCooldown, CooldownView, Cooldowns};
+use crate::cooldowns::{self, CastCooldowns, CasterCooldown, CooldownView, Cooldowns};
 use crate::pvp::{PvpSession, PvpTracker};
 use crate::skillgroups::SkillGroups;
 use crate::fieldboss::{parse_world_map, FieldBoss, OPCODE_WORLD_MAP};
@@ -482,6 +482,21 @@ pub struct PlayerRow {
     /// Their combat power: the party roster's, else their spawn's (players in view).
     #[serde(default)]
     pub combat_power: Option<u32>,
+    /// Their server, when the game has said (see [`Registry::said_server`]).
+    #[serde(default)]
+    pub server: Option<u16>,
+}
+
+/// One of your party (or you), with the cooldowns they've been seen using (see
+/// [`Meter::party_cooldowns`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartyCooldowns {
+    pub entity: u64,
+    /// None: the game hasn't named them yet.
+    pub name: Option<String>,
+    pub class_code: Option<u32>,
+    pub is_self: bool,
+    pub skills: Vec<CasterCooldown>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1743,10 +1758,49 @@ impl Meter {
         self.cooldowns.known()
     }
 
-    /// Your party's (you included) long cooldowns seen this session: ready or time left.
-    pub fn party_cooldowns(&self, now_us: u64) -> Vec<CasterCooldown> {
+    /// You, your party and your Force, as far as they've been seen, each with the cooldowns
+    /// they've been seen using this session: ready or time left. Someone the game has given
+    /// another entity since (one name, one class) is one, with the latest use of each skill.
+    pub fn party_cooldowns(&self, now_us: u64) -> Vec<PartyCooldowns> {
         let r = &self.registry;
-        self.cast_cooldowns.of(now_us, |e| r.in_party(e))
+        let ids = r.party_entities();
+        let mut casts: HashMap<u64, Vec<CasterCooldown>> = HashMap::new();
+        for c in self.cast_cooldowns.of(now_us, |e| ids.contains(&e)) {
+            casts.entry(c.entity).or_default().push(c);
+        }
+        let mut ids: Vec<u64> = ids.into_iter().collect();
+        // The entity they have now: the one whose HP came last.
+        ids.sort_unstable_by_key(|id| std::cmp::Reverse((self.party_vitals.get(id).map_or(0, |(_, at)| *at), *id)));
+        let mut out: Vec<PartyCooldowns> = Vec::new();
+        for entity in ids {
+            let is_self = r.is_self(entity);
+            let skills = casts.remove(&entity).unwrap_or_default();
+            let name = r.player_name(entity).map(str::to_string);
+            let class_code = if is_self { self.your_class() } else { self.class_of(entity) }.or_else(|| skills.iter().find_map(|c| classes::class_code_of_skill(c.skill)));
+            let same = |p: &&mut PartyCooldowns| !p.is_self && !is_self && name.is_some() && p.name == name && (p.class_code == class_code || p.class_code.is_none() || class_code.is_none());
+            let Some(p) = out.iter_mut().find(same) else {
+                out.push(PartyCooldowns { entity, name, class_code, is_self, skills });
+                continue;
+            };
+            p.class_code = p.class_code.or(class_code);
+            for c in skills {
+                let base = crate::cooldowns::base(c.skill);
+                match p.skills.iter_mut().find(|s| crate::cooldowns::base(s.skill) == base) {
+                    Some(s) => *s = CasterCooldown { entity: p.entity, ..s.clone().with(c) },
+                    None => p.skills.push(CasterCooldown { entity: p.entity, ..c }),
+                }
+            }
+        }
+        out.sort_by_key(|p| (!p.is_self, p.entity));
+        out
+    }
+
+    /// Another player's class, as far as the game has said: the roster's, their spawn's, else
+    /// what they've hit with.
+    fn class_of(&self, id: u64) -> Option<u32> {
+        let r = &self.registry;
+        let rostered = || r.player_name(id).and_then(|n| r.party().iter().find(|m| m.name == n)).and_then(|m| m.roster_class);
+        rostered().or_else(|| r.spawn_info(id).class_code).or_else(|| self.classes.get(&id).copied())
     }
 
     /// The PvP session going on, if any.
@@ -1902,6 +1956,33 @@ impl Meter {
         s
     }
 
+    /// What a message says of the party's cooldowns, besides casts.
+    fn party_cooldown(&mut self, ts_us: u64, opcode: u16, payload: &[u8]) {
+        match opcode {
+            // Yours alone, and only once you're known.
+            cooldowns::OPCODE_COOLDOWN => {
+                if let Some(me) = self.registry.self_id() {
+                    self.cast_cooldowns.changed(ts_us, me, payload);
+                }
+            }
+            // A cast stopped, or a charge let go, can start the skill's cooldown.
+            crate::cast::OPCODE_CAST_STOP | crate::cast::OPCODE_CHARGE_STOP => {
+                if let Some((caster, skill, ms)) = crate::cast::parse_stop_cooldown(payload).filter(|(_, skill, _)| *skill >= PLAYER_SKILL_MIN) {
+                    self.cast_cooldowns.cast(ts_us, caster, skill, ms, None);
+                }
+            }
+            // A member's skill put something on them: your own casts are always seen, and an
+            // effect of another class's isn't their doing.
+            cooldowns::OPCODE_PARTY_EFFECT => {
+                let Some((who, effect)) = cooldowns::parse_party_effect(payload) else { return };
+                if !self.registry.is_self(who) && self.class_of(who).is_none_or(|c| c == effect / 10_000_000) {
+                    self.cast_cooldowns.party_effect(ts_us, who, effect);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Feeds one game message.
     pub fn feed(&mut self, ts_us: u64, opcode: u16, payload: &[u8]) {
         self.latest_us = self.latest_us.max(ts_us);
@@ -1911,6 +1992,7 @@ impl Meter {
         }
         self.cooldowns.feed(ts_us, opcode, payload, self.registry.self_id());
         self.cast_log.feed(ts_us, opcode, payload, self.registry.self_id());
+        self.party_cooldown(ts_us, opcode, payload);
         self.cubes.feed(ts_us, opcode, payload);
         self.arena.feed(ts_us, opcode, payload);
         self.loading.feed(ts_us, opcode);
@@ -1963,7 +2045,7 @@ impl Meter {
                     }
                 }
                 if c.skill >= PLAYER_SKILL_MIN {
-                    self.cast_cooldowns.cast(ts_us, c.caster, c.skill, c.cooldown_ms);
+                    self.cast_cooldowns.cast(ts_us, c.caster, c.skill, c.cooldown_ms, c.charges);
                 }
             }
         }
@@ -2668,6 +2750,7 @@ impl Meter {
             skill: ev.skill,
             crit: ev.is_crit(),
             back: ev.position() == Position::Back,
+            front: ev.position() == Position::Front,
             perfect: ev.is_perfect(),
             double: ev.is_double(),
             tick: ev.is_dot,
@@ -2676,6 +2759,7 @@ impl Meter {
             fall: false,
             other,
             reflected: ev.is_reflected(),
+            drain: false,
         };
         if ev.is_avoided() {
             let (kind, other) = if mine { (Kind::Dealt, ev.target) } else { (Kind::Taken, ev.attacker) };
@@ -2685,7 +2769,7 @@ impl Meter {
         let Some(amount) = ev.damage else { return };
         // HP a hit of yours gave back to you (a drain).
         if ev.attacker == me && ev.healed > 0 && !ev.is_dot {
-            self.text.push(ts_us, combattext::Event::plain(Kind::Healed, ev.healed, ev.skill, me));
+            self.text.push(ts_us, combattext::Event { drain: true, ..combattext::Event::plain(Kind::Healed, ev.healed, ev.skill, me) });
         }
         if amount == 0 || self.registry.credited(ev.target) == by {
             return;
@@ -3475,14 +3559,14 @@ impl Meter {
         })
     }
 
-    /// The targets a fight counts: the ones you engaged, or every one in Everyone scope.
+    /// Whether a fight counts a target: one you engaged, or any in Everyone scope.
+    fn counts(&self, e: &Encounter, target: u64) -> bool {
+        self.scope == Scope::Everyone || self.registry.self_id().is_none() || e.engaged.contains(&target)
+    }
+
+    /// The targets a fight counts.
     fn counted_targets(&self, e: &Encounter) -> HashSet<u64> {
-        let everyone = self.scope == Scope::Everyone || self.registry.self_id().is_none();
-        e.targets
-            .keys()
-            .filter(|id| everyone || e.engaged.contains(id))
-            .copied()
-            .collect()
+        e.targets.keys().filter(|id| self.counts(e, **id)).copied().collect()
     }
 
     fn view(&self, e: &Encounter, active: bool) -> Option<EncounterView> {
@@ -3519,21 +3603,38 @@ impl Meter {
         Some((per_player, first, last))
     }
 
-    /// Your target ([`Snapshot::target`]) and your DPS in the fight shown, without the
-    /// rest of the snapshot: the target frame asks several times a second.
+    /// Your DPS in the fight shown (the live one, else the last): the same figure as your
+    /// own row in [`Meter::snapshot`], and None when you have no row. Only sums, none of
+    /// the row's skills: the target frame and the combat text ask several times a second.
+    pub fn my_dps(&self) -> Option<f64> {
+        let e = self.current.as_ref().or(self.last.as_ref())?;
+        let me = self.registry.self_id()?;
+        // As `damage_by_player` counts: your damage, over the time from the first to the
+        // last counted hit of everyone shown.
+        let (mut mine, mut span) = (None, None);
+        for (_, t) in e.targets.iter().filter(|(id, _)| self.counts(e, **id)) {
+            for (by, p) in t.players.iter().filter(|(by, _)| self.shown(e, **by)) {
+                if let Some(s) = p.span {
+                    span = Some(widen(span, s));
+                }
+                if *by == me {
+                    mine = Some(mine.unwrap_or(0) + p.damage);
+                }
+            }
+        }
+        let (first, last) = span?;
+        mine.map(|damage: u64| damage as f64 / ((last - first) as f64 / 1e6).max(1.0))
+    }
+
     /// Your target, or the live fight's (for the meter's target line).
     pub fn target(&self) -> Option<TargetView> {
         self.target_view()
     }
 
+    /// Your target ([`Snapshot::target`]) and your DPS ([`Meter::my_dps`]), without the
+    /// rest of the snapshot: the target frame asks several times a second.
     pub fn target_and_dps(&self) -> (Option<TargetView>, Option<f64>) {
-        let dps = self.current.as_ref().or(self.last.as_ref()).and_then(|e| {
-            let me = self.registry.self_id()?;
-            let (per_player, first, last) = self.damage_by_player(e, &self.counted_targets(e))?;
-            let duration_s = ((last - first) as f64 / 1e6).max(1.0);
-            per_player.get(&me).map(|p| p.damage as f64 / duration_s)
-        });
-        (self.target_view(), dps)
+        (self.target_view(), self.my_dps())
     }
 
     /// The summary of a fight; each player's skill list is cut to `skill_cap` if given, and
@@ -4040,6 +4141,7 @@ impl Meter {
             outcomes,
             skills,
             combat_power: self.combat_power_of(id),
+            server: if self.registry.is_self(id) { self.your_server() } else { self.registry.said_server(id) },
         }
     }
 
@@ -4769,6 +4871,119 @@ mod tests {
         assert_eq!(m.your_class(), Some(13));
     }
 
+    /// A cast (`0x3802`) with a cooldown.
+    fn cast_with(caster: u64, skill: u32, cooldown_ms: u32) -> Vec<u8> {
+        let mut p = encode_varint(caster);
+        p.push(0);
+        p.extend(skill.to_le_bytes());
+        p.extend([1, 0]);
+        p.extend(encode_varint(caster));
+        p.extend(0f32.to_le_bytes());
+        p.extend([0, 0]);
+        p.extend(encode_varint(u64::from(cooldown_ms)));
+        p
+    }
+
+    /// `0x920e`: an effect put on a party member.
+    fn party_effect(who: u64, effect: u32) -> Vec<u8> {
+        let mut p = encode_varint(who);
+        p.push(1);
+        p.extend(effect.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn the_partys_cooldowns_are_its_members() {
+        use crate::cooldowns::{OPCODE_COOLDOWN, OPCODE_PARTY_EFFECT};
+        use crate::entities::tests::player_spawn;
+        const TEMPLAR: u8 = 9;
+        const CLERIC: u8 = 29;
+        let mut m = meter_as_me();
+        let seen = |m: &Meter, now: u64| {
+            m.party_cooldowns(now)
+                .into_iter()
+                .map(|p| (p.entity, p.name.unwrap_or_default(), p.class_code, p.skills.iter().map(|s| (s.skill, s.remaining_ms)).collect::<Vec<_>>()))
+                .collect::<Vec<_>>()
+        };
+        // Alone: you, and not a stranger.
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(500, "Orrin", TEMPLAR, None));
+        m.feed(S, OPCODE_CAST, &cast_with(500, 12_450_030, 80_000));
+        assert_eq!(seen(&m, S), [(ME, "Testmainchar".to_string(), None, vec![])]);
+        // A party: its members from the start, whether or not they've cast, by class.
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(600, "Myrrine", CLERIC, None));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(700, "Brannoc", TEMPLAR, None));
+        m.feed(S, OPCODE_PARTY_ROSTER, &roster(&["Testmainchar", "Myrrine", "Brannoc"]));
+        assert_eq!(seen(&m, S), [(ME, "Testmainchar".to_string(), None, vec![]), (600, "Myrrine".to_string(), Some(17), vec![]), (700, "Brannoc".to_string(), Some(12), vec![])]);
+        // Yours: cast, then reset by the game.
+        m.feed(2 * S, OPCODE_CAST, &cast_with(ME, 18_250_020, 110_000));
+        assert_eq!(seen(&m, 3 * S)[0], (ME, "Testmainchar".to_string(), Some(18), vec![(18_250_020, 109_000)]));
+        let mut reset = vec![1];
+        reset.extend(18_250_000u32.to_le_bytes());
+        reset.push(0);
+        m.feed(4 * S, OPCODE_COOLDOWN, &reset);
+        assert_eq!(seen(&m, 4 * S)[0].3, [(18_250_020, 0)]);
+        // A member's: cast in view, then used again out of it. An effect of a skill that
+        // isn't their class's isn't theirs, nor is yours told by one.
+        m.feed(5 * S, OPCODE_CAST, &cast_with(700, 12_450_030, 80_000));
+        m.feed(5 * S + 50_000, OPCODE_PARTY_EFFECT, &party_effect(700, 124_500_301));
+        m.feed(100 * S, OPCODE_PARTY_EFFECT, &party_effect(700, 124_500_301));
+        m.feed(100 * S, OPCODE_PARTY_EFFECT, &party_effect(600, 124_500_301));
+        m.feed(100 * S, OPCODE_PARTY_EFFECT, &party_effect(ME, 182_500_201));
+        let now = seen(&m, 110 * S);
+        assert_eq!((&now[0].3[..], &now[1].3[..], &now[2].3[..]), (&[(18_250_020, 0)][..], &[][..], &[(12_450_030, 70_000)][..]));
+        // Given another entity (a new map): still one of them, with what they had.
+        m.feed(111 * S, OPCODE_PLAYER_SPAWN, &player_spawn(900, "Brannoc", TEMPLAR, None));
+        m.feed(111 * S, OPCODE_CAST, &cast_with(900, 12_230_000, 100_000));
+        let now = seen(&m, 111 * S);
+        assert_eq!(now.len(), 3);
+        assert_eq!((now[2].0, &now[2].3[..]), (900, &[(12_230_000, 100_000), (12_450_030, 69_000)][..]));
+        assert!(m.party_cooldowns(111 * S)[2].skills.iter().all(|s| s.entity == 900));
+        // Used out of view under the new one, once the old one's had run out: cooling, for as
+        // long as it was last time, and not ready.
+        assert_eq!(seen(&m, 199 * S)[2].3[1], (12_450_030, 0));
+        m.feed(200 * S, OPCODE_PARTY_EFFECT, &party_effect(900, 124_500_301));
+        assert_eq!(seen(&m, 210 * S)[2].3, [(12_230_000, 1_000), (12_450_030, 70_000)]);
+        let banner = &m.party_cooldowns(210 * S)[2].skills[1];
+        assert_eq!((banner.entity, banner.duration_ms, banner.since_ms), (900, 80_000, None));
+        // Cast under it with a shorter cooldown, while the old one's would still run: its own.
+        m.feed(220 * S, OPCODE_PARTY_EFFECT, &party_effect(700, 124_500_301));
+        m.feed(230 * S, OPCODE_CAST, &cast_with(900, 12_450_030, 50_000));
+        assert_eq!(seen(&m, 240 * S)[2].3[1], (12_450_030, 40_000));
+        // Everyone `in_party` lets through, and nobody else.
+        let r = m.registry();
+        let let_in: HashSet<u64> = [ME, 500, 600, 700, 900].into_iter().filter(|id| r.in_party(*id)).collect();
+        assert_eq!(r.party_entities(), let_in);
+        assert_eq!(let_in.len(), 4);
+    }
+
+    #[test]
+    fn a_players_row_says_their_server() {
+        use crate::entities::tests::player_spawn;
+        let mut m = meter_as_me();
+        m.set_scope(Scope::Everyone);
+        // A stranger in a legion, one in none, and one in your party (its roster says 2503).
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(500, "Orrin", 9, Some(2505)));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(600, "Myrrine", 29, None));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(700, "Brannoc", 9, None));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testmainchar", "Brannoc"]));
+        let mut vitals = encode_varint(700);
+        for v in [1000u32, 2000, 100, 200] {
+            vitals.extend(v.to_le_bytes());
+        }
+        m.feed(0, hp::OPCODE_PARTY_VITALS, &vitals);
+        for id in [ME, 500, 600, 700] {
+            m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, id, 12_010_340, id));
+        }
+        let rows = m.snapshot().encounter.unwrap().players;
+        let server = |id: u64| rows.iter().find(|p| p.id == id).unwrap().server;
+        assert_eq!([ME, 500, 600, 700].map(server), [Some(2503), Some(2505), None, Some(2503)]);
+        // Saved with the fight, and a fight saved before it was read still opens.
+        let mut json = serde_json::to_value(&rows[0]).unwrap();
+        assert_eq!(json["server"], rows[0].server.map_or(serde_json::Value::Null, Into::into));
+        json.as_object_mut().unwrap().remove("server");
+        assert_eq!(serde_json::from_value::<PlayerRow>(json).unwrap().server, None);
+    }
+
     /// What the combat text has, as (kind, amount, skill) and whatever else is asked.
     fn text(m: &Meter) -> Vec<(Kind, u64, u32)> {
         m.combat_text().since(0, usize::MAX).iter().map(|e| (e.kind, e.amount, e.skill)).collect()
@@ -4829,6 +5044,129 @@ mod tests {
         assert!(all[5].tick && !all[0].tick);
         // A widget that has seen the first four gets the rest.
         assert_eq!(m.combat_text().since(4, 50).len(), 2);
+    }
+
+    #[test]
+    fn combat_text_says_front_and_life_steal() {
+        let mut m = meter_as_me();
+        // From the side, from behind, from the front (perfect and double too), and from
+        // somewhere we don't know.
+        for (n, position) in [0, 1, 2, 3].into_iter().enumerate() {
+            m.feed(S + n as u64, OPCODE_DAMAGE, &hit_from(DUMMY, ME, 1000, position));
+        }
+        m.feed(2 * S, OPCODE_DAMAGE, &hit_full(18_050_000, 900, 6, 2, Some((0x04 | 0x08, 2)), 3));
+        // Said nothing of where from: neither.
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 1000));
+        // The mob's on you, from the front (with a skill of its own: a player's would wait
+        // for your HP).
+        let mut on_me = hit_from(ME, DUMMY, 500, 2);
+        let skill = encode_varint(ME).len() + 2 + encode_varint(DUMMY).len();
+        on_me[skill..skill + 4].copy_from_slice(&100_018u32.to_le_bytes());
+        m.feed(2 * S, OPCODE_DAMAGE, &on_me);
+        let all = m.combat_text().since(0, usize::MAX);
+        assert_eq!(
+            all.iter().map(|e| (e.kind, e.back, e.front)).collect::<Vec<_>>(),
+            [
+                (Kind::Dealt, false, false),
+                (Kind::Dealt, true, false),
+                (Kind::Dealt, false, true),
+                (Kind::Dealt, false, false),
+                (Kind::Dealt, false, true),
+                (Kind::Dealt, false, false),
+                (Kind::Taken, false, true),
+            ]
+        );
+        assert!(all[4].perfect && all[4].double && !all[4].crit);
+        assert!(all.iter().all(|e| !e.drain));
+
+        // A hit that gives you HP back: the HP as life steal, the hit as any other.
+        let seen = m.combat_text().last();
+        let mut drain = encode_varint(DUMMY);
+        drain.extend(0x406u16.to_le_bytes());
+        drain.extend(encode_varint(ME));
+        drain.extend(18_010_340u32.to_le_bytes());
+        drain.extend([1, 2, 0, 0, 1]); // cast, result, then the block: from behind
+        drain.extend(0u32.to_le_bytes());
+        drain.extend(1u32.to_le_bytes());
+        drain.extend(encode_varint(0));
+        drain.extend(encode_varint(1352));
+        drain.extend(1u16.to_le_bytes());
+        drain.extend(encode_varint(497));
+        m.feed(3 * S, OPCODE_DAMAGE, &drain);
+        // A tick of healing on you is a heal.
+        let mut heal = encode_varint(ME);
+        heal.push(0x0b);
+        heal.extend(encode_varint(ME));
+        heal.extend(encode_varint(42));
+        heal.extend(0u32.to_le_bytes());
+        heal.extend(encode_varint(783));
+        heal.extend(encode_varint(1));
+        heal.extend(18_730_002u32.to_le_bytes());
+        m.feed(4 * S, OPCODE_DOT, &heal);
+        let new = m.combat_text().since(seen, usize::MAX);
+        assert_eq!(new.iter().map(|e| (e.kind, e.amount, e.back, e.tick, e.drain)).collect::<Vec<_>>(), [
+            (Kind::Healed, 497, false, false, true),
+            (Kind::Dealt, 1352, true, false, false),
+            (Kind::Healed, 783, false, true, false),
+        ]);
+    }
+
+    /// Your own row's DPS in the whole snapshot, which [`Meter::my_dps`] must equal.
+    fn row_dps(m: &Meter) -> Option<f64> {
+        m.snapshot().encounter?.players.iter().find(|p| p.is_self).map(|p| p.dps)
+    }
+
+    #[test]
+    fn my_dps_is_your_own_rows() {
+        const ADD: u64 = 31865;
+        // Nothing yet, and a fight before the meter knows who you are: no row of yours.
+        let mut m = Meter::default();
+        assert_eq!(m.my_dps(), None);
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, 777, 11_010_340, 5000));
+        assert!(m.snapshot().encounter.is_some());
+        assert_eq!((m.my_dps(), row_dps(&m)), (None, None));
+
+        let mut m = meter_with_boss();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(777, "Stranger"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
+        let everywhere = |m: &mut Meter, what: &str| {
+            [Scope::Mine, Scope::Party, Scope::Everyone].map(|scope| {
+                m.set_scope(scope);
+                let dps = m.my_dps();
+                assert_eq!(dps, row_dps(m), "{what}, {scope:?}");
+                assert_eq!(m.target_and_dps(), (m.snapshot().target, dps), "{what}, {scope:?}");
+                dps
+            })
+        };
+        // In party scope from the start, so the party's own targets are the fight's.
+        m.set_scope(Scope::Party);
+        // Others before you, one of them on a target you never touch.
+        m.feed(S, OPCODE_DAMAGE, &hit(55555, 15772, 12_010_340, 4000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(BOSS, 777, 11_010_340, 9000));
+        assert_eq!(everywhere(&mut m, "before your first hit"), [None; 3]);
+        // One hit: a second at least.
+        m.set_scope(Scope::Party);
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 1000));
+        assert_eq!(everywhere(&mut m, "your first hit"), [Some(1000.0), Some(500.0), Some(500.0)]);
+        // On a second target too, a tick, and the others going on after your last hit.
+        m.set_scope(Scope::Party);
+        m.feed(5 * S, OPCODE_DAMAGE, &hit(ADD, ME, 18_010_340, 2500));
+        m.feed(6 * S, OPCODE_DOT, &dot(BOSS, 328));
+        m.feed(7 * S + 300_000, OPCODE_DAMAGE, &hit(BOSS, 15772, 12_010_340, 700));
+        m.feed(8 * S + 900_000, OPCODE_DAMAGE, &hit(BOSS, 777, 11_010_340, 9000));
+        let live = everywhere(&mut m, "a fight");
+        // The same damage over yours, the party's and everyone's time.
+        assert_eq!(live[0], Some(3828.0 / 3.0));
+        assert!(live[0] > live[1] && live[1] > live[2], "{live:?}");
+        // Over (you're long out of it): still the last fight's.
+        m.tick(100 * S);
+        assert!(!m.snapshot().encounter.unwrap().active);
+        assert_eq!(everywhere(&mut m, "the last fight"), live);
+        // The next fight's from its first hit, not the last one's.
+        m.set_scope(Scope::Mine);
+        m.feed(200 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 600));
+        assert_eq!(everywhere(&mut m, "the next fight")[0], Some(600.0));
     }
 
     /// Where your last counted hit landed from, and on what.

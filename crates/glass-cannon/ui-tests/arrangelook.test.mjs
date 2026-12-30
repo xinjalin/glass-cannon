@@ -7,7 +7,7 @@
 // are for pages with the class kit, and the overlay's page is the widgets' too). This holds the
 // two alike: change one and it says where the other is.
 
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
 import { APPEARANCE, Node, flush, parse, read, run } from "./shellpage.mjs";
@@ -143,6 +143,7 @@ async function barPage(where) {
   return { bars: doc.getElementById("bs-bars"), said };
 }
 
+const CUT = ["glass-cannon-sans", "glass-cannon-mono"];
 const SCRIPTS = ["scene.js", "theme.js", "looks.js", "skin.js", "arrangelook.js"];
 const scriptsOf = (html) => [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
 const sheetsOf = (html) => [...html.matchAll(/<link\b[^>]*\bhref="([^"]+\.css)"/g)].map((m) => m[1]);
@@ -228,7 +229,7 @@ await run({
 
   // ---------------------------------------------------------------- only while arranging
 
-  "no page has the sheet or the frame by itself, and no widget has anything of the launcher"() {
+  "no page has the sheet or the frame by itself, and a widget has nothing of the launcher but the cut-down fonts"() {
     for (const f of files.filter((f) => f.endsWith(".html"))) {
       const html = read(f);
       assert.ok(!sheetsOf(html).includes("arrange.css"), f);
@@ -244,8 +245,37 @@ await run({
     for (const f of ["hud.html", ...widgets]) {
       const html = read(f);
       for (const has of [...scriptsOf(html), ...sheetsOf(html)]) assert.ok(!LAUNCHERS.test(has), `${f} has ${has}`);
-      for (const s of sheetsOf(html)) assert.ok(!/fonts\/(sora|jetbrains-mono)\//.test(read(s)), `${f}: a font of the launcher's, by ${s}`);
+      // The launcher's two fonts whole are not for these: each widget's page unpacks a copy of its
+      // own, which took some 230 MB more. Cut down (fonts/widgets), they're widgets.css's alone.
+      for (const s of sheetsOf(html)) {
+        const said = bare(read(s));
+        assert.ok(!/fonts\/(sora|jetbrains-mono)\//.test(said), `${f}: a whole font of the launcher's, by ${s}`);
+        // (In quotes of either kind, or in none; "#grad-hp" is a part of the page itself.)
+        const froms = [...said.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'()\s]+))\s*\)/gi)].map((m) => m[1] ?? m[2] ?? m[3]).filter((u) => !/^(data:|#)/.test(u));
+        assert.deepEqual(froms, s === "widgets.css" ? CUT.map((n) => `fonts/widgets/${n}.woff2`) : [], `${f}: what ${s} fetches`);
+      }
+      // The widgets' look, last, so that it wins; in the meter the row styles win over it.
+      const [mine, last] = [sheetsOf(html), f === "index.html" ? ["widgets.css", "rowstyles.css"] : ["widgets.css"]];
+      assert.deepEqual(mine.slice(-last.length), last, `${f}: ${mine}`);
     }
+    // And no page of the launcher's has it: theirs is pagekit.css.
+    for (const f of files.filter((f) => f.endsWith(".html") && f !== "hud.html" && !widgets.includes(f))) assert.ok(!sheetsOf(read(f)).includes("widgets.css"), f);
+  },
+
+  "the cut-down fonts are small, and go by names of their own"() {
+    const at = (n) => new URL(`../ui/fonts/widgets/${n}.woff2`, import.meta.url);
+    const sizes = CUT.map((n) => readFileSync(at(n)).length);
+    assert.ok(sizes[0] + sizes[1] < 60_000, `${sizes} bytes: each page has its own copy`);
+    for (const n of CUT) assert.equal(readFileSync(at(n)).subarray(0, 4).toString("latin1"), "wOF2");
+    // (On the overlay's page while it's arranged both pairs are there: one name for two files
+    // would have the last sheet win.)
+    const names = (css) => [...bare(css).matchAll(/@font-face \{[^}]*?font-family: "([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(names(read("widgets.css")), ["Glass Cannon Sans", "Glass Cannon Mono"]);
+    assert.deepEqual(names(sheet), ["Sora", "JetBrains Mono"]);
+    // Asked for only by a page that writes in them.
+    const said = bare(read("widgets.css")).replace(/@font-face \{[^}]*\}/g, "");
+    const uses = rulesOf(said).filter(([, b]) => Object.values(b).some((v) => /Glass Cannon/.test(v)));
+    assert.deepEqual(uses.map(([s]) => s), [':root[data-font="launcher"]']);
   },
 
   // ---------------------------------------------------------------- the frame with the colours

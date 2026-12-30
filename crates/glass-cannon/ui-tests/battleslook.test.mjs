@@ -86,7 +86,8 @@ async function open(app = {}, session = new Map()) {
     ResizeObserver: class { observe() {} }, MutationObserver: class { observe() {} },
     getComputedStyle: () => ({ color: "rgb(1, 2, 3)", fontFamily: "Body", fontSize: "14px", getPropertyValue: (k) => ({ "--win-rgb": "10, 11, 20", "--sans": "Words", "--code": "Figures" })[k] || "" }),
     addEventListener: (type, fn, capture) => (win[type] ||= []).push({ fn, capture: capture === true }),
-    GCInShell: { settings: (tab) => opened.push(tab) },
+    // (`oneStep`: what the launcher's back arrow does before it leaves the page.)
+    GCInShell: { settings: (tab) => opened.push(tab), oneStep: (undo) => (p.back = undo) },
     __TAURI__: {
       core: {
         invoke: async (cmd, args) => {
@@ -686,6 +687,27 @@ await run({
     await p.click("battles", "1501/2026-12-10/siege");
     assert.ok(p.seen("dash") && !p.seen("picker"));
     assert.deepEqual(p.asked().map(([c]) => c), ["battle_read"]);
+  },
+
+  async "the launcher's back arrow does as Esc: from a battle to the list, the servers shut, and then it's the launcher's"() {
+    const p = await open();
+    assert.equal(p.back, null);
+    const row = p.key("battles", "1501/2026-12-10/siege");
+    await p.click("battles", "1501/2026-12-10/siege");
+    assert.ok(p.seen("dash"));
+    p.asked();
+    p.back();
+    await flush();
+    assert.ok(p.seen("list-view") && !p.seen("dash") && row);
+    assert.deepEqual([p.asked(), p.back], [[], null]);
+    await p.click("crumbs", "server");
+    assert.ok(p.seen("picker"));
+    p.back();
+    assert.deepEqual([p.seen("picker"), p.back], [false, null]);
+    // Esc took it back itself: there's no step left of it.
+    await p.click("battles", "1501/2026-12-10/siege");
+    await p.press("Escape");
+    assert.equal(p.back, null);
   },
 
   async "Esc lets go of one thing at a time: whose figures they are, then the battle"() {

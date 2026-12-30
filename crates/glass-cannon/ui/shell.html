@@ -142,8 +142,18 @@
               <h2 id="wd-title"></h2>
               <span id="wd-off" class="note">Off: turn it on to see it over the game</span>
             </div>
+            <!-- The picked widget's glass: the overlay's, or one of its own. -->
+            <div id="wd-glass" class="seg-row" hidden><span id="wd-glass-name" class="seg-name">Glass</span>
+              <div id="wd-glass-of" class="seg" role="radiogroup" aria-labelledby="wd-glass-name">
+                <button type="button" role="radio" data-value="overall" title="As the overlay's glass is: Settings, Appearance">Overall</button>
+                <button type="button" role="radio" data-value="frosted" title="The game blurred behind it, under a tint">Frosted</button>
+                <button type="button" role="radio" data-value="tinted" title="A see-through tint, no blur">Tinted</button>
+                <button type="button" role="radio" data-value="clear" title="No ground at all">Clear</button>
+              </div>
+              <span id="wd-glass-now" class="note"></span>
+            </div>
             <div id="wd-settings"></div>
-            <p id="wd-none" class="hint" hidden>It has no settings of its own: turn it on or off here, and place and size it by arranging. <span id="wd-none-pets" hidden>Which pets it tracks is chosen in <button id="wd-to-map" type="button" class="link">Map &amp; pets</button>.</span></p>
+            <p id="wd-none" class="hint" hidden>There's nothing else to set here: turn it on or off in the list, and place and size it by arranging. <span id="wd-none-pets" hidden>Which pets it tracks is chosen in <button id="wd-to-map" type="button" class="link">Map &amp; pets</button>.</span></p>
           </div>
         </section>
         <section id="page-themes" class="page scrolls away" aria-label="Themes">
@@ -169,6 +179,12 @@
               <div class="pane-head"><h3 class="k">Colours</h3><button id="th-reset" type="button" class="plain compact">Reset colours</button></div>
               <div id="th-pickers" class="th-pickers" role="group" aria-label="Colours"></div>
               <p id="th-held" class="hint" hidden>Your Base is drawn darker than you picked it: white text has to read on it.</p>
+              <!-- A guild's preset only: what of its ornaments can be left out. -->
+              <div id="th-house" role="group" aria-labelledby="th-house-name" hidden>
+                <h3 id="th-house-name" class="k">Tier 1 look</h3>
+                <label class="th-switch" title="The guild's crest over Home's scene. Off: the scene alone"><span>Crest on Home</span><button id="th-crest" type="button" class="switch" role="switch" aria-checked="true"><span class="switch-knob"></span></button></label>
+                <label class="th-switch" title="The guild's emblem beside GLASS CANNON, top left. Off: the app's own diamond"><span>Emblem by the name</span><button id="th-emblem" type="button" class="switch" role="switch" aria-checked="true"><span class="switch-knob"></span></button></label>
+              </div>
             </div>
             <div id="th-draw" class="g pane">
               <div class="th-choice">

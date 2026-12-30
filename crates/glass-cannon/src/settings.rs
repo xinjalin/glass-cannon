@@ -60,7 +60,6 @@ pub struct SettingsStatus {
     /// The world timers' region and how long before an event its alert shows.
     timer_region: String,
     alert_lead_min: u32,
-    party_cooldowns_by_class: bool,
     pet_souls: bool,
     /// The overlay's widgets that show, and whether they're being arranged.
     widgets: Vec<String>,
@@ -197,7 +196,6 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
             crate::store::TIMER_REGIONS[0].to_string()
         },
         alert_lead_min: s.alert_lead_min,
-        party_cooldowns_by_class: s.party_cooldowns_by_class,
         pet_souls: s.pet_souls,
         widgets: s.widgets,
         arranging: app.hud_editing.load(Ordering::SeqCst),
@@ -273,6 +271,20 @@ pub fn set_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>, change: 
     now
 }
 
+/// Gives a widget a glass of its own (one of `store::BACKDROPS`), or none: it follows the
+/// overlay's again. One at a time, so that the launcher and the overlay, both there to
+/// change them, can't undo each other's.
+#[tauri::command]
+pub fn set_widget_glass(handle: AppHandle, app: State<'_, Arc<AppState>>, name: String, glass: Option<String>) -> Result<Appearance, String> {
+    let mut s = lock(&app.settings);
+    s.appearance.set_glass(&name, glass.as_deref())?;
+    s.save(&app.config_dir);
+    let now = s.appearance.clone();
+    drop(s);
+    restyle_windows(&handle, &now);
+    Ok(now)
+}
+
 /// A colour being picked in the settings: saved and shown on every page as it changes. (The
 /// launcher's own frame is never restyled: that would close the colour picker.)
 #[tauri::command]
@@ -302,8 +314,8 @@ pub fn reset_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>) -> App
 /// Every setting and keybind back to its default, the appearance too. Kept: what you've
 /// picked rather than set (the pets each character tracks, starred, alerted and pinned
 /// events, the market's starred and pinned items and your price alerts, each class's action
-/// bars and Arcana plan, boss skills you marked, the dummy label), and whether
-/// the overlay and the launcher's keep-on-top are on, with the page the launcher starts on
+/// bars, skills for the party cooldowns and Arcana plan, boss skills you marked, the dummy
+/// label), and whether the overlay and the launcher's keep-on-top are on, with the page the launcher starts on
 /// and its menu folded or not. The overlay's layout and the history aren't settings. The
 /// overlay and the settings start again with what's left. Market
 /// prices come back on, from the source to begin with (their defaults): the readers, the
@@ -340,6 +352,7 @@ pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
 /// The settings after a reset ([`reset_settings`]): the defaults, with what's kept of `old`.
 fn reset_from(old: crate::store::Settings) -> crate::store::Settings {
     let mut s = crate::store::Settings::default();
+    s.font_moved = old.font_moved;
     s.tracked_pets = old.tracked_pets;
     s.timer_favourites = old.timer_favourites;
     s.market_favourites = old.market_favourites;
@@ -349,6 +362,8 @@ fn reset_from(old: crate::store::Settings) -> crate::store::Settings {
     s.alerts = old.alerts;
     s.timer_pins = old.timer_pins;
     s.bars = old.bars;
+    // (Only the skills picked for each class: the rest of its look is set.)
+    s.party_cooldowns_look.tracked = old.party_cooldowns_look.tracked;
     s.boss_skill_alerts = old.boss_skill_alerts;
     s.boss_skill_timers = old.boss_skill_timers;
     s.boss_skill_sounds = old.boss_skill_sounds;
@@ -360,10 +375,10 @@ fn reset_from(old: crate::store::Settings) -> crate::store::Settings {
     s
 }
 
-/// Installed font families for the font picker.
+/// The fonts for the font picker: the app's own, then the installed ones.
 #[tauri::command]
 pub fn list_fonts() -> Vec<crate::fonts::FontFamily> {
-    crate::fonts::installed()
+    crate::fonts::choices()
 }
 
 /// Saves the "record fights" choice. Capture is already running, so it applies the next
@@ -652,10 +667,19 @@ mod tests {
         old.launcher_close = "end".into();
         old.launcher_page = crate::shell::Page::History;
         old.launcher_menu_shut = true;
+        old.appearance.font = "Consolas".into();
+        old.font_moved = true;
         old.arcana = serde_json::from_value::<crate::store::Settings>(serde_json::json!({ "arcana": { "class": 18, "plans": { "18": { "targets": { "18010000": 9 } } } } })).unwrap().arcana;
         let planned = old.arcana.clone();
+        old.party_cooldowns_look.tracked = [("12".to_string(), vec![12_450_000, 12_230_000])].into();
+        old.party_cooldowns_look.size = 150;
+        let picked = old.party_cooldowns_look.tracked.clone();
         let s = super::reset_from(old);
         assert_eq!(s.arcana, planned);
+        // The party cooldowns' look is a setting, the skills picked for it aren't.
+        assert_eq!(s.party_cooldowns_look, crate::widgets::PartyCooldownsLook { tracked: picked, ..Default::default() });
+        // The app's own font, and one picked after this isn't taken for the former default.
+        assert_eq!((s.appearance.font.as_str(), s.font_moved), ("Launcher", true));
         // The launcher: its look and what closing does are settings; where you were isn't.
         assert_eq!((&s.launcher_look, s.launcher_close.as_str()), (&crate::launcherlook::LauncherLook::default(), "ask"));
         assert_eq!((s.launcher_page, s.launcher_menu_shut), (crate::shell::Page::History, true));

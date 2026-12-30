@@ -50,7 +50,8 @@ function drawRegions() {
   const where = el("span", "note region-note", `${r.label} schedule · alerts ${lead}m before`);
   where.title = `${r.timeZone.replace("_", " ")} · change the region and alert time in the world timers' own settings: on the launcher's Widgets page, or arrange the overlay and open them from this widget`;
   nav.append(where);
-  const only = el("button", "fav-filter w-switch", "★ only");
+  const only = el("button", "fav-filter w-switch");
+  only.append(sign("star"), "only");
   only.type = "button";
   only.setAttribute("aria-pressed", String(favouritesOnly));
   only.title = favouritesOnly ? "Showing your starred events and bosses · click for all" : "Show only the events and bosses you starred";
@@ -65,7 +66,9 @@ function drawRegions() {
 
 function star(id, name) {
   const on = favourites.has(id);
-  const b = el("button", "star" + (on ? " on" : ""), on ? "★" : "☆");
+  const b = el("button", "star" + (on ? " on" : ""));
+  b.append(sign(on ? "star" : "star-empty"));
+  b.setAttribute("aria-pressed", String(on));
   b.type = "button";
   b.title = on ? `${name} is starred · click to unstar` : `Star ${name} (“★ only” at the top shows just the starred)`;
   b.addEventListener("click", (e) => {
@@ -80,7 +83,9 @@ function star(id, name) {
 
 function bell(id, name) {
   const on = alerts.has(id);
-  const b = el("button", "bell" + (on ? " on" : ""), on ? "🔔" : "🔕");
+  const b = el("button", "bell" + (on ? " on" : ""));
+  b.append(sign(on ? "bell" : "bell-off"));
+  b.setAttribute("aria-pressed", String(on));
   b.type = "button";
   b.title = on ? `Alerting before ${name} · click to stop` : `Alert me before ${name}`;
   b.addEventListener("click", (e) => {
@@ -97,7 +102,9 @@ function bell(id, name) {
 let pins = new Set();
 function pinButton(id, name) {
   const on = pins.has(id);
-  const b = el("button", "pin-toggle" + (on ? " on" : ""), "📌");
+  const b = el("button", "pin-toggle" + (on ? " on" : ""));
+  b.append(sign("pin"));
+  b.setAttribute("aria-pressed", String(on));
   b.type = "button";
   b.title = on ? `${name} is on the timer pins · click to take it off` : `Pin ${name} to the timer pins (show the timer pins widget to see them)`;
   b.addEventListener("click", (e) => {

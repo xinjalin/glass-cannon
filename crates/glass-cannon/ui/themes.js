@@ -96,6 +96,11 @@
   roving($("th-presets"));
   $("th-reset").addEventListener("click", () => Skin.change({ colours: null }));
 
+  // ---- a guild's preset: its crest on Home and its emblem by the app's name, each on or off
+
+  const ORNAMENTS = [["th-crest", "crest"], ["th-emblem", "emblem"]];
+  for (const [id, what] of ORNAMENTS) $(id).addEventListener("click", () => Skin.change({ [what]: !Skin.now().look[what] }));
+
   // ---- how it's drawn and moves
 
   for (const [id, what] of [["th-styles", "style"], ["th-scale", "scale"], ["th-motion", "motion"]]) {
@@ -154,6 +159,9 @@
       // (The last of the first five, the ground, by the name this scene gives it.)
       if (c.held) $("th-held").textContent = `Your ${GCLooks.labels(preset)[4]} is drawn darker than you picked it: white text has to read on it.`;
       $("th-held").hidden = !c.held;
+      $("th-house").hidden = !GCLooks.house(look, scenes);
+      $("th-house-name").textContent = `${preset.name} look`;
+      for (const [id, what] of ORNAMENTS) $(id).setAttribute("aria-checked", String(look[what]));
     } else shownFor = "";
 
     // The scene that matches the overlay has nothing to choose: it's still, and plain.

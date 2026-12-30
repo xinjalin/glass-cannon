@@ -999,7 +999,7 @@ pub struct Inspect {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OnPage {
     who: Target,
-    /// It was opened on them as your own character, with nobody named.
+    /// They were your own character as they were looked up.
     yours: bool,
 }
 
@@ -1041,6 +1041,16 @@ pub struct Target {
 }
 
 impl Target {
+    /// Your own rows in a fight told of no server (the meter started after you logged in,
+    /// and you're in no party) get this character's, when they're under its name: a fight on
+    /// another character of yours stays without.
+    pub(crate) fn server_yours(&self, view: &mut meter_core::meter::EncounterView) {
+        let rows = view.players.iter_mut().chain(&mut view.healing).chain(&mut view.taken);
+        for p in rows.filter(|p| p.is_self && p.server.is_none() && p.name == self.name) {
+            p.server = Some(self.server);
+        }
+    }
+
     /// The same character, whatever the letters' case (a name typed isn't always as the index
     /// writes it).
     fn is(&self, other: &Target) -> bool {
@@ -1284,14 +1294,20 @@ impl Inspect {
         Ok(detail)
     }
 
-    /// The page in the window `at` is on this character now. True if it was already.
-    fn turn_to(&self, at: &str, who: &Target) -> bool {
+    /// The page in the window `at` is on this character now (`yours`: your own). True if it was
+    /// already.
+    fn turn_to(&self, at: &str, who: &Target, yours: bool) -> bool {
         let mut all = lock(&self.targets);
-        let same = all.get(at).is_some_and(|on| on.who.is(who));
-        if !same {
-            all.insert(at.into(), OnPage { who: who.clone(), yours: false });
+        match all.get_mut(at).filter(|on| on.who.is(who)) {
+            Some(on) => {
+                on.yours |= yours;
+                true
+            }
+            None => {
+                all.insert(at.into(), OnPage { who: who.clone(), yours });
+                false
+            }
         }
-        same
     }
 
     /// What came of looking them up for the page at `at`: under the name the index has for
@@ -1346,6 +1362,12 @@ pub struct Setup {
     enabled: bool,
     /// Who the page is on, if anyone.
     target: Option<Target>,
+    /// Your own character, as far as the meter knows them (the button that looks them up).
+    you: Option<Target>,
+    /// The page opens on them, as chosen (settings → inspect opens on your own character),
+    /// and whom it's to open on now for that, if anyone (see [`opens_on`]).
+    own: bool,
+    opens_on: Option<Target>,
     /// Your own server, when you're in a party (the search starts there).
     your_server: Option<u16>,
     /// Your party or group, to look up with a click.
@@ -1414,13 +1436,13 @@ pub(crate) fn your_server(app: &AppState) -> Option<u16> {
 }
 
 /// Your own character, as the meter knows them: the name it sees you under now (else
-/// the one it last did), on the server a party's roster last said. None until it
-/// knows both.
+/// the one it last did, kept from one start to the next), on that character's server.
+/// None until it knows both.
 pub(crate) fn own(app: &AppState) -> Option<Target> {
-    let seen = {
+    let (seen, now) = {
         let meter = app.engine.meter();
-        let name = meter.registry().self_name().map(str::to_string);
-        name
+        let registry = meter.registry();
+        (registry.self_name().map(str::to_string), your_server_now(registry))
     };
     let name = match seen {
         Some(name) => name,
@@ -1430,58 +1452,29 @@ pub(crate) fn own(app: &AppState) -> Option<Target> {
         }
     };
     let name = asked_name(&name).ok()?.to_string();
-    let server = your_server(app)?;
+    let theirs = lock(&app.checklist).server_of(&name);
+    let server = server_for(now, theirs, your_server(app))?;
     Some(Target { name, server })
 }
 
-/// Whom the page opens on when it's made with nobody named, with that setting on.
-#[derive(Debug, PartialEq)]
-enum OpensOn {
-    /// Whoever it was on.
-    AsItWas,
-    You(Target),
-    /// You, if the meter knew who that is.
-    Unknown,
+/// The server to look your character up on: as this login says it, else the one the checklist
+/// last saw that very name on, else the last one known. (That last one is whichever character's
+/// was seen last: with characters on two servers, it may not be this one's.)
+fn server_for(now: Option<u16>, theirs: Option<u16>, last: Option<u16>) -> Option<u16> {
+    now.or(theirs.filter(|s| region(*s).is_some())).or(last)
 }
 
-/// Your own character (`you`, as far as the meter knows them) the first time, and again when
-/// you play another one by now; but someone you looked up since is who it was on, and stays.
-fn opens_on(on: Option<&OnPage>, you: Option<Target>) -> OpensOn {
-    match (on, you) {
-        (Some(on), _) if !on.yours => OpensOn::AsItWas,
-        (Some(on), Some(you)) if !on.who.is(&you) => OpensOn::You(you),
-        (Some(_), _) => OpensOn::AsItWas,
-        (None, Some(you)) => OpensOn::You(you),
-        (None, None) => OpensOn::Unknown,
-    }
-}
-
-fn opens_on_now(app: &AppState, at: &str) -> OpensOn {
-    let wanted = {
-        let s = lock(&app.settings);
-        s.inspect_own && s.inspect_lookups
-    };
-    if !wanted {
-        return OpensOn::AsItWas;
-    }
-    let you = own(app);
-    opens_on(app.inspect.on_page(at).as_ref(), you)
-}
-
-/// The page is about to be made in the window `at` (the launcher, or one of its own) with
-/// nobody named: with that setting on, it's opened on your own character (a lookup as any,
-/// asked for by opening the page), or told that the meter doesn't know who you are yet.
-pub(crate) fn opened_on_nobody(handle: &AppHandle, app: &AppState, at: &str) {
-    let word = match opens_on_now(app, at) {
-        OpensOn::AsItWas => return,
-        OpensOn::You(you) => {
-            let word = Word::new(SELECT, selected(&you, None));
-            app.inspect.put_back(at, Some(OnPage { who: you, yours: true }));
-            word
-        }
-        OpensOn::Unknown => Word::new("inspect-own-unknown", ()),
-    };
-    shell::say_at(handle, app, at, Page::Inspect, word);
+/// Whom the page in the window `at` is to open on with that setting on: your own character
+/// (`you`, as far as the meter knows them) while it's on nobody, and in the launcher again when
+/// you play another one by now; but someone you looked up since is who it was on, and stays, as
+/// does anyone a window of its own was opened on (none: as it is).
+///
+/// The page is told with its setup, and goes by it whenever it's come to: made or kept, from
+/// the menu or by the way back, before the meter knew you or after (openOnYou in inspect.js).
+fn opens_on(at: &str, on: Option<&OnPage>, you: Option<&Target>) -> Option<Target> {
+    let you = you?;
+    let theirs = on.is_none_or(|on| at == LAUNCHER && on.yours && !on.who.is(you));
+    theirs.then(|| you.clone())
 }
 
 #[tauri::command]
@@ -1504,17 +1497,23 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Setu
     // lock taken inside the `Setup { .. }` below is held until the whole of it is built,
     // and taking the settings there twice froze the app as it started (v0.48.0: this runs
     // on the main thread, when the inspect window's page loads).
-    let (enabled, legions, search, favourites) = {
+    let (enabled, own_first, legions, search, favourites) = {
         let s = lock(&app.settings);
-        (s.inspect_lookups, s.legion_lookups, s.search_lookups, s.inspect_favourites.clone())
+        (s.inspect_lookups, s.inspect_own, s.legion_lookups, s.search_lookups, s.inspect_favourites.clone())
     };
+    let you = own(&app);
     // (Someone it's about to be told of is left to that, which says more of them.)
-    let on_page = app.inspect.on_page(from.label()).map(|on| on.who);
-    let target = on_page.filter(|_| !app.shown.waits_at(from.label(), Page::Inspect, SELECT));
+    let told = app.shown.waits_at(from.label(), Page::Inspect, SELECT);
+    let on_page = app.inspect.on_page(from.label());
+    let opens_on = if enabled && own_first && !told { opens_on(from.label(), on_page.as_ref(), you.as_ref()) } else { None };
+    let target = on_page.map(|on| on.who).filter(|_| !told);
     Setup {
         grades,
         enabled,
         target,
+        you,
+        own: own_first,
+        opens_on,
         your_server,
         party,
         favourites,
@@ -1526,8 +1525,8 @@ pub fn inspect_setup(app: State<'_, Arc<AppState>>, from: WebviewWindow) -> Setu
 }
 
 /// Shows the inspect page on a character (a party row's eye, a legion's or a battle's), or
-/// with nobody named shows it as it is (on your own character the first time, with that
-/// setting on). From the overlay, the same character again puts the launcher away.
+/// with nobody named shows it as it is (on your own character, with that setting on: see
+/// [`opens_on`]). From the overlay, the same character again puts the launcher away.
 ///
 /// `hint`: what the list they were clicked in says of them, for the page to show at once.
 ///
@@ -1540,9 +1539,6 @@ pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: Webv
         if window {
             return open_window(&handle, &app, None, popout::Keys::new());
         }
-        if !app.shown.holds(Page::Inspect) {
-            opened_on_nobody(&handle, &app, LAUNCHER);
-        }
         return shell::open(&handle, &app, &from, Page::Inspect, None, true);
     };
     let target = Target { name: asked_name(&name)?.to_string(), server };
@@ -1552,7 +1548,7 @@ pub fn open_inspect(handle: AppHandle, app: State<'_, Arc<AppState>>, from: Webv
     if let Some(at) = app.inspect.window_on(&app.shown, &target) {
         return popout::open(&handle, &app, from.label(), &at, None, true);
     }
-    let same = app.inspect.turn_to(LAUNCHER, &target);
+    let same = app.inspect.turn_to(LAUNCHER, &target, false);
     shell::open(&handle, &app, &from, Page::Inspect, Some(Word::new(SELECT, selected(&target, hint))), same)
 }
 
@@ -1578,14 +1574,19 @@ pub(crate) fn open_window(handle: &AppHandle, app: &AppState, who: Option<(Targe
     let slot = app.shown.outs.free_slot().ok_or_else(full)?;
     let id = app.shown.outs.claim(Page::Inspect, slot, carried, words, None).ok_or_else(full)?;
     let at = popout::label(Page::Inspect, slot);
-    let nobody = on.is_none();
     app.inspect.put_back(&at, on);
-    if nobody {
-        opened_on_nobody(handle, app, &at);
-    }
     shell::tell(handle);
     popout::make(handle, app, at, id);
     Ok(())
+}
+
+/// The asking window's page went back a step without a look: it's on them again under its list
+/// (read when they show), or on nobody.
+#[tauri::command]
+pub fn inspect_stepped(app: State<'_, Arc<AppState>>, from: WebviewWindow, who: Option<Target>) {
+    let you = own(&app);
+    let on = who.map(|who| OnPage { yours: you.is_some_and(|you| you.is(&who)), who });
+    app.inspect.put_back(from.label(), on);
 }
 
 /// Whether the index may be asked for the page: lookups on, and the page there to be seen.
@@ -1607,7 +1608,8 @@ pub async fn inspect_lookup(app: State<'_, Arc<AppState>>, from: WebviewWindow, 
     let who = Target { name: asked_name(&name)?.to_string(), server };
     let at = Some(from.label().to_string()).filter(|_| shown == Some(true));
     if let Some(at) = &at {
-        app.inspect.turn_to(at, &who);
+        let yours = own(&app).is_some_and(|you| you.is(&who));
+        app.inspect.turn_to(at, &who, yours);
     }
     tauri::async_runtime::spawn_blocking(move || {
         let said = app.inspect.lookup(&who.name, who.server, fresh, &|| may_ask(&app));
@@ -1748,7 +1750,7 @@ fn may_look_ahead(on: bool, shown: &Shown, page: bool) -> Result<(), String> {
     if !on {
         return Err("looking ahead is off (settings → general)".into());
     }
-    if page && ![Page::Inspect, Page::Legions, Page::Battles].into_iter().any(|p| shown.page_showing(p)) {
+    if page && ![Page::Inspect, Page::Legions, Page::Battles, Page::Analysis].into_iter().any(|p| shown.page_showing(p)) {
         return Err(NOT_SHOWING.into());
     }
     Ok(())
@@ -2087,7 +2089,7 @@ mod tests {
         let (info, equipment) = answers();
         let found = Ok(character_from(&info, &equipment, 7).unwrap());
         let inspect = Inspect::default();
-        let turn_to = |who: &Target| inspect.turn_to(LAUNCHER, who);
+        let turn_to = |who: &Target| inspect.turn_to(LAUNCHER, who, false);
         let looked_up = |who: &Target, said: &Result<Character, String>| inspect.looked_up(LAUNCHER, who, said);
         // An eye, someone else typed in the page, and the first eye again: shown again.
         assert!(!turn_to(&t("Testsorc", 2503)));
@@ -2104,11 +2106,16 @@ mod tests {
         assert!(on(&inspect).is_some());
         looked_up(&t("Testsorc", 1203), &Err("no such character".into()));
         assert_eq!(on(&inspect), None);
-        // Your own character, looked up by the page as it opens on them, is still that.
-        inspect.put_back(LAUNCHER, Some(OnPage { who: t("Testchanter", 2503), yours: true }));
+        // Your own character is that however they were looked up, and still is once you play
+        // another; someone else after them isn't.
+        assert!(!inspect.turn_to(LAUNCHER, &t("Testchanter", 2503), true));
         assert!(turn_to(&t("Testchanter", 2503)));
         looked_up(&t("Testchanter", 2503), &found);
         assert_eq!(on(&inspect), Some(("Testchanter".into(), true)));
+        assert!(!turn_to(&t("Testsorc", 2503)));
+        assert_eq!(on(&inspect), Some(("Testsorc".into(), false)));
+        assert!(inspect.turn_to(LAUNCHER, &t("testsorc", 2503), true));
+        assert_eq!(on(&inspect), Some(("Testsorc".into(), true)));
     }
 
     /// The launcher's page and each window of its own are on a character each: what's looked up
@@ -2124,10 +2131,10 @@ mod tests {
         };
         let (first, second) = (open(1), open(2));
         for (at, name) in [(LAUNCHER, "Testchanter"), (first.as_str(), "Testsorc"), (second.as_str(), "Testranger")] {
-            assert!(!inspect.turn_to(at, &t(name)));
+            assert!(!inspect.turn_to(at, &t(name), false));
         }
         let on = |at: &str| inspect.on_page(at).map(|on| on.who.name);
-        inspect.turn_to(LAUNCHER, &t("Testcleric"));
+        inspect.turn_to(LAUNCHER, &t("Testcleric"), false);
         inspect.looked_up(&second, &t("Testranger"), &Err("no such character".into()));
         assert_eq!((on(LAUNCHER), on(&first), on(&second)), (Some("Testcleric".into()), Some("Testsorc".into()), None));
         // Whose window someone has already: never the launcher's, nor one that's gone.
@@ -2136,7 +2143,7 @@ mod tests {
         assert_eq!(inspect.forget(&first).map(|on| on.who), Some(t("Testsorc")));
         assert_eq!((on(&first), on(LAUNCHER)), (None, Some("Testcleric".into())));
         shown.outs.close(&first);
-        inspect.turn_to(&first, &t("Testsorc"));
+        inspect.turn_to(&first, &t("Testsorc"), false);
         assert_eq!(inspect.window_on(&shown, &t("Testsorc")), None);
         // Put back into the launcher's page, or with nobody on it.
         inspect.put_back(LAUNCHER, Some(OnPage { who: t("Testsorc"), yours: false }));
@@ -2148,17 +2155,61 @@ mod tests {
     }
 
     #[test]
-    fn a_page_made_anew_opens_on_the_character_youre_playing() {
+    fn the_page_opens_on_the_character_youre_playing() {
         let t = |name: &str| Target { name: name.into(), server: 2503 };
         let on = |name: &str, yours: bool| OnPage { who: t(name), yours };
-        assert_eq!(opens_on(None, Some(t("Testchanter"))), OpensOn::You(t("Testchanter")));
-        assert_eq!(opens_on(None, None), OpensOn::Unknown);
+        let you = |name: &str| Some(t(name));
+        let opens_on = |on: Option<&OnPage>, you: Option<&Target>| super::opens_on(LAUNCHER, on, you);
+        assert_eq!(opens_on(None, you("Testchanter").as_ref()), you("Testchanter"));
+        assert_eq!(opens_on(None, None), None);
         // The same one: the page has them. Another by now: on that one.
-        assert_eq!(opens_on(Some(&on("Testchanter", true)), Some(t("Testchanter"))), OpensOn::AsItWas);
-        assert_eq!(opens_on(Some(&on("Testchanter", true)), Some(t("Testsorc"))), OpensOn::You(t("Testsorc")));
-        assert_eq!(opens_on(Some(&on("Testchanter", true)), None), OpensOn::AsItWas);
+        assert_eq!(opens_on(Some(&on("Testchanter", true)), you("Testchanter").as_ref()), None);
+        assert_eq!(opens_on(Some(&on("Testchanter", true)), you("Testsorc").as_ref()), you("Testsorc"));
+        assert_eq!(opens_on(Some(&on("Testchanter", true)), None), None);
         // Someone you looked up isn't taken from you.
-        assert_eq!(opens_on(Some(&on("Testranger", false)), Some(t("Testchanter"))), OpensOn::AsItWas);
+        assert_eq!(opens_on(Some(&on("Testranger", false)), you("Testchanter").as_ref()), None);
+        // A window of its own stays on whom it was opened on; on nobody it's as the launcher's.
+        let own_window = |on: Option<&OnPage>| super::opens_on("pop-inspect-1", on, you("Testsorc").as_ref());
+        assert_eq!((own_window(Some(&on("Testchanter", true))), own_window(None)), (None, you("Testsorc")));
+        // A page that's kept goes by the same: what it's on is asked, not whether it was just
+        // made. Opened before the meter knew you, or found to be on nobody, it's on nobody.
+        let inspect = Inspect::default();
+        let opens = |you: Option<&Target>| opens_on(inspect.on_page(LAUNCHER).as_ref(), you);
+        assert_eq!((opens(None), opens(you("Testchanter").as_ref())), (None, you("Testchanter")));
+        inspect.turn_to(LAUNCHER, &t("Testchanter"), true);
+        assert_eq!(opens(you("Testchanter").as_ref()), None);
+        inspect.looked_up(LAUNCHER, &t("Testchanter"), &Err("couldn't reach the character index".into()));
+        assert_eq!(opens(you("Testchanter").as_ref()), you("Testchanter"));
+    }
+
+    /// The meter started after you logged in: the name is the one it last saw, and the server is
+    /// that character's own, not that of whichever was seen last.
+    #[test]
+    fn your_character_is_looked_up_on_their_own_server() {
+        assert_eq!(server_for(Some(2503), Some(1203), Some(2504)), Some(2503));
+        assert_eq!(server_for(None, Some(1203), Some(2504)), Some(1203));
+        assert_eq!(server_for(None, None, Some(2504)), Some(2504));
+        assert_eq!(server_for(None, None, None), None);
+        // (A number that's no server's.)
+        assert_eq!(server_for(None, Some(7), Some(2504)), Some(2504));
+    }
+
+    #[test]
+    fn your_own_row_gets_your_server_when_the_fight_has_none() {
+        let row = |name: &str, is_self: bool, server: Option<u16>| {
+            json!({ "id": 1, "name": name, "is_self": is_self, "class_code": 12, "class_name": "Templar", "damage": 1, "dps": 1.0, "share": 1.0, "hits": 1, "max_hit": 1, "skills": [], "server": server })
+        };
+        let mut view: meter_core::meter::EncounterView = serde_json::from_value(json!({
+            "active": false, "duration_s": 1.0, "total_damage": 1, "total_dps": 1.0, "target": null, "target_id": null, "target_type": null,
+            "target_count": 1, "start_us": 0, "end_us": 1,
+            "players": [row("Orrin", true, None), row("Myrrine", true, None), row("Orrin", false, None), row("Orrin", true, Some(1301)), row("You (#7)", true, None)],
+            "taken": [row("Orrin", true, None)],
+        }))
+        .unwrap();
+        Target { name: "Orrin".into(), server: 2503 }.server_yours(&mut view);
+        // Not another character of yours, nobody else, and never over what the game said.
+        assert_eq!(view.players.iter().map(|p| p.server).collect::<Vec<_>>(), [Some(2503), None, None, Some(1301), None]);
+        assert_eq!(view.taken[0].server, Some(2503));
     }
 
     #[test]
@@ -2170,7 +2221,7 @@ mod tests {
         // Up: on the pages that have characters in them.
         for page in Page::ALL {
             shown.see(page);
-            assert_eq!(may(true, true), matches!(page, Page::Inspect | Page::Legions | Page::Battles), "{page:?}");
+            assert_eq!(may(true, true), matches!(page, Page::Inspect | Page::Legions | Page::Battles | Page::Analysis), "{page:?}");
             assert!(may(true, false) && !may(false, true) && !may(false, false));
         }
         // On a page in a window of its own, whatever the launcher shows.

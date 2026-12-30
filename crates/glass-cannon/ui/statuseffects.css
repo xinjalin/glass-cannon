@@ -1,0 +1,116 @@
+/* The status effects widget (statuseffects.js): no box of its own; each row a card of the
+   theme's glass with a line of what it is down its left edge, as the boss timers and the timer
+   pins (widgets.css, whose colours, lines and two fonts these are: --card, --edge, --t0 and the
+   rest). Large rows are a line each; chips and icons go side by side. Nothing here moves by
+   itself: a row comes in by its opacity and transform (the script), and a time bar is only its
+   transform. Sizes are in em, by the widget's own size, and by --k, as the letters of a font of
+   your own are smaller than the launcher's. */
+
+.se-page #panel.se {
+  display: flex;
+  flex-flow: row wrap;
+  align-content: flex-start;
+  align-items: center;
+  gap: 0.3em;
+  height: auto;
+  max-height: none;
+  padding: 2px;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+/* Growing up: the first row at the bottom, the next over it. */
+.se-page #panel.se[data-grows="up"] { flex-wrap: wrap-reverse; }
+
+/* What a row is by: a crowd control, another harmful effect, a helpful one. */
+.se-row { --tone: var(--warn); position: relative; box-sizing: border-box; min-width: 0; max-width: 100%; color: var(--t1); }
+.se-row.serious { --tone: var(--bad); }
+.se-row.helpful { --tone: var(--ok); }
+.se-row.large, .se-row.chip { border-radius: 4px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 0 var(--top), inset 3px 0 0 var(--tone); }
+.se-row.chip { box-shadow: inset 0 0 0 1px var(--edge), inset 2px 0 0 var(--tone); }
+/* (Bold: the accent's line on top whole, over the edge.) */
+[data-amount="bold"] .se-row.large { box-shadow: inset 3px 0 0 var(--tone), inset 0 2px 0 var(--top), inset 0 0 0 1px var(--edge); }
+
+/* An effect's icon. (Alone, it's edged in what it is: it has no card to say so.) */
+.se-icon { position: relative; display: block; flex: none; width: 2.5em; height: 2.5em; border-radius: 3px; }
+.se-icon > .icon { display: block; width: 100%; height: 100%; border-radius: 3px; object-fit: cover; }
+.se-icon > .icon.blank { display: grid; place-items: center; font-size: 1em; }
+
+.se-name { color: var(--t0); overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.se-stacks { flex: none; color: var(--t2); font-family: var(--code); font-weight: 500; }
+.se-time { flex: none; color: var(--fig); font-family: var(--code); font-weight: 600; text-align: right; white-space: nowrap; }
+/* Whose it is, on a party member's. */
+.se-who { display: flex; align-items: center; gap: 0.3em; min-width: 0; color: var(--t2); }
+.se-who > .icon.class { flex: none; width: 1.25em; height: 1.25em; }
+.se-who > .se-member { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- a large row: the icon, whose and what, the time, and the bar under them */
+.se-row.large { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 1fr auto; column-gap: 0.65em; row-gap: 0.25em; align-items: center; width: 100%; padding: 0.4em 0.7em 0.45em 0.6em; }
+.se-row.large > .se-icon { grid-row: 1 / -1; }
+.se-row.large > .se-text { min-width: 0; line-height: 1.2; }
+.se-row.large .se-who { font-size: calc(0.8em * var(--k)); }
+.se-row.large .se-what { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; font-size: calc(1.1em * var(--k)); font-weight: 600; }
+.se-row.large > .se-time { grid-column: 3; font-size: calc(1.4em * var(--k)); line-height: 1.1; }
+.se-bar { grid-column: 2 / -1; height: 3px; overflow: hidden; border-radius: 1px; background: var(--track); }
+.se-fill { display: block; width: 100%; height: 100%; background: var(--tone); transform-origin: 0 50%; }
+
+/* ---- a chip: one short line */
+.se-row.chip { display: inline-flex; align-items: center; gap: 0.4em; padding: 0.22em 0.55em 0.22em 0.4em; line-height: 1.3; }
+.se-row.chip > .se-icon { width: 1.35em; height: 1.35em; }
+/* (Its words as high as its icon, so that those of the two fonts stand on one line.) */
+.se-row.chip > :is(.se-who, .se-name, .se-stacks, .se-time) { font-size: calc(0.86em * var(--k)); line-height: calc(1.35 / 0.86 / var(--k)); }
+.se-row.chip > :is(.se-name, .se-stacks, .se-time) { align-self: baseline; }
+.se-row.chip > .se-icon > .icon.blank { font-size: 0.8em; }
+/* (Whose it is gives way first, down to the class's picture, or a short word of the name while
+   there's none; then what it is. The time never.) */
+.se-row.chip > .se-who { flex: 0 9999 auto; min-width: 2.5em; }
+.se-row.chip > .se-who:has(> .icon.class) { min-width: 1.25em; }
+.se-row.chip > .se-name { flex: 0 1 auto; min-width: 2.5em; }
+/* (As wide for "9.9s" as for "12s": the chips after it stay where they are.) */
+.se-row.chip > .se-time { min-width: 2.3em; }
+
+/* ---- icons only: the time over the icon, whose it is in its corner and under it */
+.se-row.icons { width: 3.1em; align-self: flex-start; }
+.se-row.icons > .se-icon { margin: 1.5px auto 0; box-shadow: 0 0 0 1.5px var(--tone); }
+.se-row.icons .icon.blank { background: var(--card); }
+.se-row.icons .se-time, .se-row.icons .se-stacks { position: absolute; color: #fff; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000; }
+.se-row.icons .se-time { inset: auto 0 0.05em; text-align: center; line-height: 1.2; }
+/* (Its colours are those of an action bar's time and count: widgets.css.) */
+@supports (color: oklch(from red l c h)) {
+  .se-row.icons .se-time { color: oklch(from var(--fig) max(l, 0.88) c h); }
+  [data-own~="numbers"] .se-row.icons .se-time { color: oklch(from var(--fig) max(l, 0.7) c h); }
+  .se-row.icons .se-stacks { color: oklch(from var(--t0) max(l, 0.92) c h); }
+}
+[data-own~="edge"] .se-row.icons :is(.se-time, .se-stacks, .se-who) { text-shadow: var(--shadow-clear, var(--shadow)); }
+.se-row.icons .se-stacks { top: 0; right: 0.2em; font-size: 0.75em; font-weight: 700; }
+.se-row.icons .se-who { justify-content: center; margin-top: 0.15em; color: var(--t0); text-shadow: var(--halo); font-size: 0.75em; line-height: 1.25; }
+.se-row.icons .se-who > .icon.class { position: absolute; top: 0; left: 0.1em; width: 1.6em; height: 1.6em; padding: 1px; border-radius: 3px; background: rgba(0, 0, 0, 0.72); }
+
+/* ---- narrow for its size (a large Size in a small width; the script says how narrow, each
+   with the ones before it): the time always fits, what it is comes next, and whose it is by
+   the class's picture alone. A large row has the time under the name, or at the end of a
+   member's line. */
+.narrow > .se-row.large { grid-template-rows: auto auto auto; column-gap: 0.5em; row-gap: 0.05em; padding: 0.35em 0.45em 0.35em 0.55em; }
+.narrow > .se-row.large > .se-text { display: contents; }
+.narrow > .se-row.large .se-what { grid-area: 1 / 2 / auto / -1; font-size: calc(1.02em * var(--k)); line-height: 1.2; }
+.narrow > .se-row.large > .se-time { grid-area: 2 / 2 / auto / -1; justify-self: start; font-size: calc(1.14em * var(--k)); line-height: 1; }
+.narrow > .se-row.large.theirs .se-who { grid-area: 1 / 2; }
+.narrow > .se-row.large.theirs .se-what { grid-area: 2 / 2 / auto / -1; }
+.narrow > .se-row.large.theirs > .se-time { grid-area: 1 / 3; justify-self: end; }
+.narrow > .se-row.large > .se-bar { grid-area: 3 / 2 / auto / -1; margin-top: 0.1em; }
+.narrow > .se-row.chip > .se-who:has(+ .se-name) > .icon.class + .se-member { display: none; }
+.narrower > .se-row.chip { gap: 0.25em; padding: 0.22em 0.3em; }
+.narrower > .se-row.chip > .se-name { min-width: 0; }
+/* (How many of it, on its icon.) */
+.narrower > .se-row.chip > .se-stacks { position: absolute; bottom: 0; left: 0.3em; color: #fff; font-size: 0.75em; font-weight: 700; line-height: 1.2; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 2px #000; }
+[data-own~="edge"] .narrower > .se-row.chip > .se-stacks { text-shadow: var(--shadow-clear, var(--shadow)); }
+.narrower > .se-row.large .se-who > .icon.class + .se-member { display: none; }
+.narrowest > .se-row.chip > :is(.se-who, .se-name), .narrowest > .se-row.large.theirs .se-what { display: none; }
+.narrowest > .se-row.large .se-what { font-size: calc(0.88em * var(--k)); }
+.narrowest > .se-row.large > .se-icon { grid-row: 1; width: 1.6em; height: 1.6em; }
+.narrowest > .se-row.large > .se-time, .narrowest > .se-row.large.theirs > .se-time { grid-area: 2 / 1 / auto / -1; justify-self: end; }
+.narrowest > .se-row.large > .se-bar { grid-column: 1 / -1; }
+
+/* While arranging, with nothing chosen to show: something to take hold of. */
+.se-hint { padding: 0.35em 0.65em; border-radius: 4px; background: var(--card); box-shadow: inset 0 0 0 1px var(--edge); color: var(--t2); }

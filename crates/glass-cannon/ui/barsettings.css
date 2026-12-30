@@ -1,11 +1,13 @@
-/* The widgets' own settings: barsettings, partysettings, farmsettings, combattextsettings,
-   attackdirectionsettings, marketpinssettings and timerpinsettings. One column, shown in two
-   places: the launcher's Widgets page (about 480 px) and a panel beside the widget while the
-   overlay's arranged (380 px), in the launcher's look in both.
+/* The widgets' own settings: barsettings, partysettings, partycooldownssettings, farmsettings,
+   combattextsettings, attackdirectionsettings, statuseffectssettings, marketpinssettings and
+   timerpinsettings. One column, shown in two places: the launcher's Widgets page (about
+   480 px) and a panel beside the widget while the overlay's arranged (380 px), in the
+   launcher's look in both.
 
    Tabs, choices, switches, sliders, buttons and rows are pagekit.css's: here is only what
-   these pages have of their own, for all of them. (A sheet more has only the attack direction,
-   for its words' colours.) pagekit.css comes after this sheet, so what's said otherwise than
+   these pages have of their own, for all of them. (A sheet more have the attack direction, for
+   its words' colours, and the combat text, for its stage and tiles.) pagekit.css comes after
+   this sheet, so what's said otherwise than
    there begins html.kit #bs. The scripts ask for the bs- names (.bs-line, .bs-choice,
    .bs-toggle, .bs-value, .bs-tab, .bs-pick): they stay beside the kit's. */
 

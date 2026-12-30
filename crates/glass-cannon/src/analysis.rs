@@ -96,6 +96,9 @@ pub struct AnalysisData {
     /// those of the other fights against it within [`NIGHT_MS`] of it.
     killers: Killers,
     appearance: Appearance,
+    /// Characters can be looked up (else the eyes that open one on the Inspect page are
+    /// greyed).
+    inspect_lookups: bool,
     /// How the bosses held up against each player (parries, crits outside staggers,
     /// crowd control resisted). None for a fight saved before these were kept.
     hold_up: Option<meter_core::holdup::HoldUp>,
@@ -256,6 +259,9 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
         }
     };
 
+    // You, as the Inspect page's "My character" has you. (Read before the locks below: it
+    // takes the meter's, the profile's and more itself.)
+    let you = crate::inspect::own(&app);
     // Your name, if the game hasn't sent it this session.
     // One guard: a lock in the `if let` itself would be held through the block, and taking
     // it again there would wait on ourselves forever (this runs on the UI thread).
@@ -269,6 +275,9 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
     // Released before `data`: the tick locks data then profile, so holding both here in
     // the other order could deadlock with it.
     drop(profile);
+    if let Some(you) = &you {
+        you.server_yours(&mut a.view);
+    }
 
     let data = lock(&app.data);
     data.annotate_view(&mut a.view);
@@ -377,7 +386,10 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
     let effect_names: BTreeMap<u32, Option<String>> = a.effects.iter().map(|e| (e.effect, data.effect_own_name(e.effect))).collect();
     let skill_names: BTreeMap<u32, Option<String>> = a.effects.iter().filter_map(|e| e.skill).map(|s| (s, data.skill_meta(s).0)).collect();
     drop(data);
-    let appearance = lock(&app.settings).appearance.clone();
+    let (appearance, inspect_lookups) = {
+        let s = lock(&app.settings);
+        (s.appearance.clone(), s.inspect_lookups)
+    };
     let starts = run_info.as_ref().map_or(&[][..], |r| r.starts.as_slice());
     let uptime = meter_core::uptime::uptime(&a, starts, |id| effect_names.get(&id).cloned().flatten(), |id| skill_names.get(&id).cloned().flatten());
     Some(AnalysisData {
@@ -392,6 +404,7 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
         ended_ms,
         killers,
         appearance,
+        inspect_lookups,
         hold_up,
         uptime,
         intervals,

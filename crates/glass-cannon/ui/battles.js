@@ -296,6 +296,20 @@ async function showBattle(row, fresh) {
   draw();
 }
 
+// What Esc and the launcher's back arrow (inshell.js) do before they leave the page: the server
+// picker shut, else back from the battle to the list. (With no server yet the picker is all
+// there is.)
+function wayBack() {
+  if (picking) return server ? shutPicker : null;
+  return current ? backToList : null;
+}
+function shutPicker() {
+  picking = false;
+  draw();
+  const toggle = $("crumbs").querySelector('[data-key="server"]');
+  if (toggle) toggle.focus();
+}
+
 // Back to the server's battles, as last read.
 function backToList() {
   const was = current && current.row;
@@ -545,6 +559,7 @@ function askAgain() {
 }
 
 function draw() {
+  if (window.GCInShell && window.GCInShell.oneStep) window.GCInShell.oneStep(wayBack());
   drawCrumbs();
   drawPicker();
   const on = !!(setup && setup.enabled);
@@ -3121,14 +3136,10 @@ if (document.documentElement.classList.contains("in-shell")) {
         $("about").open = false;
         return e.stopImmediatePropagation();
       }
-      // (With no server yet the picker is all there is: that Esc is the shell's.)
-      if (picking ? !server : !current) return;
+      const back = wayBack();
+      if (!back) return;
       e.stopImmediatePropagation();
-      if (!picking) return backToList();
-      picking = false;
-      draw();
-      const toggle = $("crumbs").querySelector('[data-key="server"]');
-      if (toggle) toggle.focus();
+      back();
     },
     true,
   );

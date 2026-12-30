@@ -288,6 +288,18 @@ impl Registry {
         }
     }
 
+    /// Everyone [`Registry::in_party`] lets through, you included, as far as they've been seen.
+    /// (All at once: asked of each player seen in a long session, one by one, it reads the
+    /// whole roster every time.)
+    pub fn party_entities(&self) -> HashSet<u64> {
+        let whole = self.self_name.as_deref().is_some_and(|me| self.party.iter().any(|m| m.name == me));
+        let by_name = whole || !self.force.is_empty();
+        let named: HashSet<&str> = self.party.iter().map(|m| m.name.as_str()).chain(self.force.values().map(String::as_str)).collect();
+        let on_roster = self.players.iter().filter(|(_, n)| by_name && named.contains(n.as_str())).map(|(id, _)| *id);
+        let by_hp = self.party_ids.iter().filter(|id| !by_name || !self.players.contains_key(id)).copied();
+        self.self_id.into_iter().chain(on_roster).chain(by_hp).collect()
+    }
+
     /// You're in a Force.
     pub fn in_force(&self) -> bool {
         !self.force.is_empty()
@@ -399,6 +411,18 @@ impl Registry {
         }
         let name = self.players.get(&id)?;
         self.party.iter().find(|m| &m.name == name).map(|m| m.server)
+    }
+
+    /// Another player's server as far as the game has said it: a party member's (see
+    /// [`Registry::server_of`]), else their legion's, which their own spawn names. A player's
+    /// legion is on their own server: so it was in all 200 spawns of the 26 party members
+    /// (on 18 servers) in our recordings that named one, by the party's rosters.
+    pub fn said_server(&self, id: u64) -> Option<u16> {
+        self.server_of(id).or_else(|| {
+            let mut said = self.spawn_tail(id)?.legions.iter().filter_map(|b| Some(u16::from_le_bytes(b.get(6..8)?.try_into().ok()?)));
+            let first = said.next()?;
+            said.all(|s| s == first).then_some(first)
+        })
     }
 
     /// Who a hit by `id` counts for: the summoner for a summoned creature, else `id`.

@@ -2,8 +2,9 @@
 // they've fought, the meter knows their class), with a thin MP strip and their shield. HP
 // and MP come from the party's own updates, and from what the game sends as it changes
 // for anyone in view; both only come when they change. As set up beside it on the
-// overlay (widgets.rs → PartyLook): a grid or a list, how many to a row, their size; the
-// HP as a share, a value or nothing; names; the buffs you put on each and their debuffs;
+// overlay (widgets.rs → PartyLook): a grid or a list, how many to a row, their size; one
+// colour for every tile in place of the classes' (the HP bars', or the accent); the HP
+// as a share, a value or nothing; names; the buffs you put on each and their debuffs;
 // HP warning colours and a damage trail; the one your target's attacking outlined; a dead
 // member greyed with a skull; who has a debuff a cleanse is known to take off outlined (the
 // debuff ringed), a flash when a cleanse takes something off, and the damage each took
@@ -11,10 +12,11 @@
 // first.
 
 const POLL_MS = 250;
-// HP warning colours: yellow from half, red from a fifth.
+// HP warning colours, and the tile's class with them: yellow from half, red from a fifth, or the
+// Warning and Danger colours the player picked (theme.js).
 const HP_WARN = [
-  [0.2, "#e5383b"],
-  [0.5, "#f5c542"],
+  [0.2, "var(--bad-own, #e5383b)", "low"],
+  [0.5, "var(--warn-own, #f5c542)", "half"],
 ];
 // The damage trail: HP lost stays this long before shrinking away.
 const TRAIL_HOLD_MS = 600;
@@ -22,7 +24,7 @@ const TRAIL_HOLD_MS = 600;
 const FLASH_MS = 600;
 const PULSE_MS = 1800;
 
-let look = { layout: "grid", columns: 0, size: 100, hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: false, trail: false, target_mark: true, cleanse_mark: "off", cleanse_flash: false, incoming: false };
+let look = { layout: "grid", columns: 0, size: 100, fill: "class", hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: false, trail: false, target_mark: true, cleanse_mark: "off", cleanse_flash: false, incoming: false };
 
 const pct = (v, max) => (v != null && max ? Math.max(0, Math.min(1, v / max)) : null);
 
@@ -102,7 +104,10 @@ function tile(f) {
   const fill = el("span", "fr-hp");
   fill.style.width = `${(dead ? 0 : (hp ?? 1)) * 100}%`;
   const warn = look.hp_warn && hp != null && !dead ? HP_WARN.find(([at]) => hp <= at) : null;
-  if (warn) fill.style.background = `color-mix(in srgb, ${warn[1]} 70%, transparent)`;
+  if (warn) {
+    fill.style.background = `color-mix(in srgb, ${warn[1]} 70%, transparent)`;
+    li.classList.add(warn[2]);
+  }
   li.append(fill);
   const span = dead ? null : shieldSpan(f.hp, f.hp_max, f.shield);
   if (span) {
@@ -111,9 +116,15 @@ function tile(f) {
     sh.style.width = `${span[1] * 100}%`;
     li.append(sh);
   }
-  if (look.names) li.append(el("span", "fr-name", (f.leader ? "★ " : "") + f.name));
-  const value = dead ? "☠ dead" : hp == null || look.hp_text === "none" ? "" : look.hp_text === "value" ? fmt(f.hp) : `${Math.round(hp * 100)}%`;
-  li.append(el("span", "fr-value", value));
+  if (look.names) {
+    const name = el("span", "fr-name", f.name);
+    if (f.leader) name.prepend(sign("star"));
+    li.append(name);
+  }
+  const value = dead ? "dead" : hp == null || look.hp_text === "none" ? "" : look.hp_text === "value" ? fmt(f.hp) : `${Math.round(hp * 100)}%`;
+  const val = el("span", "fr-value", value);
+  if (dead) val.prepend(sign("skull"));
+  li.append(val);
   const mpBar = el("span", "fr-mp");
   mpBar.style.width = `${(mp ?? 0) * 100}%`;
   li.append(mpBar);
@@ -123,7 +134,7 @@ function tile(f) {
     row.append(...f.effects.map(effectIcon));
     li.append(row);
   }
-  if (f.targeted && look.target_mark) li.append(el("span", "fr-target", "⚔"));
+  if (f.targeted && look.target_mark) li.append(sign("aim", "fr-target"));
   const incoming = look.incoming && f.incoming && !dead ? f.incoming : null;
   if (incoming) {
     li.classList.add("has-incoming");
@@ -167,6 +178,7 @@ function sorted(frames) {
 function applyLook() {
   const list = $("frames");
   list.dataset.layout = look.layout;
+  list.dataset.fill = look.fill || "class";
   list.style.setProperty("--cols", look.columns ? `repeat(${look.columns}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(7.5em, 1fr))");
   $("panel").style.fontSize = `${look.size / 100}em`;
 }

@@ -111,6 +111,9 @@ pub struct Week {
     /// server's characters).
     #[serde(default)]
     pub server: Option<u16>,
+    /// The one a character of this name was last seen on: where to look yours up.
+    #[serde(default)]
+    pub last_server: Option<u16>,
 }
 
 impl Week {
@@ -177,13 +180,19 @@ impl Checklist {
 
     /// Notes `character`'s server, as its own spawn said, the first time it's said: a
     /// character of the same name on another server shares the entry (see the module's
-    /// notes), and doesn't move it.
+    /// notes), and moves only where that name was last seen.
     pub fn set_server(&mut self, character: &str, server: u16) {
         let w = self.by_character.entry(character.to_string()).or_default();
-        if w.server.is_none() {
-            w.server = Some(server);
+        if w.server.is_none() || w.last_server != Some(server) {
+            w.server.get_or_insert(server);
+            w.last_server = Some(server);
             self.save();
         }
+    }
+
+    /// The server a character named so was last seen on, if any was.
+    pub fn server_of(&self, character: &str) -> Option<u16> {
+        self.by_character.get(character).and_then(|w| w.last_server.or(w.server))
     }
 
     /// What the other characters of `character`'s server ticked of today's `key` (none
@@ -512,6 +521,7 @@ mod tests {
         c.set_server("Testchanter", 2503);
         c.set_server("Testgladiator", 2503);
         c.set_server("Testcleric", 1203);
+        assert_eq!((c.server_of("Testcleric"), c.server_of("Testranger")), (Some(1203), None));
         c.step("Testchanter", "duty", 3, now).unwrap();
         c.step("Testranger", "duty", 4, now).unwrap();
         let today = |c: &Checklist, who: &str| {
@@ -580,10 +590,16 @@ mod tests {
         let dir = temp_dir("first-server");
         let mut c = Checklist::load(&dir);
         c.set_server("Testchanter", 2503);
-        // One of the same name on another server shares the entry: it doesn't move it.
+        // One of the same name on another server shares the entry: it doesn't move it, but is
+        // the one to look up by that name, and after them the first again.
         c.set_server("Testchanter", 1203);
-        let v = view(&Checklist::load(&dir), None, RESET);
-        assert_eq!(v.characters[0].server, Some(2503));
+        let kept = Checklist::load(&dir);
+        assert_eq!((view(&kept, None, RESET).characters[0].server, kept.server_of("Testchanter")), (Some(2503), Some(1203)));
+        c.set_server("Testchanter", 2503);
+        assert_eq!(Checklist::load(&dir).server_of("Testchanter"), Some(2503));
+        // (Kept by a version before this, there's only the first.)
+        c.by_character.get_mut("Testchanter").unwrap().last_server = None;
+        assert_eq!(c.server_of("Testchanter"), Some(2503));
         fs::remove_dir_all(dir).ok();
     }
 

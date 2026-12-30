@@ -31,7 +31,7 @@ const FARM = (more = {}) => ({
   others: [item(3, "Made-up Soul", { grade: "Rare", gained: 44, have: 302, spent: 30 }), item(4, "Made-up Fang", { gained: 210, spent: 5 })],
   ...more,
 });
-const TEXT = (area = "dealt", more = {}) => ({ area, motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 90, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 1000, who: false, colour: null, crit_colour: "#ffd76a", ...more });
+const TEXT = (area = "dealt", more = {}) => ({ area, motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 90, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 1000, who: false, colour: null, crit_colour: "#ffd76a", style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false, ...more });
 
 async function open(page, answers, { inside = false, hidden = false, search = "" } = {}) {
   const doc = { on: {}, hidden, activeElement: null };
@@ -291,7 +291,7 @@ await run({
   },
 
   async "combat text: no brackets and no nameless button, in any area and state"() {
-    for (const area of ["dealt", "taken", "healed", "heals"]) for (const [what, more] of [["an arc", {}], ["a list", { motion: "static" }], ["a crit column", { crits: "left", colour: "#123456" }]]) await plain(await text(area, more), `${area}, ${what}`);
+    for (const area of ["dealt", "taken", "healed", "heals"]) for (const [what, more] of [["an arc", {}], ["a list", { motion: "static" }], ["a crit column", { crits: "left", colour: "#123456" }], ["one spot", { motion: "spot", spot_hits: 3, dps: true, tags: true, style: "ember" }]]) await plain(await text(area, more), `${area}, ${what}`);
     await plain(await text("dealt", {}, { inside: true }), "in the launcher");
     const p = await text("heals");
     assert.deepEqual(p.calls.filter(([c]) => c !== "appearance"), [["combat_text_setup", { area: "heals" }]], "asks only for what it shows");
@@ -307,44 +307,122 @@ await run({
   },
 
   async "combat text: every choice, switch and slider, each sent by the app's name for it"() {
-    const p = await text();
+    const p = await text("dealt", { motion: "spot" });
     const sent = () => p.asked("set_combat_text").at(-1);
+    // One spot's own first: with the others they're still.
+    const own = ["spot_hits", "pop"].map((k) => p.q(`[data-choice="${k}"]`));
+    const name = (k) => k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+    const value = (c, b) => (["minimum", "spot_hits"].includes(c.dataset.choice) ? Number(b.dataset.v) : b.dataset.v);
+    assert.deepEqual(own.map((c) => c.children.length), [5, 9]);
+    for (const c of own) for (const b of c.children) {
+      await p.click(b);
+      assert.deepEqual(sent(), { area: "dealt", change: { [name(c.dataset.choice)]: value(c, b) } });
+      assert.deepEqual(c.children.filter((x) => x.getAttribute("aria-checked") === "true"), [b]);
+    }
+    const dps = p.q('[data-toggle="dps"]');
+    await p.click(dps);
+    assert.deepEqual([sent().change, dps.getAttribute("aria-pressed")], [{ dps: true }, "true"]);
+    await p.click(p.q('[data-choice="pop"] [data-v="punch"]'));
+    await p.click(p.q('[data-choice="motion"] [data-v="arc"]'));
     for (const c of p.all(".bs-choice[data-choice]")) for (const b of c.children) {
       if (b.disabled) continue;
       await p.click(b);
-      const v = c.dataset.choice === "minimum" ? Number(b.dataset.v) : b.dataset.v;
-      assert.deepEqual(sent(), { area: "dealt", change: { [c.dataset.choice]: v } });
+      assert.deepEqual(sent(), { area: "dealt", change: { [name(c.dataset.choice)]: value(c, b) } });
       assert.deepEqual(c.children.filter((x) => x.getAttribute("aria-checked") === "true"), [b]);
     }
     await p.click(p.q('[data-choice="motion"] [data-v="arc"]'));
     for (const t of p.all(".bs-toggle")) {
+      if (t.disabled) continue;
       const was = t.getAttribute("aria-pressed") === "true";
       await p.click(t);
-      const key = t.dataset.toggle === "crit_pop" ? "critPop" : t.dataset.toggle;
-      assert.deepEqual(sent(), { area: "dealt", change: { [key]: !was } });
+      assert.deepEqual(sent(), { area: "dealt", change: { [name(t.dataset.toggle)]: !was } });
       assert.equal(t.getAttribute("aria-pressed"), String(!was));
     }
-    for (const [key, name, v, said] of [["speed", "speed", 150, "150%"], ["size", "size", 200, "200%"], ["opacity", "opacity", 50, "50%"], ["crit_gap", "critGap", 120, "120 px"]]) {
+    for (const [key, its, v, said] of [["speed", "speed", 150, "150%"], ["size", "size", 200, "200%"], ["opacity", "opacity", 50, "50%"], ["crit_gap", "critGap", 120, "120 px"]]) {
       await p.slide(p.q(`input[data-key="${key}"]`), v);
-      assert.deepEqual(sent(), { area: "dealt", change: { [name]: v } });
+      assert.deepEqual(sent(), { area: "dealt", change: { [its]: v } });
       assert.equal(p.q(`.bs-value[data-for="${key}"]`).textContent, said);
     }
   },
 
   async "combat text: what has no effect as the area is, is still and says why"() {
-    assert.deepEqual(off(await text()), { "Column gap": "Needs a crit column" });
-    assert.deepEqual(off(await text("dealt", { motion: "straight" })), { Bows: "With an arc only", "Column gap": "Needs a crit column" });
-    assert.deepEqual(off(await text("dealt", { crits: "right" })), { Bows: "Away from the crit column" });
+    const SPOT = Object.fromEntries(["Hits shown", "Appears", "DPS line"].map((k) => [k, "With one spot only"]));
+    assert.deepEqual(off(await text()), { ...SPOT, "Column gap": "Needs a crit column" });
+    assert.deepEqual(off(await text("dealt", { motion: "straight" })), { ...SPOT, Bows: "With an arc only", "Column gap": "Needs a crit column" });
+    assert.deepEqual(off(await text("dealt", { crits: "right" })), { ...SPOT, Bows: "Away from the crit column" });
     const list = await text("dealt", { motion: "static", crits: "right" });
-    assert.deepEqual(off(list), { Bows: "With an arc only", "Steady speed": "Not for a list", "When busy": "Not for a list" });
+    assert.deepEqual(off(list), { ...SPOT, Bows: "With an arc only", "Steady speed": "Not for a list", "When busy": "Not for a list" });
     assert.ok(list.q('[data-toggle="steady"]').disabled && list.q('[data-choice="busy"]').children.every((b) => b.disabled));
     assert.equal(list.q('[data-choice="side"]').closest(".bs-line").title, "No effect: the numbers stand in a list");
     // And back: nothing of it left.
     await list.click(list.q('[data-choice="motion"] [data-v="arc"]'));
     await list.click(list.q('[data-choice="crits"] [data-v="inline"]'));
-    assert.deepEqual(off(list), { "Column gap": "Needs a crit column" });
+    assert.deepEqual(off(list), { ...SPOT, "Column gap": "Needs a crit column" });
     const side = list.q('[data-choice="side"]').closest(".bs-line");
     assert.ok(side.title === "" && side.querySelector(".why").hidden && !side.querySelector("button").disabled);
+    // In one spot: what only numbers that travel have, whatever it's set to.
+    const spot = await text("dealt", { motion: "spot", crits: "right" });
+    const NOT = Object.fromEntries(["Steady speed", "When busy", "Crits go", "Column gap"].map((k) => [k, "Not with one spot"]));
+    assert.deepEqual(off(spot), { Bows: "With an arc only", ...NOT });
+    assert.equal(spot.q('[data-choice="crits"]').closest(".bs-line").title, "No effect: the numbers stay in one spot");
+    assert.match(spot.text("cs-way"), /^The newest number stands in the middle.*not every hit is seen\.$/);
+    // A crit's pop is in how it appears: nothing of it in the two with nothing to make more of.
+    for (const [pop, none] of [["fade", true], ["none", true], ["slam", false]]) {
+      await spot.click(spot.q(`[data-choice="pop"] [data-v="${pop}"]`));
+      assert.equal(off(spot)["Crits pop"], none ? "Not with this way to appear" : undefined, pop);
+    }
+    await spot.click(spot.q('[data-choice="motion"] [data-v="straight"]'));
+    assert.match(spot.text("cs-way"), /^The numbers travel the widget's height\./);
+    // Your DPS is of what you deal: no such line in the other areas.
+    for (const [area, hidden] of [["dealt", false], ["taken", true], ["healed", true], ["heals", true]]) assert.equal((await text(area, { motion: "spot" })).q('[data-toggle="dps"]').closest(".bs-line").hidden, hidden, area);
+  },
+
+  async "combat text: the styles' tiles are the numbers' own sheets', in the area's colours or yours"() {
+    const p = await text("taken", { colour: "#112233", crit_colour: null });
+    await p.tab("style");
+    const tiles = p.q('[data-choice="style"]').children;
+    assert.deepEqual(tiles.map((b) => [b.dataset.v, b.querySelector(".gk-cut").textContent]), [["plain", "Plain"], ["outline", "Outline"], ["ember", "Ember"], ["heavy", "Heavy"], ["slab", "Slab"], ["serif", "Serif"], ["console", "Console"], ["neon", "Neon"]]);
+    for (const b of tiles) {
+      const ct = b.querySelector(".ct");
+      assert.deepEqual([ct.dataset.style, ct.dataset.area, ct.props["--ct-colour"], ct.props["--ct-crit"]], [b.dataset.v, "taken", "#112233", ""]);
+      for (const n of ct.querySelectorAll(".ct-num")) assert.equal(n.dataset.n, n.textContent, "the shades are over the same digits");
+    }
+    const box = p.q('[data-choice="style"]');
+    assert.ok(!box.classList.contains("tagged"));
+    await p.click(p.q('[data-toggle="tags"]'));
+    assert.ok(box.classList.contains("tagged"), "with the tags as they show");
+    // The first in the overlay's font, which this page doesn't have; a name that's no font's isn't let in.
+    await p.tell("appearance", { font: "Made Up Sans", class_palette: {} });
+    assert.match(box.props["--overlay-font"], /^"Made Up Sans", "Cascadia Mono"/);
+    // (The launcher's pair has its figures in the second.)
+    await p.tell("appearance", { font: "Launcher", class_palette: {} });
+    assert.match(box.props["--overlay-font"], /^"JetBrains Mono", "Cascadia Mono"/);
+    await p.tell("appearance", { font: 'x"; color: red', class_palette: {} });
+    assert.match(box.props["--overlay-font"], /^"Cascadia Mono"/);
+  },
+
+  async "combat text: the stage with the samples is the launcher's alone, and stands still while it can't be seen"() {
+    const over = await text();
+    assert.ok(over.$("cs-stage").hidden && !over.$("cs-preview").src, "on the overlay the area itself is beside the panel");
+    const p = await text("healed", {}, { inside: true });
+    assert.ok(!p.$("cs-stage").hidden);
+    const frame = p.$("cs-preview");
+    assert.equal(frame.src, "combattext.html?area=healed&bleed=120&preview=1");
+    const told = [];
+    frame.contentWindow = { postMessage: (m) => told.push({ ...m }) };
+    frame.fire("load");
+    p.doc.hidden = true;
+    await p.doc_("visibilitychange", null);
+    p.doc.hidden = false;
+    await p.doc_("visibilitychange", null);
+    assert.deepEqual(told, [true, false, true].map((on) => ({ type: "gc-editing", on })));
+    const calls = p.calls.length;
+    for (const b of p.all(".cs-grounds button")) {
+      await p.click(b);
+      assert.equal(p.$("cs-stage").dataset.ground, b.dataset.ground);
+      assert.deepEqual(p.all('.cs-grounds [aria-checked="true"]'), [b]);
+    }
+    assert.equal(p.calls.length, calls, "only looked at: nothing's saved");
   },
 
   async "combat text: a colour of the area's own, a named one, one of yours; and the reset"() {
@@ -402,7 +480,7 @@ await run({
       const lines = [...html.matchAll(/<div class="(bs-line[^"]*)"[^>]*>(.{0,30})/g)];
       assert.ok(lines.length > most, `${f}: ${lines.length}`);
       for (const [all, cls, then] of lines) assert.ok(/\bgk-row\b/.test(cls) && then.startsWith('<span class="name"'), `${f}: ${all}`);
-      for (const [all] of html.matchAll(/<(?:span|button)[^>]*class="bs-(?:choice|toggle|value|swatches)[^>]*>/g)) assert.match(all, /gk-(seg|switch|value|swatches)/, f);
+      for (const [all] of html.matchAll(/<(?:span|button)[^>]*class="bs-(?:choice|toggle|value|swatches)[^>]*>/g)) assert.match(all, /gk-(seg|switch|value|swatches|tiles)/, f);
       for (const [all] of html.matchAll(/<input type="range"[^>]*>/g)) assert.match(all, /class="gk-slider"/, f);
       assert.ok(!/ style="|<style/.test(html), f);
     }

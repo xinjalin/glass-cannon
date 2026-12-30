@@ -4801,6 +4801,23 @@ await check("Suggestions: \"ticket\" finds the ticket that can be sold behind an
   assert.deepEqual(p.priceCalls(), []);
 });
 
+await check("The launcher's back arrow goes from an item to its list, as Esc does; on a tab without it, and on the list, the page is left.", async () => {
+  const p = await page({ launcher: true });
+  p.run("window.GCInShell = { oneStep: (undo) => (window.back = undo) }");
+  await p.click(p.button("p-empty", "Show the current asks"));
+  await p.click(p.main(0));
+  assert.equal(p.run("P.view"), "item");
+  p.run("showTab('trades')");
+  assert.equal(p.run("window.back"), null);
+  p.run("showTab('market')");
+  const n = p.priceCalls().length;
+  p.run("window.back()");
+  assert.deepEqual([p.run("P.view"), p.run("window.back"), p.priceCalls().length - n], ["list", null, 0]);
+  await p.click(p.main(0));
+  await p.key("Escape");
+  assert.deepEqual([p.run("P.view"), p.run("window.back")], ["list", null]);
+});
+
 if (failed.length) {
   console.error(`market page: ${failed.length} failed`);
   process.exit(1);

@@ -6,6 +6,7 @@
 // Made-up names only.
 
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { APPEARANCE, Node, flush, parse, read, run } from "./shellpage.mjs";
 
@@ -34,6 +35,7 @@ class PageNode extends Node {
   get previousElementSibling() { const all = this.parentElement.children; return all[all.indexOf(this) - 1] || null; }
   get ariaChecked() { return this.getAttribute("aria-checked"); }
   select() {}
+  removeEventListener(type, fn) { this.on[type] = (this.on[type] || []).filter((f) => f !== fn); }
 }
 
 const SOUNDS = () => ({ on: true, volume: 75, off: ["cubes"], alerts: { boss: "builtin:a", cube: "made-up.mp3" }, built_in: [{ id: "builtin:a", name: "Soft bell" }], files: [{ name: "made-up.mp3", uses: 1 }, { name: "another made-up.wav", uses: 0 }] });
@@ -43,8 +45,8 @@ const colourOf = (n, name) => n?.props?.[name] ?? (n?.tag === "html" ? "#b8a7ff"
 const check = (text, level = "ok") => ({ level, text });
 const STATUS = () => ({
   version: "0.0.0", npcap: check("1.80"), data: check("7,105 skills · 9,000 mobs & NPCs"), details: check("4,000 skills"), record: false, recording_now: false, scope: "party", auto_scope: true, party_size: 0,
-  appearance: { ...APPEARANCE(), highlight: "self", bar_color: "theme", info_bar: false, quiet_notes: true, combat_power: true, odyle: true, fill_tint: false, row_motion: true, row_style: "blocks" },
-  refresh_ms: 500, boss_hp: true, boss_casts: true, boss_mechanics: true, boss_on_you: true, cubes_need_key: true, cube_keys: 3, timer_region: "eu", alert_lead_min: 5, party_cooldowns_by_class: false, pet_souls: true,
+  appearance: { ...APPEARANCE(), highlight: "self", bar_color: "theme", info_bar: false, quiet_notes: true, combat_power: true, odyle: true, fill_tint: false, row_motion: true, row_style: "blocks", glass: {}, ledger_look: "table", ledger_columns: ["crit", "back", "max"], skill_columns: ["damage", "share", "hits"] },
+  refresh_ms: 500, boss_hp: true, boss_casts: true, boss_mechanics: true, boss_on_you: true, cubes_need_key: true, cube_keys: 3, timer_region: "eu", alert_lead_min: 5, pet_souls: true,
   widgets: ["meter", "target"], arranging: false, alert_sound: true, hide_after_s: 10, meter_hide_after_s: null, launcher_close: "ask", close_with_game: false, hide_for_menus: true, hide_for_arena: true, hide_for_loading: false,
   click_through: false, meter_fit: true, black_market_auto: true, history_keep: 200, inspect_lookups: true, inspect_own: false, inspect_ahead: true, inspect_grades: "pve", inspect_grading: "kisk", legion_lookups: true, battle_lookups: false,
   search_lookups: true, market_prices: false, update_lookups: true, legion_members: "aion2index", party_sort: "roster", menu_checks: [], menu_share: [80, 80], window_look: null, faction_artifacts: true, checklist_daily: true, invasion_from_game: true,
@@ -58,7 +60,7 @@ const LOOKS = {
   death_popup_look: { who: "party", seconds: 8, hits: 5, effects: true, sound: true, sound_choice: "chime" },
 };
 
-async function open({ frame = "", tab = null, change = {}, refuse = {}, hold = false } = {}) {
+async function open({ frame = "", tab = null, change = {}, refuse = {}, hold = false, layout = null, stored = {} } = {}) {
   const doc = { on: {}, hidden: false, activeElement: null };
   const root = parse(read("settings.html"), doc, PageNode);
   root.classList.add("kit");
@@ -75,7 +77,7 @@ async function open({ frame = "", tab = null, change = {}, refuse = {}, hold = f
     addEventListener: (type, fn) => (doc.on[type] ||= []).push(fn),
     removeEventListener() {},
   });
-  const p = { doc, root, $: doc.getElementById, calls: [], status: { ...STATUS(), ...change }, sounds: SOUNDS(), refuse, stored: tab ? { "settings-tab": tab } : {}, polls: [], timers: [], windowOn: {}, played: [] };
+  const p = { doc, root, $: doc.getElementById, calls: [], status: { ...STATUS(), ...change }, sounds: SOUNDS(), refuse, stored: { ...(tab ? { "settings-tab": tab } : {}), ...stored }, layout, saves: false, polls: [], timers: [], windowOn: {}, played: [] };
   const heard = {};
   let let_go;
   const waits = hold ? new Promise((r) => (let_go = r)) : null;
@@ -97,8 +99,12 @@ async function open({ frame = "", tab = null, change = {}, refuse = {}, hold = f
           p.calls.push(args === undefined ? [cmd] : [cmd, JSON.parse(JSON.stringify(args))]);
           if (waits) await waits;
           if (p.refuse[cmd]) throw p.refuse[cmd];
-          const answer = { settings_status: p.status, sounds: p.sounds, list_fonts: [{ name: "Made Mono", mono: true }, { name: "Made Sans", mono: false }], export_setup: "C:\\made-up\\setup.json", create_shortcuts: "added to Desktop", set_vitals: LOOKS.vitals_setup, ...LOOKS }[cmd];
-          if (cmd === "set_appearance") return structuredClone(p.status.appearance);
+          const answer = { settings_status: p.status, sounds: p.sounds, list_fonts: [{ name: "Launcher", mono: false }, { name: "Made Mono", mono: true }, { name: "Made Sans", mono: false }], export_setup: "C:\\made-up\\setup.json", create_shortcuts: "added to Desktop", set_vitals: LOOKS.vitals_setup, ...LOOKS }[cmd];
+          if (cmd === "hud_layout") return structuredClone(p.layout);
+          // (With `saves` a change is kept, as the app does it.)
+          if (cmd === "set_appearance" && p.saves) for (const [k, v] of Object.entries(args.change)) p.status.appearance[k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = v;
+          if (cmd === "set_widget_glass") delete p.status.appearance.glass[args.name];
+          if (cmd === "set_appearance" || cmd === "set_widget_glass") return structuredClone(p.status.appearance);
           return answer === undefined ? null : structuredClone(answer);
         },
       },
@@ -143,6 +149,18 @@ const NO_BRACKETS = (p, when) => {
 };
 const says = (n, ...words) => { for (const w of words) assert.ok(n.textContent.includes(w), `says "${w}": ${n.textContent.slice(0, 200)}`); };
 const on = (n) => n.getAttribute("aria-pressed");
+// What the font menu says of the font called Launcher.
+const LAUNCHER_FONTS = "The launcher's own: Sora for words, JetBrains Mono for figures 0123";
+// The meter's Columns tab, in its frame, with the Ledger style on; and what's in a list of columns.
+async function ledger(more = {}, layout = null) {
+  const p = await open({ frame: "meter", layout, stored: { "settings-meter-tab": "columns" }, change: { appearance: { ...STATUS().appearance, row_style: "ledger", ...more } } });
+  p.saves = true;
+  p.calls.length = 0;
+  return p;
+}
+const keys = (p, id) => p.$(id).children.filter((b) => b.tag === "button").map((b) => b.dataset.key);
+const words = (p, id) => p.$(id).children.map((b) => b.textContent);
+const chip = (p, id, key) => p.$(id).children.find((b) => b.dataset.key === key);
 const TABS = ["appearance", "overlay", "alerts", "keybinds", "general"];
 
 // Each switch: its row, its command, and what it's sent when what's saved is `was`.
@@ -158,12 +176,13 @@ const SWITCHES = [
 // Each choice of one, by its data name, what's sent for one of its values.
 const CHOICES = [
   ["theme-choice", "teal", "set_appearance", { change: { theme: "teal" } }], ["backdrop-choice", "clear", "set_appearance", { change: { backdrop: "clear" } }], ["text-edge", "outline", "set_appearance", { change: { textEdge: "outline" } }],
+  ["color-amount", "quiet", "set_appearance", { change: { colorAmount: "quiet" } }], ["color-amount", "bold", "set_appearance", { change: { colorAmount: "bold" } }], ["line-strength", "strong", "set_appearance", { change: { lineStrength: "strong" } }],
   ["fade-choice", "30", "set_hide_after", { seconds: 30 }], ["meter-fade", "same", "set_meter_hide_after", { seconds: null }], ["meter-fade", "120", "set_meter_hide_after", { seconds: 120 }],
   ["launcher-close", "end", "set_launcher_close", { close: "end" }], ["inspect-grades", "all", "set_inspect_grades", { mode: "all" }], ["inspect-grading", "aion2index", "set_inspect_grading", { system: "aion2index" }],
   ["legion-members", "kisk", "set_legion_members", { source: "kisk" }], ["history-keep", "0", "set_history_keep", { keep: 0 }], ["volume-choice", "25", "set_sound_volume", { volume: 25 }],
   ["scope-choice", "auto", "set_scope", { scope: null }], ["scope-choice", "mine", "set_scope", { scope: "mine" }], ["refresh-choice", "100", "set_refresh", { ms: 100 }], ["highlight-choice", "all", "set_appearance", { change: { highlight: "all" } }],
   ["row-style-choice", "tower", "set_appearance", { change: { rowStyle: "tower" } }], ["party-sort", "gs_desc", "set_party_sort", { sort: "gs_desc" }], ["region-choice", "kr", "set_timer_region", { region: "kr" }], ["lead-choice", "15", "set_alert_lead", { minutes: 15 }],
-  ["party-cd-choice", "class", "set_party_cooldowns_by_class", { on: true }], ["tf-value", "frame", "set_target_setup", { change: { classLook: "frame" } }], ["dp-who", "me", "set_death_popup_look", { look: { ...LOOKS.death_popup_look, who: "me" } }],
+  ["tf-value", "frame", "set_target_setup", { change: { classLook: "frame" } }], ["dp-who", "me", "set_death_popup_look", { look: { ...LOOKS.death_popup_look, who: "me" } }],
 ];
 
 // What's saved, for each choice: the setting it's read from, and the value its button has.
@@ -196,13 +215,13 @@ await run({
     assert.deepEqual(p.open(), ["appearance"]);
     assert.deepEqual(p.root.querySelectorAll("#tabs [data-tab]").filter((b) => !b.hidden).map((b) => b.textContent), ["Appearance", "Overlay", "Alerts", "Keybinds", "General"]);
     says(p.panel("appearance"), "theme", "Night", "Seafoam light", "Your own", "Accent", "class colours", "Gladiator", "Elementalist", "Font size", "14 px", "Cascadia Mono", "Text opacity", "100%", "Depressed", "Frosted", "Tint", "60%",
-      "The size is for the overlay and the launcher's pages. The font, the colours and the edge are the overlay's.");
+      "The size is for the overlay and the launcher's pages. The font, the colours and the edge are the overlay's. The font called Launcher is the launcher's own two: one for words, one for figures.");
     assert.equal(p.root.querySelector('[data-theme-choice="night"]').ariaChecked, "true");
     assert.equal(p.root.querySelectorAll("[data-theme-choice]").filter((b) => b.ariaChecked === "true").length, 1);
-    for (const id of ["part-accent", "part-numbers", "part-lines", "part-fills", "part-background", "text-colours"]) assert.equal(p.$(id).children.find((b) => b.ariaChecked === "true").textContent, "Theme", id);
-    says(p.panel("overlay"), "Hide for game menus", "Fade outside combat", "With them", "Arrange", "Vitals arcs", "Healing received", "Market pins", "launcher's Widgets page");
+    for (const id of ["part-accent", "part-numbers", "part-lines", "part-fills", "part-good", "part-warning", "part-danger", "part-hp", "part-mp", "part-background", "text-colours"]) assert.equal(p.$(id).children.find((b) => b.ariaChecked === "true").textContent, "Theme", id);
+    says(p.panel("overlay"), "Hide for game menus", "Fade outside combat", "With them", "Arrange", "Vitals arcs", "Status effects", "Healing received", "Market pins", "launcher's Widgets page");
     assert.deepEqual(p.root.querySelectorAll("[data-widget]").filter((b) => on(b) === "true").map((b) => b.dataset.widget), ["meter", "target"]);
-    assert.equal(p.root.querySelectorAll("[data-widget]").length, 24);
+    assert.equal(p.root.querySelectorAll("[data-widget]").length, 25);
     says(p.panel("alerts"), "Alert sound", "75%", "Boss warning", "World timer", "made-up.mp3", "Played by 1 thing", "Nothing plays it yet", "Add a sound", "Pet souls");
     says(p.panel("keybinds"), "Arrange the overlay", "Show or hide the overlay", "Taken by another app", "puts back the default");
     says(p.panel("general"), "Npcap", "1.80", "7,105 skills", "v0.0.0", "Xinjalin", "Closing the launcher", "Everything", "Record fights", "Saves packets", "Export", "Reset appearance");
@@ -250,7 +269,7 @@ await run({
       assert.deepEqual(p.sent(), [[cmd, args]], `${name} ${value}`);
     }
     for (const id of ["font-up", "font-down", "opacity-up", "text-op-down", "parts-reset"]) await p.click(id);
-    assert.deepEqual(p.sent().map(([, { change }]) => change), [{ fontSize: 15 }, { fontSize: 13 }, { opacity: 65 }, { textOpacity: 90 }, { backgroundColor: "theme", accentColor: "theme", numberColor: "theme", lineColor: "theme", fillColor: "theme" }]);
+    assert.deepEqual(p.sent().map(([, { change }]) => change), [{ fontSize: 15 }, { fontSize: 13 }, { opacity: 65 }, { textOpacity: 90 }, { backgroundColor: "theme", accentColor: "theme", numberColor: "theme", lineColor: "theme", fillColor: "theme", okColor: "theme", warnColor: "theme", badColor: "theme", hpColor: "theme", mpColor: "theme" }]);
     assert.equal(p.$("text-op-up").disabled, true);
     // Going past them with the arrows deletes no fights, and opens no colour picker.
     assert.equal(p.root.querySelector("[data-history-keep]").parentElement.dataset.arrows, "go");
@@ -314,8 +333,220 @@ await run({
     await p.poll();
     assert.deepEqual([box.dataset.theme, box.dataset.bars, box.props["--accent-fill"], box.props["--line-base"], box.props["--bar"], box.props["--text"]], ["teal", "rose", undefined, undefined, undefined, undefined]);
     assert.match(box.props["--mono"], /^"Cascadia Mono"/);
+    assert.equal(box.dataset.font, "own");
+    // The launcher's two: this page's own, so nothing by that name is looked for.
+    p.status.appearance.font = "Launcher";
+    await p.poll();
+    assert.deepEqual([box.dataset.font, box.props["--mono"]], ["launcher", "var(--sans)"]);
+    // The light theme on clear glass turns to its dark side, as a widget does; not in your own text colour.
+    Object.assign(p.status.appearance, { theme: "seafoam-light", backdrop: "clear" });
+    await p.poll();
+    assert.deepEqual([box.dataset.theme, box.dataset.own], ["seafoam", ""]);
+    p.status.appearance.text_color = "#102030";
+    await p.poll();
+    assert.deepEqual([box.dataset.theme, box.dataset.own], ["seafoam-light", "text dark"]);
+    // It's the meter: a glass of the meter's own goes before the overall one; another widget's doesn't.
+    Object.assign(p.status.appearance, { text_color: "theme", backdrop: "tinted", glass: { meter: "clear", party: "frosted" } });
+    await p.poll();
+    assert.deepEqual([box.dataset.theme, box.dataset.backdrop], ["seafoam", "clear"]);
+    Object.assign(p.status.appearance, { backdrop: "clear", glass: { meter: "tinted" } });
+    await p.poll();
+    assert.deepEqual([box.dataset.theme, box.dataset.backdrop], ["seafoam-light", "tinted"]);
+    // The target's tag, what's cast, and the two mode buttons as the meter has them on auto.
+    assert.deepEqual([...box.querySelectorAll(".st-hud-mode")].map((n) => n.textContent), ["Autoparty", "Dmg"]);
+    assert.equal(box.querySelector(".st-hud-now").textContent, "party");
+    says(box.querySelector(".st-hud-cast"), "Slam", "0.8s");
+    // See-through highlight, and under half a tint its words as they are then.
+    const classes = () => ["fill-tint", "thin-fill"].filter((c) => box.classList.contains(c));
+    assert.deepEqual(classes(), []);
+    Object.assign(p.status.appearance, { fill_tint: true, opacity: 60 });
+    await p.poll();
+    assert.deepEqual(classes(), ["fill-tint"]);
+    p.status.appearance.opacity = 45;
+    await p.poll();
+    assert.deepEqual(classes(), ["fill-tint", "thin-fill"]);
+    // Its rows are blocks whatever yours are: said with any other style.
+    assert.equal(p.$("preview-note").hidden, true);
+    p.status.appearance.row_style = "cards";
+    await p.poll();
+    assert.deepEqual([p.$("preview-note").hidden, p.$("preview-note").textContent], [false, "Drawn as Blocks. Your rows: Cards"]);
+    p.status.appearance.row_style = "blocks";
+    await p.poll();
+    assert.equal(p.$("preview-note").hidden, true);
     // Each theme's tile is in its own colours.
     for (const b of p.root.querySelectorAll("[data-theme-choice]")) assert.equal(b.querySelector(".st-art").dataset.theme, b.dataset.themeChoice);
+  },
+
+  async "each of the four colours says what it's for, and is found by it"() {
+    const p = await open();
+    const said = (name) => {
+      const row = p.$(`part-${name}`).closest(".line");
+      return `${row.querySelector(".name").title} | ${row.querySelector("small").textContent}`;
+    };
+    for (const [name, ...jobs] of [["accent", /[Hh]eadings/, /signs/, /what's picked/, /thin bars.*casts and cooldowns/], ["numbers", /main figures/, /percents/, /ready or about to run out keeps/], ["lines", /[Ee]dges/, /empty part of bars/], ["fills", /rows/, /tag/, /mode buttons/, /timers' bars/]]) for (const job of jobs) assert.match(said(name), job, name);
+    // A job is one colour's: no buttons in the accent any more, no bars' empty part in the fills.
+    assert.doesNotMatch(said("accent"), /button/);
+    await p.type("cooldowns bars");
+    assert.ok(p.found().includes("Accent"));
+  },
+
+  async "how much colour, how strong the lines, and the status and bar colours: under its colours, each sent alone, drawn as saved and found by a search"() {
+    const p = await open();
+    const picked = (name) => p.root.querySelectorAll(`[data-${name}]`).filter((b) => b.ariaChecked === "true").map((b) => b.getAttribute(`data-${name}`));
+    assert.deepEqual([picked("color-amount"), picked("line-strength")], [["themed"], ["normal"]]);
+    // In their places: the amount first, the strength right after the lines, the rest a group of its own.
+    const rows = (legend) => p.panel("appearance").querySelectorAll(".box").find((b) => b.querySelector("legend").textContent === legend).querySelectorAll(".key").map((k) => k.textContent);
+    assert.deepEqual(rows("its colours"), ["Colour amount", "Accent", "Numbers", "Lines", "Line strength", "Fills", "Back to the theme"]);
+    assert.deepEqual(rows("status and bars"), ["Good", "Warning", "Danger", "HP bars", "MP bars"]);
+    // An app that has never heard of them says nothing: what they are at first.
+    for (const k of ["color_amount", "line_strength", "ok_color", "hp_color"]) delete p.status.appearance[k];
+    await p.poll();
+    assert.deepEqual([picked("color-amount"), picked("line-strength"), p.$("part-good").children[0].ariaChecked], [["themed"], ["normal"], "true"]);
+    Object.assign(p.status.appearance, { color_amount: "bold", line_strength: "faint", hp_color: "#123456" });
+    await p.poll();
+    assert.deepEqual([picked("color-amount"), picked("line-strength")], [["bold"], ["faint"]]);
+    // A colour of one's own is on the last swatch.
+    assert.deepEqual([p.$("part-hp").children.at(-1).ariaChecked, p.$("part-hp").children.at(-1).props["--swatch"]], ["true", "#123456"]);
+    p.calls.length = 0;
+    for (const [name, key] of [["good", "okColor"], ["warning", "warnColor"], ["danger", "badColor"], ["hp", "hpColor"], ["mp", "mpColor"]]) {
+      const all = p.$(`part-${name}`).children;
+      assert.deepEqual([all.length, all[0].textContent], [8, "Theme"], name);
+      await p.click(all[1]);
+      await p.click(all[0]);
+      const [first, back] = p.sent();
+      assert.match(first[1].change[key], /^#[0-9a-f]{6}$/);
+      assert.deepEqual([Object.keys(first[1].change), back], [[key], ["set_appearance", { change: { [key]: "theme" } }]], name);
+    }
+    // The first of the three is the set for red-green colour blindness, and says so; as light as
+    // they're made on dark glass, so what's picked is what's drawn.
+    for (const name of ["good", "warning", "danger"]) {
+      assert.match(p.$(`part-${name}`).children[1].title, /colour blindness/, name);
+      assert.match(p.$(`part-${name}`).closest(".line").querySelector(".name").title, /blue, orange and magenta.*red-green colour blindness/, name);
+      for (const b of p.$(`part-${name}`).children.slice(1, -1)) assert.equal(p.context.readable(b.dataset.value), b.dataset.value, b.title);
+    }
+    // The set's blue is no theme's Numbers: what's good would look like any other figure.
+    const numbers = [...read("theme.css").matchAll(/--accent-2: (#[0-9a-f]{6});/g)].map((m) => m[1]);
+    const lab = (h) => {
+      const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+      const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+      return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7825967 * m - 0.808675766 * s];
+    };
+    const good = p.$("part-good").children[1].dataset.value;
+    assert.ok(numbers.length > 10);
+    for (const n of numbers) assert.ok(Math.hypot(...lab(good).map((x, i) => x - lab(n)[i])) > 0.12, `${good} beside ${n}`);
+    // An action bar's green and red don't follow them: the two that would seem to say so.
+    for (const name of ["good", "danger"]) assert.match(p.$(`part-${name}`).closest(".line").querySelector(".name").title, /action bars have colours of their own for ready, buffs and cooldowns, in each bar's settings under Style/i, name);
+    for (const [words, name] of [["quiet", "Colour amount"], ["bold", "Colour amount"], ["faint", "Line strength"], ["line strength", "Line strength"], ["colour blind", "Good"], ["ready", "Good"], ["soon", "Warning"], ["danger", "Danger"], ["wipe", "Danger"], ["hp", "HP bars"], ["mana", "MP bars"]]) {
+      await p.type(words);
+      assert.ok(p.found().includes(name), `${words}: ${p.found()}`);
+    }
+    // Which to take is said beside them, and in a search for that; not in any other.
+    const how = p.$("states-hint");
+    assert.match(how.textContent, /colour blindness.*the first colour of each/);
+    for (const [words, shown] of [["colour blind", true], ["colorblind", true], ["deuteranopia", true], ["wipe", false], ["hp", false], ["", true]]) {
+      await p.type(words);
+      assert.equal(!how.hasAttribute("data-miss"), shown, words);
+    }
+    // The button that puts them back says how far it reaches before it's clicked, in any width.
+    const back = p.$("parts-reset").closest(".line").querySelector("small");
+    assert.match(back.textContent, /status and bar colours, and the glass's/);
+    assert.ok(!back.classList.contains("st-roomy"));
+    assert.match(p.$("parts-reset").title, /Colour amount, Line strength, a theme's Ornaments and the class colours stay/);
+  },
+
+  async "a guild theme's ornaments: under the themes, there only while the theme is Tier 1, each choice sent alone, and found by a search while they're there"() {
+    const p = await open();
+    const row = p.$("ornaments-row");
+    const all = row.querySelectorAll("[data-ornaments]");
+    const picked = () => all.filter((b) => b.ariaChecked === "true").map((b) => b.dataset.ornaments);
+    const wear = async (change) => {
+      Object.assign(p.status.appearance, change);
+      await p.poll();
+    };
+    assert.deepEqual(all.map((b) => [b.dataset.ornaments, b.textContent]), [["none", "None"], ["trim", "Trim"], ["regalia", "Regalia"]]);
+    // In the themes' own box, right after them; and gone in the page as it's written, so that it
+    // doesn't flash by with another theme.
+    assert.equal(row.closest(".box").querySelector("legend").textContent, "theme");
+    assert.equal(row.previousElementSibling, p.$("themes").closest(".line"));
+    assert.match(read("settings.html"), /<div id="ornaments-row"[^>]* hidden>/);
+    for (const b of p.root.querySelectorAll("[data-theme-choice]")) {
+      await wear({ theme: b.dataset.themeChoice });
+      assert.equal(row.hidden, b.dataset.themeChoice !== "tier1", b.dataset.themeChoice);
+    }
+    await wear({ theme: "#e9bf55" });
+    assert.equal(row.hidden, true, "a colour of one's own");
+    // An app that has never heard of them says nothing: all of them. Else what's saved.
+    delete p.status.appearance.ornaments;
+    await wear({ theme: "tier1" });
+    assert.deepEqual(picked(), ["regalia"]);
+    for (const b of all) {
+      await wear({ ornaments: b.dataset.ornaments });
+      assert.deepEqual(picked(), [b.dataset.ornaments]);
+      p.calls.length = 0;
+      await p.click(b);
+      assert.deepEqual(p.sent(), [["set_appearance", { change: { ornaments: b.dataset.ornaments } }]]);
+    }
+    // Its tip says what each of them is. It's no colour: the colours' button leaves it be.
+    for (const word of ["None: ", "Trim: ", "Regalia: "]) assert.ok(row.querySelector(".name").title.includes(word), word);
+    p.calls.length = 0;
+    await p.click(p.$("parts-reset"));
+    assert.ok(!("ornaments" in p.sent()[0][1].change));
+    // The word on the page's root (theme.js, on a widget's page) makes no button of the page.
+    assert.match(read("settings.js"), /"button\[data-ornaments\]"/);
+    for (const words of ["ornaments", "ornamnets", "crest", "trim", "regalia"]) {
+      await p.type(words);
+      assert.ok(p.found().includes("Ornaments"), `${words}: ${p.found()}`);
+    }
+    // With another theme it isn't found; what has them is. Picked there, it's found at once.
+    await p.type("regalia");
+    await wear({ theme: "night" });
+    assert.deepEqual([p.found(), p.$("no-results").hidden], [[], false]);
+    await wear({ theme: "tier1" });
+    assert.deepEqual([p.found(), p.$("no-results").hidden], [["Ornaments"], true]);
+    await wear({ theme: "night" });
+    await p.type("ornaments");
+    // (And the button whose tip says it leaves them be.)
+    assert.deepEqual(p.found(), ["Theme", "Back to the theme"]);
+    await p.type("");
+    await wear({ theme: "tier1" });
+    assert.deepEqual([row.hidden, row.hasAttribute("data-miss")], [false, false]);
+  },
+
+  async "the preview wears the states' and HP bars' colours, the lines' strength and the amount"() {
+    const p = await open();
+    const box = p.$("preview");
+    says(box.querySelector(".st-hud-hp"), "62%", "enrage 1:12", "best 44K");
+    assert.ok(box.querySelector(".st-hud-died"));
+    assert.deepEqual([box.dataset.lines, box.dataset.amount, box.props["--ok"], box.props["--hp"]], [undefined, undefined, undefined, undefined]);
+    Object.assign(p.status.appearance, { ok_color: "#4490ff", bad_color: "#f14ba1", hp_color: "#4fb46a", line_strength: "strong", color_amount: "quiet" });
+    await p.poll();
+    assert.deepEqual([box.dataset.lines, box.dataset.amount, box.props["--ok"], box.props["--warn"], box.props["--bad"], box.props["--hp"]], ["strong", "quiet", "#4490ff", undefined, "#f14ba1", "#4fb46a"]);
+    // The page round it is the launcher's: none of it there.
+    assert.deepEqual([p.root.dataset.lines, p.root.dataset.amount, p.root.props["--ok"], p.root.props["--hp"]], [undefined, undefined, undefined, undefined]);
+    Object.assign(p.status.appearance, { ok_color: "theme", bad_color: "theme", hp_color: "theme", line_strength: "normal", color_amount: "themed" });
+    await p.poll();
+    assert.deepEqual([box.dataset.lines, box.dataset.amount, box.props["--ok"], box.props["--hp"]], [undefined, undefined, undefined, undefined]);
+    // A theme that has none of its own has theme.css's, said again on the preview (the page's are the launcher's).
+    const first = read("theme.css").match(/^:root \{([^]*?)^\}/m)[1], here = read("settings.css").match(/:where\(\.st-preview, \.st-art\) \{([^}]*)\}/)[1];
+    for (const v of ["--ok", "--warn", "--bad", "--hp", "--mp"]) assert.equal(here.match(new RegExp(`${v}: ([^;]+);`))[1], first.match(new RegExp(`${v}: ([^;]+);`))[1], v);
+  },
+
+  "the preview is quiet and bold by the widgets' own sums"() {
+    const sheet = read("widgets.css").replace(/\/\*[^]*?\*\//g, ""), here = read("settings.css").replace(/\/\*[^]*?\*\//g, "");
+    const quiet = here.match(/\[data-amount="quiet"\]:not\(\[data-own~="lines"\]\) > \.st-hud \{ --line-base: var\(--hud-1\);([^}]*)\}/)[1];
+    const its = sheet.match(/\n\[data-amount="quiet"\]:not\(\[data-own~="lines"\]\)[^{]*\{([^}]*)\}/)[1];
+    for (const what of ["line", "ground"]) {
+      const sum = its.match(new RegExp(`--${what}-by: ([^;]+);`))[1];
+      assert.ok(quiet.includes(`--hud-${what}: ${sum};`), `${what}: ${sum}`);
+    }
+    const tag = (css, at) => css.match(new RegExp(`\\[data-amount="quiet"\\] \\.${at} \\{([^}]*)\\}`))[1].trim();
+    assert.equal(tag(here, "st-hud-boss").replaceAll("--hud-w", "--w").replaceAll("--hud-1", "--t1"), tag(sheet, "boss"));
+    const thicker = sheet.match(/\[data-amount="bold"\][^{]*\{[^}]*--thicker: ([^;]+);/)[1];
+    assert.ok(here.includes(`--hud-top: var(--accent); --hud-thicker: ${thicker};`), thicker);
+    // The target's name among dark words: a deeper accent, as the meter's.
+    const deep = sheet.match(/\[data-amount="bold"\]:is\(([^)]*)\) \{ --title: ([^;]+); \}/);
+    const name = here.match(/\[data-amount="bold"\]:is\(([^)]*)\) \.st-hud-target \{ color: ([^;]+); \}/);
+    assert.deepEqual([name[1], name[2]], [deep[1], deep[2].replace("--mark", "--accent").replace("--pole", "--hud-pole")]);
   },
 
   async "a class colour of yours is marked, and one button puts all back"() {
@@ -340,7 +571,8 @@ await run({
     assert.ok(p.$("scroll").classList.contains("gk-panel"));
     // A tab with nothing found has no name standing there, the Meter's among them.
     assert.ok(p.panel("meter").hasAttribute("data-miss"));
-    assert.ok(p.panel("appearance").hasAttribute("data-miss"));
+    // (Appearance has some since HP bars and Warning say they're the boss's too.)
+    assert.ok(p.panel("keybinds").hasAttribute("data-miss"));
     for (const box of p.root.querySelectorAll(".st-framed .box")) assert.ok(box.hasAttribute("data-miss"));
     await p.type("roundness");
     assert.deepEqual([p.$("search-count").textContent, p.$("no-results").hidden], ["0 settings", false]);
@@ -583,7 +815,7 @@ await run({
     const p = await open();
     await p.click("font-button");
     assert.equal(p.$("font-menu").hidden, false);
-    assert.deepEqual(p.$("font-list").children.map((n) => n.textContent), ["Default", "Cascadia Mono (built in)", "Monospace", "Made Mono", "Other fonts", "Made Sans"]);
+    assert.deepEqual(p.$("font-list").children.map((n) => n.textContent), ["Default", `Launcher${LAUNCHER_FONTS}`, "Monospace", "Cascadia Mono (built in)", "Made Mono", "Other fonts", "Made Sans"]);
     p.$("font-filter").value = "zzz";
     p.$("font-filter").fire("input", { target: p.$("font-filter") });
     says(p.$("font-list"), "No fonts match");
@@ -592,6 +824,34 @@ await run({
     p.calls.length = 0;
     await p.key("font-filter", "Enter");
     assert.deepEqual([p.sent(), p.$("font-menu").hidden], [[["set_appearance", { change: { font: "Made Sans" } }]], true]);
+  },
+
+  async "the launcher's fonts come first, are what's picked from the start, and can be gone back to"() {
+    const p = await open({ change: { appearance: { ...STATUS().appearance, font: "Launcher" } } });
+    p.saves = true;
+    const options = () => p.$("font-list").children.filter((n) => n.getAttribute("role") === "option");
+    const picked = () => options().filter((n) => n.getAttribute("aria-selected") === "true").map((n) => n.title);
+    const LAUNCHER = "The launcher's own fonts: Sora for words, JetBrains Mono for figures";
+    assert.equal(p.$("font-name").textContent, "Launcher");
+    await p.click("font-button");
+    const [first] = options();
+    assert.deepEqual([first.textContent, picked(), first.classList.contains("active")], [`Launcher${LAUNCHER_FONTS}`, [LAUNCHER], true]);
+    // (Its words in the page's own font, its figures in the page's own for those.)
+    assert.deepEqual([first.style.fontFamily, first.querySelector(".gk-n").textContent], [undefined, "JetBrains Mono for figures 0123"]);
+    p.calls.length = 0;
+    // Another, the built-in one, and back.
+    for (const [title, font, name] of [["Made Sans", "Made Sans", "Made Sans"], ["Cascadia Mono (built in)", "", "Cascadia Mono"], [LAUNCHER, "Launcher", "Launcher"]]) {
+      if (p.$("font-menu").hidden) await p.click("font-button");
+      await p.click(options().find((n) => n.title === title));
+      assert.deepEqual([p.sent().filter(([c]) => c === "set_appearance"), p.$("font-name").textContent, p.$("font-menu").hidden], [[["set_appearance", { change: { font } }]], name, true]);
+      await p.click("font-button");
+      assert.deepEqual(picked(), [title]);
+    }
+    // Found by its name and by its two fonts'. (The app lists it as well: it's there once.)
+    const find = (q) => { p.$("font-filter").value = q; p.$("font-filter").fire("input", { target: p.$("font-filter") }); return options().map((n) => n.title); };
+    assert.deepEqual([find("laun"), find("sora"), find("jetbr")], [[LAUNCHER], [LAUNCHER], [LAUNCHER]]);
+    assert.deepEqual(find("mono"), ["Cascadia Mono (built in)", "Made Mono"]);
+    NO_BRACKETS(p, "font menu");
   },
 
   async "in a frame there's the widget's own, and no name said twice"() {
@@ -603,8 +863,11 @@ await run({
       return [p, boxes.map((b) => [b.querySelector("legend").hidden ? "" : b.querySelector("legend").textContent, b.querySelectorAll(".key").map((k) => k.textContent)])];
     };
     const [meter, boxes] = await shown("meter");
-    assert.deepEqual(boxes.map(([l]) => l), ["counting", "rows", "on the meter"]);
+    assert.deepEqual(boxes.map(([l]) => l), ["counting", "on the meter", "", "ledger", "an open row's skills"]);
     says(meter.$("scope-hint"), "Follows your party");
+    // (The party cooldowns have a page of their own: partycooldownssettings.html.)
+    assert.equal(meter.root.querySelectorAll('[data-for="party-cooldowns"], [data-subtab="party-cooldowns"]').length, 0);
+    assert.doesNotMatch(read("settings.js"), /party_cooldowns/);
     const style = meter.root.querySelector("[data-row-style-choice]").parentElement;
     assert.equal(style.parentElement.querySelector(".st-picked").textContent, "A strip of blocks beside the numbers");
     const [vitals, [[legend, keys]]] = await shown("vitals");
@@ -630,6 +893,283 @@ await run({
     assert.deepEqual((await shown("target"))[1][0][1].slice(0, 4), ["Class colour", "Rank", "HP %", "Class"]);
     const [death] = await shown("death-popup");
     assert.deepEqual([death.$("dp-seconds-value").textContent, on(death.$("dp-sound"))], ["8 s", "true"]);
+  },
+
+  async "the glass says how many widgets have their own, and one click has them all follow again"() {
+    const p = await open();
+    assert.equal(p.$("own-glass").hidden, true, "none has: nothing's said");
+    // (The meter's own is the one the preview has.)
+    p.status.appearance.glass = { meter: "clear" };
+    await p.poll();
+    assert.equal(p.$("own-glass-count").textContent, "The meter has its own glass, as in the picture");
+    p.status.appearance.glass = { party: "clear" };
+    await p.poll();
+    assert.deepEqual([p.$("own-glass").hidden, p.$("own-glass-count").textContent], [false, "1 widget has its own glass"]);
+    p.status.appearance.glass = { party: "clear", meter: "frosted" };
+    await p.poll();
+    says(p.$("own-glass"), "2 widgets have their own glass", "Use the overall one everywhere");
+    p.calls.length = 0;
+    await p.click("own-glass-reset");
+    assert.deepEqual(p.sent(), [["set_widget_glass", { name: "party", glass: null }], ["set_widget_glass", { name: "meter", glass: null }]]);
+    assert.equal(p.$("own-glass").hidden, true);
+  },
+
+  async "the tint can be changed as long as something is drawn with it"() {
+    const p = await open();
+    const tint = async (backdrop, glass, opacity = 60) => {
+      Object.assign(p.status.appearance, { backdrop, glass, opacity });
+      await p.poll();
+      return [p.$("opacity-value").textContent, p.$("opacity-down").disabled, p.$("opacity-up").disabled];
+    };
+    assert.deepEqual(await tint("clear", {}), ["None", true, true]);
+    assert.deepEqual(await tint("clear", { party: "clear" }), ["None", true, true]);
+    for (const own of ["tinted", "frosted"]) assert.deepEqual(await tint("clear", { meter: "clear", party: own }), ["60%", false, false], own);
+    p.calls.length = 0;
+    await p.click("opacity-up");
+    assert.deepEqual(p.sent(), [["set_appearance", { change: { opacity: 65 } }]]);
+    assert.deepEqual(await tint("tinted", { party: "clear" }), ["60%", false, false]);
+  },
+
+  async "the meter's settings are in three tabs, the last one picked remembered"() {
+    const p = await open({ frame: "meter" });
+    const seen = () => p.root.querySelectorAll("[data-mt-panel]").filter((n) => !n.hidden).map((n) => n.dataset.mtPanel);
+    const tab = (name) => p.root.querySelector(`[data-mt-tab="${name}"]`);
+    const picked = () => p.root.querySelectorAll("[data-mt-tab]").filter((b) => b.getAttribute("aria-selected") === "true").map((b) => b.textContent);
+    assert.deepEqual([seen(), picked()], [["meter"], ["Meter"]]);
+    assert.ok(p.$("mt-tabs").parentElement.classList.contains("st-framed"), "the strip is in no group, or it wouldn't show");
+    // Everything of the meter's is in one of them.
+    assert.ok(p.root.querySelectorAll('[data-for="meter"]').every((b) => b.closest("[data-mt-panel]")));
+    for (const b of p.root.querySelectorAll("[data-mt-tab]")) assert.equal(p.$(b.getAttribute("aria-controls")).getAttribute("aria-labelledby"), b.id);
+    await p.key(tab("meter"), "ArrowRight");
+    assert.deepEqual([seen(), picked(), p.stored["settings-meter-tab"]], [["rows"], ["Rows"], "rows"]);
+    assert.equal(p.$("to-columns").hidden, true);
+    p.status.appearance.row_style = "ledger";
+    await p.poll();
+    assert.equal(p.$("to-columns").hidden, false);
+    await p.click("to-columns");
+    assert.deepEqual([seen(), p.doc.activeElement.id], [["columns"], "mt-tab-columns"]);
+    assert.ok(p.sent().every(([c]) => !c.startsWith("set_")), "going round them changes nothing");
+  },
+
+  async "the ledger's columns: every one the app knows has a name, and a change sends the whole list"() {
+    const p = await ledger();
+    const rust = readFileSync(new URL("../src/store.rs", import.meta.url), "utf8");
+    for (const [id, name] of [["lg", "LEDGER_COLUMNS"], ["sk", "SKILL_COLUMNS"]]) {
+      const known = [...new RegExp(`pub const ${name}: \\[&str; \\d+\\] = \\[([^\\]]*)\\]`).exec(rust)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+      assert.deepEqual([...keys(p, `${id}-on`), ...keys(p, `${id}-more`)].sort(), known.sort(), name);
+    }
+    assert.deepEqual(p.root.querySelectorAll("[data-ledger-look]").map((b) => b.dataset.ledgerLook), [.../pub const LEDGER_LOOKS: \[&str; 4\] = \[([^\]]*)\]/.exec(rust)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]));
+    assert.deepEqual([words(p, "lg-on"), words(p, "sk-on")], [["Crit %", "Back %", "Biggest hit"], ["Damage", "Share", "Hits"]]);
+    assert.deepEqual([p.$("lg-reset").disabled, p.$("sk-reset").disabled], [true, true], "nothing to put back");
+    await p.click(chip(p, "lg-more", "front"));
+    await p.click(chip(p, "lg-on", "back"));
+    await p.click(chip(p, "sk-more", "min"));
+    assert.deepEqual(p.sent(), [["set_appearance", { change: { ledgerColumns: ["crit", "back", "max", "front"] } }], ["set_appearance", { change: { ledgerColumns: ["crit", "max", "front"] } }], ["set_appearance", { change: { skillColumns: ["damage", "share", "hits", "min"] } }]]);
+    assert.deepEqual([keys(p, "lg-on"), keys(p, "sk-on")], [["crit", "max", "front"], ["damage", "share", "hits", "min"]]);
+    // Two clicks before the first is saved: the second has the first in it.
+    for (const c of ["hits", "casts"]) chip(p, "lg-more", c).click();
+    await flush();
+    assert.deepEqual(p.sent().map(([, a]) => a.change.ledgerColumns), [["crit", "max", "front", "hits"], ["crit", "max", "front", "hits", "casts"]]);
+    await p.click("lg-reset");
+    assert.deepEqual(p.sent(), [["set_appearance", { change: { ledgerColumns: ["crit", "back", "max"] } }]]);
+    await p.click(p.root.querySelector('[data-ledger-look="lines"]'));
+    assert.deepEqual(p.sent(), [["set_appearance", { change: { ledgerLook: "lines" } }]]);
+    says(p.root.querySelector("[data-ledger-look]").closest(".line").querySelector(".st-picked"), "Two lines a player");
+    // One that can't be saved isn't shown as if it was.
+    p.refuse.set_appearance = "the settings couldn't be saved";
+    await p.click(chip(p, "lg-more", "hits"));
+    assert.deepEqual(keys(p, "lg-on"), ["crit", "back", "max"]);
+    says(p.$("message"), "The settings couldn't be saved");
+  },
+
+  async "a column is moved with the keys, which stay on it, and is taken off with Enter"() {
+    const p = await ledger();
+    const sent = () => p.sent().map(([, a]) => a.change.ledgerColumns.join(" "));
+    chip(p, "lg-on", "max").focus();
+    const at = () => p.doc.activeElement;
+    await p.key(at(), "ArrowRight");
+    assert.deepEqual(sent(), [], "it's the last already");
+    await p.key(at(), "ArrowLeft");
+    await p.key(at(), "ArrowLeft");
+    assert.deepEqual([sent(), at().dataset.key, at().getAttribute("aria-label")], [["crit max back", "max crit back"], "max", "Biggest hit, 1 of 3"]);
+    await p.key(at(), "ArrowRight");
+    await p.key(at(), "End");
+    await p.key(at(), "Home");
+    assert.deepEqual(sent(), ["crit max back", "crit back max", "max crit back"]);
+    // (Enter on a button is a click of no pointer.)
+    for (const left of ["crit back", "back", ""]) { at().fire("click", { detail: 0 }); await flush(); assert.deepEqual(sent(), [left]); }
+    says(p.$("lg-on"), "None");
+    assert.ok(p.$("lg-more").contains(at()), "with none left the keys go on to what there is to add");
+    assert.equal(p.$("lg-reset").disabled, false);
+  },
+
+  async "a column is dragged before or after another, and a click takes it off once"() {
+    const p = await ledger();
+    const sent = () => p.sent().map(([, a]) => a.change.ledgerColumns.join(" "));
+    const lay = () => p.$("lg-on").children.forEach((b, i) => (b.getBoundingClientRect = () => ({ left: i * 100, right: i * 100 + 90, top: 0, bottom: 26 })));
+    const drag = async (key, ...xs) => {
+      lay();
+      const b = chip(p, "lg-on", key);
+      const at = (type, x) => { for (const fn of [...(b.on[type] || [])]) fn({ type, button: 0, pointerId: 1, clientX: x, clientY: 13, preventDefault() {} }); };
+      at("pointerdown", p.$("lg-on").children.indexOf(b) * 100 + 45);
+      for (const x of xs) at("pointermove", x);
+      const marked = p.$("lg-on").children.filter((c) => /drop-/.test(c.className)).map((c) => `${c.dataset.key} ${/drop-(\w+)/.exec(c.className)[1]}`);
+      at("pointerup", xs.at(-1));
+      b.fire("click", { detail: 1 });
+      await flush();
+      return marked;
+    };
+    assert.deepEqual([await drag("crit", 60, 275), sent()], [["max after"], ["back max crit"]]);
+    assert.deepEqual([await drag("crit", 110), sent()], [["max before"], ["back crit max"]]);
+    assert.deepEqual([await drag("crit", 180), sent()], [[], []], "let go where it was");
+    assert.deepEqual([await drag("back", 47), sent()], [[], ["crit max"]], "hardly moved: a click");
+  },
+
+  async "eight columns at most; the rest wait till one is taken off"() {
+    const p = await ledger({ ledger_columns: ["crit", "back", "front", "perfect", "double", "multi", "hits", "casts"] });
+    assert.ok(p.$("lg-more").children.every((b) => b.disabled && /take one off first/.test(b.title)));
+    await p.click(chip(p, "lg-on", "casts"));
+    assert.ok(p.$("lg-more").children.every((b) => !b.disabled));
+  },
+
+  async "the keys are never left on nothing: the eighth added, Reset, and the button that picks the Ledger"() {
+    const p = await ledger({ row_style: "tower", ledger_columns: ["crit", "back", "front", "perfect", "double", "multi", "hits"], skill_columns: ["damage", "share", "hits", "crit", "back", "front", "perfect"] });
+    const at = () => p.doc.activeElement;
+    const go = async (n) => { n.focus(); n.fire("click", { detail: 0 }); await flush(); };
+    await go(p.$("lg-use"));
+    assert.deepEqual([at().dataset.ledgerLook, at().disabled], ["table", false], "to its look");
+    for (const [id, key, first] of [["lg", "casts", "max"], ["sk", "min", "hits"]]) {
+      await go(chip(p, `${id}-more`, key));
+      assert.deepEqual([keys(p, `${id}-on`).length, at().dataset.key, at() === p.$(`${id}-on`).children.at(-1)], [8, key, true], "to the one just added, the last shown");
+      await go(p.$(`${id}-reset`));
+      assert.deepEqual([p.$(`${id}-reset`).disabled, at().dataset.key, at() === p.$(`${id}-on`).children.at(-1)], [true, first, true]);
+    }
+    // Elsewhere, they stay there.
+    p.$("show-cp").focus();
+    p.status.appearance.ledger_columns = ["hits"];
+    await p.poll();
+    assert.deepEqual([keys(p, "lg-on"), at().id], [["hits"], "show-cp"]);
+  },
+
+  async "with another row style the ledger's part is off and says so, and one button picks it; the skills' isn't"() {
+    const p = await ledger({ row_style: "tower" });
+    const off = () => p.root.querySelectorAll(".lg-own").map((n) => n.classList.contains("off"));
+    assert.deepEqual([off(), p.$("lg-other").hidden], [[true, true, true, true], false]);
+    says(p.$("lg-other"), "Only with the Ledger row style", "Use the Ledger style");
+    const inside = p.root.querySelectorAll(".lg-own").flatMap((n) => n.querySelectorAll("button"));
+    assert.ok(inside.length > 15 && inside.every((b) => b.disabled));
+    assert.ok(p.$("sk-more").children.every((b) => !b.disabled));
+    await p.key(chip(p, "lg-on", "crit"), "Tab");
+    await p.click("lg-use");
+    assert.deepEqual(p.sent(), [["set_appearance", { change: { rowStyle: "ledger" } }]]);
+    assert.deepEqual([off(), p.$("lg-other").hidden], [[false, false, false, false], true]);
+    assert.ok(p.root.querySelectorAll("[data-ledger-look]").every((b) => !b.disabled));
+  },
+
+  async "read again and the same, the columns' buttons stay, with the keys or the pointer on them"() {
+    const p = await ledger();
+    const [first] = p.$("lg-on").children;
+    await p.poll();
+    assert.ok(p.$("lg-on").children[0] === first);
+    // A setup from before there were any has the first three.
+    delete p.status.appearance.ledger_columns;
+    await p.poll();
+    assert.deepEqual(keys(p, "lg-on"), ["crit", "back", "max"]);
+  },
+
+  "what it says fits goes by the widths rowstyles.css has"() {
+    const [css, js] = [read("rowstyles.css"), read("settings.js")];
+    const room = (look) => Object.fromEntries([...new RegExp(`^  ${look}: \\{ (rest.*) \\},$`, "m").exec(js)[1].matchAll(/(\w+): ([\d.]+)/g)].map((m) => [m[1], Number(m[2])]));
+    // Every rule of a look's rows, joined: a later one's widths go over the first's.
+    const rules = (look) => [...css.matchAll(new RegExp(`^\\[data-row-style="ledger"\\]${look}[^\\n{]*\\.row\\[data-figures\\] \\{([^}]*)\\}`, "gm"))].map((m) => m[1]).join("");
+    const last = (text, name) => Number([...text.matchAll(new RegExp(`--lg-${name}: ([\\d.]+)em`, "g"))].at(-1)[1]);
+    for (const [look, own] of [["table", ""], ["sheet", '\\[data-ledger="sheet"\\]'], ["bars", '\\[data-ledger="bars"\\]']]) {
+      const text = rules(" ") + (own ? rules(own) : "");
+      const near = (a, b) => assert.ok(Math.abs(a - b) < 0.02, `${look}: ${a} here, ${b} there (LEDGER_ROOM in settings.js)`);
+      // (The figures' letters are 0.8 of the row's.)
+      near(room(look).column, last(text, "rate") * 0.8);
+      near(room(look).wide, last(text, "wide") * 0.8);
+      near(room(look).gap, last(text, "space") * 0.8);
+      near(room(look).rest, last(text, "who") + last(text, "rest"));
+      const power = new RegExp(`^@container ledger \\(min-width: 20em\\) \\{\\n  \\[data-row-style="ledger"\\]${own}\\.show-cp \\.row\\[data-figures\\] \\{ --lg-who: ([\\d.]+)em; \\}`, "m");
+      // (The bars have the table's.)
+      near(room(look).power, Number((power.exec(css) || new RegExp(power.source.replace(own, ""), "m").exec(css))[1]) - last(text, "who"));
+    }
+    assert.match(js, /^const POWER_FROM = 20;$/m);
+    // The table's own steps, for its first three.
+    const steps = (power) => [...css.matchAll(new RegExp(`^@container ledger \\(min-width: ([\\d.]+)em\\) \\{\\n  \\[data-row-style="ledger"\\]${power ? "" : ":not\\(\\.show-cp\\)"} \\.row \\{ [^}]*--lg-(?:cells: flex|second: block|third: block);`, "gm"))].map((m) => Number(m[1]));
+    const has = /^const FIRST_THREE = \{ power: \[(.*?)\], none: \[(.*?)\] \};$/m.exec(js).slice(1).map((l) => l.split(", ").map(Number));
+    assert.deepEqual(has, [steps(true), steps(false)]);
+  },
+
+  "and an open row's by the widths app.js and style.css have"() {
+    const [css, app, js, rust] = [read("style.css"), read("app.js"), read("settings.js"), readFileSync(new URL("../src/store.rs", import.meta.url), "utf8")];
+    const theirs = Object.fromEntries([.../^const SKILL_COLUMNS = \{\n([\s\S]*?)^\};/m.exec(app)[1].matchAll(/^  (\w+): \[.*?, ([\d.]+)(?:, true)?\],$/gm)].map((m) => [m[1], Number(m[2])]));
+    const ours = Object.fromEntries([.../^const SKILL_ROOM = \{ (.*) \};$/m.exec(js)[1].matchAll(/(\w+): ([\d.]+)/g)].map((m) => [m[1], Number(m[2])]));
+    assert.ok(Object.keys(theirs).length > 10);
+    assert.deepEqual(ours, theirs);
+    const number = (name) => Number(new RegExp(`^const ${name} = ([\\d.]+);$`, "m").exec(js)[1]);
+    assert.equal(number("SKILL_NAME"), Number(/\.skill-figures > span \{[^}]*100cqi - ([\d.]+)em - var\(--end\)/.exec(css)[1]));
+    // (Its letters are widgets.css's --f-text: how many px of the meter's 14, and the letters' own
+    // step with any font but the launcher's.)
+    const sheet = read("widgets.css");
+    assert.match(sheet, /^\.skills \{[^}]*font-size: var\(--f-text\);/m);
+    const px = Number(/^  --f-text: calc\(([\d.]+) \* var\(--k\) \* var\(--u\)\);$/m.exec(sheet)[1]);
+    const own = Number(/^:root \{[^}]*?--k: ([\d.]+);/m.exec(sheet)[1]);
+    const launcher = Number(/^:root\[data-font="launcher"\] \{[^}]*?--k: ([\d.]+);/m.exec(sheet)[1]);
+    const letters = /^const SKILL_LETTERS = \[([\d.]+), ([\d.]+)\];$/m.exec(js).slice(1).map(Number);
+    [launcher, own].forEach((k, i) => assert.ok(Math.abs(letters[i] - (px * k) / 14) < 0.001, `${letters[i]} here, ${(px * k) / 14} there (SKILL_LETTERS in settings.js)`));
+    const styles = [.../pub const ROW_STYLES: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    const sides = [.../^const SKILL_SIDES = \{ (.*) \};$/m.exec(js)[1].matchAll(/(\w+): \[[\d.]+, [\d.]+\]/g)].map((m) => m[1]);
+    assert.ok(sides.length > 7);
+    for (const name of sides) assert.ok(styles.includes(name), name);
+  },
+
+  async "it says when the meter hasn't room for them all, and only the meter's frame asks how wide it is"() {
+    const six = ["crit", "back", "front", "max", "hits", "avg"];
+    const p = await ledger({ ledger_columns: six }, { meter: { x: 0, y: 0, w: 420, h: 200 } });
+    assert.deepEqual([p.$("lg-fit").hidden, p.$("lg-fit").textContent], [false, "Your meter is 420 px wide: about 3 of these 6 fit. Make it wider, or pick Lines."]);
+    p.status.appearance.ledger_look = "lines";
+    await p.poll();
+    assert.equal(p.$("lg-fit").hidden, true, "Lines wraps");
+    p.status.appearance.ledger_look = "table";
+    p.layout = { meter: { x: 0, y: 0, w: 600, h: 200 } };
+    p.$("mt-panel-columns").fire("pointerenter");
+    await flush();
+    assert.equal(p.$("lg-fit").hidden, true, "made wider");
+    // (Never placed by hand: as wide as it comes.)
+    assert.equal((await ledger({ ledger_columns: six })).$("lg-fit").hidden, false);
+    assert.equal((await ledger()).$("lg-fit").hidden, true, "the first three fit");
+    assert.ok((await open()).calls.every(([c]) => c !== "hud_layout"));
+    // Large letters and the bars: as many as are drawn, and none said as none.
+    const bars = (w) => ledger({ ledger_look: "bars", font_size: 18, ledger_columns: ["crit", "back", "front", "perfect", "double", "multi", "hits"] }, { meter: { x: 0, y: 0, w, h: 200 } });
+    says((await bars(520)).$("lg-fit"), "520 px wide: about 2 of these 7 fit");
+    says((await bars(420)).$("lg-fit"), "420 px wide: none of these 7 fit");
+  },
+
+  async "the same for an open row's columns, in any row style"() {
+    const eight = ["damage", "share", "hits", "crit", "back", "avg", "max", "min"];
+    const p = await ledger({ skill_columns: eight, ledger_look: "lines", font_size: 14 }, { meter: { x: 0, y: 0, w: 420, h: 200 } });
+    assert.deepEqual([p.$("sk-fit").hidden, p.$("sk-fit").textContent], [false, "Your meter is 420 px wide: about 4 of these 8 fit. Make it wider."]);
+    // (The numbers the real page drew at this size: fewer in the ladder, whose list is indented
+    // more, and one more in either with the launcher's fonts, whose letters are smaller.)
+    const drawn = async (row_style, font) => {
+      Object.assign(p.status.appearance, { row_style, font });
+      await p.poll();
+      return Number(/about (\d) of these 8/.exec(p.$("sk-fit").textContent)[1]);
+    };
+    assert.deepEqual([await drawn("ladder", "Calibri Light"), await drawn("ladder", "Launcher")], [3, 4]);
+    assert.deepEqual([await drawn("blocks", "Calibri Light"), await drawn("blocks", "Launcher")], [4, 5]);
+    p.layout = { meter: { x: 0, y: 0, w: 620, h: 200 } };
+    p.$("mt-panel-columns").fire("pointerenter");
+    await flush();
+    assert.equal(p.$("sk-fit").hidden, true, "made wider");
+    p.layout = { meter: { x: 0, y: 0, w: 260, h: 200 } };
+    p.$("mt-panel-columns").fire("pointerenter");
+    await flush();
+    assert.equal(p.$("sk-fit").hidden, false);
+    await p.click("sk-reset");
+    assert.equal(p.$("sk-fit").hidden, true, "the first three always show");
   },
 
   "every tab has its name over what a search finds in it"() {

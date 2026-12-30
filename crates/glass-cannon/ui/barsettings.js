@@ -5,9 +5,6 @@
 const BAR = Math.min(6, Math.max(1, Math.round(Number(new URLSearchParams(location.search).get("bar"))) || 1));
 const widgetOf = (n) => (n === 1 ? "action-bar" : `action-bar-${n}`);
 const WIDGET_NAME = widgetOf(BAR);
-// The marks among a bar's skills: a gap, and a new row.
-const GAP = 1;
-const ROW = 2;
 // Each colour, and the bars it shows on (by what they track).
 const COLOURS = [
   ["ready", "Ready", "A skill that's ready", ["cooldowns", "both"]],
@@ -79,128 +76,10 @@ function note(text, kind = "bad") {
 
 // ---------------------------------------------------------------- the skills tab
 
-// A skill's or effect's icon to pick (or one on the bar).
-function pick(choice, extra) {
-  const b = el("button", `bs-pick${extra ? ` ${extra}` : ""}`);
-  b.type = "button";
-  b.dataset.key = String(choice.id);
-  b.append(iconFor(choice.icon_key, choice.name || "?", redraw));
-  // An effect says where it comes from, to tell apart ones that look alike, and, on a
-  // line of its own, what it does (the game's words), when that's known.
-  b.title = (choice.name || `#${choice.id}`) + (choice.source ? ` · ${choice.source}` : "");
-  b.dataset.desc = choice.desc || "";
-  describe(b);
-  return b;
-}
-
-// A pick's tooltip with what it does under it: put on again after the tooltip's first line
-// is changed ("· click to add"), so the description stays last.
-function describe(b) {
-  const head = b.title.split("\n")[0];
-  b.title = b.dataset.desc ? `${head}\n${b.dataset.desc}` : head;
-}
-
-// The list on the bar, drawn to drag about: `ids` in order, `meta` by ID; `key` is the
-// setup's list ("skills" or "effects"). Dragged with the pointer (the app's window takes
-// the page's own drag and drop for files): a click takes one off, a drag puts it before or
-// after the one it's dropped on.
-let dragging = false;
-function onBar(ids, meta, key, marks) {
-  const out = ids.map((id, i) => {
-    const mark = id === GAP || id === ROW;
-    const b = mark ? el("button", `bs-pick bs-mark ${id === ROW ? "row" : "gap"}`, id === ROW ? "Row" : "Gap") : pick(meta.get(id) || { id, name: null, icon_key: null });
-    b.type = "button";
-    b.dataset.key = `${id}-${ids.slice(0, i).filter((other) => other === id).length}`;
-    const what = mark ? (id === ROW ? "A new row" : "A gap") : b.title.split("\n")[0];
-    b.title = `${what} · drag to move it · click to take it off`;
-    if (!mark) describe(b);
-    const takeOff = () => change({ [key]: ids.filter((_, j) => j !== i) });
-    // From the keyboard (Enter or Space): off.
-    b.addEventListener("click", (e) => e.detail === 0 && takeOff());
-    b.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      const start = { x: e.clientX, y: e.clientY };
-      const items = [...b.parentElement.querySelectorAll(".bs-pick")];
-      let moved = false;
-      let to = null;
-      try {
-        b.setPointerCapture(e.pointerId);
-      } catch {
-        // Moves still come while the pointer's over it.
-      }
-      const clear = () => {
-        for (const x of items) x.classList.remove("drop-before", "drop-after");
-      };
-      const move = (m) => {
-        if (!moved && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 5) return;
-        moved = true;
-        dragging = true;
-        b.classList.add("dragging");
-        clear();
-        to = null;
-        // The one under the pointer (or the nearest in its row): before it on its left
-        // half, after it on its right.
-        let best = null;
-        for (const [j, x] of items.entries()) {
-          const r = x.getBoundingClientRect();
-          if (m.clientY < r.top - 4 || m.clientY > r.bottom + 4) continue;
-          const d = Math.abs(m.clientX - (r.left + r.width / 2));
-          if (!best || d < best.d) best = { j, x, r, d };
-        }
-        if (!best) return;
-        const after = m.clientX > best.r.left + best.r.width / 2;
-        to = best.j + (after ? 1 : 0);
-        if (to === i || to === i + 1) {
-          to = null;
-          return;
-        }
-        best.x.classList.add(after ? "drop-after" : "drop-before");
-      };
-      const up = () => {
-        b.removeEventListener("pointermove", move);
-        b.removeEventListener("pointerup", up);
-        b.removeEventListener("pointercancel", cancel);
-        b.classList.remove("dragging");
-        clear();
-        dragging = false;
-        if (!moved) return takeOff();
-        if (to == null) return;
-        const next = [...ids];
-        const [one] = next.splice(i, 1);
-        next.splice(to > i ? to - 1 : to, 0, one);
-        change({ [key]: next });
-      };
-      const cancel = () => {
-        moved = true;
-        to = null;
-        up();
-      };
-      b.addEventListener("pointermove", move);
-      b.addEventListener("pointerup", up);
-      b.addEventListener("pointercancel", cancel);
-    });
-    return b;
-  });
-  if (marks) {
-    const more = el("span", "bs-add-marks");
-    for (const [id, text, title] of [
-      [GAP, "Gap", "A gap, as between your hotbar's groups (drag it where you want it)"],
-      [ROW, "Row", "Start a new row (drag it where you want it)"],
-    ]) {
-      const b = el("button", "bs-add-mark gk-btn small quiet");
-      b.type = "button";
-      b.dataset.key = `add-${text}`;
-      b.append(GCKit.icon("plus", "small"), el("span", "", text));
-      b.title = title;
-      b.addEventListener("click", () => change({ [key]: [...ids, id] }));
-      more.append(b);
-    }
-    out.push(more);
-  }
-  if (!ids.length) out.unshift(el("span", "gk-note", "Nothing yet: click one below."));
-  return out;
-}
+// The icons to pick, and the list on the bar to drag about, are skillpicks.js's. `key` is the
+// setup's list ("skills" or "effects"); `marks`: with gaps and new rows.
+const pick = (choice, extra) => SkillPicks.pick(choice, extra, redraw);
+const onBar = (ids, meta, key, marks) => SkillPicks.list(ids, meta, { change: (next) => change({ [key]: next }), redraw, marks });
 
 // A list drawn anew, the keyboard's place in it kept.
 const fill = (id, kids) => GCKit.keep($(id), () => $(id).replaceChildren(...kids));
@@ -254,7 +133,7 @@ function drawSkills() {
         ? left.map((c) => {
             const b = pick(c);
             b.title = `${b.title.split("\n")[0]} · click to add`;
-            describe(b);
+            SkillPicks.describe(b);
             b.addEventListener("click", () => change({ effects: [...s.effects, c.id] }));
             return b;
           })
@@ -437,7 +316,7 @@ async function load() {
       lastLoaded = "";
     }
     // Not while a list's being dragged, or just after a change.
-    if (dragging || Date.now() - changedAt < 1500) return;
+    if (SkillPicks.dragging() || Date.now() - changedAt < 1500) return;
     const key = JSON.stringify([v, onOverlay]);
     if (key === lastLoaded) return;
     lastLoaded = key;

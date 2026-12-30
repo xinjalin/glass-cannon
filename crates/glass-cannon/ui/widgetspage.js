@@ -21,6 +21,7 @@ const WIDGET_LIST = [
     ["vitals", "Vitals arcs", "HP, stamina, MP and flight round your character", "settings.html?frame=vitals"],
     ["cast-bar", "Cast bar", "Your cast on a bar of its own", "settings.html?frame=cast-bar"],
     ["cooldowns", "Cooldowns", "Your skills' cooldowns", "settings.html?frame=cooldowns"],
+    ["status-effects", "Status effects", "Stuns, slows and more on you, with their time left", "statuseffectssettings.html"],
   ]],
   ["Combat text", [
     ["combat-text", "Damage dealt", "Each hit you deal, scrolling past", "combattextsettings.html?area=dealt"],
@@ -31,7 +32,7 @@ const WIDGET_LIST = [
   ["Action bars", [1, 2, 3, 4, 5, 6].map((n) => [n === 1 ? "action-bar" : `action-bar-${n}`, `Bar ${n}`, n === 1 ? "Skills and effects you pick; add bars in its settings" : "A bar you added", `barsettings.html?bar=${n}`])],
   ["Party", [
     ["party", "Frames", "Each member's HP and MP as a tile", "partysettings.html"],
-    ["party-cooldowns", "Cooldowns", "Your party's long cooldowns and buffs", "settings.html?frame=party-cooldowns"],
+    ["party-cooldowns", "Cooldowns", "Your party's long cooldowns and buffs", "partycooldownssettings.html"],
   ]],
   ["Bosses", [
     ["boss-warnings", "Warnings", "A boss's dangerous cast, large", "settings.html?frame=boss-warnings"],
@@ -46,6 +47,10 @@ const WIDGET_LIST = [
     ["market-pins", "Market pins", "The market items you pin, with their asks", "marketpinssettings.html"],
   ]],
 ];
+// The widgets with a panel, which can have a glass of their own (hud.js's hasGlass), and those
+// of them that are never frosted (its DRAWN_HERE; ui-tests/glass.test.mjs holds both to it).
+const GLASS_WIDGETS = ["meter", "target", "player", "cooldowns", "party", "party-cooldowns", "boss-warnings", "boss-timers", "timers", "cubes", "pets", "farm", "market-pins"];
+const NEVER_FROSTED = ["boss-warnings", "boss-timers", "cubes"];
 
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -69,6 +74,8 @@ const WIDGET_LIST = [
   let shown = new Set();
   let fading = new Set();
   let fade = null;
+  // The overlay's appearance as saved: its overall glass and each widget's own.
+  let looks = null;
   let picked = null;
   let frame = null;
   let going = 0;
@@ -173,6 +180,20 @@ const WIDGET_LIST = [
     $("wd-off").hidden = shown.has(picked);
     $("wd-none").hidden = !!w[3];
     $("wd-none-pets").hidden = picked !== "pets";
+    drawGlass();
+  }
+  // (Its appearance not known yet: no row, rather than one with nothing chosen.)
+  function drawGlass() {
+    const has = !!looks && GLASS_WIDGETS.includes(picked);
+    $("wd-glass").hidden = !has;
+    if (!has) return;
+    const own = (looks.glass && looks.glass[picked]) || "overall";
+    const frosted = $("wd-glass-of").querySelector("[data-value=frosted]");
+    frosted.hidden = frosted.disabled = NEVER_FROSTED.includes(picked);
+    mark($("wd-glass-of"), own);
+    // (Frosted overall, one that's never frosted has a stronger tint: hud.css.)
+    const now = frosted.hidden && looks.backdrop === "frosted" ? "a stronger tint" : looks.backdrop;
+    $("wd-glass-now").textContent = own === "overall" && now ? `Now ${now}` : "";
   }
   function letGo(f) {
     f.classList.add("gone");
@@ -227,6 +248,7 @@ const WIDGET_LIST = [
     await ask("set_meter_hide_after", { seconds: v === "same" ? null : Number(v) });
     load();
   });
+  choices("wd-glass-of", (v) => ask("set_widget_glass", { name: picked, glass: v === "overall" ? null : v }));
   $("wd-arrange").addEventListener("click", arrangeWidgets);
   $("wd-to-map").addEventListener("click", () => tauri.core.invoke("open_pet_map").catch(() => {}));
 
@@ -242,6 +264,7 @@ const WIDGET_LIST = [
     if (on) shown = new Set(on);
     if (fades) fading = new Set(fades);
     if (s) fade = { after: s.hide_after_s, meter: s.meter_hide_after_s };
+    if (s && s.appearance) looks = s.appearance;
     draw();
   }
   // (`listen` is shell.js's: as the launcher, not as any window.)
@@ -251,6 +274,11 @@ const WIDGET_LIST = [
   });
   listen("hud-fading", (e) => {
     fading = new Set(e.payload);
+    draw();
+  });
+  // (Its own changes too: the app tells every page.)
+  listen("appearance", (e) => {
+    looks = e.payload;
     draw();
   });
   // A setup taken in, or everything reset: read again, the settings beside it too (a change

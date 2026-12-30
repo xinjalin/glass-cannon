@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" class="widget kit">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon party cooldowns settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="barsettings.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="partycooldownssettings.css">
+  <script src="inshell.js"></script>
+</head>
+<!-- The party cooldowns' settings, in a panel beside them while the overlay's arranged and in
+     the launcher's Widgets page (partycooldownssettings.js): their layout and size, which
+     cooldowns are in them and whose; and, on a tab of its own, the skills picked for a class. -->
+<body data-panel="party-cooldowns-settings">
+  <main id="bs" class="gk-thin">
+    <nav class="bs-tabs gk-seg wide" role="tablist" aria-label="This widget's settings">
+      <button type="button" role="tab" data-tab="general" aria-selected="true">General</button>
+      <button type="button" role="tab" data-tab="skills" aria-selected="false">Skills</button>
+    </nav>
+
+    <section class="bs-tab" data-tab="general">
+      <div class="gk-part">
+        <h3 class="gk-label">Layout</h3>
+        <div class="bs-line gk-row"><span class="name"><span>Layout</span><small id="pc-layout"></small></span>
+          <span class="bs-choice gk-seg" data-key="layout" role="radiogroup" aria-label="Layout">
+            <button type="button" role="radio" data-v="auto" title="A list for up to five, rows for more; the next one where that's too tall for the screen">Auto</button>
+            <button type="button" role="radio" data-v="list" title="A line for each skill, with its name">List</button>
+            <button type="button" role="radio" data-v="rows" title="A line for each player, their skills as icons">Rows</button>
+            <button type="button" role="radio" data-v="grid" title="A cell for each player, their skills as icons">Grid</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row"><span class="name"><span>Group by</span></span>
+          <span class="bs-choice gk-seg" data-key="group" role="radiogroup" aria-label="Group by">
+            <button type="button" role="radio" data-v="player" title="Each player, then their skills">Player</button>
+            <button type="button" role="radio" data-v="class" title="Each class, then its skills, then who has them">Class</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row slide"><span class="name" title="At the least: as many as fit the widget's width"><span>Columns</span></span><input type="range" min="0" max="8" step="1" data-key="columns" class="gk-slider" aria-label="Columns"><span class="bs-value gk-value" data-for="columns"></span></div>
+        <div class="bs-line gk-row slide"><span class="name"><span>Size</span></span><input type="range" min="70" max="200" step="10" data-key="size" class="gk-slider" aria-label="Size"><span class="bs-value gk-value" data-for="size"></span></div>
+        <div class="bs-line gk-row"><span class="name"><span>Names</span><small id="pc-names"></small></span><button type="button" class="bs-toggle gk-switch" data-key="names" aria-label="Names"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Class colours</span><small>On the names of players and classes</small></span><button type="button" class="bs-toggle gk-switch" data-key="class_colours" aria-label="Class colours"></button></div>
+        <div class="bs-line gk-row" data-line="times"><span class="name" title="Off: only the shade that clears as a skill comes back"><span>Time on icons</span></span><button type="button" class="bs-toggle gk-switch" data-key="times" aria-label="Time on icons"></button></div>
+        <p class="gk-note">Too tall for the screen, it's made a little smaller; if that isn't enough, the last ones are left out and a line says how many.</p>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Which cooldowns</h3>
+        <div class="bs-line gk-row"><span class="name"><span>Show</span></span>
+          <span class="bs-choice gk-seg" data-key="show" role="radiogroup" aria-label="Show">
+            <button type="button" role="radio" data-v="all">All</button>
+            <button type="button" role="radio" data-v="cooling" title="Only those still running">On cooldown</button>
+            <button type="button" role="radio" data-v="ready" title="Only those that can be used now">Ready</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row"><span class="name"><span>Only party skills</span><small id="pc-party"></small></span><button type="button" class="bs-toggle gk-switch" data-key="party_only" aria-label="Only party skills"></button></div>
+        <div class="bs-line gk-row slide"><span class="name" title="The most skills shown for each player, the longest cooldowns first"><span>Most per player</span><small id="pc-most" hidden>Only for classes on automatic</small></span><input type="range" min="0" max="12" step="1" data-key="most" class="gk-slider" aria-label="Most per player"><span class="bs-value gk-value" data-for="most"></span></div>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">You</h3>
+        <div class="bs-line gk-row"><span class="name"><span>Your own</span><small id="pc-you"></small></span>
+          <span class="bs-choice gk-seg" data-key="you" role="radiogroup" aria-label="Your own">
+            <button type="button" role="radio" data-v="first">First</button>
+            <button type="button" role="radio" data-v="name" title="Among the others, by name">By name</button>
+            <button type="button" role="radio" data-v="hidden">Hidden</button>
+          </span>
+        </div>
+        <p class="gk-note">Skills of a minute or more, and party buffs of 30 seconds or more. Yours are all listed from the start; the others' once they've been used. A class you've picked skills for, on the Skills tab, shows just those.</p>
+      </div>
+    </section>
+
+    <section class="bs-tab" data-tab="skills" hidden>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label">Class</h3><span class="gk-note">Each class has its own skills to track</span></div>
+        <div id="pc-classes" class="gk-chips" role="group" aria-label="Class"></div>
+      </div>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label" id="pc-on-head"></h3><span class="gk-note" id="pc-state" role="status"></span></div>
+        <div id="pc-on" class="bs-picks bs-on" role="group" aria-labelledby="pc-on-head"></div>
+        <div class="pc-under"><p class="gk-note" id="pc-hint"></p><button type="button" id="pc-auto" class="gk-btn small" hidden>Back to automatic</button></div>
+      </div>
+      <div class="gk-part">
+        <label class="gk-search"><span class="gk-i i-search" aria-hidden="true"></span><input id="pc-search" type="search" placeholder="Search skills" autocomplete="off" spellcheck="false" aria-label="Search this class's skills by name"></label>
+        <p class="gk-note" id="pc-none" hidden></p>
+      </div>
+      <div class="gk-part" id="pc-active-part">
+        <h3 class="gk-label">Active</h3>
+        <div id="pc-active" class="pc-tiles"></div>
+      </div>
+      <div class="gk-part" id="pc-stigma-part">
+        <h3 class="gk-label">Stigma</h3>
+        <div id="pc-stigma" class="pc-tiles"></div>
+      </div>
+      <p class="gk-note">A dimmed skill with a dash hasn't been seen used by that player yet: they may not have it, so it's never called ready.</p>
+    </section>
+  </main>
+  <script src="theme.js"></script>
+  <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
+  <script src="skillpicks.js"></script>
+  <script src="partycooldownssettings.js"></script>
+</body>
+</html>

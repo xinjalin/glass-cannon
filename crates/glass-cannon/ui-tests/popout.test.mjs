@@ -29,6 +29,27 @@ const inspect = async (p, who) => {
   await flush();
 };
 
+// A page in the launcher's look in its frame there, as far as ui/inshell.js sees one: what's on its
+// <html>, and the sheets it was given, each time it takes its colours (theme.js asks for them).
+async function framed(host, frame) {
+  const sheets = [];
+  const root = { classList: { contains: (c) => c === "kit", add() {}, remove() {}, toggle() {} }, style: { setProperty() {} }, dataset: {}, offsetWidth: 1 };
+  const win = Object.assign(frame.contentWindow, {
+    console, parent: host.context, location: { pathname: "/history.html" }, Event: class { constructor(type) { this.type = type; } },
+    document: { documentElement: root, head: { append: (l) => sheets.push(l) }, body: null, activeElement: null, createElement: () => ({}), addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
+    setInterval: () => 1, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}, dispatchEvent() {}, addEventListener() {},
+  });
+  host.context.getComputedStyle = () => ({ getPropertyValue: () => "" });
+  vm.createContext(win);
+  win.window = frame.contentWindow = vm.runInContext("globalThis", win);
+  vm.runInContext(read("inshell.js"), win, { filename: "inshell.js" });
+  await flush();
+  return () => {
+    win.GCInShell.dress(APPEARANCE());
+    return { dataset: root.dataset, sheets: sheets.filter((l) => l.href.startsWith("themes/")).map((l) => (assert.ok(!("disabled" in l)), [l.href, l.media])) };
+  };
+}
+
 await run({
   // ---- opening
 
@@ -118,6 +139,24 @@ await run({
       seen.add(c.acc + c.base);
     }
     assert.ok(seen.size > 20, "they aren't all the same");
+  },
+
+  async "a guild's preset dresses its window as the launcher, and the page in it; another undresses them"() {
+    const tier1 = { scene: "horizon", presets: { horizon: "tier1" }, crest: false };
+    const p = await launcher({ up: true, look: tier1 });
+    await p.go("history");
+    const now = (root) => ["house", "crest", "emblem"].map((k) => root.dataset[k] ?? null);
+    // (The two switches are the launcher's window's, for Home and its menu: a page in a frame has the house.)
+    const inside = await framed(p, p.frame("history"));
+    assert.deepEqual([now(p.root), now(inside())], [["tier1", "off", null], ["tier1", null, null]]);
+    await p.click("pop");
+    const w = await popout(p, "pop-history");
+    const own = await framed(w, w.frame());
+    assert.deepEqual([now(w.root), now(own())], [["tier1", "off", null], ["tier1", null, null]]);
+    await p.emit("launcher-look", { ...tier1, presets: { horizon: "violet" } }, "pop-history");
+    assert.deepEqual([now(w.root), now(own())], [[null, null, null], [null, null, null]]);
+    assert.deepEqual(w.doc.head.querySelectorAll("link").map((l) => [l.href, l.media, l.disabled]), [["themes/tier1-launcher.css", "not all", false]]);
+    assert.deepEqual([inside().sheets, own().sheets], [[["themes/tier1-launcher.css", "all"]], [["themes/tier1-launcher.css", "not all"]]], "the launcher still has it on");
   },
 
   async "new colours reach its page while it can be seen, and as it's seen again"() {

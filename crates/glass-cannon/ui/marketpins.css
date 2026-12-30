@@ -61,6 +61,7 @@ body[data-panel="market-pins"] #panel { padding: 0.35em 0.55em; }
 
 .mp-more { position: relative; isolation: isolate; margin: 0.1em -0.2em 0; padding: 0 0.2em; border-radius: 0.25em; font-size: 0.8em; }
 .mp-more.met { color: var(--accent); font-weight: 700; }
+.mp-more .w-i { margin-right: 0.2em; background: var(--mark); }
 /* (It wraps, its change going under it, only where even its name cut to nothing can't fit
    the rest: the overlay's narrowest widget.) */
 .mp-kina { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em; margin-top: 0.2em; padding-top: 0.2em; border-top: 1px solid var(--line-faint); font-variant-numeric: tabular-nums; }

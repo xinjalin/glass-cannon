@@ -9,6 +9,7 @@
 #win.popout #main::before { content: none; }
 
 .popout #strip { gap: 10px; min-height: 32px; padding-left: 4px; }
+.popout #back { flex: none; width: 32px; height: 32px; }
 /* (Clear of what the window is resized by, in its corner.) */
 .popout .controls { flex: none; margin-right: 2px; }
 .popout .controls button { width: 40px; height: 32px; }

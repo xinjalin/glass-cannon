@@ -53,7 +53,21 @@ check("each artwork's picture and its small copy are there, and no other (they'r
   const ids = scenes.filter((s) => s.kind === "artwork").map((s) => s.id);
   const files = (dir) => readdirSync(new URL(dir, ui)).sort();
   assert.deepEqual(files("art/tiles/"), ids.map((id) => `${id}.jpg`).sort());
-  assert.deepEqual(files("art/"), [...ids.flatMap((id) => [0, 1, 2, 3].map((n) => `${id}-${n}.jpg`)), "tiles"].sort());
+  assert.deepEqual(files("art/"), [...ids.flatMap((id) => [0, 1, 2, 3].map((n) => `${id}-${n}.jpg`)), "tier1", "tiles"].sort());
+});
+check("a guild's sheet is for its own preset alone, its pictures are there and no other, and nothing in it moves", () => {
+  const sheet = read("themes/tier1-launcher.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  // (@media's own braces aside.)
+  const own = [...sheet.replace(/@media[^{]*\{/g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]]);
+  assert.ok(own.length > 25, `only ${own.length}`);
+  for (const [name] of own) assert.ok(name.startsWith('html[data-house="tier1"]'), name);
+  assert.doesNotMatch(sheet, /@import|@keyframes|animation|transition|filter|blur\(|https?:(?!\/\/www\.w3\.org)/);
+  // What the two switches take away is under them, and nothing else is.
+  for (const [what, of] of [["crest", /#hero|crest-full/], ["emblem", /\.mark > \.gem/]]) for (const [name, body] of own) assert.equal(name.includes(`:not([data-${what}="off"])`), of.test(name + body), name);
+  // (The overlay's sheet for the guild's theme has its pictures in the same folder.)
+  const sheets = readdirSync(new URL("themes/", ui)).map((f) => read(`themes/${f}`));
+  const used = [...[...sheets, css].join("\n").matchAll(/art\/tier1\/([\w-]+\.webp)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(used)].sort(), readdirSync(new URL("art/tier1/", ui)).sort());
 });
 check("the files it names are there", () => {
   for (const m of [...html.matchAll(/(?:src|href)="([^"]+)"/g), ...css.matchAll(/url\("([^"]+)"\)/g)]) assert.ok(existsSync(new URL(m[1], ui)), m[1]);

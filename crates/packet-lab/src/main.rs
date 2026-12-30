@@ -49,6 +49,7 @@ mod shop_items;
 mod shop_icons;
 mod market_icons;
 mod dups;
+mod party_uses;
 mod holdup;
 mod summon_names;
 
@@ -604,6 +605,12 @@ enum Cmd {
         /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
     },
+    /// How the party cooldowns count your party's skills whose effect says they were used
+    /// (`0x920e`): seen cast or not, and whether any use is counted twice. Numbers only
+    PartyUses {
+        /// Session folders (all their game connections) or flow folders
+        paths: Vec<PathBuf>,
+    },
     /// How each boss held up against each player in a recording's fights: parried hits from
     /// the front or side, crits outside staggers, crowd control resisted (the [boss] tab)
     Holdup {
@@ -842,6 +849,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Events { paths } => events_cmd(&paths),
         Cmd::Trades { paths, json } => trades_cmd(&paths, json),
         Cmd::Dups { path } => dups::run(&path),
+        Cmd::PartyUses { paths } => party_uses::run(&paths),
         Cmd::Holdup { path, everyone, party } => holdup::run(&path, scope(everyone, party)),
         Cmd::Uptime { fight, json } => uptime_cmd(&fight, json),
         Cmd::Intervals { fight, from, to } => intervals_cmd(&fight, from, to),
@@ -1739,7 +1747,7 @@ fn text_cmd(path: &Path, limit: usize) -> Result<()> {
     }
     for e in &all[all.len().saturating_sub(limit)..] {
         let mut marks = Vec::new();
-        for (on, mark) in [(e.crit, "crit"), (e.back, "back"), (e.perfect, "perfect"), (e.double, "double"), (e.tick, "tick"), (e.fall, "fall")] {
+        for (on, mark) in [(e.crit, "crit"), (e.back, "back"), (e.front, "front"), (e.perfect, "perfect"), (e.double, "double"), (e.tick, "tick"), (e.fall, "fall"), (e.drain, "life steal")] {
             if on {
                 marks.push(mark.to_string());
             }

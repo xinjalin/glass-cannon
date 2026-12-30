@@ -26,7 +26,7 @@
       <div class="bs-line gk-row slide" data-only="grid"><span class="name" title="At the least: as many as fit"><span>Per row</span></span><input type="range" min="0" max="8" step="1" data-key="columns" class="gk-slider" aria-label="Per row"><span class="bs-value gk-value" data-for="columns"></span></div>
       <div class="bs-line gk-row slide"><span class="name"><span>Size</span></span><input type="range" min="70" max="200" step="10" data-key="size" class="gk-slider" aria-label="Size"><span class="bs-value gk-value" data-for="size"></span></div>
       <div class="bs-line gk-row"><span class="name"><span>Names</span></span><button type="button" class="bs-toggle gk-switch" data-key="names" aria-label="Names"></button></div>
-      <div class="bs-line gk-row"><span class="name" title="The one your target is attacking: outlined red, with crossed swords"><span>Mark your target's target</span><small>Outlined red, with crossed swords</small></span><button type="button" class="bs-toggle gk-switch" data-key="target_mark" aria-label="Mark your target's target"></button></div>
+      <div class="bs-line gk-row"><span class="name" title="The one your target is attacking: outlined in the Danger colour (Settings, Appearance), with crossed swords"><span>Mark your target's target</span><small>Outlined in the Danger colour, with crossed swords</small></span><button type="button" class="bs-toggle gk-switch" data-key="target_mark" aria-label="Mark your target's target"></button></div>
     </div>
     <div class="gk-part">
       <h3 class="gk-label">HP</h3>
@@ -37,9 +37,16 @@
           <button type="button" role="radio" data-v="none">Nothing</button>
         </span>
       </div>
-      <div class="bs-line gk-row"><span class="name"><span>HP warning colours</span><small>Yellow from half HP, red from a fifth</small></span><button type="button" class="bs-toggle gk-switch" data-key="hp_warn" aria-label="HP warning colours"></button></div>
+      <div class="bs-line gk-row"><span class="name" title="What each tile is filled in, as far as the member's HP goes"><span>Filled in</span></span>
+        <span class="bs-choice gk-seg" data-key="fill" role="radiogroup" aria-label="Filled in">
+          <button type="button" role="radio" data-v="class" title="Each member's class colour (the theme's till their class is known)">Class colours</button>
+          <button type="button" role="radio" data-v="hp" title="One colour for all: the HP bars' (Settings, Appearance)">HP colour</button>
+          <button type="button" role="radio" data-v="accent" title="One colour for all: the accent (Settings, Appearance)">Accent</button>
+        </span>
+      </div>
+      <div class="bs-line gk-row"><span class="name" title="Yellow and red till you pick a Warning and a Danger colour of your own (Settings, Appearance)"><span>HP warning colours</span><small>Warning colour from half HP, Danger colour from a fifth</small></span><button type="button" class="bs-toggle gk-switch" data-key="hp_warn" aria-label="HP warning colours"></button></div>
       <div class="bs-line gk-row"><span class="name" title="HP lost stays a moment as a pale strip, then shrinks away"><span>Damage trail</span><small>HP lost stays a moment, pale</small></span><button type="button" class="bs-toggle gk-switch" data-key="trail" aria-label="Damage trail"></button></div>
-      <div class="bs-line gk-row"><span class="name" title="The damage each took from mobs in the last 3 s, in red (during a fight)"><span>Incoming damage</span><small>From mobs in the last 3 s</small></span><button type="button" class="bs-toggle gk-switch" data-key="incoming" aria-label="Incoming damage"></button></div>
+      <div class="bs-line gk-row"><span class="name" title="The damage each took from mobs in the last 3 s, in the Danger colour (during a fight)"><span>Incoming damage</span><small>From mobs in the last 3 s</small></span><button type="button" class="bs-toggle gk-switch" data-key="incoming" aria-label="Incoming damage"></button></div>
     </div>
     <div class="gk-part">
       <h3 class="gk-label">Effects and cleanses</h3>
@@ -47,7 +54,7 @@
         <span class="bs-choice gk-seg" data-key="effects" role="radiogroup" aria-label="Effects">
           <button type="button" role="radio" data-v="none" title="No buffs or debuffs on the tiles">None</button>
           <button type="button" role="radio" data-v="mine" title="The buffs you put on them (your heals over time, your mantras)">Yours</button>
-          <button type="button" role="radio" data-v="debuffs" title="Their debuffs (from mobs), rimmed red">Debuffs</button>
+          <button type="button" role="radio" data-v="debuffs" title="Their debuffs (from mobs), rimmed in the Danger colour">Debuffs</button>
           <button type="button" role="radio" data-v="both" title="Both, debuffs first">Both</button>
         </span>
       </div>

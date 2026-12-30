@@ -24,6 +24,7 @@ html:not(.widget)[data-theme="seafoam-light"] { --win-rgb: 224, 254, 249; --rais
 html:not(.widget)[data-theme="scarlet"] { --win-rgb: 25, 23, 22; --raised: #23201f; }
 html:not(.widget)[data-theme="teal"] { --win-rgb: 1, 22, 30; --raised: #082531; }
 html:not(.widget)[data-theme="indigo"] { --win-rgb: 30, 39, 73; --raised: #283363; }
+html:not(.widget)[data-theme="tier1"] { --win-rgb: 7, 11, 24; --raised: #0f1630; }
 
 #panel { padding-left: var(--frame-x); padding-right: var(--frame-x); }
 

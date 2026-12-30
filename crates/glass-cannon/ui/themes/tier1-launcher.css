@@ -1,0 +1,171 @@
+/* The launcher in the colours of a house: Tier 1's crest and what it's made of, over the
+   launcher's own look. In use only while the scene is that guild's preset (skin.js links it and
+   puts data-house on <html>; inshell.js does both for a page in a frame). Nothing here moves a
+   word or changes a size: every ornament lies in space that's empty without it. All of it is
+   still, and all but the crest's pictures is drawn in the scene's own colours (--acc, --acc2,
+   --ground), so a palette of the player's own colours the ornaments too.
+
+   Two of them can be left out (Themes): data-crest="off" on <html> is Home without the crest and
+   the night round it, data-emblem="off" the app's own gem beside its name. */
+
+html[data-house="tier1"] {
+  --t1-gem-half: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='20' viewBox='0 0 12 20'%3E%3Cpath d='M6 0 0 8.5 6 20z'/%3E%3Cpath d='M6 0 12 8.5 6 20z' opacity='.58'/%3E%3C/svg%3E");
+  --t1-stars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='620' height='410'%3E%3Cpath d='M9 20.3l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z' opacity='.75'/%3E%3Ccircle cx='428.4' cy='127.9' r='0.8' opacity='.6'/%3E%3Ccircle cx='445.8' cy='192.4' r='0.8' opacity='.3'/%3E%3Ccircle cx='348.2' cy='109.9' r='0.8' opacity='.4'/%3E%3Ccircle cx='410.5' cy='319' r='0.7' opacity='.4'/%3E%3Ccircle cx='224.2' cy='318.3' r='0.6' opacity='.6'/%3E%3Cpath d='M212.3 194.4l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z' opacity='.75'/%3E%3Ccircle cx='23.8' cy='138.6' r='0.8' opacity='.3'/%3E%3Ccircle cx='153.6' cy='264.5' r='0.8' opacity='.5'/%3E%3Ccircle cx='346.9' cy='256' r='0.7' opacity='.6'/%3E%3Ccircle cx='530.1' cy='151' r='0.7' opacity='.3'/%3E%3Ccircle cx='293.9' cy='181.3' r='0.7' opacity='.4'/%3E%3Cpath d='M551.9 225.2l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z' opacity='.75'/%3E%3Ccircle cx='44.8' cy='263.2' r='0.6' opacity='.3'/%3E%3Ccircle cx='351.1' cy='398' r='0.6' opacity='.5'/%3E%3Ccircle cx='587.3' cy='351.6' r='0.6' opacity='.5'/%3E%3Ccircle cx='482.4' cy='54.9' r='0.8' opacity='.3'/%3E%3Ccircle cx='103.4' cy='106.9' r='0.9' opacity='.6'/%3E%3Cpath d='M74.5 345.2l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z' opacity='.75'/%3E%3Ccircle cx='16.4' cy='367.1' r='0.7' opacity='.5'/%3E%3Ccircle cx='540.3' cy='299.7' r='0.6' opacity='.5'/%3E%3Ccircle cx='240.6' cy='17.8' r='0.7' opacity='.3'/%3E%3Ccircle cx='319.1' cy='323.3' r='0.9' opacity='.5'/%3E%3Ccircle cx='205.1' cy='83.9' r='0.6' opacity='.5'/%3E%3Cpath d='M596.9 145.9l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z' opacity='.75'/%3E%3Ccircle cx='438.4' cy='12.4' r='0.6' opacity='.5'/%3E%3Ccircle cx='477.4' cy='342.1' r='0.6' opacity='.6'/%3E%3Ccircle cx='135.1' cy='178.9' r='0.9' opacity='.5'/%3E%3Ccircle cx='240.8' cy='390.4' r='0.8' opacity='.5'/%3E%3Ccircle cx='263.4' cy='83.3' r='0.8' opacity='.6'/%3E%3Cpath d='M282.9 261.8l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z' opacity='.75'/%3E%3Ccircle cx='129.1' cy='383.2' r='0.9' opacity='.3'/%3E%3Ccircle cx='435.7' cy='390.5' r='0.5' opacity='.3'/%3E%3Ccircle cx='151.3' cy='13.7' r='0.8' opacity='.6'/%3E%3C/svg%3E");
+  --t1-tl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3.2 0H28L5.4 1.5 1.5 5.4 0 28V3.2z'/%3E%3C/svg%3E");
+  --t1-br: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath transform='rotate(180 14 14)' d='M3.2 0H28L5.4 1.5 1.5 5.4 0 28V3.2z'/%3E%3C/svg%3E");
+  /* Old gold for a line, and the crystal: the labels' colour, deeper. */
+  --t1-line: color-mix(in srgb, var(--acc) 30%, rgba(255, 255, 255, 0.07));
+  --t1-crystal: color-mix(in srgb, var(--acc2) 88%, #1c7dff);
+  /* Metal: a light upper half, an edge across the middle as a blade has, the gold itself under
+     it. Never darker than the gold where the words are. */
+  --t1-metal: linear-gradient(180deg, color-mix(in srgb, var(--acc) 64%, #fff), color-mix(in srgb, var(--acc) 88%, #fff) 49%, var(--acc) 51%, color-mix(in srgb, var(--acc) 93%, #000));
+}
+
+/* ---------------------------------------------------------------- the window */
+
+/* The window's edge and the menu's in old gold; the menu's a blade, thin at both ends. */
+html[data-house="tier1"] #win::after { border-color: var(--t1-line); }
+html[data-house="tier1"] #rail { border-right-color: transparent; border-image: linear-gradient(180deg, transparent 4%, color-mix(in srgb, var(--acc) 52%, transparent) 40%, color-mix(in srgb, var(--acc) 52%, transparent) 60%, transparent 96%) 1; }
+
+/* The emblem in place of the gem: wider than it, in the space beside it. The name doesn't move. */
+html[data-house="tier1"]:not([data-emblem="off"]) .mark > .gem { width: 40px; height: 28px; margin: 0 -4px 0 -12px; background: image-set(url("../art/tier1/crest-emblem-40.webp") 1x, url("../art/tier1/crest-emblem-80.webp") 2x) center / 40px auto no-repeat; }
+html[data-house="tier1"]:not([data-emblem="off"]) .shut .mark > .gem { margin: 0 -8px; }
+html[data-house="tier1"]:not([data-emblem="off"]) .mark > .gem > path { display: none; }
+
+/* The page you're on: a gem before it, and gold that fades over its ground. */
+html[data-house="tier1"] #menu button[aria-current="page"] { background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 28%, transparent), color-mix(in srgb, var(--acc) 11%, transparent) 24%, color-mix(in srgb, var(--acc) 5%, transparent)), rgba(255, 255, 255, 0.05); }
+html[data-house="tier1"] #menu button[aria-current="page"]::before { content: ""; position: absolute; top: calc(50% - 5px); left: 4px; width: 6px; height: 10px; background: var(--acc); mask: var(--t1-gem-half) center / 100% 100% no-repeat; }
+html[data-house="tier1"] #menu button[aria-current="page"] > svg { color: var(--acc); }
+
+/* ---------------------------------------------------------------- panels */
+
+/* A blade in two corners, across from each other: one element, over the panel's own line. (Not
+   in one that scrolls by itself: its corners would go with what's in it. Nor in a widget's
+   settings, whose panels have no ground.) */
+html[data-house="tier1"] :is(.g, .gk-panel) { border-color: var(--t1-line); }
+html[data-house="tier1"] .g:where(:not(dialog, #entry-menu)) { position: relative; }
+html[data-house="tier1"]:not(.widget, .framed) :is(.g:not(#entry-menu, .overlay-card), .gk-panel:not(.gk-thin))::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  background: var(--acc);
+  mask: var(--t1-tl) 0 0 no-repeat, var(--t1-br) 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+/* A gem before a section's label, out in the panel's own margin. */
+html[data-house="tier1"] :is(.tile > .k, .page h3.k, :is(h2, h3).gk-label, .box > legend)::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 10px;
+  margin: 0 5px 0 -11px;
+  background: var(--t1-crystal);
+  mask: var(--t1-gem-half) center / 100% 100% no-repeat;
+  vertical-align: -1px;
+}
+/* (Days in a list, not sections: History's have none either.) */
+html[data-house="tier1"] .bt-rail .gk-label::before { content: none; }
+/* (These lay their words in a row, with a gap of 10.) */
+html[data-house="tier1"] :is(.page h3.wd-group, h3.ar-group-name)::before { flex: none; align-self: center; margin-right: -5px; }
+/* (Drawn at no size: the same names again, for a list beside theirs.) */
+html[data-house="tier1"] #level-list .ar-group-name::before { content: none; }
+/* (The list is a scroller: its own margin is let into it, for the gems.) */
+html[data-house="tier1"] #wd-list { margin-left: -12px; padding-left: 12px; }
+
+/* ---------------------------------------------------------------- buttons */
+
+html[data-house="tier1"] :is(button.primary, #update):not(:disabled, [aria-disabled="true"]) { background: var(--t1-metal); }
+/* The one button of the launcher is cut as the crest's name plate. (The cut would take the ring
+   of the keys with it: with the ring on, it's a plain button.) */
+html[data-house="tier1"] #toggle:not(:focus-visible) { clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 32%, calc(100% - 2px) 50%, calc(100% - 7px) 68%, 100% 100%, 0 100%, 7px 68%, 2px 50%, 7px 32%); }
+
+/* ---------------------------------------------------------------- the scene */
+
+/* A few stars in what's dark of it, above the band and under it. Over the scrims, under the pages. */
+html[data-house="tier1"] #win:not(.popout) #main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--acc2);
+  mask: var(--t1-stars) 0 0, linear-gradient(180deg, #000 8%, transparent 26%, transparent 56%, #000 72%);
+  mask-composite: intersect;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Home: the crest in the band, with the night drawn in round it, so that its gold stands on dark.
+   Its outermost feathers and its lowest point go into the scene. It has the room over the status
+   card, whatever that comes to (a long problem makes it smaller; it never comes down to the
+   card, and with under 120 px it isn't there: the thousand times over is that), and is no larger
+   than its picture is sharp. The card stands where it stood: in the
+   lower row, at its left end, and growing upwards. */
+html[data-house="tier1"]:not([data-crest="off"]) #hero { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); align-content: end; justify-items: start; }
+html[data-house="tier1"]:not([data-crest="off"]) #hero > .standing { grid-area: 2 / 1; }
+html[data-house="tier1"]:not([data-crest="off"]) #hero::before {
+  content: "";
+  grid-area: 1 / 1;
+  z-index: -1;
+  align-self: start;
+  justify-self: center;
+  height: calc(100% - 29px);
+  max-height: min(600px, (100% - 149px) * 1000);
+  margin-top: 6px;
+  aspect-ratio: 768 / 723;
+  background: url("../art/tier1/crest-full-768.webp") center / 100% 100% no-repeat;
+  mask: linear-gradient(90deg, rgba(0, 0, 0, 0.3), #000 15%, #000 85%, rgba(0, 0, 0, 0.3)), linear-gradient(0deg, rgba(0, 0, 0, 0.4), #000 14%);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+html[data-house="tier1"]:not([data-crest="off"]) #hero::after {
+  content: "";
+  grid-area: 1 / 1;
+  z-index: -2;
+  align-self: start;
+  justify-self: center;
+  height: calc(100% + 67px);
+  max-height: min(760px, (100% - 149px) * 1000);
+  aspect-ratio: 1.35;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--ground) 72%, transparent) 40%, color-mix(in srgb, var(--ground) 36%, transparent) 72%, transparent);
+  transform: translateY(-13.35%);
+  pointer-events: none;
+}
+
+/* The emblem low in the corner of what a page leaves bare: under Themes in a tall window, and
+   under History's side panel. Its element is that bare room and nothing else, and where the
+   whole of it has no room it isn't there: 100% is the room left beside the picture, and less than
+   nothing a thousand times over puts it far outside. (The other pages fill the window.) */
+html[data-house="tier1"] #page-themes::after {
+  content: "";
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: -12px;
+  background: url("../art/tier1/crest-emblem-384.webp") calc(100% - 6px) min(100% - 4px, (100% - 16px) * 1000) / 384px 265px no-repeat;
+  opacity: 0.1;
+  pointer-events: none;
+}
+html[data-house="tier1"] .hs-cols::after {
+  content: "";
+  position: absolute;
+  inset: calc(anchor(--hs-side bottom) + 12px) 0 0 anchor(--hs-side left);
+  background: url("../art/tier1/crest-emblem-384.webp") min(100% - 33px, (100% - 33px) * 1000) min(100% - 15px, (100% - 15px) * 1000) / 300px 207px no-repeat;
+  opacity: 0.1;
+  pointer-events: none;
+}
+html[data-house="tier1"] .hs-side { anchor-name: --hs-side; }
+@media (min-height: 873px) and (min-width: 1040px) {
+  html[data-house="tier1"] .hs-cols::after { background-position: min(100% - 7px, (100% - 7px) * 1000) min(100% - 3px, (100% - 3px) * 1000); background-size: 384px 265px; }
+}
+/* And in the Widgets page's empty half, while nothing's picked there. */
+html[data-house="tier1"] .wd-settings-pane:has(> #wd-hint:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  right: 26px;
+  bottom: 24px;
+  width: 300px;
+  height: 207px;
+  background: url("../art/tier1/crest-emblem-384.webp") center / contain no-repeat;
+  opacity: 0.1;
+  pointer-events: none;
+}

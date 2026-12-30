@@ -41,6 +41,10 @@
 // character of its own. The app keeps which is on whom (`target` of inspect_setup and the word
 // "inspect-select" are this one's alone); the page itself knows of no other.
 //
+// Going from one to the next is a step (someone else looked up, the ranking opened, a character
+// picked in it): the launcher's back arrow and Esc take the last one back before they leave the
+// page (inshell.js). What someone wears is read anew then, from what the app still has.
+//
 // Everything from the index is set with textContent, never innerHTML; images are only
 // the addresses the app let through (NC's image hosts).
 
@@ -50,10 +54,13 @@ let character = null;
 let pieces = {};
 // The look in flight: a later one makes an earlier one's answers stale.
 let asked = 0;
+// Who the page's elements show: null for nobody, or someone still asked for. (The ranking may be
+// over them, and stepped back to from someone looked up since.)
+let drawn = null;
 let busy = false;
 let lastLook = null;
-// Why nobody is shown, when there's a reason to give (a look that failed, your own
-// character not known yet): { head, why }, said in place of the hint, until the next look.
+// Why nobody is shown, when there's a reason to give (a look that failed): { head, why }, said
+// in place of the hint, until the next look. `you`: it was your own character.
 let whyNobody = null;
 // How many of the class's top players the grades are counted over ({ mode, players }).
 let against = null;
@@ -205,6 +212,8 @@ function radios(box, list, now, act) {
 
 // ---------------------------------------------------------------- the search
 
+const UNKNOWN = { head: "The meter doesn't know your character yet", why: "It learns your name and server when you log in or load into a map with it running." };
+
 function drawSearch() {
   const select = $("server");
   const now = Number(select.value) || (lastLook && lastLook.server) || setup.your_server || Number(stored("inspect-server")) || 0;
@@ -234,18 +243,23 @@ function drawSearch() {
     party.replaceChildren();
     if (!others.length) return;
     party.append(el("span", "gk-label", "Group"));
-    for (const m of others) party.append(nameChip(m, `Look ${m.name} up`, () => look(m.name, m.server)));
+    for (const m of others) party.append(nameChip(m, `Look ${m.name} up`, () => goTo(m.name, m.server)));
   });
   drawFavourites();
   compareRefresh();
+  // Your own character, if the meter knows (or last knew) who that is.
+  const you = setup.you;
+  $("mine").disabled = !setup.enabled || !you;
+  $("mine").title = !setup.enabled ? "Character lookups are off: the switch is in Settings, General" : you ? `Look your own character up: ${you.name}` : `${UNKNOWN.head}. ${UNKNOWN.why}`;
   // The search: there when it's on (find.js), and drawn again if it's open.
   $("find").hidden = !setup.search;
-  if (!setup.search) finderClose();
+  if (!setup.search && findOpen) finderBack();
   drawFinder();
   for (const id of ["name", "server", "go"]) $(id).disabled = !setup.enabled;
   if (!setup.enabled) say("Character lookups are off", "With them on, this page reads a character from the official character index, aion2.plaync.com, as you look one up. The switch is in Settings, General, Character lookups.", "general");
   else if (!character && !busy) {
     if (whyNobody) say(whyNobody.head, whyNobody.why);
+    else if (setup.own && !you) say(UNKNOWN.head, `${UNKNOWN.why} This page opens on you from then on.`);
     else say("Nobody looked up yet", "Look a character up by name, or click the eye on a row of the meter's party view.");
   }
 }
@@ -299,7 +313,7 @@ function favChip(f) {
   const chip = el("span", "in-fav-chip");
   chip.dataset.name = f.name;
   chip.dataset.server = String(f.server);
-  chip.append(nameChip(f, `Look ${f.name} up${where ? ` (${where.name}, ${where.region})` : ""}, or drag to move`, () => look(f.name, f.server)));
+  chip.append(nameChip(f, `Look ${f.name} up${where ? ` (${where.name}, ${where.region})` : ""}, or drag to move`, () => goTo(f.name, f.server)));
   if (favsOpen) {
     const x = button("in-chip-x", "", `Take ${f.name} off your favourites`);
     x.setAttribute("aria-label", x.title);
@@ -462,6 +476,7 @@ function say(head, why, settings) {
   box.hidden = !head;
   for (const id of ["view", "who", "views"]) $(id).hidden = !!head;
   if (!head) return;
+  drawn = null;
   entitle("");
   const said = el("div", "gk-empty");
   said.append(el("b", "", head));
@@ -482,9 +497,12 @@ async function load(first) {
   if (!setup) return;
   setupCame();
   if (!setup.enabled) {
-    character = null;
+    character = lastLook = null;
     asked++;
     busy = false;
+    // (And nobody to go back to: only the ranking can be open.)
+    noSteps();
+    if (findOpen) tookStep();
     // (Nothing's to go on saying when they were read, or by whose gear they were graded.)
     $("again").hidden = true;
     $("when").textContent = "";
@@ -492,9 +510,11 @@ async function load(first) {
   }
   drawSearch();
   const t = setup.target;
-  if (first !== true || !t || !setup.enabled) return;
+  if (first !== true || !setup.enabled) return;
   await seen();
   if (lastLook || opened) return;
+  // (Someone or not: it's you again when you play another of your characters by now.)
+  if (!t || setup.opens_on) return openOnYou(true);
   const kept = keptLook();
   const same = !!kept && cmpSame(kept, t);
   if (same) {
@@ -531,6 +551,7 @@ const aClass = () => `${/^[AEIOU]/.test(classWord(character.class)) ? "an" : "a"
 // power, legion), over the outline of a sheet. The index's answer takes its place.
 function drawAhead(name, server, hint) {
   const h = hint || {};
+  drawn = null;
   $("empty").hidden = true;
   for (const id of ["view", "who", "views"]) $(id).hidden = false;
   $("view").classList.add("in-loading");
@@ -590,7 +611,7 @@ async function look(name, server, fresh = false, keep = false, hint = null) {
     character = null;
     $("when").textContent = "";
     drawGrading();
-    whyNobody = { head: `Couldn't look ${name} up`, why: sentence(e) };
+    whyNobody = { head: `Couldn't look ${name} up`, why: sentence(e), you: !!cmpSame({ name, server: Number(server) }, setup.you) };
     say(whyNobody.head, whyNobody.why);
     return;
   }
@@ -1011,7 +1032,7 @@ function legionOf(c) {
 let againKeys = false;
 
 function draw() {
-  const c = character;
+  const c = (drawn = character);
   $("view").classList.remove("in-loading");
   say("");
   $("again").hidden = false;
@@ -1796,8 +1817,9 @@ function skillSections(c) {
 
 $("search").addEventListener("submit", (e) => {
   e.preventDefault();
-  look($("name").value, Number($("server").value));
+  goTo($("name").value, Number($("server").value));
 });
+$("mine").addEventListener("click", () => goTo(setup.you.name, setup.you.server));
 for (const b of $("tabs").querySelectorAll("button")) {
   b.addEventListener("click", () => {
     tab = b.dataset.tab;
@@ -1823,7 +1845,9 @@ for (const b of $("dv-what").querySelectorAll("button")) {
 compareWire();
 $("again").addEventListener("click", () => {
   againKeys = document.activeElement === $("again");
-  if (lastLook) look(lastLook.name, lastLook.server, true);
+  if (!lastLook) return;
+  if (findOpen) tookStep();
+  look(lastLook.name, lastLook.server, true);
 });
 // (Told as the page has only just been made, a look waits for the setup: the servers, your
 // favourites.)
@@ -1834,20 +1858,16 @@ tauri.event.listen("inspect-select", async (e) => {
   if (!e.payload) return;
   opened = true;
   await setupRead;
+  // (Come to from elsewhere: back is there, not at who this page was on before.)
+  noSteps();
   look(e.payload.name, e.payload.server, false, false, e.payload.hint || null);
-});
-// Opened on your own character (that setting), before the meter knows who you are.
-tauri.event.listen("inspect-own-unknown", () => {
-  if (character || busy) return;
-  whyNobody = { head: "The meter doesn't know your character yet", why: "It learns your name and server when you log in or load into a map with it running. This page opens on you from then on." };
-  say(whyNobody.head, whyNobody.why);
 });
 // Lookups, or the character search, went on or off (settings): read again now, or once the
 // page is the one shown.
 let stale = false;
 function settingChanged() {
   if (document.hidden) stale = true;
-  else load(false);
+  else load(false).then(() => openOnYou());
 }
 tauri.event.listen("inspect-changed", settingChanged);
 tauri.event.listen("search-changed", settingChanged);
@@ -1865,7 +1885,7 @@ tauri.event.listen("inspect-grading", (e) => systemChanged(e.payload));
 // Your group may have changed since the page was last looked at. (Drawn again only when
 // something did: the click that brings the focus back is often on one of these names, and a
 // name made anew under the pointer never gets that click.)
-const plain = (s) => JSON.stringify({ ...s, target: null });
+const plain = (s) => JSON.stringify({ ...s, target: null, opens_on: null });
 // The tab the one shown was on and who they're compared with, for when the launcher has let
 // the page go meanwhile (for this run of the app).
 const KEPT_KEY = "inspect-kept";
@@ -1889,12 +1909,98 @@ function keepLook() {
 }
 // (A window of its own opened from here takes it along, with this page staying where it is.)
 if (window.GCInShell && window.GCInShell.keep) window.GCInShell.keep(keepLook);
-async function freshen() {
+// On your own character, with that setting on (the app says whether and on whom: inspect.rs,
+// opens_on). As the page is come to (`came`): made, or shown again, by whatever way. While it
+// stays up, only if nobody was looked up yet, nor is being typed: you've only now logged in, say.
+function openOnYou(came = false) {
+  const you = setup && setup.opens_on;
+  if (!you || busy || findOpen || document.hidden) return;
+  if (!came && (lastLook || $("name").value)) return;
+  // (Someone else's look that failed stays, with the name typed and the reason; your own is
+  // tried again.)
+  if (whyNobody && !whyNobody.you) return;
+  look(you.name, you.server);
+}
+
+// The steps from one to the next in here, for the launcher's back arrow and Esc (inshell.js).
+// Where the page is: who it's on and how they're shown, and the ranking if that's over them.
+function place() {
+  return { whom: whyNobody ? null : lastLook, character, whyNobody, tab, worn, raising, other: other ? { name: other.name, server: other.server } : otherKept, compared: otherAsked, list: findOpen ? finderPlace() : null };
+}
+// The page is about to go somewhere else.
+function tookStep() {
+  const home = window.GCInShell;
+  if (!home || !home.step) return;
+  const from = place();
+  home.step(() => stepTo(from));
+}
+const stepBack = () => !!(window.GCInShell && window.GCInShell.stepBack && window.GCInShell.stepBack());
+const noSteps = () => window.GCInShell && window.GCInShell.noSteps && window.GCInShell.noSteps();
+const whomOf = (l) => l && { name: l.name, server: Number(l.server) };
+
+// Someone clicked or typed: a step, unless the page is on them already.
+function goTo(name, server, hint = null) {
+  name = String(name || "").trim();
+  if (!name || !server) return;
+  if (findOpen || !cmpSame(whomOf(lastLook), { name, server: Number(server) })) tookStep();
+  look(name, server, false, false, hint);
+}
+
+// Back where the page was.
+function stepTo(w) {
+  // (A ranking there's no search for any more isn't gone back to: on to what it was opened over.)
+  if (w.list && !setup.search) {
+    if (stepBack()) return;
+    w = { ...w, list: null };
+  }
+  finderClose();
+  // They're here still (or on their way): only something else was over them.
+  const here = !!w.whom && cmpSame(whomOf(w.whom), whomOf(lastLook)) && (busy || (!!character && character === drawn));
+  // Another comparison since goes with the step, also one that's still asked for or has failed.
+  const beside = other || otherKept;
+  if (w.compared !== otherAsked && (otherBusy || otherError || (beside !== w.other && !cmpSame(beside, w.other)))) {
+    compareClear();
+    otherKept = w.other;
+  }
+  tab = w.tab;
+  if (w.whom) $("name").value = w.whom.name;
+  if (here) {
+    if (!w.list) $("server").value = String(w.whom.server);
+    // (Still being asked for, there's nothing to go to yet: look draws it.)
+    if (!w.list && !busy) drawTabs();
+  } else if (w.whom && !w.list) {
+    // (Not as the same one asked for again: what's drawn is someone else.)
+    character = null;
+    look(w.whom.name, w.whom.server, false, true);
+    [worn, raising] = [w.worn, w.raising];
+  } else {
+    // Nobody; or the ranking, and nobody is asked for till they show under it.
+    asked++;
+    busy = false;
+    character = w.character;
+    lastLook = w.whom;
+    whyNobody = w.whyNobody;
+    [worn, raising] = [w.worn, w.raising];
+    if (!w.whom) $("name").value = "";
+    $("again").hidden = true;
+    $("when").textContent = "";
+    entitle(w.whom ? w.whom.name : "");
+    invoke("inspect_stepped", { who: whomOf(w.whom) }).catch(() => {});
+    if (!w.list) {
+      drawGrading();
+      drawSearch();
+    }
+  }
+  if (w.list) finderReturn(w.list);
+}
+
+async function freshen(came) {
   const s = await invoke("inspect_setup").catch(() => null);
   if (!s) return;
   const same = setup && plain(s) === plain(setup);
   setup = s;
   if (!same) drawSearch();
+  openOnYou(came === true);
 }
 window.addEventListener("focus", freshen);
 // (In the launcher a page is told so when it's shown again: inshell.js.)
@@ -1903,8 +2009,8 @@ document.addEventListener("visibilitychange", () => {
     keepLook();
     return;
   }
-  if (stale) load(false);
-  else freshen();
+  if (stale) load(false).then(() => openOnYou(true));
+  else freshen(true);
   stale = false;
 });
 // Esc takes back what's open in the page first: a name being typed, then the search's list.
@@ -1919,7 +2025,7 @@ document.addEventListener(
       e.stopPropagation();
     } else if (findOpen) {
       e.stopPropagation();
-      finderClose();
+      finderBack();
     } else if (box) {
       // The name of who's shown stays in the box, for when you're back.
       e.preventDefault();

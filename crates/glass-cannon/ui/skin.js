@@ -95,11 +95,33 @@ const Skin = (() => {
     const fresh = JSON.stringify(c) !== JSON.stringify(colours);
     colours = c;
     if (fresh) {
-      for (const [name, v] of [["--acc", c.acc], ["--acc2", c.acc2], ["--ground", c.base], ["--acc-ink", c.ink]]) root.style.setProperty(name, v);
+      for (const [name, v] of [["--acc", c.acc], ["--acc2", c.acc2], ["--ground", c.base], ["--acc-ink", c.ink], ["--glow", c.glow || c.acc]]) root.style.setProperty(name, v);
     }
     win.classList.toggle("bright", GCLooks.bright(look, scenes));
+    wear(GCLooks.house(look, scenes));
     dress();
     for (const f of followers) f();
+  }
+
+  // A guild's preset has ornaments of its own: a sheet more, linked the first time it's drawn and
+  // out of use in any other look. data-house says which, and data-crest and data-emblem, "off",
+  // what of it you've left out; a page in a frame has the house from here (inshell.js), and
+  // neither of those two. (Not in arrangelook.html, which nobody sees: it has no pages.)
+  let dressing = null;
+  function wear(house) {
+    if (!document.getElementById("pages")) return;
+    if (house && !dressing) {
+      dressing = document.createElement("link");
+      dressing.rel = "stylesheet";
+      dressing.href = `themes/${house}-launcher.css`;
+      document.head.append(dressing);
+    }
+    const put = (name, value) => (value ? (root.dataset[name] = value) : delete root.dataset[name]);
+    put("house", house);
+    put("crest", house && !look.crest && "off");
+    put("emblem", house && !look.emblem && "off");
+    // (By its media, never `disabled`: put out while it's still loading, it would never come back.)
+    if (dressing) dressing.media = house ? "all" : "not all";
   }
 
   // (Before the look is known: in the dark, plain colours, never the overlay's own theme,

@@ -4,6 +4,21 @@
 
 let appliedAppearance = "";
 
+// The font choice that's two: the launcher's, Sora for words and JetBrains Mono for figures, each
+// cut down to what a widget writes (widgets.css has them, and which goes where). Any other choice
+// is one font for both.
+const LAUNCHER_FONT = "Launcher";
+
+// A drawn sign for a widget (widgets.css, .w-i), in the colour of the words beside it. (Not
+// declared: some of the launcher's pages have a `sign` of their own, which a declared one here
+// would keep from loading at all.)
+window.sign = (name, more) => {
+  const s = document.createElement("span");
+  s.className = `w-i i-${name}${more ? ` ${more}` : ""}`;
+  s.setAttribute("aria-hidden", "true");
+  return s;
+};
+
 // Runs `fn` every `ms`, at the clock's own multiples of it rather than from whenever the
 // page loaded. The overlay's widgets are pages in one page: with a timer each, they asked
 // for their data and redrew at moments of their own, and the whole overlay was drawn again
@@ -81,6 +96,7 @@ let soundVolume = 1;
 // bar's: a skill ready again, an effect coming on you, one about to end (the same note
 // twice), one ending; a Brawler's Rage full (the vitals arcs); a death (the death popup's),
 // falling low; and a price alert met (the market pins widget's), a quick rising three.
+// ("gained" is the status effects widget's too: a crowd control landing on you.)
 const CHIMES = {
   price: [784, 988, 1175],
   boss: [880, 1320],
@@ -217,18 +233,20 @@ const MIN_LIGHTNESS = 0.62;
 const DARK_INK = "#1b0f11";
 const LIGHT_INK = "#fff7f3";
 
+// How light a colour ([r, g, b]) is, 0 to 1 (WCAG's relative luminance).
+function lightOf(rgb) {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 // The text colour that reads best on a fill of `hex`: the one with more contrast (WCAG).
 function inkOn(hex) {
-  const lum = (h) => {
-    const [r, g, b] = [1, 3, 5].map((i) => {
-      const c = parseInt(h.slice(i, i + 2), 16) / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
   const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  const l = lum(hex);
-  return contrast(l, lum(LIGHT_INK)) > contrast(l, lum(DARK_INK)) ? LIGHT_INK : DARK_INK;
+  const [l, light, dark] = [hex, LIGHT_INK, DARK_INK].map((h) => lightOf(rgbOf(h)));
+  return contrast(l, light) > contrast(l, dark) ? LIGHT_INK : DARK_INK;
 }
 
 // A picked colour made to read on the glass: at least MIN_LIGHTNESS on the dark glass,
@@ -254,6 +272,21 @@ function readable(hex, onLight = false) {
   return "#" + [r1, g1, b1].map((v) => Math.round((v + m) * 255).toString(16).padStart(2, "0")).join("");
 }
 
+// A state's colour of the player's own for the pale glass `glass` ([r, g, b]): small words are said in
+// it, and an orange or a yellow is still pale at that lightness. So it's darkened, its hue kept, till
+// it stands out from the glass as the light theme's own Warning does; but on a middling glass no
+// further than it can still be told from black.
+const PALE_GLASS = [224, 254, 249]; // (seafoam light's: theme.css)
+const STATE_CONTRAST = 4.9;
+const STATE_DARKEST = 0.08;
+function stateOnPale(hex, glass) {
+  const most = Math.max(STATE_DARKEST, (lightOf(glass) + 0.05) / STATE_CONTRAST - 0.05);
+  const c = rgbOf(readable(hex, true));
+  let worn = c;
+  for (let k = 0.98; lightOf(worn) > most; k -= 0.02) worn = c.map((v) => Math.round(v * k));
+  return `#${worn.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 // A colour picked by hand as the theme: the accent for text (made readable), a lighter one
 // for numbers, a very dark shade of it for the tint, like the built-in themes; and the
 // colour itself for fills, with text on them that reads.
@@ -272,7 +305,7 @@ function customTheme(root, picked) {
 // own) and how opaque, with the dimmer text (hints, labels) in the same colour, fainter;
 // and its edge: the theme's soft shadow, none, a drop shadow, an outline, raised or
 // depressed, in the edge colour (the theme's shadow too, when it isn't black).
-const TEXT_THEME = { night: "#d4d4d5", seafoam: "#f8f3f0", "seafoam-light": "#26417e", scarlet: "#e9eded", teal: "#eff6e0", indigo: "#fafaff" };
+const TEXT_THEME = { night: "#d4d4d5", seafoam: "#f8f3f0", "seafoam-light": "#26417e", scarlet: "#e9eded", teal: "#eff6e0", indigo: "#fafaff", tier1: "#e6ebf5" };
 // Light themes: dark text, and picked colours darkened (not lightened) to read on them.
 const LIGHT_THEMES = ["seafoam-light"];
 const MAX_LIGHTNESS_ON_LIGHT = 0.4;
@@ -285,10 +318,36 @@ const EDGES = {
   depressed: (c) => `-1px -1px 0 ${c}, 1px 1px 0 rgba(255, 255, 255, 0.25)`,
 };
 
+// A pale glass colour of the player's own against the words on it:
+// "close": the words are as pale (a dark theme's, or picked so), and what stands on it needs a
+// dark edge or ground to be read;
+// "turned": dark words are picked to go with it, on a theme made for dark glass: its marks,
+// figures and shadow are to go with it as well;
+// "" with neither. (`theme` as the page wears it: data-theme.)
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const brightness = ([r, g, b]) => r * 0.299 + g * 0.587 + b * 0.114;
+const isPale = (c) => isHexColor(c) && brightness(rgbOf(c)) > 140;
+const paleWords = (a, theme) => isPale(isHexColor(a.text_color) ? a.text_color : TEXT_THEME[theme] || TEXT_DEFAULT);
+function glassSide(a, theme) {
+  if (!isPale(a.background_color)) return "";
+  if (paleWords(a, theme)) return "close";
+  return LIGHT_THEMES.includes(theme) ? "" : "turned";
+}
+// Such a glass's own colour made this dark, as a ground pale words read on and as the edge round them.
+const CLOSE_CARD = 70;
+const CLOSE_HALO = 20;
+const darkened = (rgb, bright) => rgb.map((v) => Math.round((v * bright) / brightness(rgb))).join(", ");
+
+// A text edge round a drawn sign (widgets.css, .w-i), which has no text to put it on: a filter for
+// each of its shadows, one over the other. (One filter with all of them in it is no filter at all.
+// Each is also the shadow of those before it, so without the outline's fifth, its soft one, which
+// is a wide glow by then.)
+const signEdge = (edge) => (edge === "none" ? edge : edge.split(/, (?![^(]*\))/).slice(0, 4).map((s) => `drop-shadow(${s})`).join(" "));
+
 function applyText(root, a) {
   const own = isHexColor(a.text_color);
   const opacity = (a.text_opacity || 100) / 100;
-  for (const v of ["--text", "--muted", "--faint", "--shadow"]) root.style.removeProperty(v);
+  for (const v of ["--text", "--text-alpha", "--muted", "--faint", ...["--shadow", "--sign-edge"].flatMap((v) => [v, `${v}-ground`, `${v}-clear`])]) root.style.removeProperty(v);
   if (own || opacity < 1) {
     const hex = own ? a.text_color : TEXT_THEME[root.dataset.theme] || TEXT_DEFAULT;
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -296,42 +355,184 @@ function applyText(root, a) {
     root.style.setProperty("--text", at(1));
     root.style.setProperty("--muted", at(0.78));
     root.style.setProperty("--faint", at(0.55));
+    root.style.setProperty("--text-alpha", String(opacity));
   }
   const colour = isHexColor(a.edge_color) ? a.edge_color.toLowerCase() : "#000000";
+  // (--shadow-ground and --shadow-clear: the same for text on a tint and on none, for the
+  // overlay's page, where one widget can have a tint and another none: hud.css.)
+  const wear = (ground, clear) => {
+    for (const [on, edge] of [["", root.dataset.backdrop === "clear" ? clear : ground], ["-ground", ground], ["-clear", clear]]) {
+      root.style.setProperty(`--shadow${on}`, edge);
+      root.style.setProperty(`--sign-edge${on}`, signEdge(edge));
+    }
+  };
   const edge = EDGES[a.text_edge];
   if (edge) {
-    root.style.setProperty("--shadow", edge(colour));
+    wear(edge(colour), edge(colour));
   } else if (colour !== "#000000") {
     // The theme's soft shadow (heavier on the clear background), in your colour.
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
     const c = (k) => `rgba(${r}, ${g}, ${b}, ${k})`;
-    const soft = root.dataset.backdrop === "clear" ? `0 0 2px ${c(0.95)}, 0 1px 3px ${c(0.85)}` : `0 1px 2px ${c(0.55)}`;
-    root.style.setProperty("--shadow", soft);
+    wear(`0 1px 2px ${c(0.55)}`, `0 0 2px ${c(0.95)}, 0 1px 3px ${c(0.85)}`);
+  } else {
+    // On a pale glass of your own: a firm dark edge round words as pale, and the light themes'
+    // soft halo round dark ones.
+    const side = glassSide(a, root.dataset.theme);
+    if (side === "close") wear("0 0 1px rgba(0, 0, 0, 0.9), 0 0 2px rgba(0, 0, 0, 0.75), 0 1px 2px rgba(0, 0, 0, 0.6)", "0 0 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.8), 0 1px 3px rgba(0, 0, 0, 0.85)");
+    if (side === "turned") wear("0 0 2px rgba(255, 255, 255, 0.7)", "0 0 2px rgba(255, 255, 255, 0.95), 0 1px 3px rgba(255, 255, 255, 0.85)");
+  }
+}
+
+// A widget's glass, by its name in the overlay: its own (the Glass row over its settings), or
+// the overall choice (settings → appearance).
+const glassOf = (a, widget) => (a.glass && a.glass[widget]) || a.backdrop;
+// The widget this page is, or null: a page of the launcher's or a widget's settings (class
+// kit) takes the overall choice. (The meter's page has no name of its own on it.)
+function widgetHere(root) {
+  if (window.GCInShell || !document.body || !root.classList.contains("widget") || root.classList.contains("kit")) return null;
+  return document.body.dataset.panel || "meter";
+}
+
+// Whether a light theme turns to its palette's dark side. A widget does on clear glass, where its
+// dark words would be lost over the game; but not with a dark text colour of your own, whose side it
+// then is. (How opaque the text is changes the words alone. widgets.css sees to the widgets of the
+// overlay's own page.) And any page does on a glass colour of your own that isn't a pale one with
+// dark words on it. (`glass`: none for a page that's no widget.)
+const DARK_SIDE = { "seafoam-light": "seafoam" };
+function turnsDark(a, glass) {
+  if (!DARK_SIDE[a.theme]) return false;
+  if (isHexColor(a.background_color)) return !isPale(a.background_color) || isPale(a.text_color);
+  return glass === "clear" && (!isHexColor(a.text_color) || isPale(a.text_color));
+}
+
+// A colour as a page's style says it ("#rrggbb", or "rgb(r, g, b)" as customTheme writes): its hex.
+function hexIn(said) {
+  const s = said.trim();
+  if (isHexColor(s)) return s;
+  const rgb = s.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
+  return rgb ? `#${rgb.slice(1).map((v) => Number(v).toString(16).padStart(2, "0")).join("")}` : null;
+}
+
+// A dark theme's own accent, figures and states on pale glass: each as dark as it takes there, and
+// no more vivid than it was. Its fills stay as they are, with the words that go with them, also
+// where they're the accent's (the themes of one colour).
+const MARK_ON_PALE = 0.26;
+function darkenMarks(root, a) {
+  const worn = getComputedStyle(root);
+  const has = (v) => hexIn(worn.getPropertyValue(v));
+  const marks = ["--accent", "--accent-2", "--ok", "--warn", "--bad", "--hp", "--star", "--cube-red"].map((v) => [v, has(v)]);
+  if (!isHexColor(a.fill_color)) {
+    const picked = isHexColor(a.accent_color) ? a.accent_color.toLowerCase() : null;
+    if (picked) root.style.setProperty("--accent", picked);
+    const fill = has("--accent-fill");
+    if (fill) root.style.setProperty("--accent-fill", fill);
+    if (picked && fill === picked) root.style.setProperty("--ink", inkOn(picked));
+  }
+  for (const [v, hex] of marks) {
+    if (!hex) continue;
+    const c = rgbOf(hex);
+    const off = Math.max(0, (Math.max(...c) + Math.min(...c)) / 2 - MARK_ON_PALE * 255);
+    root.style.setProperty(v, `#${c.map((x) => Math.round(Math.max(0, x - off)).toString(16).padStart(2, "0")).join("")}`);
   }
 }
 
 // The theme's parts in colours of your own (settings → colours), each over the theme's:
 // the glass, the accent and the numbers (made readable on the glass, as a picked theme),
-// the lines, and the fills with the text that reads on them.
+// the lines, and the fills with the text that reads on them; the states' (good, warning, danger),
+// readable as well (on pale glass by their contrast), and the HP and MP bars', as picked. And how strong the lines are and how much
+// of all this the widgets wear, a word each on `root` (theme.css and widgets.css), with none for
+// the usual. (After the theme's name and a picked theme's colours are on `root`.)
+const STATE_FIELDS = { ok_color: "--ok", warn_color: "--warn", bad_color: "--bad" };
+const BAR_FIELDS = { hp_color: "--hp", mp_color: "--mp" };
+const PART_VARS = ["--accent", "--accent-2", "--tint-rgb", "--accent-fill", "--ink", "--line-base", "--win-rgb", "--raised", ...Object.values(STATE_FIELDS).flatMap((v) => [v, `${v}-own`]), ...Object.values(BAR_FIELDS), "--star", "--cube-red", "--card-own", "--halo-own"];
+// `value` where it's one of `words`, or nothing at all.
+function wearWord(root, name, value, words) {
+  if (words.includes(value)) root.dataset[name] = value;
+  else delete root.dataset[name];
+}
 function applyParts(root, a) {
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
-  const light = LIGHT_THEMES.includes(a.theme);
+  wearWord(root, "lines", a.line_strength, ["faint", "strong"]);
+  wearWord(root, "amount", a.color_amount, ["quiet", "bold"]);
+  let light = LIGHT_THEMES.includes(root.dataset.theme);
   if (isHexColor(a.background_color)) {
-    root.style.setProperty("--tint-rgb", rgb(a.background_color));
+    const c = rgbOf(a.background_color);
+    root.style.setProperty("--tint-rgb", c.join(", "));
+    const side = glassSide(a, root.dataset.theme);
+    if (side === "close" || (!side && !isPale(a.background_color) && paleWords(a, root.dataset.theme))) {
+      // (widgets.css: the cards and halos, which are the glass's colour otherwise: on a middling
+      // one, pale words are lost in them as well.)
+      if (brightness(c) > CLOSE_CARD) root.style.setProperty("--card-own", darkened(c, CLOSE_CARD));
+      if (brightness(c) > CLOSE_HALO * 1.5) root.style.setProperty("--halo-own", darkened(c, CLOSE_HALO));
+    } else if (side === "turned") {
+      light = true;
+      darkenMarks(root, a);
+    }
     // The windows too, their title and footer bars a step lighter (darker on a light one).
-    const c = [1, 3, 5].map((i) => parseInt(a.background_color.slice(i, i + 2), 16));
-    const lightBg = c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114 > 140;
+    const lightBg = isPale(a.background_color);
     const step = c.map((v) => Math.round(lightBg ? v * 0.91 : v + (255 - v) * 0.045 + 3));
     root.style.setProperty("--win-rgb", c.join(", "));
     root.style.setProperty("--raised", `rgb(${step.join(", ")})`);
   }
   if (isHexColor(a.accent_color)) root.style.setProperty("--accent", readable(a.accent_color, light));
   if (isHexColor(a.number_color)) root.style.setProperty("--accent-2", readable(a.number_color, light));
+  // (Quiet: the figures are the words' colour, by widgets.css, whatever a theme of one's own colour
+  // or a pale glass made of the theme's.)
+  else if (a.color_amount === "quiet") root.style.removeProperty("--accent-2");
+  for (const [field, v] of Object.entries(STATE_FIELDS)) {
+    if (!isHexColor(a[field])) continue;
+    root.style.setProperty(v, light ? stateOnPale(a[field], isHexColor(a.background_color) ? rgbOf(a.background_color) : PALE_GLASS) : readable(a[field]));
+    // (And for what stands on something dark whatever the glass is, an icon or the game: there only
+    // when it's picked, so a sheet can have a colour of its own in its place: var(--warn-own, …).)
+    root.style.setProperty(`${v}-own`, readable(a[field]));
+  }
+  for (const [field, v] of Object.entries(BAR_FIELDS)) if (isHexColor(a[field])) root.style.setProperty(v, a[field]);
   if (isHexColor(a.line_color)) root.style.setProperty("--line-base", a.line_color);
   if (isHexColor(a.fill_color)) {
     root.style.setProperty("--accent-fill", a.fill_color);
     root.style.setProperty("--ink", inkOn(a.fill_color));
   }
+}
+
+// What the player set by hand, where a sheet has something of its own in its place that it's to
+// win over (data-own). The accent, fills and states need no word: every rule takes theirs from the
+// same variables as the theme's, picked or not. Nor do the lines, but where the colours are quiet
+// (data-amount), which leaves the theme's out and a picked one in.
+const ownParts = (a, theme) => [
+  (isHexColor(a.text_color) || (a.text_opacity || 100) < 100) && "text",
+  // (Which side a picked colour is on: how opaque the text is has no side.)
+  isHexColor(a.text_color) && (isPale(a.text_color) ? "pale" : "dark"),
+  isHexColor(a.number_color) && "numbers",
+  isHexColor(a.line_color) && "lines",
+  // (For the words that lie on such a bar, and for how a theme's own is shown on pale glass.)
+  isHexColor(a.hp_color) && "hp",
+  isHexColor(a.mp_color) && "mp",
+  isHexColor(a.background_color) && "ground",
+  // ("close" or "turned": a pale one, with pale or with dark words on it.)
+  glassSide(a, theme),
+  (EDGES[a.text_edge] || (isHexColor(a.edge_color) && a.edge_color !== "#000000")) && "edge",
+].filter(Boolean).join(" ");
+
+// What a page in the launcher's look has of those that are the widgets' alone: nothing.
+const WIDGETS_ONLY = { ...Object.fromEntries([...Object.keys(STATE_FIELDS), ...Object.keys(BAR_FIELDS)].map((field) => [field, "theme"])), line_strength: "normal", color_amount: "themed", ornaments: "none" };
+
+// A theme's drawn ornaments (settings → ornaments, there with the theme): a sheet of its own, the
+// levels it has, and the one worn until the player picks; "none" is none of it. Any other theme's
+// page never fetches the sheet, and has nothing of it on its root.
+const ORNAMENTS = { tier1: { sheet: "themes/tier1.css", levels: ["trim", "regalia"], usual: "regalia" } };
+let ornamentSheet = null;
+// (After the theme's name is on `root`.)
+function wearOrnaments(root, a) {
+  // On the widgets' pages and the overlay's own (hud.html, where the widgets are) alone: a settings
+  // page and a window of the launcher's have the launcher's look.
+  const overlay = !window.GCInShell && !root.classList.contains("kit") && (root.classList.contains("widget") || !!document.getElementById("widgets"));
+  const theirs = (overlay && a.ornaments !== "none" && ORNAMENTS[root.dataset.theme]) || null;
+  wearWord(root, "ornaments", theirs && (theirs.levels.includes(a.ornaments) ? a.ornaments : theirs.usual), theirs ? theirs.levels : []);
+  // (The same sheet for either level: it stays, and nothing is fetched for a change of level.)
+  if ((ornamentSheet && ornamentSheet.getAttribute("href")) === (theirs && theirs.sheet)) return;
+  if (ornamentSheet) ornamentSheet.remove();
+  ornamentSheet = theirs && Object.assign(document.createElement("link"), { id: "ornaments", rel: "stylesheet", href: theirs.sheet });
+  // (Last in the page: over widgets.css and rowstyles.css.)
+  if (ornamentSheet) document.head.append(ornamentSheet);
 }
 
 function applyAppearance(a) {
@@ -340,16 +541,23 @@ function applyAppearance(a) {
   // the overlay's are: here, and not in what the app answers, because the settings page has
   // to have what's saved as it's saved.
   if (window.GCInShell) a = window.GCInShell.dress(a);
+  const root = document.documentElement;
+  // (The black market's small window is in that look too, with the overlay's theme.)
+  if (window.GCInShell || root.classList.contains("kit")) a = { ...a, ...WIDGETS_ONLY };
   const key = JSON.stringify(a);
   if (key === appliedAppearance) return;
   appliedAppearance = key;
-  const root = document.documentElement;
-  root.dataset.theme = isHexColor(a.theme) ? "custom" : a.theme;
-  for (const v of ["--accent", "--accent-2", "--tint-rgb", "--accent-fill", "--ink", "--line-base", "--win-rgb", "--raised"]) root.style.removeProperty(v);
+  const widget = widgetHere(root);
+  const glass = widget ? glassOf(a, widget) : a.backdrop;
+  const theme = turnsDark(a, widget && glass) ? DARK_SIDE[a.theme] : a.theme;
+  root.dataset.theme = isHexColor(theme) ? "custom" : theme;
+  wearOrnaments(root, a);
+  for (const v of PART_VARS) root.style.removeProperty(v);
   if (isHexColor(a.theme)) customTheme(root, a.theme);
   applyParts(root, a);
   root.dataset.highlight = a.highlight;
-  root.dataset.backdrop = a.backdrop;
+  // (Before applyText, whose shadow goes by the glass.)
+  root.dataset.backdrop = glass;
   root.dataset.bars = isHexColor(a.bar_color) ? "custom" : a.bar_color;
   if (isHexColor(a.bar_color)) {
     root.style.setProperty("--bar", a.bar_color);
@@ -363,6 +571,9 @@ function applyAppearance(a) {
   // The meter's rows: blocks beside the numbers, or the row filled as far as its share;
   // the fill solid or as see-through as the tint; combat power by the names.
   root.dataset.rowStyle = a.row_style || "blocks";
+  // The ledger's look, there only with the ledger: every other style's page stays as it was.
+  if (root.dataset.rowStyle === "ledger") root.dataset.ledger = a.ledger_look || "table";
+  else delete root.dataset.ledger;
   // The meter's newer row styles' stylesheet (rowstyles.css), only while one of them is
   // chosen: blocks and bars are all in style.css, and draw exactly as they did before it.
   const rowStyleSheet = document.getElementById("row-styles");
@@ -376,9 +587,14 @@ function applyAppearance(a) {
   // A chosen font goes first, with the built-in monospace behind it. The app only
   // accepts names without quotes or other CSS syntax; this checks again. (On a page in the
   // launcher's look it's the launcher's own for figures, whatever was chosen: inshell.js.)
-  const font = a.font && !/["'\\;{}<>]/.test(a.font) ? `"${a.font}", ` : "";
+  const both = a.font === LAUNCHER_FONT;
+  if (both) root.dataset.font = "launcher";
+  else delete root.dataset.font;
+  // (--mono is the one font of a page that knows of no pair: the words' then.)
+  const font = both ? '"Glass Cannon Sans", "Segoe UI", ' : a.font && !/["'\\;{}<>]/.test(a.font) ? `"${a.font}", ` : "";
   root.style.setProperty("--mono", `${font}"Cascadia Mono", "Cascadia Code", Consolas, monospace`);
   root.style.setProperty("--alpha", (a.opacity / 100).toFixed(2));
+  root.dataset.own = ownParts(a, root.dataset.theme);
   applyText(root, a);
   // Class colours of your own, and the text that reads on each.
   const palette = a.class_palette || {};

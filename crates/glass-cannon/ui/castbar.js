@@ -73,12 +73,6 @@ function build() {
   parts.cast = { frame, track, marks, fill, marksOn, grad, name, time, fxPath, fxSide: "up" };
 }
 
-// The theme's accent, as the cast's built-in colour.
-function themeColour() {
-  const css = getComputedStyle(document.documentElement);
-  return css.getPropertyValue("--accent-fill").trim() || css.getPropertyValue("--accent").trim() || "#f2a8a4";
-}
-
 // The effect now: the vitals arcs' with its settings, or the bar's own.
 function effectNow() {
   const from = cb.effect === "match" ? vitals || {} : cb;
@@ -94,8 +88,9 @@ function applySetup() {
   const svg = $("arcs");
   svg.setAttribute("class", `arcs castbar look-${cb.style} ends-${roundEnds() ? "round" : "square"} effect-${setup.effect}${FX[setup.effect] ? " fx" : ""}`);
   $("castbar").style.setProperty("--vt", String(cb.text_size / 100));
-  // Its colour set outright (yours, or the theme's), so the effect is in it too.
-  svg.style.setProperty("--arc-cast", isHexColor(cb.colour) ? cb.colour : themeColour());
+  // Its colour set outright (yours, or the theme's fill as widgets.css has it for a bar), so the
+  // effect is in it too.
+  svg.style.setProperty("--arc-cast", isHexColor(cb.colour) ? cb.colour : "var(--acc-bar)");
   layout();
   draw();
   fxColours();
@@ -311,6 +306,12 @@ window.addEventListener("message", (e) => {
   }
 });
 document.addEventListener("visibilitychange", run);
+// (The overlay's own font comes a moment after the first name in it, and is another width: the
+// name's cut to its room again.)
+document.fonts.addEventListener("loadingdone", () => {
+  named = null;
+  draw();
+});
 
 build();
 new ResizeObserver(() => {

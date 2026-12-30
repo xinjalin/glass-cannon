@@ -127,7 +127,7 @@ const setupOf = (more = {}) => ({ enabled: true, search: true, party: [], favour
 function inspect(o = {}) {
   const code = [
     "let setup = null, character = null, asked = 0, lastLook = null, findOpen = false, busy = false, tab = 'sheet', other = null; const did = [];",
-    "const drawSearch = () => did.push('search'); const finderClose = () => { findOpen = false; };",
+    "const drawSearch = () => did.push('search'); const finderClose = () => { findOpen = false; }; const finderBack = finderClose;",
     // (Someone new opens on their sheet, unless the tab is to stay: as the page's own.)
     "const look = (name, server, fresh, keep) => { setup.favourites.length; if (!keep) tab = 'sheet'; character = lastLook = { name, server }; did.push(`look ${name}`); };",
     cut("compare.js", "\nconst cmpSame", ";\n"),

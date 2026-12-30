@@ -2,7 +2,7 @@
    widget's box. Only transforms and opacity move (the compositor's work, not the page's):
    the overlay's widgets share one page, and anything that lays it out again each frame
    costs them all. */
-html.widget, html.widget body { background: transparent; overflow: hidden; }
+html.widget:not(.kit), html.widget:not(.kit) body { background: transparent; overflow: hidden; }
 .ct { position: absolute; inset: var(--bleed, 0px); pointer-events: none; --ct-size: 1; --ct-colour: #f4f4f4; --ct-crit: #ffd76a; opacity: var(--ct-opacity, 1); }
 .ct[data-area="taken"] { --ct-colour: #ff9d94; --ct-crit: #ff5d52; }
 .ct[data-area="healed"], .ct[data-area="heals"] { --ct-colour: #8fe9ad; --ct-crit: #d2ffdf; }
@@ -24,5 +24,8 @@ html.widget, html.widget body { background: transparent; overflow: hidden; }
 .ct-x { font-size: 0.72em; opacity: 0.85; }
 .ct-name, .ct-who { font-size: 0.62em; font-weight: 600; opacity: 0.9; max-width: 11em; overflow: hidden; text-overflow: ellipsis; }
 .ct-who { color: #e8e8e8; }
-/* While the overlay's arranged: the area's name where its numbers start. */
+/* While the overlay's arranged: the area's name, in the middle of its box; in one spot, where
+   the number stands there, at the edge the older numbers don't go towards. */
 .ct-hint { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, 0.55); font-size: 12px; text-shadow: 0 0 3px #000; pointer-events: none; }
+.ct[data-spot] .ct-hint { place-items: end center; }
+.ct[data-spot="down"] .ct-hint { place-items: start center; }
