@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 // (UI: where the ui folder is, for a copy tried out elsewhere.)
 const ui = process.env.UI ? new URL(`file:///${process.env.UI.replace(/\\/g, "/")}/`) : new URL("../ui/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, ui), "utf8").replace(/\r\n/g, "\n");
-const { looks, theme } = new Function("window", "document", `${read("theme.js")}\n${read("looks.js").replace(/^if \(typeof module.*$/m, "")}\nreturn { looks: GCLooks, theme: { readable, inkOn, isHexColor } };`)({}, {});
+const { looks, theme } = new Function("window", "document", `${read("theme.js")}\n${read("looks.js").replace(/^if \(typeof module.*$/m, "")}\nreturn { looks: GCLooks, theme: { readable, inkOn, isHexColor, TEXT_THEME, LIGHT_THEMES } };`)({}, {});
 const scenes = createRequire(import.meta.url)(process.env.SCENE || decodeURIComponent(new URL("scene.js", ui).pathname.replace(/^\/(\w:)/, "$1"))).list();
 
 let failed = 0;
@@ -38,7 +38,7 @@ const rose = horizon.presets.find((p) => p.id === "rose");
 const at = (scene, preset, more = {}) => looks.settle({ scene, presets: preset ? { [scene]: preset } : {}, ...more }, scenes);
 const hex = /^#[0-9a-f]{6}$/;
 
-const first = { scene: "flare", presets: {}, styles: { artwork: "clean", colour: "dither", pond: "clean" }, scale: "fine", motion: "full", colours: {} };
+const first = { scene: "flare", presets: {}, styles: { artwork: "clean", colour: "dither", pond: "clean" }, scale: "fine", motion: "full", crest: true, emblem: true, colours: {} };
 check("nothing saved, or rubbish, is the look as at first", () => {
   for (const was of [undefined, null, 7, "x", {}, { scene: 3, presets: 1, styles: null, scale: "huge", motion: [], colours: { rose: "red", gone: ["#ffffff"] } }]) assert.deepEqual(looks.settle(was, scenes), first);
   assert.deepEqual(looks.engineOptions(looks.settle(null, scenes), scenes, false), { scene: "flare", style: "dither", scale: "fine", motion: "full" });
@@ -62,7 +62,7 @@ check("before the look is known the launcher has the first one's colours (shell.
 });
 check("what's right in a look is kept, and what isn't goes", () => {
   const l = looks.settle({ scene: "horizon", presets: { horizon: "solar", eclipse: "rose", gone: "x" }, styles: { artwork: "dither", colour: "pixel" }, scale: "chunky", motion: "still", colours: { rose: ["#ABCDEF", "nope", null], solar: [horizon.presets[1].colours[0]] } }, scenes);
-  assert.deepEqual(l, { scene: "horizon", presets: { horizon: "solar" }, styles: { artwork: "dither", colour: "dither", pond: "clean" }, scale: "chunky", motion: "still", colours: { rose: ["#abcdef", null, null, null, null] } });
+  assert.deepEqual(l, { scene: "horizon", presets: { horizon: "solar" }, styles: { artwork: "dither", colour: "dither", pond: "clean" }, scale: "chunky", motion: "still", crest: true, emblem: true, colours: { rose: ["#abcdef", null, null, null, null] } });
 });
 check("a look saved with an artwork has it, and its style", () => {
   const all = scenes.filter((s) => s.kind === "artwork").map((s) => s.id);
@@ -158,6 +158,21 @@ check("the pond starts Clean, in a look from before it had a style too, and then
   assert.deepEqual(other.styles, { artwork: "clean", colour: "clean", pond: "dither" });
   assert.equal(style(looks.changed(other, { scene: "pond" }, scenes)), "dither");
 });
+check("a guild's preset alone has a house, and its crest and emblem are on until you leave them out", () => {
+  assert.equal(looks.house(at("horizon", "tier1"), scenes), "tier1");
+  for (const s of scenes) for (const p of s.presets || [{}]) if (p.id !== "tier1") assert.equal(looks.house(at(s.id, p.id), scenes), null, `${s.id} ${p.id}`);
+  // Picked last in Horizon, with another scene on, or the overlay's colours: none.
+  for (const scene of ["flare", looks.MATCH]) assert.equal(looks.house(looks.changed(at("horizon", "tier1"), { scene }, scenes), scenes), null);
+  // (A look from before there were any has both; what isn't a yes or no is one as at first.)
+  for (const was of [{}, { crest: null, emblem: "off" }, { crest: 0, emblem: [] }]) assert.deepEqual([looks.settle(was, scenes).crest, looks.settle(was, scenes).emblem], [true, true]);
+  const l = looks.changed(at("horizon", "tier1"), { crest: false }, scenes);
+  assert.deepEqual([l.crest, l.emblem], [false, true], "each alone");
+  // Kept through other scenes, saved and read again, and no matter of the engine's.
+  const back = looks.settle(JSON.parse(JSON.stringify(looks.saving(null, looks.changed(l, { scene: "flare" }, scenes), scenes))), scenes);
+  assert.deepEqual([back.scene, back.crest, back.emblem], ["flare", false, true]);
+  assert.deepEqual(looks.engineOptions(l, scenes, false), looks.engineOptions(at("horizon", "tier1"), scenes, false));
+  assert.equal(looks.changed(back, { crest: true }, scenes).crest, true);
+});
 check("a PC that asks for no motion gets none, whatever's chosen", () => {
   assert.equal(looks.engineOptions(at("horizon", "rose", { motion: "full" }), scenes, true).motion, "still");
 });
@@ -223,6 +238,44 @@ check("its colours are theme.css's and window.css's", () => {
     const win = (windows.match(new RegExp(`data-theme="${name}"\\] \\{ --win-rgb: ([\\d, ]+);`)) || [])[1] || night;
     assert.equal(base, `#${win.split(", ").map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`, `${name}'s ground`);
   }
+});
+check("every theme the app knows is in the pages too: its colours, its tile, its text's colour and the scene that matches it", () => {
+  const css = read("theme.css");
+  const known = [...readFileSync(new URL("../src/store.rs", import.meta.url), "utf8").match(/^pub const THEMES: \[&str; \d+\] = \[([^\]]*)\];/m)[1].matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
+  assert.ok(known.length >= 13 && known.includes("tier1"), known.join(" "));
+  assert.deepEqual([...read("settings.html").matchAll(/data-theme-choice="([\w-]+)"/g)].map((m) => m[1]), known, "the tiles, in the same order");
+  assert.deepEqual([...Object.keys(looks.THEMES), ...theme.LIGHT_THEMES].sort(), [...known].sort());
+  for (const name of known) {
+    const block = css.match(new RegExp(`\\[data-theme="${name}"\\] \\{([^}]*)\\}`))[1];
+    assert.equal(theme.TEXT_THEME[name], (block.match(/--text: (#[0-9a-f]{6});/) || [])[1], `${name}'s text, for its opacity`);
+  }
+});
+check("Tier 1 is gold and crystal blue over midnight, and reads", () => {
+  assert.deepEqual(looks.THEMES.tier1, ["#e9bf55", "#7fc4ff", "#e0b043", "#070b18"]);
+  const block = read("theme.css").match(/\[data-theme="tier1"\] \{([^}]*)\}/)[1];
+  const v = (k) => block.match(new RegExp(`--${k}: ([^;]+);`))[1];
+  const [accent, numbers, fill, ground] = looks.THEMES.tier1;
+  // The glass over the game is its windows' ground.
+  assert.equal(`#${v("tint-rgb").split(", ").map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`, ground);
+  for (const c of [v("text"), accent, numbers]) assert.ok(looks.contrast(c, ground) >= 7, `${c} ${looks.contrast(c, ground)}`);
+  assert.ok(looks.contrast(v("ink"), fill) >= 7, `${looks.contrast(v("ink"), fill)}`);
+  // On rows filled under their numbers those are paler, and from the same crystal blue.
+  const rows = read("style.css").match(/^\[data-theme="tier1"\]:is\(([^)]*)\):not\(\[data-own~="numbers"\], \[data-amount="quiet"\]\) #rows \.row \{ --accent-2: color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, var\(--text\)\); \}$/m);
+  assert.deepEqual([[...rows[1].matchAll(/data-row-style="(\w+)"/g)].map((m) => m[1]), rows[2]], [["fill", "cards", "podium", "tiles"], numbers]);
+  assert.ok(Number(rows[3]) <= 40, rows[3]);
+});
+check("the launcher in Tier 1's colours has both its hues, till the player picks a fill or an accent", () => {
+  const block = read("theme.css").match(/\[data-theme="tier1"\] \{([^}]*)\}/)[1];
+  const plain = { ...saved, theme: "tier1", background_color: "theme", accent_color: "theme", fill_color: "theme" };
+  const of = (change) => looks.colours(at(looks.MATCH), scenes, null, { ...plain, ...change });
+  const c = of({});
+  assert.deepEqual(c, { acc: "#e0b043", acc2: "#7fc4ff", base: "#070b18", ink: block.match(/--ink: (#[0-9a-f]{6});/)[1], glow: "#2f7fe0" });
+  assert.ok(looks.matchTile(c).includes("#2f7fe0"));
+  const own = of({ fill_color: "#33cc88", accent_color: "#ffcc88" });
+  assert.deepEqual([own.acc, own.acc2, own.glow, own.ink], ["#33cc88", "#ffcc88", "#33cc88", theme.inkOn("#33cc88")]);
+  // Any other theme's light is its fill.
+  const night = of({ theme: "night" });
+  assert.deepEqual([night.acc2, night.glow], ["#c397d8", night.acc]);
 });
 
 // Every scene there is, by the engine's own accents. The least a page's glass leaves behind

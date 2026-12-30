@@ -819,7 +819,7 @@ await run({
     const on = (name) => row(name).querySelector(".switch").getAttribute("aria-checked");
     assert.deepEqual([on("Meter"), on("Stagger bar"), row("Meter").querySelector(".wd-fade").textContent, row("Target frame").querySelector(".wd-fade").textContent], ["true", "false", "Fades", "Stays"]);
     // Bars 2 to 6 are listed once they've been added.
-    assert.equal(p.$("wd-list").querySelectorAll(".wd-row").filter((r) => !r.hidden).length, 24);
+    assert.equal(p.$("wd-list").querySelectorAll(".wd-row").filter((r) => !r.hidden).length, 25);
     await p.click(row("Stagger bar").querySelector(".switch"));
     await p.click(row("Meter").querySelector(".wd-fade"));
     assert.deepEqual([p.sent("toggle_widget"), p.sent("toggle_widget_fade"), on("Stagger bar"), row("Meter").querySelector(".wd-fade").textContent], [[{ name: "stagger" }], [{ name: "meter" }], "true", "Stays"]);

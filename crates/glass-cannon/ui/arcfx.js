@@ -1364,13 +1364,13 @@ function fxColours() {
   const fx = FX[setup.effect];
   if (!fx) return;
   const css = getComputedStyle($("arcs"));
-  const probe = document.createElement("canvas").getContext("2d");
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   for (const k of fxKeys) {
     probe.fillStyle = "#000";
     probe.fillStyle = css.getPropertyValue(`--arc-${k}`).trim() || "#ffffff";
-    const hex = probe.fillStyle;
-    const rgb = hex.startsWith("#") ? [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) : (hex.match(/\d+/g) || [255, 255, 255]).slice(0, 3).map(Number);
-    fxSprites[k] = fx.paint(rgb);
+    // (Read off a pixel: a colour worked out in the sheet isn't said in red, green and blue.)
+    probe.fillRect(0, 0, 1, 1);
+    fxSprites[k] = fx.paint([...probe.getImageData(0, 0, 1, 1).data].slice(0, 3));
   }
   if (calm.matches) fxStill();
 }

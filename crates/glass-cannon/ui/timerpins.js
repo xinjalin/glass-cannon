@@ -1,8 +1,8 @@
 // Timer pins (widgets.rs → timer_pins): the events and field bosses you pinned, each
 // counting down to its start; while on, its time left; a field boss up, "up". With the
-// world boss train, every field boss up or spawning within its time is added. Their
-// rings: green while on or up, the accent when soon, pulsing when its alert is due (the
-// bell in the world timers). As a grid of icons or a slim row each, sorted by time or as
+// world boss train, every field boss up or spawning within its time is added. Each a tile
+// with a line of its state: green while on or up, yellow when soon, pulsing when its alert
+// is due (the bell in the world timers). As a grid of icons or a slim row each, sorted by time or as
 // pinned. Field bosses come from the world map (open it in game to read them). With
 // "pins show within", a pin shows only while on or up, or starting within that long (while
 // arranging, dimmed until then). The Dimensional Invasion, once the game says one is on

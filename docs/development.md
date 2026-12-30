@@ -80,6 +80,29 @@ the script's own `listen` (`shell.js`, `popout.js`), never by `tauri.event.liste
 the window's label as the `target`, and without that a page hears what's said to every other
 window, another Inspect's character among it.
 
+A step inside a page (someone clicked in Inspect's ranking) is taken back by the launcher's
+back arrow and Esc before the page is left, and the arrow shows for it too. The page says so
+through `inshell.js`: `GCInShell.step(undo)` as it goes somewhere, with what takes it back, or,
+for a list and what's opened from it, `GCInShell.oneStep(undo)` at each drawing (null on the
+list), as Market and Battles do. They're the document's: a page loaded anew has none. A page
+that's opened on something from elsewhere drops them (`noSteps`), for back to go there.
+
+A launcher look is a scene, a preset and what you've changed of it (`looks.js`; saved by
+`src/launcherlook.rs`, which has the same first values: a new field goes into both, and through
+`sanitized`). `skin.js` puts its colours on the page. A guild's preset has ornaments as well, in a
+sheet of its own, `ui/themes/<house>-launcher.css`, with its pictures in `ui/art/<house>`. Tier 1's
+is the only one; `HOUSES` in `looks.js` lists them. While its preset is on, `skin.js` puts
+`data-house` on `<html>`, links the sheet the first time and puts it out of use in any other look
+(by the link's `media`: one `disabled` while it's still loading would never come back), so
+nobody else loads it or its pictures (but for the small emblem on the preset's own tile in Themes,
+which is in `shellpages.css`). `inshell.js` does the same for a page in a frame, from the launcher
+or the page's own window. `data-crest="off"` and `data-emblem="off"` say what the player left out
+(`crest` and `emblem` in the look); they're on the window alone, as no page in a frame has either.
+The sheet moves no word and changes no size, and takes the look's own `--acc`, `--acc2` and
+`--ground`. `shellpages.test.mjs` holds every rule in it to `html[data-house="tier1"]`, lets nothing in
+it be animated, and wants each picture in `ui/art/tier1` used by a sheet in `ui/themes` or by
+`shellpages.css`.
+
 The arrange menu and a widget's settings beside it (`hud.html`, `hud.js`) are in the launcher's
 look too, but the overlay holds nothing of the launcher while you play: `dressUp` in `hud.js`
 brings it as arranging starts, and `undress` takes it away about 2 s after it ends. That is
@@ -89,9 +112,63 @@ that work out the scene's colours, no scene drawn), those colours on the page, a
 menu shows after 600 ms at the latest, dressed or not, so **Done** is always there. A changed
 look is sent to the overlay only while it's arranged (`launcherlook.rs`). `arrange.css` has its
 own copy of the parts of `pagekit.css` it needs (that sheet, or its class `kit`, on `hud.html`
-would restyle the widgets that are drawn there): change both together. The widgets themselves
-keep the overlay's theme: `panel.css` has their two kinds of button with a word, `w-switch` (on
-or off) and `link` (does something). No label anywhere has square brackets round it.
+would restyle the widgets that are drawn there): change both together.
+
+The widgets themselves have a sheet of their own in the launcher's manner, in the overlay's own
+theme: `ui/widgets.css`, last on every widget's page and on `hud.html`, and before
+`rowstyles.css` in the meter, so that the row styles win over it. It says at its top what its
+colours and sizes are made of, and which of the player's colours has which job. A picked colour
+comes in the same variable as the theme's (`theme.js`, `applyParts`), so a rule takes `--fig`,
+`--w`'s strengths, `--mark` or `--acc` and never asks whether it was picked. `data-own` says only
+where the player's choice has to win over something the sheet has of its own: a text colour or
+opacity (`text`), Numbers (`numbers`), a glass colour (`ground`, with `close` when it's as pale as
+the words on it and `turned` when dark words are picked for it), a text edge (`edge`), Lines (`lines`,
+for Quiet alone) and an HP or MP colour (`hp`, `mp`: for the figures that lie on such a bar). A card or
+halo on the game itself is `--card` or `--halo`, never the glass colour as it is.
+
+A state is drawn in `--ok`, `--warn` or `--bad`, and an HP or MP bar filled with `--hp` or `--mp`
+(`theme.css`; `--hp` is each theme's `--bad` said a second time, so that a Danger colour of the
+player's own doesn't repaint HP bars; `--star` and `--cube-red` are its `--warn` and `--bad` said again
+in the same way, for stars, the guides while arranging and the hidden cubes, which are no states). No rule or script writes such a colour out, or the player's
+wouldn't reach it. A picked state's colour is also in `--ok-own`, `--warn-own` and `--bad-own`, made
+to read on something dark in every theme: for what lies on an icon or the game,
+`var(--warn-own, <its own>)`. On pale glass a picked one is darkened till it has the contrast of the
+light theme's own (`theme.js`, `stateOnPale`), not only to a lightness as an accent is. How strong the lines are is an attribute of the page, `data-lines`
+(`faint` or `strong`, none for normal), which sets `--line-k` for lines and `--ground-k` for tracks
+and grounds; how much of the colours is worn is `data-amount` (`quiet` or `bold`, none for themed),
+through `--head`, `--named`, `--title` and `--thicker` in `widgets.css` and a few rules of the
+widgets' own. A page in the launcher's look has none of these: `theme.js` leaves them out there
+(`WIDGETS_ONLY`), and the settings page puts them on its preview alone.
+
+A theme of the overlay's can have ornaments as well, in a sheet of its own,
+`ui/themes/<theme>.css` (the launcher's, `<house>-launcher.css`, is another matter: see above).
+Tier 1's is the only one. While that theme is worn, `theme.js` links the sheet last on each
+widget's page and on `hud.html`, after `widgets.css` and `rowstyles.css`, and says which level the
+player picked in `data-ornaments` on the root (`trim` or `regalia`; `ornaments` in the
+appearance, `regalia` at first). With **None** or another theme both are taken away again, live, so
+nobody else loads the sheet or its pictures; a page in the launcher's look never has either. Every
+rule in the sheet hangs on `data-ornaments`, changes no widget's size, and takes the colours from
+the variables a picked one comes in (`--mark`, `--fig`, `--w`, `--acc`), so the ornaments follow the
+player's.
+
+The meter drawn
+in Settings → Appearance (`.st-hud` in `settings.css`) repeats the meter's sums; `widgetslook.test.mjs`
+compares the two. Signs
+are drawn (`sign("bell")`, `theme.js`), not letters. `panel.css` has the widgets' two kinds of
+button with a word, `w-switch` (on or off) and `link` (does something). No label anywhere has
+square brackets round it.
+
+The font called **Launcher** is two on a widget's page: `var(--sans)` for words and `var(--code)`
+for figures, cut-down copies of the launcher's fonts in `ui/fonts/widgets` under names of their
+own ([THIRD_PARTY.md](../THIRD_PARTY.md) says what was cut). Every widget is a page of its own
+and unpacks its own copy: with the full files the overlay took some 230 MB more in a browser, so
+those, and the launcher's own sheets, are never on a widget's page (`arrangelook.test.mjs` holds
+it). Any other font is one for both.
+
+A widget's glass is its own or the overall one (`Appearance::glass_of`, and `glassOf` in
+`theme.js`). `hud.js` tells the app the boxes of the frosted widgets alone, and each gets a plate
+behind it; the three drawn in `hud.html` (boss warnings, boss timers, hidden cubes) never have
+one. The row that sets it is over a widget's settings, in `hud.js` and in `widgetspage.js`.
 
 The pages' JavaScript has tests of its own in `crates/glass-cannon/ui-tests`; the comment at
 the top of each says what it holds its page to. Among them: the analysis page's crit maths
@@ -118,9 +195,15 @@ the launcher's look comes and goes with arranging, that the menu shows without i
 for a panel and steps back during a drag, and that Reset layout asks first (every answer but
 its red button keeps the layout); and that look itself (`ui/arrange.css` and
 `ui/arrangelook.html`, in `arrangelook.test.mjs`): the parts it shares with `pagekit.css` the
-same in both, nothing of it linked by a page, and the overlay told of a new look only while
-it's arranged; and that no label of the app's own is in square brackets (every page, script
-and sheet, and the texts `src` hands a page, in `brackets.test.mjs`); and where
+same in both, nothing of it linked by a page, the overlay told of a new look only while
+it's arranged, and no widget with anything of the launcher's but the cut-down fonts; and the
+widgets' own sheet against the pages it dresses (`ui/widgets.css`, in `widgetslook.test.mjs`,
+with `charwidgets.test.mjs` for those about you and your target and `meterlook.test.mjs` for
+the meter round its rows); and a widget's own glass (`glass.test.mjs`): who takes it, where a
+plate goes, and the row that sets it; and that no label of the app's own is in square brackets (every page, script
+and sheet, and the texts `src` hands a page, in `brackets.test.mjs`); and the steps back
+inside a page, through the launcher and a window of its own, with Inspect's, and when Inspect
+opens on your own character (`inspectsteps.test.mjs`); and where
 a dragged or resized widget goes and what it lines up with (`ui/lineups.js`, only sums, which
 `hud.js` draws, in `lineups.test.mjs`): each kind of guide, which goes first, and a few
 thousand made-up layouts; and the combat text (`ui/combattext.js`, in `combattext.test.mjs`, on a clock of its own): how
@@ -129,7 +212,15 @@ each other a column's numbers get, how fast it goes and how soon it's back at it
 (at once in a slow fight, a step at a time in a busy one), that every number's animation
 keeps its column's clock however late the page draws it, that nothing's left once they're
 done, that the sample numbers show every setting while arranging, and that the settings
-panel has each; and the attack direction (`ui/attackdirection.js` and its settings, in
+panel has each; and the ledger's figures and looks, and an open row's columns
+(`ui/rowstyles.js` and `ui/app.js`, in `ledger.test.mjs`), its table with the first three
+columns written as it always was; and the status effects (`ui/statuseffects.js` and its
+settings, in `statuseffects.test.mjs`): a row written only where it reads otherwise, a new one
+coming in once, a crowd control on you heard once, and made-up ones alone while arranging; and
+the party cooldowns (`ui/party-cooldowns.js` and its settings, in `partycooldowns.test.mjs`):
+each layout by player and by class, the page made again only as who or what is in it changes,
+nothing cut off without a word, and a picked skill nobody was seen using never called ready;
+and the attack direction (`ui/attackdirection.js` and its settings, in
 `attackdirection.test.mjs`): each direction's word, the newest hit at once, nothing left up
 that's no longer true, no timer between hits, a word saved once it's typed, and a first
 place clear of the other widgets'; and an action bar's sounds (`ui/actionbar.js`, in
@@ -269,6 +360,11 @@ target/release/packet-lab export captures/<session> captures/<other> --out all.j
 # Hits that repeat (counts only: the meter drops none), and two game connections at once
 target/release/packet-lab dups captures/<session>
 
+# How the party cooldowns count the skills whose effect says a party member used them
+# (0x920e): with their cast seen or not, and whether any use is counted twice (numbers and
+# skill IDs only)
+target/release/packet-lab party-uses captures/<session> captures/<other>
+
 # How each boss held up against each player (the analysis's Boss tab: parries, crits outside
 # staggers, crowd control resisted), with the staggers' lengths
 target/release/packet-lab holdup --everyone captures/<session>
@@ -316,9 +412,9 @@ what your game sends is encrypted. The window has:
   marked in the message.
 
 What each opcode is comes from [docs/opcodes.md](opcodes.md), built in: of the 428
-opcodes in our recordings, 53 are decoded by the meter and 49 more understood. These include
+opcodes in our recordings, 62 are decoded by the meter and 48 more understood. These include
 other players' and mobs' movement, targets, skill acknowledgements, chain skills, loot and
-the login lists. 110 are named by other projects but not checked yet, and 216 rare ones
+the login lists. 108 are named by other projects but not checked yet, and 210 rare ones
 (0.25 % of the traffic) are unknown. Learn something new? Fix its row in the notes and
 rebuild; the window shows it from then on. It uses the colours of Glass Cannon's Night theme, and
 `--hidden` starts it without a window, for scripted checks.

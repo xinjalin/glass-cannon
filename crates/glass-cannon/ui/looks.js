@@ -7,10 +7,10 @@
 // A look, as it's saved (settings.json's launcher_look, src/launcherlook.rs, whose first
 // values are DEFAULT's):
 //   { scene, presets: { scene: the preset it has, or had last }, styles: { artwork, colour,
-//     pond }, scale, motion, colours: { preset: [a colour of yours or null, one for each of
-//     its palette] } }
+//     pond }, scale, motion, crest, emblem (a guild's preset's: house() below), colours: {
+//     preset: [a colour of yours or null, one for each of its palette] } }
 // and a change to one: any of { scene, preset (the scene's), style (of the scene's own
-// kind), scale, motion, colours (the preset's; null: its own again) }.
+// kind), scale, motion, crest, emblem, colours (the preset's; null: its own again) }.
 // `scenes` is GCScene.list() throughout.
 
 const GCLooks = (() => {
@@ -24,6 +24,9 @@ const GCLooks = (() => {
     styles: { artwork: "clean", colour: "dither", pond: "clean" },
     scale: "fine",
     motion: "full",
+    // (A guild's crest on Home, and its emblem by the app's name.)
+    crest: true,
+    emblem: true,
     colours: {},
   });
   const STYLES = ["dither", "clean"];
@@ -108,6 +111,8 @@ const GCLooks = (() => {
       styles: Object.fromEntries(Object.entries(DEFAULT.styles).map(([kind, first]) => [kind, one(styles[kind], STYLES, first)])),
       scale: one(l.scale, SCALES, DEFAULT.scale),
       motion: one(l.motion, MOTIONS, DEFAULT.motion),
+      crest: one(l.crest, [true, false], DEFAULT.crest),
+      emblem: one(l.emblem, [true, false], DEFAULT.emblem),
       colours,
     };
   }
@@ -121,6 +126,8 @@ const GCLooks = (() => {
     if (change.style !== undefined) l.styles[styleKind(scene)] = change.style;
     if (change.scale !== undefined) l.scale = change.scale;
     if (change.motion !== undefined) l.motion = change.motion;
+    if (change.crest !== undefined) l.crest = change.crest;
+    if (change.emblem !== undefined) l.emblem = change.emblem;
     const preset = presetOf(l, scene);
     if (change.colours !== undefined && preset) l.colours[preset.id] = change.colours;
     return settle(l, scenes);
@@ -150,6 +157,14 @@ const GCLooks = (() => {
     const drawn = [...picked];
     drawn[4] = ground(picked[4]);
     return { picked, drawn, held: drawn[4] !== picked[4], changed: own.some(Boolean) };
+  }
+  // The house whose ornaments the launcher wears in this look (themes/<house>-launcher.css), or
+  // null: a preset that's a guild's own. Its crest on Home and its emblem by the app's name can
+  // each be left out (the look's crest and emblem, kept whatever scene is on).
+  const HOUSES = new Set(["tier1"]);
+  function house(look, scenes) {
+    const preset = presetOf(look, sceneOf(look, scenes));
+    return preset && HOUSES.has(preset.id) ? preset.id : null;
   }
   // The preset's colours with one of them picked.
   const picking = (look, preset, index, hex) => preset.colours.map((_, i) => (i === index ? hex : (look.colours[preset.id] || [])[i] || null));
@@ -204,7 +219,12 @@ const GCLooks = (() => {
     scarlet: ["#ff4d3d", "#ecded5", "#ff311f", "#191716"],
     teal: ["#aec3b0", "#8fbccb", "#124559", "#01161e"],
     indigo: ["#e4d9ff", "#fafaff", "#e4d9ff", "#1e2749"],
+    tier1: ["#e9bf55", "#7fc4ff", "#e0b043", "#070b18"],
   };
+  // Tier 1 is two hues, gold and blue: its labels are its numbers' crystal blue, the light on its
+  // ground a deeper one (gold thinned over midnight goes brown), and the text on its gold is its
+  // own midnight (theme.css's --ink).
+  const TWO_HUES = { tier1: { label: THEMES.tier1[1], glow: "#2f7fe0", ink: "#0a1022" } };
   const DARK_SISTER = { "seafoam-light": "seafoam" };
 
   // The overlay's appearance as the matching scene has it: a dark theme, whatever was
@@ -223,17 +243,21 @@ const GCLooks = (() => {
 
   // A look's three colours: acc (fills, selected edges, the logo), acc2 (labels, focus) and
   // base (the ground), and `ink`, the text on acc. `accents`: the engine's own for its
-  // scene ({ acc, acc2 }), not used by the scene that matches the overlay.
+  // scene ({ acc, acc2 }), not used by the scene that matches the overlay. That one has `glow`
+  // too, the light on its ground.
   function colours(look, scenes, accents, saved) {
     const scene = sceneOf(look, scenes);
     if (!scene) {
       const m = matching(saved);
       const t = isHexColor(m.theme) ? [readable(m.theme), null, m.theme] : THEMES[m.theme];
       // (A dark fill, as teal's, would leave the logo and the selected edges unseen.)
-      const fill = isHexColor(m.fill_color) ? m.fill_color : t[2];
+      const ownFill = isHexColor(m.fill_color);
+      const fill = ownFill ? m.fill_color : t[2];
       const acc = fillable(luminance(fill) < 0.12 ? readable(fill) : fill);
-      const acc2 = isHexColor(m.accent_color) ? readable(m.accent_color) : readable(t[0]);
-      return { acc, acc2, base: m.background_color, ink: inkOn(acc) };
+      const two = TWO_HUES[m.theme] || {};
+      const acc2 = readable(isHexColor(m.accent_color) ? m.accent_color : two.label || t[0]);
+      // (On a fill of the player's own, what goes with the theme's gold doesn't.)
+      return { acc, acc2, base: m.background_color, ink: (!ownFill && two.ink) || inkOn(acc), glow: (!ownFill && two.glow) || acc };
     }
     const preset = presetOf(look, scene);
     const acc = fillable(accents.acc);
@@ -319,14 +343,14 @@ const GCLooks = (() => {
     return `linear-gradient(180deg, ${c[4]} 0%, ${c[3]} 22%, ${c[2]} 38%, ${c[1]} 52%, ${c[0]} 60%, ${c[4]} 82%)`;
   }
   const presetTile = (look, scene, preset) => swatch(preset.pattern || scene.id, palette(look, preset).drawn, preset.fish, preset.tile);
-  const matchTile = (c) => `radial-gradient(circle at 70% 24%, ${c.acc} 0, transparent 46%), ${c.base}`;
+  const matchTile = (c) => `radial-gradient(circle at 70% 24%, ${c.glow} 0, transparent 46%), ${c.base}`;
 
   const RAMP_LABELS = ["Highlight", "Bright", "Mid", "Deep", "Base"];
   const labels = (preset) => preset.labels || preset.colours.map((_, i) => RAMP_LABELS[i] || `Colour ${i + 1}`);
 
   return {
     MATCH, DEFAULT, STYLES, SCALES, MOTIONS, THEMES, GROUND_MOST,
-    luminance, contrast, ground, lifted, fillable, styleKind, sceneOf, presetOf, settle, changed, saving, palette, picking,
+    luminance, contrast, ground, lifted, fillable, styleKind, sceneOf, presetOf, house, settle, changed, saving, palette, picking,
     engineOptions, bright, matching, colours, pageAppearance, presetTile, matchTile, labels,
   };
 })();

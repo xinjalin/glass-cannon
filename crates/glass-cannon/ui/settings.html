@@ -47,15 +47,18 @@
         <section class="tab-panel st-look" id="tab-appearance" role="tabpanel" aria-labelledby="tab-button-appearance" data-tab="appearance">
           <h3 class="panel-title"><button type="button" class="gk-link" data-to-tab="appearance">Appearance</button></h3>
           <div class="gk-panel st-themes">
-            <!-- Made up, in the overlay's own colours, font and glass (settings.js, drawPreview). -->
+            <!-- A made-up meter, in the overlay's colours and font and the meter's own glass (settings.js, drawPreview). -->
             <div id="preview" class="st-preview" aria-hidden="true">
               <div class="st-hud">
-              <div class="st-hud-head"><span class="st-hud-boss">BOSS</span><span class="st-hud-target">Made-up Boss</span><span class="st-hud-time">2:31</span></div>
+              <div class="st-hud-head"><span class="st-hud-boss">BOSS</span><span class="st-hud-target">Golem</span><span class="st-hud-mode">Auto<span class="st-hud-now">party</span></span><span class="st-hud-mode">Dmg</span></div>
+              <div class="st-hud-hp"><i class="st-hud-life"></i><span class="st-hud-left">62%</span><span class="st-hud-enrage">enrage 1:12</span><span class="st-hud-best">best 44K</span></div>
+              <div class="st-hud-cast"><span class="st-hud-cast-name">Slam</span><i class="st-hud-track"></i><span class="st-hud-time">0.8s</span></div>
               <div class="st-hud-row self c18"><span class="st-hud-rank">»</span><span class="st-hud-name">You</span><i class="st-hud-blocks"></i><span class="st-hud-dps">45.6K</span></div>
               <div class="st-hud-row c14"><span class="st-hud-rank">2</span><span class="st-hud-name">Player-B</span><i class="st-hud-blocks"></i><span class="st-hud-dps">44.0K</span></div>
               <div class="st-hud-row c15"><span class="st-hud-rank">3</span><span class="st-hud-name">Player-C</span><i class="st-hud-blocks"></i><span class="st-hud-dps">36.1K</span></div>
-              <div class="st-hud-row c12"><span class="st-hud-rank">4</span><span class="st-hud-name">Player-D</span><i class="st-hud-blocks"></i><span class="st-hud-dps">20.7K</span></div>
+              <div class="st-hud-row c12"><span class="st-hud-rank">4</span><span class="st-hud-name">Player-D<span class="gk-i i-skull st-hud-died"></span></span><i class="st-hud-blocks"></i><span class="st-hud-dps">20.7K</span></div>
               </div>
+              <span id="preview-note" class="st-preview-note" hidden></span>
             </div>
             <fieldset class="box gk-part">
               <legend>theme</legend>
@@ -76,8 +79,18 @@
                     <button type="button" class="gk-tile" data-theme-choice="scarlet" title="Scarlet: scarlet and powder petal over carbon black"><span class="art st-art" data-theme="scarlet" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Scarlet</span></button>
                     <button type="button" class="gk-tile" data-theme-choice="teal" title="Teal: ash grey and beige over ink black"><span class="art st-art" data-theme="teal" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Teal</span></button>
                     <button type="button" class="gk-tile" data-theme-choice="indigo" title="Indigo: periwinkle and ghost white over space indigo"><span class="art st-art" data-theme="indigo" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Indigo</span></button>
+                    <button type="button" class="gk-tile" data-theme-choice="tier1" title="Tier 1: crest gold and crystal blue over midnight, with ornaments of its own"><span class="art st-art" data-theme="tier1" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Tier 1</span></button>
                   </span>
                   <button type="button" class="gk-tile st-own" data-theme-custom title="Pick any colour"><span class="art" aria-hidden="true"></span><span class="gk-cut">Your own</span><input type="color" tabindex="-1" aria-label="Theme colour"></button>
+                </span>
+              </div>
+              <!-- A guild's theme only (settings.js, drawParts): it's gone with any other. -->
+              <div id="ornaments-row" class="line gk-row st-ornaments" data-keywords="ornaments ornament none trim regalia crest emblem guild tier 1 gems crown swords frame corners decoration" hidden>
+                <span class="name" title="How much of the guild's crest the widgets wear. None: the theme's colours alone. Trim: a few small details, as cut gems and fine gold corners. Regalia: the full dress, with crowns, frames, swords and the crest itself. The picture here doesn't show them"><span class="key">Ornaments</span><small class="st-roomy">The guild's crest, on the widgets</small></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="Ornaments">
+                  <button type="button" data-ornaments="none" title="The theme's colours alone">None</button>
+                  <button type="button" data-ornaments="trim" title="A few small details: cut gems, fine gold corners, a light on what's filled">Trim</button>
+                  <button type="button" data-ornaments="regalia" title="The full dress: crowns, frames, swords and the crest itself (the default)">Regalia</button>
                 </span>
               </div>
             </fieldset>
@@ -87,25 +100,65 @@
             <fieldset class="box gk-part">
               <legend>its colours</legend>
               <p class="hint gk-note st-beside" data-keywords="colour color parts accent numbers lines borders fills theme">Each is the theme's until you pick one.</p>
-              <div class="line gk-row" data-keywords="colour color accent headings buttons tabs highlight">
-                <span class="name"><span class="key">Accent</span></span>
+              <div class="line gk-row" data-keywords="colour color amount quiet themed bold neutral plain more less loud calm intensity">
+                <span class="name" title="How much of the widgets is in these colours. Filled rows and bars, class colours and what's good, soon or dangerous keep theirs in all three"><span class="key">Colour amount</span><small class="st-roomy">How much of a widget is in these colours</small></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="Colour amount">
+                  <button type="button" data-color-amount="quiet" title="Figures, lines, names and headings in the text's colour. A Numbers or Lines colour you picked still shows">Quiet</button>
+                  <button type="button" data-color-amount="themed" title="Each colour on its own parts, as said here (the default)">Themed</button>
+                  <button type="button" data-color-amount="bold" title="More of them: the meter's two buttons filled, titles and main names in the accent, an accent line along the top of each panel (where the glass isn't clear), thicker thin bars">Bold</button>
+                </span>
+              </div>
+              <div class="line gk-row" data-keywords="colour color accent headings signs marks casts bars highlight">
+                <span class="name" title="Headings, signs and marks, the line under what's picked, the edge of what's yours, and thin bars: casts and cooldowns"><span class="key">Accent</span><small class="st-roomy">Headings, signs, thin bars, what's picked</small></span>
                 <span id="part-accent" class="swatches gk-swatches" role="radiogroup" aria-label="Accent colour" data-arrows="go"></span>
               </div>
-              <div class="line gk-row" data-keywords="colour color numbers dps figures">
-                <span class="name"><span class="key">Numbers</span></span>
+              <div class="line gk-row" data-keywords="colour color numbers dps figures times">
+                <span class="name" title="Each widget's main figures: damage a second, percents, times left. What's ready or about to run out keeps the colour that says so (Good, Warning, Danger)"><span class="key">Numbers</span><small class="st-roomy">Damage a second, percents, times left</small></span>
                 <span id="part-numbers" class="swatches gk-swatches" role="radiogroup" aria-label="Numbers colour" data-arrows="go"></span>
               </div>
-              <div class="line gk-row" data-keywords="colour color lines borders dividers frame">
-                <span class="name"><span class="key">Lines</span></span>
+              <div class="line gk-row" data-keywords="colour color lines borders edges dividers frame tracks">
+                <span class="name" title="The edges of panels and tiles, the lines between their parts, the empty part of bars, and the faint grounds of lists and tiles"><span class="key">Lines</span><small class="st-roomy">Edges, dividers, the empty part of bars</small></span>
                 <span id="part-lines" class="swatches gk-swatches" role="radiogroup" aria-label="Lines colour" data-arrows="go"></span>
               </div>
-              <div class="line gk-row" data-keywords="colour color fills selected buttons bars rows">
-                <span class="name"><span class="key">Fills</span></span>
+              <div class="line gk-row" data-keywords="lines line strength faint normal strong thin edges borders dividers frame tracks visible contrast">
+                <span class="name" title="How strongly the lines show, in whatever colour they are: edges, dividers and the empty part of bars"><span class="key">Line strength</span><small class="st-roomy">How strongly those show</small></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="Line strength">
+                  <button type="button" data-line-strength="faint" title="Fainter: only just there">Faint</button>
+                  <button type="button" data-line-strength="normal" title="Thin and see-through (the default)">Normal</button>
+                  <button type="button" data-line-strength="strong" title="Stronger: the colour of the lines is plain to see">Strong</button>
+                </span>
+              </div>
+              <div class="line gk-row" data-keywords="colour color fills filled buttons tags bars blocks rows">
+                <span class="name" title="What's filled, with words on it that read: highlighted rows and the rows' blocks (till the meter's bars have a colour of their own), the target's tag, the meter's two mode buttons, timers' bars and thick cast bars"><span class="key">Fills</span><small class="st-roomy">Filled rows and bars, tags, buttons</small></span>
                 <span id="part-fills" class="swatches gk-swatches" role="radiogroup" aria-label="Fills colour" data-arrows="go"></span>
               </div>
               <div class="line gk-row" data-keywords="colour color parts reset theme">
-                <span class="name"><span class="key">Back to the theme</span></span>
-                <button id="parts-reset" type="button" class="gk-btn small" title="Every part back to the theme's colours, the glass too">All to the theme</button>
+                <span class="name"><span class="key">Back to the theme</span><small>These, the status and bar colours, and the glass's</small></span>
+                <button id="parts-reset" type="button" class="gk-btn small" title="Every part back to the theme's colours: these, the status and bar colours, and the glass's. Colour amount, Line strength, a theme's Ornaments and the class colours stay as they are">All to the theme</button>
+              </div>
+            </fieldset>
+            <fieldset class="box gk-part">
+              <legend>status and bars</legend>
+              <p id="states-hint" class="hint gk-note st-beside" data-keywords="colour color blind blindness colourblind colorblind deuteranopia protanopia accessibility">For colour blindness, take the first colour of each.</p>
+              <div class="line gk-row" data-keywords="colour color status state ready up gained kill green blue ping blind blindness colorblind deuteranopia protanopia accessibility">
+                <span class="name" title="What's ready, up or gained, a kill, a fast ping. Action bars have colours of their own for ready, buffs and cooldowns, in each bar's settings under Style. The first of its colours goes with the first of the other two: blue, orange and magenta, which stay apart with red-green colour blindness"><span class="key">Good</span><small class="st-roomy">Ready, up, gained, a kill</small></span>
+                <span id="part-good" class="swatches gk-swatches" role="radiogroup" aria-label="Good colour" data-arrows="go"></span>
+              </div>
+              <div class="line gk-row" data-keywords="colour color status state soon alert amber yellow orange last seconds blind blindness colorblind deuteranopia protanopia accessibility">
+                <span class="name" title="What's soon or needs a look: a boss about to enrage, an event soon, HP under half where that's marked, the last seconds on an icon. The first of its colours goes with the first of the other two: blue, orange and magenta, which stay apart with red-green colour blindness"><span class="key">Warning</span><small class="st-roomy">Soon, under half, running out</small></span>
+                <span id="part-warning" class="swatches gk-swatches" role="radiogroup" aria-label="Warning colour" data-arrows="go"></span>
+              </div>
+              <div class="line gk-row" data-keywords="colour color status state dead wipe lands red magenta last seconds blind blindness colorblind deuteranopia protanopia accessibility">
+                <span class="name" title="What's about to land, a wipe, the dead, damage coming in, the very last seconds. HP bars have their own, under this, and action bars have colours of their own for ready, buffs and cooldowns, in each bar's settings under Style. The first of its colours goes with the first of the other two: blue, orange and magenta, which stay apart with red-green colour blindness"><span class="key">Danger</span><small class="st-roomy">About to land, a wipe, dead</small></span>
+                <span id="part-danger" class="swatches gk-swatches" role="radiogroup" aria-label="Danger colour" data-arrows="go"></span>
+              </div>
+              <div class="line gk-row" data-keywords="colour color hp health life bar player target boss party frames">
+                <span class="name" title="The filled part of HP bars: yours on the player bars, your target's, the boss's on the meter, and the party frames' tiles where their settings say so. The theme's is its own red, whatever Danger is"><span class="key">HP bars</span><small class="st-roomy">Yours, your target's, the boss's</small></span>
+                <span id="part-hp" class="swatches gk-swatches" role="radiogroup" aria-label="HP bars' colour" data-arrows="go"></span>
+              </div>
+              <div class="line gk-row" data-keywords="colour color mp mana bar player party frames">
+                <span class="name" title="The filled part of MP bars: yours on the player bars, and the thin line on each of the party frames' tiles"><span class="key">MP bars</span><small class="st-roomy">Yours, and the party frames' thin line</small></span>
+                <span id="part-mp" class="swatches gk-swatches" role="radiogroup" aria-label="MP bars' colour" data-arrows="go"></span>
               </div>
             </fieldset>
             <fieldset class="box gk-part">
@@ -126,7 +179,7 @@
                   <button id="font-up" type="button" title="Larger" aria-label="Font size: larger"><span class="gk-i i-plus small" aria-hidden="true"></span></button>
                 </span>
               </div>
-              <div class="line gk-row" data-keywords="typeface text family">
+              <div class="line gk-row" data-keywords="typeface text family launcher sora jetbrains mono">
                 <span class="name"><span class="key">Font</span></span>
                 <button id="font-button" type="button" class="select-button gk-select" aria-haspopup="listbox"
                   aria-expanded="false" aria-controls="font-menu" title="Choose a font"><span id="font-name"></span></button>
@@ -159,7 +212,7 @@
                 <span class="name"><span class="key">Edge colour</span></span>
                 <span id="edge-colours" class="swatches gk-swatches" role="radiogroup" aria-label="Edge colour" data-arrows="go"></span>
               </div>
-              <p class="hint gk-note st-end">The size is for the overlay and the launcher's pages. The font, the colours and the edge are the overlay's.</p>
+              <p class="hint gk-note st-end">The size is for the overlay and the launcher's pages. The font, the colours and the edge are the overlay's. The font called Launcher is the launcher's own two: one for words, one for figures.</p>
             </fieldset>
             <fieldset class="box gk-part">
               <legend>glass</legend>
@@ -184,6 +237,8 @@
                   <button id="opacity-up" type="button" title="More solid" aria-label="Tint: more solid"><span class="gk-i i-plus small" aria-hidden="true"></span></button>
                 </span>
               </div>
+              <!-- (Each widget's own is beside its settings.) -->
+              <p id="own-glass" class="hint gk-note st-end" hidden><span id="own-glass-count"></span>. <button id="own-glass-reset" type="button" class="gk-link" title="Those widgets follow the style above again">Use the overall one everywhere</button></p>
             </fieldset>
             </div>
           </div>
@@ -307,6 +362,10 @@
                   <span class="name"><span class="key">Cooldowns</span><small class="st-roomy">Your skills' cooldowns</small></span>
                   <span class="state gk-switch"></span>
                 </button>
+                <button type="button" class="opt gk-row" data-widget="status-effects" data-keywords="status effects debuffs crowd control cc stun root knockdown silence fear slow poison bleed damage over time party time left" title="The harmful effects on you, or on your party too, each with its icon, its name and how long it still lasts; what stops you acting stands out. Its settings beside it: arrange, then the settings button on it">
+                  <span class="name"><span class="key">Status effects</span><small class="st-roomy">What's on you, and for how long</small></span>
+                  <span class="state gk-switch"></span>
+                </button>
               </fieldset>
               <fieldset class="box gk-part">
                 <legend>combat text</legend>
@@ -376,7 +435,6 @@
                while searching, every one shows. -->
           <div id="subtabs" class="gk-seg" role="tablist" aria-label="Widget settings">
             <button type="button" role="tab" data-subtab="cooldowns" aria-selected="true">Cooldowns</button>
-            <button type="button" role="tab" data-subtab="party-cooldowns" aria-selected="false" tabindex="-1">Party cooldowns</button>
             <button type="button" role="tab" data-subtab="action-bar" aria-selected="false" tabindex="-1">Action bar</button>
             <button type="button" role="tab" data-subtab="vitals" aria-selected="false" tabindex="-1">Vitals arcs</button>
             <button type="button" role="tab" data-subtab="cast-bar" aria-selected="false" tabindex="-1">Cast bar</button>
@@ -416,16 +474,6 @@
               <span class="choice gk-seg" role="radiogroup" aria-label="Which end of the cooldowns timeline is Ready">
                 <button type="button" data-cd-ready="left" title="Ready on the left: icons slide left">Left</button>
                 <button type="button" data-cd-ready="right" title="Ready on the right: icons slide right">Right</button>
-              </span>
-            </div>
-          </fieldset>
-          <fieldset class="box gk-part subpanel" data-for="party-cooldowns" data-subtab="party-cooldowns" data-keywords="party cooldowns">
-            <legend data-over="party-cooldowns">party cooldowns</legend>
-            <div class="line gk-row" data-keywords="group sort class player">
-              <span class="name"><span class="key">Party cooldowns by</span></span>
-              <span class="choice gk-seg" role="radiogroup" aria-label="Group the party cooldowns">
-                <button type="button" data-party-cd-choice="player" title="Each player, then their cooldowns">Player</button>
-                <button type="button" data-party-cd-choice="class" title="Each class, then its skills, then who has them (ready first)">Class</button>
               </span>
             </div>
           </fieldset>
@@ -478,7 +526,7 @@
                   <button id="vt-width-up" type="button" title="Thicker arcs" aria-label="Width: thicker arcs"><span class="gk-i i-plus small" aria-hidden="true"></span></button>
                 </span>
               </div>
-              <button id="vt-hp-warn" type="button" class="opt gk-row" data-keywords="hp warning colour color yellow red low health half" title="Your HP arc turns yellow at half HP and red at a fifth, whatever its own colour">
+              <button id="vt-hp-warn" type="button" class="opt gk-row" data-keywords="hp warning colour color yellow red low health half" title="Your HP arc turns yellow at half HP and red at a fifth, or your own Warning and Danger colours if you picked them (Settings, Appearance), whatever its own colour">
                 <span class="name"><span class="key">HP warning colours</span></span><span class="state gk-switch"></span>
               </button>
               <button id="vt-trail" type="button" class="opt gk-row" data-keywords="damage trail hit lost hp ghost" title="HP you lose stays on the HP arc as a pale trail for a moment, then shrinks away: how big a hit was, at a glance">
@@ -922,7 +970,7 @@
           <div class="gk-panel gk-pad st-sound">
             <fieldset class="box gk-part">
               <legend>sound</legend>
-              <button id="alert-sound" type="button" class="opt gk-row" data-keywords="audio chime volume beep mute noise sounds" title="Everything that sounds: each boss warning, the boss turning to you, each hidden cube that comes into view, each world timer alert (the bell), the action bars' sounds, the Rage alert, the price alerts and the death popup. Each widget's own sound can be turned off by itself in the panel its settings button opens on the overlay">
+              <button id="alert-sound" type="button" class="opt gk-row" data-keywords="audio chime volume beep mute noise sounds" title="Everything that sounds: each boss warning, the boss turning to you, each hidden cube that comes into view, each world timer alert (the bell), the action bars' sounds, a crowd control landing on you (status effects), the Rage alert, the price alerts and the death popup. Each widget's own sound can be turned off by itself in the panel its settings button opens on the overlay">
                 <span class="name"><span class="key">Alert sound</span><small>For every alert, and each widget's own sound</small></span>
                 <span class="state gk-switch"></span>
               </button>
@@ -1083,6 +1131,14 @@
         <section class="tab-panel" id="tab-meter" role="tabpanel" aria-labelledby="tab-button-meter" data-tab="meter">
           <h3 class="panel-title"><button type="button" class="gk-link" data-to-tab="meter">Meter</button></h3>
           <div class="st-framed">
+          <!-- Its settings, a tab each, as the vitals arcs have them. (Outside the groups: what
+               isn't in one shows in the meter's frame alone, as this tab has only its own.) -->
+          <div id="mt-tabs" class="vt-tabs gk-seg wide" role="tablist" aria-label="The meter's settings">
+            <button type="button" role="tab" id="mt-tab-meter" data-mt-tab="meter" aria-controls="mt-panel-meter" title="What counts, and what stands on the meter beside its rows">Meter</button>
+            <button type="button" role="tab" id="mt-tab-rows" data-mt-tab="rows" aria-controls="mt-panel-rows" title="The rows' style, colours and order">Rows</button>
+            <button type="button" role="tab" id="mt-tab-columns" data-mt-tab="columns" aria-controls="mt-panel-columns" title="The Ledger style's looks and columns, and what an opened row says of each skill">Columns</button>
+          </div>
+          <div class="mt-panel" role="tabpanel" id="mt-panel-meter" aria-labelledby="mt-tab-meter" data-mt-panel="meter">
           <fieldset class="box gk-part" data-for="meter">
             <legend>counting</legend>
             <div class="line gk-row" data-keywords="scope party mine everyone all whose damage">
@@ -1107,9 +1163,29 @@
             </div>
           </fieldset>
           <fieldset class="box gk-part" data-for="meter">
-            <legend>rows</legend>
+            <legend>on the meter</legend>
+            <button id="boss-hp" data-keywords="target health hp berserk timer enrage stagger time to kill cast" type="button" class="opt gk-row" title="A line under the fight's name with its target's HP, time to kill, stagger and enrage (and its name, when it's one you picked), and its cast under it, in live fights. Only while the target frame widget is off: it has it all">
+              <span class="name"><span class="key">Target HP, stagger &amp; more</span></span><span class="state gk-switch"></span>
+            </button>
+            <button id="boss-casts" type="button" class="opt gk-row" title="Under the boss's HP: what it's casting and when it lands, else what it cast next the last time you fought it (left out while the target frame shows)">
+              <span class="name"><span class="key">Boss casts</span></span><span class="state gk-switch"></span>
+            </button>
+            <button id="info-bar" data-keywords="clock latency ms strip" type="button" class="opt gk-row" title="A strip on the meter with the local time and the game's ping">
+              <span class="name"><span class="key">Time &amp; ping bar</span></span><span class="state gk-switch"></span>
+            </button>
+            <button id="meter-fit" data-keywords="meter height size fit rows auto resize" type="button" class="opt gk-row" title="The meter's height fits what it shows: its rows, open skill lists and the lines over them. Off, it's the height you give it while arranging the overlay">
+              <span class="name"><span class="key">Fit height</span></span><span class="state gk-switch"></span>
+            </button>
+            <button id="show-odyle" data-keywords="odyle energy tickets strip" type="button" class="opt gk-row" title="Your Odyle energy (charged in brackets) on the meter's top strip, as the game last sent it">
+              <span class="name"><span class="key">Odyle energy</span></span><span class="state gk-switch"></span>
+            </button>
+          </fieldset>
+          </div>
+          <div class="mt-panel" role="tabpanel" id="mt-panel-rows" aria-labelledby="mt-tab-rows" data-mt-panel="rows" hidden>
+          <fieldset class="box gk-part" data-for="meter">
+            <legend data-over="meter">rows</legend>
             <div class="line gk-row" data-keywords="color colour class damage rows">
-              <span class="name"><span class="key">Bars</span></span>
+              <span class="name" title="The rows' colour. The boss timers and the cooldowns' bars go by it too; what's being cast keeps the Accent and the Fills"><span class="key">Bars</span></span>
               <span class="swatches gk-swatches" role="radiogroup" aria-label="Bar colour" data-arrows="go">
                 <button type="button" class="gk-chip" data-bar-choice="theme" title="Follow the theme">Theme</button>
                 <button type="button" class="gk-chip" data-bar-choice="class" title="Each player's class colour">Class</button>
@@ -1144,10 +1220,11 @@
                 <button type="button" data-row-style-choice="ladder" class="gk-tile" title="The name on a line of its own, a strip of twelve lights as wide as the row under it">Ladder</button>
                 <button type="button" data-row-style-choice="stigma" class="gk-tile" title="Six stone sockets beside each name that fill with gems the closer they are to the leader">Stones</button>
                 <button type="button" data-row-style-choice="pulse" class="gk-tile" title="The blocks become a small chart of each player's last minute">Pulse</button>
-                <button type="button" data-row-style-choice="ledger" class="gk-tile" title="A tight table with nothing moving: crit rate, back-attack rate and biggest hit beside the damage">Ledger</button>
+                <button type="button" data-row-style-choice="ledger" class="gk-tile" title="A tight table with nothing moving: crit rate, back-attack rate and biggest hit beside the damage, or the columns you pick (Columns)">Ledger</button>
                 <button type="button" data-row-style-choice="terminal" class="gk-tile" title="A plain text readout with a gauge made of characters; nothing ever moves">Terminal</button>
               </span>
               <small class="gk-note st-picked"></small>
+              <button id="to-columns" type="button" class="gk-link st-to" title="The Columns tab" hidden>Its looks and columns</button>
             </div>
             <button id="fill-tint" data-keywords="highlight opacity transparent see-through fill" type="button" class="opt gk-row" title="The rows' fill as see-through as the tint (Appearance, Glass), not solid">
               <span class="name"><span class="key">See-through highlight</span></span><span class="state gk-switch"></span>
@@ -1169,24 +1246,60 @@
               <span class="name"><span class="key">Combat power</span></span><span class="state gk-switch"></span>
             </button>
           </fieldset>
-          <fieldset class="box gk-part" data-for="meter">
-            <legend>on the meter</legend>
-            <button id="boss-hp" data-keywords="target health hp berserk timer enrage stagger time to kill cast" type="button" class="opt gk-row" title="A line under the fight's name with its target's HP, time to kill, stagger and enrage (and its name, when it's one you picked), and its cast under it, in live fights. Only while the target frame widget is off: it has it all">
-              <span class="name"><span class="key">Target HP, stagger &amp; more</span></span><span class="state gk-switch"></span>
-            </button>
-            <button id="boss-casts" type="button" class="opt gk-row" title="Under the boss's HP: what it's casting and when it lands, else what it cast next the last time you fought it (left out while the target frame shows)">
-              <span class="name"><span class="key">Boss casts</span></span><span class="state gk-switch"></span>
-            </button>
-            <button id="info-bar" data-keywords="clock latency ms strip" type="button" class="opt gk-row" title="A strip on the meter with the local time and the game's ping">
-              <span class="name"><span class="key">Time &amp; ping bar</span></span><span class="state gk-switch"></span>
-            </button>
-            <button id="meter-fit" data-keywords="meter height size fit rows auto resize" type="button" class="opt gk-row" title="The meter's height fits what it shows: its rows, open skill lists and the lines over them. Off, it's the height you give it while arranging the overlay">
-              <span class="name"><span class="key">Fit height</span></span><span class="state gk-switch"></span>
-            </button>
-            <button id="show-odyle" data-keywords="odyle energy tickets strip" type="button" class="opt gk-row" title="Your Odyle energy (charged in brackets) on the meter's top strip, as the game last sent it">
-              <span class="name"><span class="key">Odyle energy</span></span><span class="state gk-switch"></span>
-            </button>
+          </div>
+          <!-- The lists of columns are drawn by settings.js (`COLUMN_LISTS`). -->
+          <div class="mt-panel" role="tabpanel" id="mt-panel-columns" aria-labelledby="mt-tab-columns" data-mt-panel="columns" hidden>
+          <fieldset class="box gk-part" data-for="meter" id="lg-box">
+            <legend>ledger</legend>
+            <p class="hint gk-note st-beside" title="Healing and damage taken show the total, the biggest one and how many">In the damage view. The others keep their own three.</p>
+            <div class="line gk-row" id="lg-other" hidden>
+              <span class="name"><span class="key">Only with the Ledger row style</span></span>
+              <button id="lg-use" type="button" class="gk-btn small" title="The meter's rows in the Ledger style">Use the Ledger style</button>
+            </div>
+            <div class="line gk-row under lg-own" data-keywords="ledger look table sheet spreadsheet bars lines">
+              <span class="name"><span class="key">Look</span></span>
+              <span class="choice gk-tiles st-words" role="radiogroup" aria-label="How the ledger looks">
+                <button type="button" data-ledger-look="table" class="gk-tile" title="A tight table, every other row on a faint band">Table</button>
+                <button type="button" data-ledger-look="sheet" class="gk-tile" title="A spreadsheet: lines between the columns and rows, the best of a column boxed">Sheet</button>
+                <button type="button" data-ledger-look="bars" class="gk-tile" title="A pale bar behind each figure, as long as it is beside the column's best">Bars</button>
+                <button type="button" data-ledger-look="lines" class="gk-tile" title="Two lines a player, each figure named on the second: room for more of them on a narrow meter">Lines</button>
+              </span>
+              <small class="gk-note st-picked"></small>
+            </div>
+            <div class="line gk-row under lg-own" data-keywords="ledger columns figures order crit back hits casts">
+              <span class="name"><span class="key">Shown, in order</span></span>
+              <span id="lg-on" class="gk-chips st-shown" role="group" aria-label="The ledger's columns, in order"></span>
+              <small class="gk-note st-how">Drag to move, click to take off. Keys: Left, Right, Enter.</small>
+            </div>
+            <p class="hint gk-note" id="lg-fit" role="status" hidden></p>
+            <div class="line gk-row under lg-own" data-keywords="ledger columns figures add more">
+              <span class="name"><span class="key">More to add</span></span>
+              <span id="lg-more" class="gk-chips" role="group" aria-label="More columns for the ledger"></span>
+            </div>
+            <div class="line gk-row lg-own" data-keywords="ledger columns reset default">
+              <span class="name"><span class="key">Back to the first three</span></span>
+              <button id="lg-reset" type="button" class="gk-btn small" title="Crit %, Back % and Biggest hit">Reset</button>
+            </div>
           </fieldset>
+          <fieldset class="box gk-part" data-for="meter" id="sk-box">
+            <legend>an open row's skills</legend>
+            <p class="hint gk-note st-beside" title="Healing and damage taken leave out the crits and the like, which they don't have">In every row style.</p>
+            <div class="line gk-row under" data-keywords="skills open row columns figures order crit back hits average">
+              <span class="name"><span class="key">Shown, in order</span></span>
+              <span id="sk-on" class="gk-chips st-shown" role="group" aria-label="An open row's columns, in order"></span>
+              <small class="gk-note st-how">Drag to move, click to take off. Keys: Left, Right, Enter.</small>
+            </div>
+            <p class="hint gk-note" id="sk-fit" role="status" hidden></p>
+            <div class="line gk-row under" data-keywords="skills open row columns figures add more">
+              <span class="name"><span class="key">More to add</span></span>
+              <span id="sk-more" class="gk-chips" role="group" aria-label="More columns for an open row"></span>
+            </div>
+            <div class="line gk-row" data-keywords="skills open row columns reset default">
+              <span class="name"><span class="key">Back to the first three</span></span>
+              <button id="sk-reset" type="button" class="gk-btn small" title="Damage, Share and Hits">Reset</button>
+            </div>
+          </fieldset>
+          </div>
           </div>
         </section>
         <section class="tab-panel st-keys" id="tab-keybinds" role="tabpanel" aria-labelledby="tab-button-keybinds" data-tab="keybinds">
@@ -1283,8 +1396,8 @@
             </fieldset>
             <fieldset class="box gk-part">
               <legend>pages</legend>
-              <button id="inspect-own" type="button" class="opt gk-row" data-keywords="inspect character own yours yourself me my self open opens start default lookup" title="The inspect page, opened from the menu, looks your own character up, unless it is on someone you looked up: by the name and server the meter last saw you log in or load into a map with. It is a lookup like any other, asked of the official index as the page opens. Opened on someone else (an eye in the party view or the legions page), it shows them. Needs character lookups on, and the meter to have seen your name and server">
-                <span class="name"><span class="key">Inspect opens on your own character</span><small class="st-roomy">When you open it from the menu</small></span>
+              <button id="inspect-own" type="button" class="opt gk-row" data-keywords="inspect character own yours yourself me my self open opens start default lookup" title="The inspect page looks your own character up whenever you come to it, unless it is on someone you looked up: by the name and server the meter last saw you log in or load into a map with. It is a lookup like any other, asked of the official index as the page opens. Opened on someone else (an eye in the party view or the legions page), it shows them. Needs character lookups on, and the meter to have seen your name and server">
+                <span class="name"><span class="key">Inspect opens on your own character</span><small class="st-roomy">Whenever you come to the page</small></span>
                 <span class="state gk-switch"></span>
               </button>
               <div class="line gk-row" data-keywords="inspect gear grade grades score kisk pve pvp all top players lines soul binding">
@@ -1365,7 +1478,7 @@
                 <span class="name"><span class="key">Reset appearance</span><small class="st-roomy">Theme, colours, font and glass</small></span>
                 <span class="state gk-btn small danger">Reset</span>
               </button>
-              <button id="reset-all" type="button" class="opt gk-row" data-keywords="default restore factory hotkeys" title="Every setting and keybind back to the defaults, the appearance too. Kept: the pets you track, starred, alerted and pinned events, the items starred and pinned in the market page, your price alerts and the prices you typed in, each class's action bars and Arcana plan, boss skills you marked, the dummy label, and whether the overlay is on. The overlay's layout and the history stay">
+              <button id="reset-all" type="button" class="opt gk-row" data-keywords="default restore factory hotkeys" title="Every setting and keybind back to the defaults, the appearance too. Kept: the pets you track, starred, alerted and pinned events, the items starred and pinned in the market page, your price alerts and the prices you typed in, each class's action bars, skills for the party cooldowns and Arcana plan, boss skills you marked, the dummy label, and whether the overlay is on. The overlay's layout and the history stay">
                 <span class="name"><span class="key">Reset settings &amp; keybinds</span><small class="st-roomy">The appearance too. Your layout and history stay</small></span>
                 <span class="state gk-btn small danger">Reset</span>
               </button>

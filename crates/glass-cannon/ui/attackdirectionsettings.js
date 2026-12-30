@@ -2,8 +2,9 @@
 // beside it while the overlay's arranged and in the launcher's Widgets page. Each change is
 // saved and shows on the widget at once; a word a moment after you stop typing it.
 
-// The colours a word can have: the theme's own (attackdirection.css has what each is).
-const TONES = { good: "The overlay theme's green (good)", warn: "The overlay theme's yellow (warning)", bad: "The overlay theme's red (bad)", accent: "The overlay theme's accent", plain: "Plain text" };
+// The colours a word can have: the overlay's own, the theme's or picked in the settings
+// (attackdirection.css has what each is).
+const TONES = { good: "The overlay's Good colour", warn: "The overlay's Warning colour", bad: "The overlay's Danger colour", accent: "The overlay's accent", plain: "Plain text" };
 const TYPED_MS = 300;
 
 let view = null;
@@ -63,12 +64,13 @@ for (const s of document.querySelectorAll("[data-tone-of]")) {
 }
 // In the launcher this page has the scene's colours, and the widget the overlay's: those are put
 // on the colours to pick, as theme.js puts them on a whole page (a theme, or your own accent and
-// text). They pass by here as the page takes the launcher's (inshell.js); until then, the first
-// theme's.
+// text; and the light theme turned to its dark side where the widget is). They pass by here as the
+// page takes the launcher's (inshell.js); until then, the first theme's.
 function overlayColours(a) {
+  const theme = turnsDark(a, glassOf(a, "attack-direction")) ? DARK_SIDE[a.theme] : a.theme;
   for (const s of document.querySelectorAll("[data-tone-of]")) {
-    s.dataset.theme = isHexColor(a.theme) ? "custom" : a.theme;
-    s.style.removeProperty("--accent");
+    s.dataset.theme = isHexColor(theme) ? "custom" : theme;
+    for (const v of PART_VARS) s.style.removeProperty(v);
     if (isHexColor(a.theme)) customTheme(s, a.theme);
     applyParts(s, a);
     applyText(s, a);

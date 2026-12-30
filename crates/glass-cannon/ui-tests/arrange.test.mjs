@@ -22,6 +22,9 @@ const source = read("hud.js");
 // Loaded before it, as the page does.
 const lineups = read("lineups.js");
 const html = read("hud.html");
+// (theme.js's own, as far as this page asks for it. What each widget's glass does is
+// glass.test.mjs's.)
+const glassOf = new Function(`${read("theme.js").match(/^const glassOf = .*$/m)[0]} return glassOf;`)();
 
 // An element with what the script uses of one. Its list of children is only changed by
 // append and replaceChildren, and as in a browser, one emptied is scrolled back to the top.
@@ -248,6 +251,7 @@ async function overlay({ on = [], fades = [], localStorage = storage(), script =
     innerWidth: 1920,
     innerHeight: 1080,
     applyAppearance: (a) => hooks.appearance?.(a),
+    glassOf,
     onTick() {},
     setText: (el, text) => {
       if (el.textContent !== text) el.textContent = text;
@@ -443,7 +447,7 @@ await test("every widget is in one group, in the menu's order", async () => {
   const listed = p.groups().map((g) => widgetsOf(p, g.rows));
   assert.deepEqual(listed, [
     ["meter", "target", "stagger", "attack-direction", "death-popup"],
-    ["player", "vitals", "cast-bar", "cooldowns"],
+    ["player", "vitals", "cast-bar", "cooldowns", "status-effects"],
     ["combat-text", "combat-text-taken", "combat-text-healed", "combat-text-heals"],
     ["action-bar", "action-bar-2", "action-bar-3", "action-bar-4", "action-bar-5", "action-bar-6"],
     ["party", "party-cooldowns"],
@@ -1132,8 +1136,8 @@ await test("a centre line lit, or a line that's met, has its colour", () => {
     return is;
   };
   for (const [way, side] of [["v", "left"], ["h", "top"]]) {
-    assert.equal(colour(["guide", way, "centre", "on"], side), "var(--warn)");
-    assert.equal(colour(["guide", way, "met", "own"], side), "var(--warn)");
+    assert.equal(colour(["guide", way, "centre", "on"], side), "var(--star)");
+    assert.equal(colour(["guide", way, "met", "own"], side), "var(--star)");
     // (The launcher's own: it's furniture, as the menu is.)
     assert.equal(colour(["guide", way, "met"], side), "var(--acc)");
   }
@@ -1690,6 +1694,10 @@ await test("a click on a name picks its widget and opens its settings; one witho
   assert.deepEqual([picked(), p.at.panel.hidden], [["farming"], true]);
   p.gear("party").click();
   assert.deepEqual(picked(), ["frames"]);
+  // One with a panel and no settings: its glass, in the panel by itself.
+  assert.match(p.row("player").label.title, /open its settings$/);
+  p.row("player").label.click();
+  assert.deepEqual([picked(), p.at.panel.hidden, p.at.frame.hidden, p.byId.get("widget-panel-title").textContent], [["player bars"], false, true, "player bars"]);
 });
 
 await test("the menu moved aside doesn't go home from under a click in its list", async () => {

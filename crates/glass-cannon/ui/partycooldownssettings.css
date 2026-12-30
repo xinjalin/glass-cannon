@@ -1,0 +1,25 @@
+/* The party cooldowns' settings' own (partycooldownssettings.js), over barsettings.css and
+   pagekit.css: the Skills tab's classes, and a class's skills to tick. */
+
+html.kit #pc-classes .icon { width: calc(16 * var(--u)); height: calc(16 * var(--u)); border-radius: 2px; }
+html.kit .pc-count { min-width: calc(8 * var(--u)); padding: 1px 4px; border-radius: 3px; background: var(--acc); color: var(--acc-ink); font: 600 max(9px, calc(10 * var(--u)))/1.2 var(--mono); text-align: center; }
+
+/* Under the picked ones: what can be done with them, and the way back at the right. */
+html.kit .pc-under { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+html.kit .pc-under > .gk-note { flex: 1; min-width: 0; }
+html.kit .pc-under > .gk-btn { flex: none; }
+html.kit #bs .pc-under > .warn { color: var(--warn); }
+
+/* Two beside each other, one where the text is large and the panel narrow. */
+html.kit .pc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(calc(130 * var(--u)), 34%), 1fr)); gap: 4px; margin-top: 6px; }
+html.kit .pc-tile { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: calc(36 * var(--u)); padding: 3px 7px 3px 3px; border: 1px solid var(--edge-low); border-radius: 4px; background: none; color: var(--t1); font: 400 var(--f-text)/1.25 var(--sans); text-align: left; text-shadow: none; cursor: pointer; }
+html.kit .pc-tile:hover { background: var(--over); }
+html.kit .pc-tile[aria-pressed="true"] { border-color: var(--mark); background: var(--picked); }
+html.kit .pc-tile:disabled { opacity: 0.45; background: none; cursor: default; }
+html.kit .pc-tile > .icon { flex: none; width: calc(28 * var(--u)); height: calc(28 * var(--u)); border-radius: 3px; object-fit: cover; }
+html.kit .pc-tile > .icon.blank { display: grid; place-items: center; background: var(--wash); color: var(--t2); }
+html.kit .pc-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+html.kit .pc-tile-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+html.kit .pc-text > small { color: var(--t3); font-size: var(--f-note); }
+/* (The tick itself isn't pressed: the whole of it is.) */
+html.kit .pc-tile > .gk-check { width: 14px; height: 14px; pointer-events: none; }

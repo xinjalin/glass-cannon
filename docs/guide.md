@@ -25,14 +25,15 @@ Under them, a card says how the overlay stands and how many widgets are on, and 
 starts or stops the overlay from any page. **Collapse**, at the foot, folds the menu to its
 icons, and unfolds it again; it stays as you leave it.
 
-**The strip** along the top has a back arrow once there's a page to go back to (**Esc** does
-the same; on a page you opened from the overlay with the launcher out of sight, it puts the
-launcher away again), and at the right the window's buttons: **Keep on top** (the pin),
-**Minimise**, **Maximise** and **Exit**. Kept on top, the launcher stays over the game and
-every other window until you click the pin again, the next start too. Drag the window by the
-strip, or by the name over the menu; a double click there maximises it. Drag its edges or
-corners to make it larger than it starts, which is the smallest it gets; on a screen with no
-room for that, all of it is drawn smaller.
+**The strip** along the top has a back arrow once there's something to go back to: first what
+you did in the page (someone you clicked in Inspect's ranking, a market item, a battle), then
+the page before it. **Esc** does the same; on a page you opened from the overlay with the
+launcher out of sight, it puts the launcher away again. At the right are the window's buttons:
+**Keep on top** (the pin), **Minimise**, **Maximise** and **Exit**. Kept on top, the launcher
+stays over the game and every other window until you click the pin again, the next start too.
+Drag the window by the strip, or by the name over the menu; a double click there maximises it.
+Drag its edges or corners to make it larger than it starts, which is the smallest it gets; on a
+screen with no room for that, all of it is drawn smaller.
 
 A page that reads something online has a refresh sign, written **↻** in this guide.
 
@@ -61,7 +62,8 @@ Home is where you see the scene clear: the other pages darken it, so that they r
 **Fading ones go** sets how long after combat that is, and **The meter goes** gives the meter
 a time of its own; **Arrange** arranges the overlay. Click a widget's name for its settings
 on the right: the same ones as beside it on the overlay while arranging, and each change shows
-on the widget at once.
+on the widget at once. Over them, a widget with a panel has **Glass**: what's behind this one,
+whatever the others have (see **Glass** under [The meter](#the-meter)).
 
 **Themes** has the launcher's scene and colours; the overlay keeps its own theme (Settings →
 Appearance). The scenes are in four rows:
@@ -70,7 +72,9 @@ Appearance). The scenes are in four rows:
   **Glimmer**, **Koi maple**, **Lantern**, **Cranes**, **Deer**, **Koi lotus**, **Peacock**,
   **Tiger** and **Wisteria**.
 - **Colour**: scenes drawn by the app in colours you can change: **Horizon**, **Current** and
-  the **Pond**, koi seen from above. Each comes in several presets. The Pond's are **Orange koi**,
+  the **Pond**, koi seen from above. Each comes in several presets. Horizon's are **Rose**,
+  **Solar**, **Cinder**, **Violet**, **Aurora** and **Tier 1** (a guild's colours: crest gold and
+  crystal blue in a midnight sky, with its crest; see below). The Pond's are **Orange koi**,
   **White koi**, **Golden lotus**, **Black gold**, **Opal**, **Silver moon**, **Slate
   blossom**, **Trio**, **White scarlet** and **Yin yang**, each with its own fish and water.
   Under **Colours**, click one to pick another in its place; they're kept for each preset, and
@@ -80,6 +84,24 @@ Appearance). The scenes are in four rows:
 - **Plain**: **Match my overlay**, a plain ground in the colours of the overlay's theme, with
   nothing moving.
 - **Generated**: scenes drawn by the app in colours of their own.
+
+**Tier 1** was made for the guild of that name, and dresses the whole launcher, not only its
+background:
+
+- the guild's crest stands on Home, over the scene. It takes the room above the status, so it's
+  smaller in a small window or over a long message, and never lies on anything you can click;
+- the crest's winged emblem is beside **GLASS CANNON** at the top left, in place of the diamond;
+- panels have thin gold edges with a blade in two corners, headings and the open page in the menu
+  have a small gem, the main buttons are gold metal, and there are a few stars in the dark of the
+  scene. Where History, Themes or Widgets have room to spare, the emblem is there too, very faint.
+
+Under its **Colours**, **Tier 1 look** has a switch for the first two: **Crest on Home** and
+**Emblem by the name** (off, the diamond is back). They're there only while Tier 1 is the preset
+that's on, and stay as you left them when you pick another look and come back. Colours of your own
+go for the edges, gems, buttons and stars as well; the crest and the emblem are pictures and keep
+theirs. Pages in windows of their own are dressed the same way. The overlay isn't: it has a Tier 1
+theme and **Ornaments** of its own (Settings → Appearance), and **Match my overlay** takes that
+theme's colours but none of this.
 
 At first it's **Flare**, one of the generated ones, in **Dither**, **Fine**, with **Full**
 motion. A look you've saved stays as it is; one whose scene this version hasn't got shows
@@ -106,15 +128,19 @@ One transparent layer over the game's picture holding the meter and the other wi
 the theme chosen in Settings → Appearance. It follows the game window, hides when you switch
 away, never takes the focus from the game, and lets the mouse through except over the meter,
 the world timers, the pet tracker, and the farming and market pins widgets' one button each.
+The widgets are drawn in the launcher's manner (its two fonts unless you pick another, thin
+lines, small labels, signs in place of letters) but in the overlay theme's colours, and every
+colour, font and glass you pick of your own takes the place of the theme's on all of them (what
+each colour is for: **Theme**, under [The meter](#the-meter)).
 
 Arranging it (**Arrange widgets** on Home, **Arrange** on the Widgets page or in Settings →
 Overlay, the meter's arrange button, or **Ctrl+Shift+F10** in game; the overlay must be over
 the game, and the launcher, or a page's own window, minimises itself if it covers the game)
 moves widgets and resizes them by their corner. Each has a tab over it with its name and, if
-it has settings, a button with two sliders on it at the other end: its settings, in a panel
-beside it (below). Widgets snap to a grid shown while arranging, and, within 8 px, to what
+there's anything to set, a button with two sliders on it at the other end: its settings, in a
+panel beside it (below). Widgets snap to a grid shown while arranging, and, within 8 px, to what
 they line up with (**Guides**, below). Widgets
-that grow with what they show (the cooldowns) are outlined at the most they'll take, so
+that grow with what they show (the cooldowns, say) are outlined at the most they'll take, so
 they can be placed clear of each other; the target frame (stagger gauge included) and the
 party cooldowns (the whole party) are always as tall as what they show (only their width
 resizes), moving up rather than off the screen.
@@ -143,10 +169,11 @@ let go, so that you see what's under them. In the menu:
   your setup**), and a line under them says what came of it.
 
 A widget's settings panel has the same settings as the launcher's Widgets page, each change
-showing on the widget at once. Opened from the widget, it stands beside it, and the menu moves
-out of its way until you close it (not a menu you've dragged somewhere yourself); opened from
-the menu, the menu stays where it is, and the panel finds a place beside the widget or the menu.
-Let the widget go somewhere else, and the panel comes along. Drag the panel by its title to have
+showing on the widget at once, with its **Glass** at the top if it has a panel (for the player
+bars and the pet tracker that's all there is to set). Opened from the widget, it stands beside
+it, and the menu moves out of its way until you close it (not a menu you've dragged somewhere
+yourself); opened from the menu, the menu stays where it is, and the panel finds a place beside
+the widget or the menu. Let the widget go somewhere else, and the panel comes along. Drag the panel by its title to have
 it elsewhere: it then stays there. It says **Off** at the top while its widget is off. Its cross,
 **Esc** (after a click in the panel), the widget's settings button again, or **Done** closes it.
 
@@ -254,18 +281,18 @@ The widgets:
   **Boss on you**, a **Hidden cube** and a **World timer**, pick **Chime**, **None**, one of
   the 22 built-in sounds (**sound 1** to **sound 22**, all about as loud as each other), or
   one of your files. The built-in sounds are in every list of sounds: these alerts, a boss
-  cast, an action bar, the vitals arcs' Rage alert, the market pins widget's price alerts (and
-  the Market page's **Favourites**') and the death popup. They come with the app, so they
-  can't be deleted. A setup you share carries the sounds chosen for the action bars, the Rage
-  alert, the market pins and the death popup, and never what these four alerts or a boss cast
-  play. **Your sounds** are sound files of your own: **Add a sound** (or **Add a sound file…**
-  in any list) takes a wav, mp3, ogg, flac or m4a file of 2 MB at most and keeps a copy in a
-  `sounds` folder beside your settings, for anything that sounds to play: an alert, a boss
-  cast (the Boss casts page), an action bar (its settings → **Preferences**) or any of the
+  cast, an action bar, the vitals arcs' Rage alert, the status effects, the market pins widget's
+  price alerts (and the Market page's **Favourites**') and the death popup. They come with the
+  app, so they can't be deleted. A setup you share carries the sounds chosen for the action
+  bars, the Rage alert, the status effects, the market pins and the death popup, and never what
+  these four alerts or a boss cast play. **Your sounds** are sound files of your own: **Add a
+  sound** (or **Add a sound file…** in any list) takes a wav, mp3, ogg, flac or m4a file of 2 MB
+  at most and keeps a copy in a `sounds` folder beside your settings, for anything that sounds
+  to play: an alert, a boss cast (the Boss casts page), an action bar (its settings → **Preferences**) or any of the
   others above. The speaker plays one; the bin deletes it (it asks first, **Delete** or
-  **Keep**), and what played it goes back to its chime (an action bar and the Rage alert: to
-  nothing). A sound of yours plays at most its first 10 seconds. Your sounds stay on your
-  computer: no exported mapping or setup carries them, and where a setup taken in from
+  **Keep**), and what played it goes back to its chime (an action bar, the Rage alert and the
+  status effects: to nothing). A sound of yours plays at most its first 10 seconds. Your sounds
+  stay on your computer: no exported mapping or setup carries them, and where a setup taken in from
   someone else names files you don't have, it's as if they'd been deleted.
 - **hidden cubes**: an alert when a hidden cube (gold or red) comes into view, with a
   sound (Settings → Alerts); opened cubes show briefly as taken. It can't say which
@@ -301,7 +328,7 @@ The widgets:
 - **stagger bar**: the boss's stagger gauge as a bar of its own, to put where you look in
   a fight, so you needn't watch the boss's bars to know whether to hold a skill for the
   stagger. It empties as the boss is hit and turns red in its last fifth. Broken, it
-  says **staggered** and counts the stagger down, the bar running out with it (about
+  turns to the accent, says **staggered** and counts the stagger down, the bar running out with it (about
   5 seconds: the game doesn't say, but every stagger we've recorded lasted that).
   **Locked** (the boss's gauge takes nothing for a while: the game says when, not for
   how long) it's striped and says so, with what's left; the target frame and the meter
@@ -322,7 +349,7 @@ The widgets:
   fights). Your summons' hits and damage you reflect are left out too: they don't say where
   you stand. Any mob counts, training dummies too. Its settings: for each direction (**Behind**,
   **Front**, **Side**) its word (up to 24 characters; emptied, it's the first one again), its
-  colour (your overlay theme's green, yellow, red, accent or plain text)
+  colour (the overlay's **Good**, **Warning** or **Danger** colour, its accent or plain text)
   and whether it shows (a hit from one that's off clears the word); the text's **Size** (50 to
   300%; a word wider than the widget is made to fit, so make the widget wider for a large
   one); how long a word **Stays for** (1 to 5 s; after about 2 s without a hit, the next one
@@ -334,10 +361,10 @@ The widgets:
   bars share the widget's height (make it taller for taller bars); the cast's can be
   turned off (the cast bar's settings → **Where**), and the two others then take its room. Your
   max HP is the game's (it moves with buffs); until it sends it, the highest HP seen
-  stands in. A shield on you (a barrier, such as a Cleric's) shows striped white on from
-  your HP's end, with its amount after your HP (+1,215); when HP and shield together are
-  more than the bar holds, it covers the bar's last part. Shields show on the vitals arcs
-  and the party frames the same way.
+  stands in. A shield on you (a barrier, such as a Cleric's) shows as a pale stretch
+  with a bright top, on from your HP's end, with its amount after your HP (+1,215); when HP and
+  shield together are more than the bar holds, it covers the bar's last part. The party frames
+  show shields the same way, and the vitals arcs as a stretch of their HP arc.
 - **vitals arcs**: the same, round, like GT Companion's center HUD: arcs either side of
   your character with no box, on the left HP with your stamina inside it, on the right
   MP with your flight power inside it, each filling from the bottom with its value by its
@@ -364,8 +391,8 @@ The widgets:
   colour, along its stretch of the HP arc (the HP's own stops where it starts). An effect only draws over and around the arcs: choosing one never moves or
   resizes them. Each has its own **Strength** (how much of it), **Brightness** (how clearly it
   shows: turn it up if it's hard to see), **Size** (how far it reaches off the arcs) and
-  **Speed**, and changing one doesn't restart it; **HP warning colours**, the HP arc yellow from half HP and red from a fifth, whatever
-  its own colour; a **Damage trail**, where HP
+  **Speed**, and changing one doesn't restart it; **HP warning colours**, the HP arc yellow from half HP and red from a fifth, or your
+  own **Warning** and **Danger** colours, whatever its own colour; a **Damage trail**, where HP
   you lose stays as a pale strip for a moment before shrinking away; each arc's colour (HP, stamina, MP,
   flight power, cast, and the shield over HP), picked from a swatch; how round they are, from straight to
   very round; how wide (the arcs thicken inward: their outer edges and their height stay put); which arcs show (HP, stamina, MP, flight power: only HP and
@@ -409,14 +436,17 @@ The widgets:
   thick the bar, and blood along its bottom rim, dripping off); and **Where** else your cast shows (the player bars, the vitals arcs:
   turn those off to have it on the cast bar alone).
 - **party frames**: your party as a grid of tiles, each filled by the member's HP in their
-  class's colour (known once they've fought), with a thin MP strip, ★ for the leader, and
-  greyed with ☠ while dead. Shields show striped white past their HP, with the amount in
-  the tile's tooltip. The buffs you put on a member and their debuffs (from mobs, rimmed
-  red) show as small icons on their tile, with the last seconds counted; the one your
-  target is attacking is outlined red, with ⚔ (**Mark your target's target** turns that off).
+  class's colour (the theme's until it's known: once they've fought), with a thin MP strip, a star for the leader, and
+  greyed with a skull while dead. Shields show as a pale stretch past their HP, with the amount
+  in the tile's tooltip. The buffs you put on a member and their debuffs (from mobs, rimmed
+  in the **Danger** colour) show as small icons on their tile, with the last seconds counted;
+  the one your target is attacking is outlined in that colour, with crossed swords (**Mark your
+  target's target** turns that off).
   Its settings: a grid or a list, how
-  many to a row, their size, the HP as a percent, a value or nothing, names, which
-  effects, **HP warning colours** (yellow from half, red from a fifth), a **Damage trail**
+  many to a row, their size, the HP as a percent, a value or nothing, what the tiles are
+  **Filled in** (**Class colours**, or one colour for all: the HP bars' or the accent), names, which
+  effects, **HP warning colours** (yellow from half, red from a fifth, or your own **Warning** and
+  **Danger** colours), a **Damage trail**
   (HP lost stays a moment as a pale strip), and the order (**Sort by**: the party's, the lowest
   HP first, or by class). For healers, all off to begin with: **Mark who needs a cleanse**
   (**Known**) outlines in teal a member with a debuff a cleanse is known to take off, and
@@ -441,7 +471,42 @@ The widgets:
   (the last seconds get the most room; longer cooldowns wait at the end). Icons that
   overlap take turns going see-through, so those under them show; clear of the others,
   they're solid. **Action bar 1's colours** gives the list's bars, and the party
-  cooldowns', the colours and background of your class's first action bar.
+  cooldowns' list, the colours and background of your class's first action bar.
+- **status effects** (off until you turn it on): what's on you that you'd want to know of (a
+  stun, a root, a poison, a boss's mark), each with its icon, its name and how long it still
+  lasts. At first it shows the harmful ones on you: crowd control in large rows with a thin bar
+  running out, the rest as chips, one short line each. The line at a row's left is red for crowd
+  control, yellow for anything else harmful and green for what helps you (or your own **Danger**,
+  **Warning** and **Good** colours). It has no box, and is
+  as tall as its rows. Its settings have a tab each for the **Effects**, the **Kinds** and the
+  **Look**, and while you arrange, made-up effects show with them as they are:
+  - **Effects**: **Whose** (**You**, **Both**, or your **Party** without yours); **Show**:
+    **Harmful**, **Control** (only what holds you: stuns, roots, knock-downs, silences and
+    fears) or **All** (your buffs too, and those of food and places); **Most at once** (1 to 12,
+    6 at first); **Leave out under** (an effect that lasts less than this in all doesn't show:
+    0.5 s at first); and **Effects with no end** (off at first), for those on you with no set
+    end, or one an hour or more away, without a time. Crowd control on you shows whether that's
+    on or off, and a party member's effects with no end never do. **Control lands on you**
+    plays a sound once as a crowd control lands on you, also with only your party's effects
+    showing: none at first, or the chime, a built-in sound or one of your sound files.
+  - **Kinds**: any of them can be turned off. Crowd control is **Stun**, **Root** (held, bound,
+    entangled), **Knocked** (down, back, into the air, pulled), **Silence** (seals and blinds
+    too) and **Fear** (sleep, charm and petrify too); the rest are **Damage over time**,
+    **Slow**, **Weakened** (attack, defence or healing down), **No flying** and **Other**.
+  - **Look**: **Rows** as **Auto** (as above), **Large**, **Chips** or **Icons** alone with the
+    time on them; **Effect names**, **Time left** (tenths under 10 s), the **Time bar** of large
+    rows, and **Whose it is** (a party member's class and name) on or off; which come **First**
+    (**Serious**: crowd control, then what ends soonest; **Soonest**; **Newest**); whether it
+    **Grows** **Down** or **Up** (up, the first row stays at the bottom); its **Size** (70 to
+    200%) and **Opacity**. **Reset this widget** puts all three tabs back as they were at first.
+
+  The game says neither that an effect is harmful nor that it's a stun, so the app works that
+  out: from the effect's own icon and name, from what cleanses are known to take off (the party
+  frames' list, with what the app learned), from whether a mob put it on, and from whether it's
+  a dungeon boss's. What it can't tell may be missing: an enemy player's effect of no kind it
+  knows, say. Most of a boss's own effects are of the kind **Other**, by their own names; one
+  the game gives neither a name nor a picture of its own is left out. An effect that was on a
+  party member before they came into view may be missing until the game sends it again.
 - **action bars**: up to six per class, each a widget of its own with no box, as big as what
   it shows. Each is set up on the Widgets page (**Bar 1**, and those you've added), or beside
   it on the overlay: arrange the overlay, then open a bar's settings. Under **Skills** is what a bar
@@ -458,12 +523,14 @@ The widgets:
   you**), or only those you
   pick from the named ones on you in the last hour (hover one for the skill it's from and
   who put it on you). A pick is the buff, whatever form of its skill gave it: it stays
-  picked through a change of build, another player's version of it, and a restart. An effect with no set length (an
-  aura), or one of an hour or more, shows as its icon alone, for as long as it's on you.
+  picked through a change of build, another player's version of it, and a restart. The effects
+  any skill can give (Stun, Root, Slow and the like) are each a slot, and a pick, of their own.
+  An effect with no set length (an aura), or one of an hour or more, shows as its icon alone,
+  for as long as it's on you.
   Each bar's **Style**: icons or timer bars; icon size and spacing; a row or a column;
   the icons' shape (**Square**, its corners slightly rounded; **Sharp**, a square with no
   corner rounded; or **Round**); the countdown, with tenths under 3 s, coloured (amber in the last 10 s,
-  red in the last 3); grey icons on cooldown; a pulse when a skill is ready (for a moment, 5 or 10 seconds, or for as long as it stays ready); the bars' width,
+  red in the last 3, or your own **Warning** and **Danger** colours); grey icons on cooldown; a pulse when a skill is ready (for a moment, 5 or 10 seconds, or for as long as it stays ready); the bars' width,
   background and colours (ready, buffs, cooldown); its opacity. Its **Preferences**: show
   everything, or only what's running, ready or missing (a buff not on you), and hide out
   of combat; and its **Sounds**, each nothing, a chime, a built-in sound or one of your
@@ -487,9 +554,12 @@ The widgets:
 - **combat text**: numbers scrolling past as they happen, in four areas, each a widget of
   its own: the damage you deal, the damage you take, the healing you get and the healing
   you give. Each area's settings (on the Widgets page, or beside the area while you
-  arrange the overlay) say how its numbers move (an
-  arc, a straight line, or a list that stands still), where they sit, where critical hits
-  go, what shows beside a number, what's left out, and its colours. **When busy** says what
+  arrange the overlay) have a tab each for the **Motion** (how its numbers move: an arc, a
+  straight line, a list that stands still, or one spot; where they sit, and where critical hits
+  go), the **Style** (what the numbers look like, and the words beside them), the **Text** (its
+  size, what shows beside a number, and the colours) and the **Filter** (what's left out). On
+  the Widgets page made-up numbers run over the settings with each change, on a **Dark**,
+  **Grey** or **Light** ground. **When busy** says what
   happens with more numbers than there's room for one behind the other: **Column** (the
   default) keeps them in one line, and a number that has to wait pushes the whole line on,
   at once and up to two and a half times as fast, until there's room for it; **Cluster**
@@ -508,15 +578,78 @@ The widgets:
   each area runs made-up numbers with its settings as they are: a busy spell of about two
   seconds, a few seconds of a slow fight, and again; change a setting, or the widget's size,
   and they begin again with it.
-- **party cooldowns**: your party's long cooldowns and party buffs, ready or time left
-  (yours from the start, the others' once used). **Party cooldowns by**, in its settings,
-  lists them by **Player**, or by **Class**: each class's skills with who has them, ready
-  first.
+
+  **One spot** (**Motion** → **Moves**) has the newest number in the middle of the widget in
+  place of a stream of them. The ones before it step aside, up or down (**Goes**), each smaller
+  and fainter: **Hits shown** is how many are up at once, 1 (at first) to 5. **Appears** is what
+  a number does as it comes up: **Punch** (at first), **Rise**, **Drop**, **Slam**, **Slide**,
+  **Flip**, **Shake**, **Fade** or **At once** (nothing moves). The area for the damage you deal
+  can have a **DPS line** under the number for as long as one is up: your DPS, the same as on
+  your row of the meter. There's one place to be read in, so when several hits land at almost
+  the same moment a crit goes first, then the biggest; the others are counted into their skill's
+  number if that's still up (with **Merge quick hits** on), and else left out. In a busy fight
+  you don't see every hit that way. What only numbers that travel have (**Steady speed**, **When
+  busy**, a crit column) does nothing there, and the settings say so.
+
+  **Number style** (**Style**) is what the numbers look like, each shown as it is: **Plain** (at
+  first: the overlay's own font), **Outline**, **Ember**, **Heavy**, **Slab**, **Serif**,
+  **Console** and **Neon**, in fonts Windows has. A style's own colours are for the damage you
+  deal only: damage you take stays red and healing green in every one, and a colour you pick
+  under **Text** goes over any of them.
+
+  **Tags** (**Style**, off at first) puts small coloured words beside a number for what kind of
+  hit it was: **Crit**, **Double**, **Perfect**, **Back** and **Front**, and **Life steal** for
+  healing your own hits drained. A hit with neither **Back** nor **Front** came from the side, or
+  the game didn't say. A summon's hits have the side the summon stood on, not yours. Hits
+  counted together have a word only if every one of them was that.
+- **party cooldowns**: your party's long cooldowns and party buffs, ready or with the time left
+  in whole seconds. Its settings have two tabs, **General** and **Skills**.
+
+  **Layout** is a **List** (a line for each skill, with its name), **Rows** (a line for each
+  player, their skills as icons with the time on them), a **Grid** (a cell for each player, the
+  same way) or **Auto** (at first): a list for up to five players, rows for more, and the next one
+  where that's too tall for the screen. **Group by** goes by **Player**, or by **Class**: each
+  class, its skills, and who has them, ready first. **Columns** is how many stand side by side
+  (**Fit**: as many as the widget's width has room for), and **Size** goes from 70 to 200%.
+  **Names** off leaves the players by their class's icon alone (by class: the skills by theirs),
+  **Class colours** is for the names, and **Time on icons** off leaves only the shade that clears
+  as a skill comes back. A party still too tall for the screen is made a little smaller; if that
+  isn't enough, the last ones are left out and a line says how many.
+
+  **Show** has **All**, only those **On cooldown**, or only those **Ready**; **Only party
+  skills** keeps those that affect the whole party; **Most per player** keeps each player's
+  longest, up to 12. **Your own** come **First**, **By name** among the others, or are
+  **Hidden**.
+
+  **Which skills.** By itself the widget lists skills with a cooldown of a minute or more, and
+  party buffs of 30 seconds or more: yours from the start, the others' once they've used them. A
+  skill counts by the longer of the cooldown it was used with and the one in the game data, so a
+  specialty or cooldown reduction that makes it shorter doesn't take it off the list; the time
+  shown is always the one it was used with.
+
+  To choose them yourself, open **Skills**, pick a class (yours comes first), and click up to 12
+  of its active and stigma skills, those with a cooldown of 10 seconds or more. **Search skills**
+  finds one by name. Every player of that class, you too, then shows just those, in your order:
+  drag one to move it, or use the arrow keys, and click it to take it off. **Back to automatic**
+  drops that class's picks; the classes you've picked nothing for stay on automatic, and **Only
+  party skills** and **Most per player** are for those alone. A stigma you've picked but haven't
+  equipped isn't listed under your own.
+
+  A picked skill that's **dimmed, with a dash** hasn't been seen used by that player: they may
+  not have it, or it may be cooling, so it's never called ready.
+
+  **What ready means.** Yours is what the game says: your resets and reductions count as they
+  come. Another player's is ready when the cooldown of the last use the meter knows of is over.
+  The game doesn't tell of their resets, so a skill that was reset reads as cooling until they
+  use it again. A use out of your sight is known for many of the buffs players put on themselves
+  (a Templar's Battlefield Banner or Noble Armor, say), timed as their last use was, or by the
+  game data if none was seen; for other skills it's missed, and one used far away can still read
+  ready.
 - **world timers**: rifts, invasions, sieges, Arena of Tactics (NA, EU and LA), resets and
   field bosses (open the world map in game to read them) in your time; hover an event for
-  its next three starts. Star (☆) the ones you want, and the switch **★ only** at the top
-  shows just those;
-  ring the 🔔 for an alert on the meter before one starts and as it starts, with a chime
+  its next three starts. Star the ones you want, and the switch **only**, with a star on it, at
+  the top shows just those;
+  ring the bell for an alert on the meter before one starts and as it starts, with a chime
   (**Alert sound**). The region whose schedule it follows (**Region**) and how long before the
   alert shows (**Alert before**, 1 to 15 minutes) are in its settings (on the Widgets page, or
   beside the widget while you arrange the overlay); its top line
@@ -532,7 +665,7 @@ The widgets:
   **?** until you open the Abyss map again. Guides tie the Abyss Corridor's keys to these
   artifacts, but the meter can't see your keys, so it doesn't say whether you can go in.
   **Your faction's artifacts** in the widget's settings turns it off.
-  The **Dimensional Invasion**'s 🔔 alert before it comes from the schedule, since the game
+  The **Dimensional Invasion**'s bell alert before it comes from the schedule, since the game
   says nothing ahead: it reads **expected in 5 min (21:30, schedule)**. As it starts, the
   meter waits for the game to open the invasion's entry and then says so, with which
   invasion where that's known and until when you can enter (**Dimensional Invasion:
@@ -546,9 +679,11 @@ The widgets:
   Without the game (the meter not capturing), the alerts are the schedule's (**expected
   now (schedule)**). **Invasions from the game** in the widget's settings turns
   the game's part off: the schedule's alerts only.
-- **timer pins**: the events and field bosses you pin (📌 in the world timers, or in the
-  pins' settings) as icons counting down, with no box: green while on or up, the accent
-  when soon, pulsing when its 🔔 alert is due; the time under each, and its name. Or a slim
+- **timer pins**: the events and field bosses you pin (the pin in the world timers, or in the
+  pins' settings) as small tiles counting down, with no box round them all: a line at a tile's
+  foot is green while it's on or up and yellow when it's soon (or your own **Good** and
+  **Warning** colours), and the tile pulses when its bell
+  alert is due; the time under each icon, and its name. Or a slim
   row each, with where a field boss is. **Show within** keeps a pin hidden until it's
   on, up, or starting within the time you pick (while arranging, dimmed). The **World boss
   train** adds every field boss up or spawning within a time you pick (in italics). Set up
@@ -665,8 +800,8 @@ The widgets:
   settings, on this PC only, and shown on the item's row in the widget. It's checked
   against the item's ask on the world the widget reads, the Market page's (the one you
   picked there, else yours; the line under the boxes names it). When **↻** brings new
-  figures, a row whose ask there meets its alert flashes a few seconds, then keeps a mark
-  (**⚑**) until the next refresh, and one sound plays if you want one; with the server
+  figures, a row whose ask there meets its alert flashes a few seconds, then keeps a small
+  flag until the next refresh, and one sound plays if you want one; with the server
   ask not the row's own figure, the ask that met it is said beside the alert. Only a
   current ask counts: never a stale one, never **no data**. Nothing repeats by itself.
 
@@ -689,8 +824,8 @@ keybind and the appearance, the launcher's scene too, back to the defaults; the 
 track, starred, alerted and
 pinned events, the items starred and pinned on the Market page, your price alerts and the
 prices you typed in,
-each class's action bars and Arcana plan, boss skills you marked, the label for new dummy
-runs, the overlay's layout and the history stay.
+each class's action bars, the skills picked for the party cooldowns, Arcana plans, boss skills
+you marked, the label for new dummy runs, the overlay's layout and the history stay.
 
 **Hide for game menus** (Settings → Overlay, on by default): the overlay steps aside while a
 full-screen game menu is open, the world map among them. Menus send the server nothing, the game keeps its keys from
@@ -746,22 +881,25 @@ Overlay) takes the widgets' notes away ("not in a party", "all your skills are
 ready", "no target", "your HP and MP show once you're in game"…): a widget showing something
 else keeps that (the vitals arcs' stamina and flight power before your HP comes, say), and
 one with nothing but its note goes until it has something (it shows while you arrange the
-overlay). With the **Frosted**
-background (Settings → Appearance), Windows lightly blurs the game behind each widget.
+overlay). Behind each widget whose glass is **Frosted** (Settings → Appearance, or the
+widget's own), Windows lightly blurs the game.
 
 ## The meter
 
 The meter's own settings are on the launcher's Widgets page (pick **Meter**) and, while you
-arrange the overlay, in the panel beside the meter; "the meter's settings" below are these.
+arrange the overlay, in the panel beside the meter; "the meter's settings" below are these. They
+have three tabs: **Meter** (what counts, and what stands on it beside its rows), **Rows** (their
+style, colours and order) and **Columns** (the Ledger style's looks and columns, and what an open
+row says of each skill).
 
-- **auto / mine / party / all**: whose damage counts. *auto* (the default) follows your
-  party: your party's fight while you're in a party or expedition, yours on your own.
-  *mine* is only your damage, *all* everyone's nearby. In the *party* view (also an
-  expedition you're waiting to start), hover a member for their gear, once they've been
-  in view: each slot's piece, its enhancement and item level.
-- **dmg / heal / taken / party**: damage dealt, healing done (heals over time,
-  self-heals, heals on allies and HP your hits drain back), damage taken from mobs, or your
-  party with each member's combat power and gear score, and a ✓ for who's readied up in the
+- **Auto / Mine / Party / All**, the first of the two buttons at the meter's top (a click goes to
+  the next): whose damage counts. *Auto* (the default) follows your party: your party's fight
+  while you're in a party or expedition, yours on your own. The button then says **Auto**, and
+  smaller beside it what that comes to now, *party* or *mine*; on a narrow meter it says only
+  **Auto**, and its tip has the rest. *Mine* is only your damage, *All* everyone's nearby.
+- **Dmg / Heal / Taken / Party**, the second: what the rows show. Damage dealt, healing done
+  (heals over time, self-heals, heals on allies and HP your hits drain back), damage taken from
+  mobs, or your party with each member's combat power and gear score, and a check mark for who's readied up in the
   party finder. A line under the meter says who joins or leaves, and when everyone's ready.
   In a party-finder lobby (before the group starts), when a game menu opens and the other
   widgets step aside, the meter stays and shows the party, so everyone's combat power and
@@ -773,6 +911,8 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
   A Sanctuary's room (Abyssal Forge: Ludra, ten players) shows as its two parties, as the
   game's room list has them: each with how full it is, its average combat power and who's
   ready, sorted within itself. Everyone's class comes from the room's list, before they fight.
+  Also in an expedition you're waiting to start, hover a member for their gear, once they've
+  been in view: each slot's piece, its enhancement and item level.
 - The meter's height **fits what it shows** (the meter's settings → **Fit height**, on at first):
   its rows, open skill lists and the lines over them, up to 70% of the screen. Off, it's
   the height you give it while arranging the overlay.
@@ -781,29 +921,120 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
   from your login or zone change. **Odyle energy** (a switch there too; charged in brackets)
   shows on the strip at the meter's top, as the game last sent it (at login and as it changes).
 - **Theme** (Settings → **Appearance**): a colour for everything on the overlay, or a palette
-  theme (Seafoam, Scarlet, Teal, Indigo) that gives each part its own; **Seafoam light** is
-  the one light theme (mint glass, navy text), with colours you pick darkened to read on it.
+  theme (Seafoam, Scarlet, Teal, Indigo, Tier 1) that gives each part its own; **Seafoam light** is
+  the one light theme (mint glass, navy text), with colours you pick darkened to read on it. On
+  clear glass its widgets have Seafoam's pale words, as dark ones with no glass under them are
+  lost over the game (not with a dark text colour or a pale glass colour of your own: it stays
+  light then).
   The launcher's colours are its own, from its scene on the Themes page (**Match my overlay**
-  there, under Plain, takes the overlay's). And the theme's parts, each following it until
-  you pick a colour of your own: the **Accent** (headings, buttons, tabs),
-  the **Numbers**, the **Lines** (borders, dividers) and the **Fills** (selected
-  buttons, bars, filled rows, with text on them that reads); **All to the theme** puts
-  them all back, the glass's colour too.
+  there, under Plain, takes the overlay's).
+- **Ornaments** (Settings → **Appearance**, there only with the **Tier 1** theme): how much of the
+  guild's crest the widgets wear. No widget changes size for it.
+  - **None**: the theme's colours alone.
+  - **Trim**: a few small details. A cut gem marks your own row (but in **Terminal**) and stands on
+    the top edge of the meter and the target frame, thin blades lie in the panels' corners, and
+    the **BOSS** tag and the filled rows of **Blocks** have a light on them like metal. The crest
+    itself isn't shown.
+  - **Regalia**, on at first: the full dress. Panels have a gold frame, with a crystal and gold
+    feathers at the top (but on the player bars), and the tag, the meter's two buttons and rows
+    filled whole are cut as the crest's plates are. In most row styles a crystal stands for the
+    first place's number and an open row's skills hang on a sword. The crest is on the meter while
+    it waits for a fight and on the arrange menu; its wings are beside the boss's and the target's
+    names where there's room, and very faint behind the meter's rows and the target frame.
+
+  **Accent**, **Fills**, **Lines** and **Numbers** of your own (below) recolour the ornaments too;
+  the picture of the crest keeps its colours. **Line strength** goes for their lines as well, in
+  Trim and in Regalia: on **Faint** the corners, feathers and swords are fainter too (on **Strong**
+  Regalia's gold stays as it is, and its thin lines are clearer). With **Colour amount** on
+  **Quiet** those are in the lines' colour, not in gold.
+
+  On clear glass there's no panel, so most of what belongs to one isn't drawn: Trim's corners and
+  its gem on the top edge, all of Regalia's frame but the crystal and its feathers, and the faint
+  wings behind the words. What's on rows, tags, buttons, icons and small cards of their own stays.
+- **Its colours** (Settings → **Appearance**): the theme's parts. Each has the theme's colour
+  until you pick one, and one job, the same on every widget:
+  - **Accent**: headings, signs and marks, the line under a button that's picked and round the
+    meter's two, the edge of your own party frame, and thin bars: what the boss or your target is
+    casting, and cooldowns.
+  - **Numbers**: a widget's main figures: damage a second, percents, times left. What's ready,
+    about to run out or dangerous keeps the colour that says so (**Status and bars**, below).
+  - **Lines**: the edges of panels and tiles, the lines between their parts, the empty part of a
+    bar, and the faint grounds of lists and tiles. They're thin and see-through on purpose, and a
+    very dark line colour is made lighter to be seen (a pale one darker, on pale glass). **Line
+    strength** says how clearly they show, whatever their colour: **Faint**, **Normal** or
+    **Strong**.
+  - **Fills**: what's filled, with words on it that read: the highlighted rows and the rows'
+    blocks (unless the meter's **Bars** have a colour), the target's **BOSS** tag, the ground of
+    the meter's two buttons, the boss timers' bars and the thick cast bars. A very dark one, or a
+    very dark **Bars** colour, is made lighter in the blocks, in the Bars rows and in those bars, so you can see how
+    far they go; a filled row and the tag keep it as picked.
+
+  **Colour amount**, over them, is how much of a widget is in these colours. **Themed** is as said
+  above. **Quiet** has figures, lines, names and headings in the text's colour, the **BOSS** tag as
+  an outline and the meter's two buttons plain; a **Numbers** or **Lines** colour you picked still
+  shows. **Bold** has more: the two buttons filled, titles and main names in the accent, an accent
+  line along the top of each panel (where the glass isn't clear: there's no panel to carry it
+  there), and thicker thin bars. Filled rows and bars, class colours and the status colours are the
+  same in all three.
+
+  **All to the theme** puts every colour back, the status and bar colours and the glass's too (not
+  the amount, the strength, the class colours or the **Ornaments**). The picture beside the themes
+  is the meter as all this makes it, in the meter's own glass where it has one; its rows are always
+  Blocks, and it says so when yours aren't.
+- **Status and bars** (Settings → **Appearance**): the colours that say how things stand, the same
+  on every widget, each the theme's until you pick one:
+  - **Good**: ready, up, gained, a kill, a fast ping. **Warning**: soon, under half HP, the last
+    seconds on an icon. **Danger**: about to land, a wipe, dead, damage coming in. (The stars for a
+    favourite timer and the party's leader, and the gold and red hidden cubes, say what a thing
+    is, not how it stands: they keep the theme's own gold and red.) The first colour
+    offered for each (blue, orange and magenta) goes with the other two: they stay apart with
+    red-green colour blindness. One you pick is made light or dark enough to read on the glass.
+  - **HP bars**: what's left of an HP bar: yours on the player bars, your target's, the boss's on
+    the meter, and the party frames' tiles when they're set to it (their settings → **Filled in**).
+    The theme's is its own red, whatever **Danger** is.
+  - **MP bars**: yours on the player bars, and the thin line on each party frame.
+
+  The vitals arcs have colours of their own, in their settings, and so has each action bar, for
+  ready, buffs and cooldowns (its settings → **Style**): green and red among them until you change
+  them, so change those too if you can't tell the two apart.
 - **Glass** (Settings → **Appearance**): what's behind the overlay's widgets: its
   **Style** (frosted, tinted or clear), its **Colour** (the settings beside a widget and the
   black market's small window take it too) and how strong the **Tint** is.
+  A widget can have a style of its own: **Glass**, over its settings, is **Overall** (as chosen
+  here) or its own **Frosted**, **Tinted** or **Clear**, so that, say, the meter is frosted and
+  the target frame clear. The colour and the tint are the same for all. With a pale colour of
+  your own, what stands on the game with no panel under it (timer pins, action bars and the like)
+  gets a darker shade of it, so that pale words still read there; with a dark **Text colour** too,
+  the accent, the numbers and the status colours are darkened to go with it. Widgets with
+  no panel (the vitals arcs, the cast bar, the stagger bar, the combat text, the action bars and the like)
+  don't have the choice, and the boss warnings, the boss timers and the hidden cubes are never
+  frosted: with **Frosted** overall they have a stronger tint. When any has its own, a line under
+  the overall choice says how many, and **Use the overall one everywhere** puts them all back.
 - **Text** (Settings → **Appearance**), as subtitles have it: the font and its size, the
   text's colour (the theme's or any) and opacity, and its edge (the theme's soft shadow,
   none, a drop shadow, an outline, raised or depressed) in a colour of your own (picked
   with no edge, the theme's shadow comes back in it). The size holds on the launcher's pages
   too; the font, the colours and the edge are the overlay's. What's behind the text is the
-  glass, in the same tab.
-- **Class colours** (Settings → **Appearance**): with the bars in class colours, each class's
-  colour can be your own (click its swatch); the text on it stays readable, dark or
-  light by the colour. They show wherever class colours do, on the launcher's pages too;
-  **Reset** brings back the built-in ones.
-- **Row style** (in the meter's settings, with the bars' colour, which rows are filled,
-  the party's order and combat power): how each row shows its player's share.
+  glass, in the same tab. The colour and the opacity are the words' alone: figures, lines and
+  bars have colours of their own (above). An edge you pick is round the drawn
+  signs as well, and round the words that stand on the game with no glass, in place of the firmer one they have at first; **None**
+  takes that away.
+  The font is **Launcher** at first: the launcher's own two, Sora for words and JetBrains Mono
+  for figures. Any font installed on your PC can be picked in its place, and is then used for
+  words and figures alike. Up to v1.0.0 the font at first was Calibri Light: the first start of
+  a later version turns that one into Launcher, once, and keeps any other font you had. (It can't
+  tell whether you picked Calibri Light yourself: if you did, pick it again, and it stays.)
+  Names in letters the overlay's copy of the two doesn't have (Korean, Chinese, Japanese,
+  Cyrillic, Greek) are drawn in Windows' own fonts.
+- **Class colours** (Settings → **Appearance**): each class's colour can be your own (click its
+  swatch); the text on it stays readable, dark or light by the colour. They show wherever class
+  colours do: the meter's rows with **Bars** on **Class**, party frames, party cooldowns, a player
+  you target, and the launcher's pages; **Reset** brings back the built-in ones.
+- **Bars** (in the meter's settings, under **Rows**): the rows' colour: the theme's, each player's
+  class colour, or one of your own. The boss timers and the cooldowns' bars go by a colour picked
+  here too; cast bars don't.
+- **Row style** (in the meter's settings, under **Rows**, with the bars' colour, which rows are
+  filled, the party's order and combat power): how each row shows its player's share.
   - **Blocks**: a strip of blocks beside the numbers. **Bars**: the row itself filled that
     far. **See-through highlight** makes the filled rows as see-through as the tint.
   - **Cards**: every player a card of their own, filled as far as their share; when places
@@ -828,9 +1059,9 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
   - **Pulse**: the blocks become a small chart of each player's last minute, five seconds
     a column, newest on the right, all rows on the same scale (fainter columns: stretches
     the meter wasn't watching; a saved fight shows plain blocks).
-  - **Ledger**: a small table with no bars: crit rate, back-attack rate and biggest hit
-    beside the damage (healing and taken: the total, the biggest and how many), the
-    highest in each column in bold.
+  - **Ledger**: a small table: crit rate, back-attack rate and biggest hit beside the damage
+    at first, the highest in each column in bold. The **Columns** tab has its four looks and
+    its columns (below).
   - **Terminal**: each row a line of text: place, name, a dotted leader, a gauge of
     characters like ####=. and then the numbers.
 
@@ -840,10 +1071,30 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
   settles a little into its new place. Off, or with Windows' setting for less animation,
   rows change place at once, as blocks and bars always do. Nothing moves while places
   hold, and a dozen rows or more changing at once just jump.
-- **Click a player** for their skills. Double-click a skill or the target to rename it.
-- A fight ends on the boss's kill (**✓**), when the boss resets (**✗ wipe**), when your
-  party leaves combat, on a map change, or after 15 s of quiet (90 s while a boss
-  in it still fights); **▷|** ends it now. A **☠** marks who died.
+- **The ledger's looks and columns** (the meter's settings → **Columns**; with another row style
+  on they're greyed, and **Use the Ledger style** picks it). Its **Look** is **Table** (every
+  other row on a faint band), **Sheet** (a spreadsheet: lines between the columns and rows, the
+  best of a column boxed), **Bars** (a pale bar behind each figure, as long as it is beside the
+  column's best) or **Lines** (two lines a player, each figure named on the second).
+  **Shown, in order** has the columns, up to 8: drag one to move it (or **Left** and **Right**
+  with the keys on it), click it to take it off. **More to add** has the rest; there are **Crit
+  %**, **Back %**, **Front %**, **Perfect %**, **Double %**, **Multi-hit %**, **Hits**,
+  **Casts**, **Casts a minute** (empty for a fight's first 5 seconds), **Average hit**, **Biggest
+  hit**, **Landed %** and **Damage**. **Reset** goes back to the first three. The rates count
+  every hit, ticks over time among them, so a class with many ticks shows a lower crit rate here
+  than on the Analysis page's **Crits** tab. On a narrow meter the columns with no room drop off
+  the end of your order, and the settings say about how many fit; in **Lines** none does: they
+  wrap. The columns are the damage view's: healing and damage taken have the total, the biggest
+  and how many in every look.
+- **Click a player** for their skills. Double-click a skill or the target to rename it. Each
+  skill has its damage, share and hits, or the columns you choose under **An open row's skills**
+  (the meter's settings → **Columns**), in every row style: **Crit %**, **Back %**, **Front %**,
+  **Perfect %** and **Double %**, and the **Average**, **Biggest** and **Smallest hit**, up to 8,
+  moved and taken off as the ledger's. Healing and damage taken leave out the crits and the like,
+  which they don't have.
+- A fight ends on the boss's kill (**kill** beside its name), when the boss resets (**wipe**),
+  when your party leaves combat, on a map change, or after 15 s of quiet (90 s while a boss
+  in it still fights); **▷|** ends it now. A skull marks who died.
   While the target frame widget is off, a live fight shows its target's HP, time to kill,
   stagger and enrage under the fight's name (and its name, when it's one you picked), and what
   it's casting under that (the meter's settings → **Target HP, stagger & more**).
@@ -854,8 +1105,8 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
   history and settings bring the launcher up on that page; pressed again, they put it away.
 - The **Settings** page has tabs: **Appearance** (theme:
   *Night*, the default, or Rose, Lavender, Mint, Sky, Amber, Mono, the palette themes
-  Seafoam (and Seafoam light, a light theme), Scarlet, Teal and Indigo, or any colour, and
-  its parts; text; glass; class colours), **Overlay** (its widgets and how they behave over
+  Seafoam (and Seafoam light, a light theme), Scarlet, Teal, Indigo and Tier 1, or any colour,
+  its parts, and the status and bar colours; text; glass; class colours), **Overlay** (its widgets and how they behave over
   the game), **Alerts** (sounds and notices), **Keybinds** and **General** (status checks,
   what goes online, closing the launcher, recording, sharing your setup, resets; a warning
   sign on it when a check needs a look). Each widget's own settings (the meter's included)
@@ -873,7 +1124,9 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
   **Export setup** and **Import setup** take all three). Action bars are
   each class's own: the file's classes replace yours (your others stay), and on another
   class than the one it was exported on, your bars take its bars' look (size, spacing,
-  countdown, hiding out of combat, what each tracks) with your own skills. What's yours
+  countdown, hiding out of combat, what each tracks) with your own skills. The skills picked for
+  the party cooldowns go by class too: the file's classes replace yours, your others stay.
+  What's yours
   alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label,
   how the launcher and the app start and close, the Market page's world, its starred and
   pinned items, where its prices come from, your price alerts and the prices you typed in, your Arcana plans, and what's kept by character
@@ -905,11 +1158,16 @@ arrange the overlay, in the panel beside the meter; "the meter's settings" below
 launcher's Analysis page; the same again puts the launcher away. **Analysis** in the menu
 opens it too. It goes along with the fight the meter shows, and **Live fight**, there while a
 saved one is on, brings back the fight going on, or the last one. The player picked at the
-top is the one every tab is about, and the list beside the tabs counts only what was done to
+top is the one every tab is about, each with their DPS, their share and their combat power
+(when the game said it), and the list beside the tabs counts only what was done to
 one target, on the tabs where that means something. Tabs:
 
 - **Overview**: DPS, crits, positionals and DPS over time with the target's HP, and a row for
-  every player.
+  every player. The **eye** at a row's end opens that player on the Inspect page (**Ctrl**+click
+  or the middle button: in a window of its own). It's grey, and says why, when they can't be
+  looked up: character lookups are off, the game never said their name, or their server isn't
+  known, as in fights saved by v1.0.0 and before, and for a player in no legion who isn't in
+  your party.
 - **Skills**: every skill with the player's chosen specialties and accuracy (hits the
   target evaded, resisted or was immune to are misses: a stun it resisted too, though the
   hit with it landed; the Boss tab counts those apart); hover for the tooltip. One row per
@@ -1321,7 +1579,8 @@ picks another: **A2-Tracker** (to begin with), **Your prices**, or **Off**. What
   asked for and the app's version. If the app is restarted meanwhile, this wait and one
   A2-Tracker asked for both still hold (which it is, when it ends and how many times in a
   row it was refused are kept in `a2tracker-hold.json`, and nothing else, so the ref isn't
-  shown any more).
+  shown any more). The hour v0.68.0 and earlier waited after a refusal isn't carried over
+  when you update: only its first minute is.
 
 - **Search** with prices off (and with **Your prices**): type an item's name (two letters or
   more) or its ID. It's found in the app's own item data: materials, consumables,
@@ -1560,12 +1819,17 @@ stats, marked **Placed** when it's in your Pantheon.
 index (aion2.plaync.com) shows them to anyone. Type a name, pick the server and **Look up**;
 or click one of your **Group** under the search; or click the eye at the end of a row of
 the meter's party view, which opens the Inspect page on that member (your party, an
-expedition or Sanctuary group, or a party-finder post you're looking at before you join).
+expedition or Sanctuary group, or a party-finder post you're looking at before you join); the
+players on the Analysis page's **Overview** have the same eye.
 Someone new always opens on their **Character** tab. With **Inspect opens on your own
-character** on (Settings → General, off to begin with), opening Inspect from the menu looks
-you up, unless the page is on someone you looked up: by your name and server as the meter
-last saw them (it learns both when you log in or load into a map with it running). At the
-top is who they are (title, class, level, race, legion, server, combat power and gear
+character** on (Settings → General, off to begin with), coming to Inspect looks you up,
+unless the page is on someone you looked up, or you have the ranking open: by your name and
+server as the meter last saw them (it learns both when you log in or load into a map with it
+running, and keeps them for when it starts after you did). **My character** does that at any
+time; it's grey while the meter doesn't know you, or with lookups off. The back arrow, or
+**Esc**, goes back through whom you looked at, and to **Browse ranking** as you left it.
+
+At the top is who they are (title, class, level, race, legion, server, combat power and gear
 score), and under it:
 
 - **what they wear**, all of it at once, a row a piece: its name in the grade's colour, its
@@ -1747,7 +2011,7 @@ character search, battles, market prices and the check for a newer release are t
 others). A lookup asks the official index
 about that one character (their name and server, nothing of yours), when you click and
 never by itself, and what comes back is kept in memory only. Turn it off in Settings →
-General (**Character lookups**): the eyes go, and nothing is asked at all.
+General (**Character lookups**): the eyes go (on Analysis they are greyed), and nothing is asked at all.
 The arcana calculator (below) reads your own cards the same way, when its page is
 shown, and the same switch turns that off.
 
@@ -1925,7 +2189,8 @@ changes its pages, the page says it can't read them until Glass Cannon is update
 any one of them laid out to look into. The page opens on your own server's list, the
 latest first, each with when it was, how long it ran, how many deaths and players
 kisk has of it, and each side's kills; the button with the server's name picks a different one.
-Click a battle and it opens round its map (**All battles**, or **Esc**, goes back to the list):
+Click a battle and it opens round its map (**All battles**, the back arrow or **Esc** goes back
+to the list):
 
 - **the score**, in a strip across the top: each side's kills either end of a bar split
   between them, with the deaths, players and legions, the busiest minute, and how
@@ -2128,7 +2393,8 @@ also after a restart. If that place is on no screen any more, it's brought back 
 Drag it by its strip, size it by its edges; a double click on the strip fills the screen, and
 another brings it back. It has a plain ground in the launcher's colours, is kept on top when
 the launcher is, and stays up when you minimise the launcher. **Esc** closes what's open in the
-page, never the window.
+page, or goes back a step in it (its strip has a back arrow while there's one), and never closes
+the window.
 
 While a page is out, its entry in the menu has a small window sign, and choosing it, or
 anything that opens that page, brings its window forward. (A button on the overlay that puts

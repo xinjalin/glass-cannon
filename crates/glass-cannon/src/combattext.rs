@@ -4,15 +4,18 @@
 //! placed and sized like any widget and set up from a panel beside it while you arrange
 //! the overlay. After the scrolling battle text addons of other games: separate areas, an
 //! arc or a straight line or a list, crits that pop, quick hits of one skill merged into
-//! one number, small numbers left out.
+//! one number, small numbers left out. Or one spot instead: the newest number in one place,
+//! with your DPS under it if you like.
 //!
 //! The events are the meter's ([`meter_core::combattext`]); here are each area's settings,
 //! and the events with their skills' names and icons for the widgets, which ask for what
 //! has come since the last one they saw.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -24,8 +27,16 @@ use crate::{lock, AppState};
 /// The areas: the damage you deal, the damage you take, the healing you get, and the
 /// healing you give others.
 pub const AREAS: [&str; 4] = ["dealt", "taken", "healed", "heals"];
-/// How a number moves: along an arc, in a straight line, or not at all (a list).
-pub const MOTIONS: [&str; 3] = ["arc", "straight", "static"];
+/// How a number moves: along an arc, in a straight line, not at all (a list), or in one
+/// spot, where the newest takes the place of the one before it (see [`SPOT_HITS`]).
+pub const MOTIONS: [&str; 4] = ["arc", "straight", "static", "spot"];
+/// How the numbers are drawn: as they always were, or a face with an outline, a gradient
+/// or a glow of its own.
+pub const STYLES: [&str; 8] = ["plain", "outline", "ember", "heavy", "slab", "serif", "console", "neon"];
+/// How a number appears in one spot.
+pub const POPS: [&str; 9] = ["punch", "rise", "drop", "slam", "slide", "flip", "shake", "fade", "none"];
+/// In one spot: how many numbers show at once, the newest and those before it.
+pub const SPOT_HITS: RangeInclusive<u16> = 1..=5;
 /// Which way it goes (a list: which way it grows).
 pub const DIRECTIONS: [&str; 2] = ["up", "down"];
 /// Which way an arc bows.
@@ -50,6 +61,8 @@ pub const CRIT_GAPS: RangeInclusive<u16> = 0..=400;
 pub const MINIMUM_MOST: u32 = 1_000_000;
 /// How many events a widget is given at once: more have come than it could show.
 const MOST: usize = 40;
+/// How often your DPS is worked out for the line under the numbers, at most.
+const DPS_EVERY: Duration = Duration::from_millis(250);
 
 /// One area's settings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -94,6 +107,19 @@ pub struct AreaSetup {
     /// area's own.
     pub colour: Option<String>,
     pub crit_colour: Option<String>,
+    // The settings from here on start the same in every area: a file from before them
+    // gets the first area's, whichever area it is.
+    /// See [`STYLES`].
+    pub style: String,
+    /// Small words for what a hit was: critical, double, perfect, from behind, from the
+    /// front.
+    pub tags: bool,
+    /// See [`SPOT_HITS`].
+    pub spot_hits: u16,
+    /// See [`POPS`].
+    pub pop: String,
+    /// In one spot, for the damage you deal: your DPS under the number.
+    pub dps: bool,
 }
 
 impl Default for AreaSetup {
@@ -134,6 +160,11 @@ impl AreaSetup {
             who: heals,
             colour: None,
             crit_colour: None,
+            style: STYLES[0].into(),
+            tags: false,
+            spot_hits: 1,
+            pop: POPS[0].into(),
+            dps: false,
         }
     }
 
@@ -144,7 +175,15 @@ impl AreaSetup {
         pick(&ALIGNS, c.align, &mut self.align);
         pick(&CRIT_PLACES, c.crits, &mut self.crits);
         pick(&BUSY, c.busy, &mut self.busy);
-        for (range, v, now) in [(&SIZES, c.size, &mut self.size), (&SPEEDS, c.speed, &mut self.speed), (&OPACITIES, c.opacity, &mut self.opacity), (&CRIT_GAPS, c.crit_gap, &mut self.crit_gap)] {
+        pick(&STYLES, c.style, &mut self.style);
+        pick(&POPS, c.pop, &mut self.pop);
+        for (range, v, now) in [
+            (&SIZES, c.size, &mut self.size),
+            (&SPEEDS, c.speed, &mut self.speed),
+            (&OPACITIES, c.opacity, &mut self.opacity),
+            (&CRIT_GAPS, c.crit_gap, &mut self.crit_gap),
+            (&SPOT_HITS, c.spot_hits, &mut self.spot_hits),
+        ] {
             if let Some(v) = v {
                 *now = v.clamp(i64::from(*range.start()), i64::from(*range.end())) as u16;
             }
@@ -159,6 +198,8 @@ impl AreaSetup {
             (c.crit_pop, &mut self.crit_pop),
             (c.who, &mut self.who),
             (c.steady, &mut self.steady),
+            (c.tags, &mut self.tags),
+            (c.dps, &mut self.dps),
         ] {
             if let Some(v) = v {
                 *now = v;
@@ -186,7 +227,15 @@ impl AreaSetup {
         self.align = keep(&ALIGNS, self.align, fixed.align);
         self.crits = keep(&CRIT_PLACES, self.crits, fixed.crits);
         self.busy = keep(&BUSY, self.busy, fixed.busy);
-        for (range, now, d) in [(&SIZES, &mut self.size, fixed.size), (&SPEEDS, &mut self.speed, fixed.speed), (&OPACITIES, &mut self.opacity, fixed.opacity), (&CRIT_GAPS, &mut self.crit_gap, fixed.crit_gap)] {
+        self.style = keep(&STYLES, self.style, fixed.style);
+        self.pop = keep(&POPS, self.pop, fixed.pop);
+        for (range, now, d) in [
+            (&SIZES, &mut self.size, fixed.size),
+            (&SPEEDS, &mut self.speed, fixed.speed),
+            (&OPACITIES, &mut self.opacity, fixed.opacity),
+            (&CRIT_GAPS, &mut self.crit_gap, fixed.crit_gap),
+            (&SPOT_HITS, &mut self.spot_hits, fixed.spot_hits),
+        ] {
             if !range.contains(now) {
                 *now = d;
             }
@@ -226,6 +275,11 @@ pub struct AreaChange {
     /// A colour of your own; an empty one: the area's own again.
     pub colour: Option<String>,
     pub crit_colour: Option<String>,
+    pub style: Option<String>,
+    pub tags: Option<bool>,
+    pub spot_hits: Option<i64>,
+    pub pop: Option<String>,
+    pub dps: Option<bool>,
 }
 
 fn is_hex_colour(c: &str) -> bool {
@@ -315,6 +369,9 @@ pub struct Lines {
     /// The last event's number: what to ask after next time.
     pub last: u64,
     pub events: Vec<Line>,
+    /// Your DPS ([`meter_core::meter::Meter::my_dps`]), for the line under the damage you
+    /// deal: only in what's sent ([`push`]), and only with that line on.
+    pub dps: Option<f64>,
 }
 
 /// Which area an event is for.
@@ -369,7 +426,7 @@ fn lines(app: &AppState, area: Option<&str>, after: Option<u64>) -> Lines {
             Line { area: area_of(event.kind), event, name, icon_key, who }
         })
         .collect();
-    Lines { last, events }
+    Lines { last, events, dps: None }
 }
 
 /// An area's events after number `after`: what a widget asks as it loads (without
@@ -380,22 +437,70 @@ pub fn combat_text(app: State<'_, Arc<AppState>>, area: String, after: Option<u6
     lines(&app, Some(&area), after)
 }
 
+/// Whether the damage you deal shows your DPS under it: its area is on the overlay, in one
+/// spot, with the line on.
+fn shows_dps(s: &crate::store::Settings) -> bool {
+    let line_on = |a: &AreaSetup| a.motion == "spot" && a.dps;
+    s.overlay_on && s.widgets.iter().any(|w| w == "combat-text") && s.combat_text.get(AREAS[0]).is_some_and(line_on)
+}
+
+/// Your DPS as last worked out for the line under the damage you deal.
+#[derive(Default)]
+struct DpsLine {
+    at: Option<Instant>,
+    value: Option<f64>,
+    /// Numbers have been sent with an older figure since: a newer one is to follow.
+    behind: bool,
+}
+
+impl DpsLine {
+    fn due(&self, now: Instant) -> bool {
+        self.at.is_none_or(|at| now.saturating_duration_since(at) >= DPS_EVERY)
+    }
+
+    /// The figure to send: worked out anew at most every [`DPS_EVERY`], else the last one.
+    fn figure(&mut self, now: Instant, work_out: impl FnOnce() -> Option<f64>) -> Option<f64> {
+        let due = self.due(now);
+        if due {
+            (self.at, self.value) = (Some(now), work_out());
+        }
+        self.behind = !due;
+        self.value
+    }
+}
+
+thread_local! {
+    /// Kept by the one thread that sends ([`push`]).
+    static DPS_LINE: RefCell<DpsLine> = RefCell::default();
+}
+
 /// Sends the overlay the events that have come since the last time (`sent`: the last
 /// event's number then), if a combat text area is showing. Called as game messages arrive,
 /// so a number shows as soon as its hit is read: asked for on the widgets' tick, it came
 /// up to a tenth of a second later, and felt late beside the game's own.
+///
+/// With the DPS line on, your DPS goes along; when the last of a burst of hits went with
+/// an older figure, the newer one follows by itself (with no events) once it's due.
 pub fn push(handle: &AppHandle, app: &AppState, sent: &mut u64) {
     let last = app.engine.meter().combat_text().last();
-    if last == *sent {
+    let now = Instant::now();
+    let follows = DPS_LINE.with_borrow(|d| d.behind && d.due(now));
+    if last == *sent && !follows {
         return;
     }
-    let showing = {
+    let (showing, with_dps) = {
         let s = lock(&app.settings);
-        s.overlay_on && s.widgets.iter().any(|w| w.starts_with("combat-text"))
+        (s.overlay_on && s.widgets.iter().any(|w| w.starts_with("combat-text")), shows_dps(&s))
     };
+    if !with_dps {
+        DPS_LINE.set(DpsLine::default());
+    }
     if showing {
-        let new = lines(app, None, Some(*sent));
-        if !new.events.is_empty() {
+        let mut new = lines(app, None, Some(*sent));
+        if with_dps && (follows || !new.events.is_empty()) {
+            new.dps = DPS_LINE.with_borrow_mut(|d| d.figure(now, || app.engine.meter().my_dps()));
+        }
+        if !new.events.is_empty() || new.dps.is_some() {
             let _ = handle.emit_to(crate::hud::HUD, "combat-text", &new);
         }
     }
@@ -421,6 +526,11 @@ mod tests {
             assert!(crate::widgets::WIDGETS.contains(&widget.as_str()), "{widget}");
         }
         assert_eq!([Kind::Dealt, Kind::Taken, Kind::Healed, Kind::Heal].map(area_of), AREAS);
+        // The numbers' look and the one spot's settings: the same in every area, and as the
+        // numbers always were.
+        for a in [dealt, taken, healed, heals] {
+            assert_eq!((a.style.as_str(), a.tags, a.spot_hits, a.pop.as_str(), a.dps), ("plain", false, 1, "punch", false));
+        }
     }
 
     #[test]
@@ -452,6 +562,22 @@ mod tests {
         assert_eq!((a.colour.as_deref(), a.crit_colour.as_deref()), (Some("#ffaa00"), None));
         a.update(AreaChange { colour: Some(String::new()), crit_colour: Some("#112233".into()), ..Default::default() });
         assert_eq!((a.colour.as_deref(), a.crit_colour.as_deref()), (None, Some("#112233")));
+        // Every style, motion and way to appear can be picked; one there isn't changes nothing.
+        for (style, pop, motion) in STYLES.iter().zip(POPS.iter().cycle()).zip(MOTIONS.iter().cycle()).map(|((s, p), m)| (s, p, m)) {
+            a.update(AreaChange { style: Some((*style).into()), pop: Some((*pop).into()), motion: Some((*motion).into()), ..Default::default() });
+            assert_eq!((a.style.as_str(), a.pop.as_str(), a.motion.as_str()), (*style, *pop, *motion));
+        }
+        a.update(AreaChange { pop: Some("none".into()), motion: Some("spot".into()), ..Default::default() });
+        a.update(AreaChange { style: Some("comic".into()), pop: Some("explode".into()), ..Default::default() });
+        assert_eq!((a.style.as_str(), a.pop.as_str(), a.motion.as_str()), ("neon", "none", "spot"));
+        // One to five numbers in the one spot; the words and the DPS line, as the panel
+        // sends them.
+        for (hits, kept) in [(3, 3), (0, 1), (-7, 1), (9000, 5)] {
+            a.update(AreaChange { spot_hits: Some(hits), ..Default::default() });
+            assert_eq!(a.spot_hits, kept);
+        }
+        a.update(serde_json::from_str(r#"{ "spotHits": 2, "tags": true, "dps": true }"#).unwrap());
+        assert_eq!((a.spot_hits, a.tags, a.dps), (2, true, true));
     }
 
     #[test]
@@ -472,6 +598,86 @@ mod tests {
         // ...which for the fields a file can't know the area of is the first area's.
         let fine = AreaSetup { motion: "straight".into(), busy: "cluster".into(), size: 180, colour: Some("#12abef".into()), ..AreaSetup::of("healed") };
         assert_eq!(fine.clone().sanitized("healed"), fine);
+        // The look and the one spot, the same way.
+        let saved = r#"{ "heals": { "motion": "spot", "style": "comic", "pop": "explode", "spot_hits": 0, "tags": true, "dps": true },
+                          "dealt": { "motion": "spot", "style": "ember", "pop": "slam", "spot_hits": 5 }, "taken": { "spot_hits": 6 } }"#;
+        let fixed = sanitized(serde_json::from_str(saved).unwrap());
+        let look = |area: &str| (fixed[area].motion.as_str(), fixed[area].style.as_str(), fixed[area].pop.as_str(), fixed[area].spot_hits);
+        assert_eq!(look("heals"), ("spot", "plain", "punch", 1));
+        assert!(fixed["heals"].tags && fixed["heals"].dps);
+        assert_eq!(look("dealt"), ("spot", "ember", "slam", 5));
+        assert_eq!(fixed["taken"].spot_hits, 1);
+    }
+
+    #[test]
+    fn a_setup_from_before_the_styles_looks_as_it_did() {
+        // Each area as an older version saved it: everything but the new settings.
+        let new = ["style", "tags", "spot_hits", "pop", "dps"];
+        for area in AREAS {
+            let was = AreaSetup { size: 140, ..AreaSetup::of(area) };
+            let mut saved = serde_json::to_value(&was).unwrap();
+            for key in new {
+                assert!(saved.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+            }
+            let read: AreaSetup = serde_json::from_value(saved).unwrap();
+            assert_eq!(read.sanitized(area), was);
+        }
+        // And as the widget and the panel are given it.
+        let view = serde_json::to_value(AreaView { area: "taken".into(), setup: AreaSetup::of("taken") }).unwrap();
+        assert_eq!(new.map(|key| view[key].clone()), [serde_json::json!("plain"), false.into(), 1.into(), "punch".into(), false.into()]);
+    }
+
+    #[test]
+    fn the_dps_line_shows_only_where_its_asked_for() {
+        let on = r#"{ "overlay_on": true, "widgets": ["meter", "combat-text"], "combat_text": { "dealt": { "motion": "spot", "dps": true } } }"#;
+        let shows = |s: &str| shows_dps(&serde_json::from_str(s).unwrap());
+        assert!(shows(on));
+        assert!(!shows("{}"));
+        for (from, to) in [
+            (r#""overlay_on": true"#, r#""overlay_on": false"#),
+            (r#""combat-text""#, r#""combat-text-taken""#),
+            (r#""spot""#, r#""arc""#),
+            (r#""dps": true"#, r#""dps": false"#),
+            // Another area's: it's the damage you deal.
+            (r#""dealt""#, r#""taken""#),
+        ] {
+            let other = on.replace(from, to);
+            assert_ne!(other, on);
+            assert!(!shows(&other), "{to}");
+        }
+    }
+
+    #[test]
+    fn the_dps_is_worked_out_four_times_a_second_at_most() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut line = DpsLine::default();
+        assert!(line.due(start) && !line.behind);
+        assert_eq!(line.figure(start, || Some(1000.0)), Some(1000.0));
+        assert!(!line.behind);
+        // Hits soon after go with the same figure, and a newer one is to follow.
+        assert_eq!(line.figure(at(100), || panic!("too soon")), Some(1000.0));
+        assert_eq!(line.figure(at(249), || panic!("too soon")), Some(1000.0));
+        assert!(line.behind && !line.due(at(249)) && line.due(at(250)));
+        assert_eq!(line.figure(at(250), || Some(1200.0)), Some(1200.0));
+        assert!(!line.behind);
+        // No fight of yours: none, asked no more often.
+        assert_eq!(line.figure(at(600), || None), None);
+        assert_eq!(line.figure(at(700), || panic!("too soon")), None);
+    }
+
+    #[test]
+    fn the_widgets_get_the_marks_and_the_dps() {
+        let mut feed = meter_core::combattext::Feed::default();
+        use meter_core::combattext::Event;
+        feed.push(1000, Event { front: true, ..Event::plain(Kind::Dealt, 900, 18_010_340, 7) });
+        feed.push(1000, Event { drain: true, ..Event::plain(Kind::Healed, 90, 18_010_340, 1) });
+        let events = feed.since(0, 10).into_iter().map(|event| Line { area: area_of(event.kind), event, name: None, icon_key: None, who: None }).collect();
+        let sent = serde_json::to_value(Lines { last: 2, events, dps: Some(1234.5) }).unwrap();
+        assert_eq!((sent["last"].as_u64(), sent["dps"].as_f64()), (Some(2), Some(1234.5)));
+        let marks = |n: usize| ["area", "front", "back", "drain"].map(|key| sent["events"][n][key].clone());
+        assert_eq!(marks(0), [serde_json::json!("dealt"), true.into(), false.into(), false.into()]);
+        assert_eq!(marks(1), [serde_json::json!("healed"), false.into(), false.into(), true.into()]);
     }
 
     #[test]

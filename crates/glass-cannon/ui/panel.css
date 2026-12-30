@@ -257,7 +257,7 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .bell.on { opacity: 1; filter: none; }
 .bell:hover { opacity: 1; }
 .star { padding: 0; width: 1.3em; color: var(--faint); }
-.star.on { color: var(--warn); }
+.star.on { color: var(--star); }
 .star:hover { color: var(--text); }
 .region-note { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; align-self: center; }
 .fav-filter { margin-left: auto; }
@@ -285,7 +285,7 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .tf-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 700; }
 .tf-pct { color: var(--accent-2); font-variant-numeric: tabular-nums; }
 .tf-hp { height: 0.8em; border-radius: 0.25em; background: var(--line-faint); overflow: hidden; }
-#tf-hp-fill { display: block; height: 100%; background: var(--bad); }
+#tf-hp-fill { display: block; height: 100%; background: var(--hp); }
 .tf-player { display: flex; align-items: center; gap: 0.5em; font-size: 0.9em; font-variant-numeric: tabular-nums; color: var(--muted); }
 .tf-class-icon { width: 1.25em; height: 1.25em; object-fit: contain; }
 .tf-class { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--class, var(--text)); font-weight: 700; }
@@ -362,11 +362,14 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
    transform. A width sliding for longer than the 0.1 s to the next reading had the page laid
    out again for every frame of the screen, on and on.) */
 .sg-fill { position: absolute; inset: 0; background: var(--warn); border-radius: inherit; will-change: transform; transition: transform 0.1s steps(3); }
-/* A stagger check's gauge idling: it can't be broken yet. */
-.stagger-bar.idle .sg-fill { background: var(--muted); opacity: 0.6; }
+/* A stagger check's gauge idling: it can't be broken yet. (Idle and locked, its fill is a grey of its
+   own: neither the text's colour nor how opaque that is.) */
+.stagger-bar { --sg-rest: 212, 212, 213; }
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .stagger-bar { --sg-rest: 52, 62, 90; }
+.stagger-bar.idle .sg-fill { background: rgba(var(--sg-rest), 0.76); opacity: 0.6; }
 .stagger-bar.idle .sg-text { color: var(--muted); font-weight: 400; }
 /* Locked: nothing takes from it for now. Striped, and it says so. */
-.stagger-bar.locked .sg-fill { background: repeating-linear-gradient(135deg, var(--muted) 0 0.45em, color-mix(in srgb, var(--muted) 45%, transparent) 0.45em 0.9em); }
+.stagger-bar.locked .sg-fill { background: repeating-linear-gradient(135deg, rgba(var(--sg-rest), 0.76) 0 0.45em, rgba(var(--sg-rest), 0.34) 0.45em 0.9em); }
 .stagger-bar.locked .sg-text { color: var(--muted); }
 .stagger-bar.locked .sg-bar { box-shadow: 0 0 0 1px var(--muted); }
 /* Nearly broken: the last fifth. */
@@ -391,8 +394,8 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
    drawn with every frame of the screen: the overlay is one page, drawn again whole for each
    of those frames (at 120 Hz, in a fight where HP and MP never rest, without end). */
 .pb-fill { position: absolute; inset: 0 auto 0 0; transition: width 0.15s steps(3); }
-.pb.hp .pb-fill { background: color-mix(in srgb, var(--bad) 75%, transparent); }
-.pb.mp .pb-fill { background: color-mix(in srgb, #5b8def 75%, transparent); }
+.pb.hp .pb-fill { background: color-mix(in srgb, var(--hp) 75%, transparent); }
+.pb.mp .pb-fill { background: color-mix(in srgb, var(--mp) 75%, transparent); }
 .pb-shield { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.75) 0 0.3em, rgba(255, 255, 255, 0.5) 0.3em 0.6em); transition: left 0.15s steps(3), width 0.15s steps(3); }
 .pb-shield-text { color: #ffffff; font-weight: 700; }
 .pb.cast .pb-fill { background: var(--accent-fill, var(--accent)); transition: none; }
@@ -412,11 +415,19 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 /* Party frames: a grid of tiles, each filled by the member's HP in their class's colour. */
 .frames { list-style: none; margin: 0; padding: 0.25em; display: grid; grid-template-columns: var(--cols, repeat(auto-fill, minmax(7.5em, 1fr))); gap: 0.25em; }
 .frames[data-layout="list"] { grid-template-columns: 1fr !important; }
-.frame { --class: var(--accent); position: relative; height: 2.4em; border-radius: 0.25em; overflow: hidden; background: var(--line-faint); font-size: 0.85em; }
+.frame { position: relative; height: 2.4em; border-radius: 0.25em; overflow: hidden; background: var(--line-faint); font-size: 0.85em; }
+/* A member whose class isn't known yet (it comes with a fight): the accent. (No weight, both: this
+   sheet is after theme.css, whose .c11 to .c19 say the class's colour, and would win over them.) */
+:where(.frame) { --class: var(--accent); }
+/* Tier 1's gold is too near the yellow of a member under half HP: the deeper crystal there. */
+:where([data-theme="tier1"] .frame) { --class: #2f7fe0; }
+/* Or one colour for all, as set up (party.js): over the class's. */
+.frames[data-fill="hp"] .frame { --class: var(--hp); }
+.frames[data-fill="accent"] .frame { --class: var(--accent); }
 .fr-hp { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--class) 55%, transparent); transition: width 0.2s steps(4); }
 .fr-name { position: absolute; left: 0.45em; right: 2.8em; top: 0.25em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); font-weight: 700; }
 .fr-value { position: absolute; right: 0.4em; top: 0.25em; color: var(--text); font-variant-numeric: tabular-nums; }
-.fr-mp { position: absolute; left: 0; bottom: 0; height: 0.22em; background: #5b8def; transition: width 0.2s steps(4); }
+.fr-mp { position: absolute; left: 0; bottom: 0; height: 0.22em; background: var(--mp); transition: width 0.2s steps(4); }
 .fr-shield { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.6) 0 0.3em, rgba(255, 255, 255, 0.38) 0.3em 0.6em); }
 .frame.self { box-shadow: inset 0 0 0 1px var(--accent); }
 .frame.dead .fr-hp { width: 0 !important; }
@@ -432,14 +443,17 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 #vitals { position: absolute; inset: var(--bleed, 0px); }
 .arcs { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; --vt: 1; }
 .arcs { --arc-hp: #ef6b4f; --arc-stamina: #6dd37b; --arc-mp: #4ea2e6; --arc-flight: #f2c84b; }
+/* (What the tracks and number plates are made of, and the lines: widgets.css has them.) */
+.arcs { --arc-ground: 10, 10, 14; --arc-line: #fff; }
 .arc-track, .arc-fill { fill: none; stroke-linecap: round; }
-.arc-track { stroke: rgba(10, 10, 14, 0.6); }
+.arc-track { stroke: rgba(var(--arc-ground), 0.6); }
 .arc-fill { transition: stroke-dasharray 0.15s steps(3); }
 .arc-fill.hp { stroke: var(--arc-hp); }
 .arc-fill.stamina { stroke: var(--arc-stamina); }
 .arc-fill.mp { stroke: var(--arc-mp); }
 .arc-fill.flight { stroke: var(--arc-flight); }
-.arc-fill.cast { stroke: var(--arc-cast, var(--accent-fill, var(--accent))); transition: none; }
+/* (--acc-bar: the fill's colour, light enough to see on the track: widgets.css.) */
+.arc-fill.cast { stroke: var(--arc-cast, var(--acc-bar)); transition: none; }
 .arc-fill.cast.charging { transition: stroke-dasharray 0.1s steps(2); }
 .arc-cast-marks { fill: none; stroke: rgba(255, 255, 255, 0.6); stroke-linecap: butt; }
 .arc-cast-marks.on { stroke: rgba(10, 10, 14, 0.85); }
@@ -449,7 +463,7 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .arc-text .arc-shield-text { fill: var(--arc-shield); }
 .arcs.low .arc-fill.hp { filter: drop-shadow(0 0 0.35em var(--arc-hp)); }
 /* Thin: hairline arcs that glow, on a faint track. */
-.look-thin .arc-track { stroke: rgba(255, 255, 255, 0.14); }
+.look-thin .arc-track { stroke: color-mix(in srgb, var(--arc-line) calc(24% * var(--ground-by, 1)), transparent); }
 .look-thin .arc-fill.hp { filter: drop-shadow(0 0 3px var(--arc-hp)); }
 .look-thin .arc-fill.stamina { filter: drop-shadow(0 0 3px var(--arc-stamina)); }
 .look-thin .arc-fill.mp { filter: drop-shadow(0 0 3px var(--arc-mp)); }
@@ -464,14 +478,14 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .arc-grad.stamina { --arc-c: var(--arc-stamina); }
 .arc-grad.mp { --arc-c: var(--arc-mp); }
 .arc-grad.flight { --arc-c: var(--arc-flight); }
-.arc-grad.cast { --arc-c: var(--arc-cast, var(--accent-fill, var(--accent))); }
+.arc-grad.cast { --arc-c: var(--arc-cast, var(--acc-bar)); }
 .look-gradient .arc-fill.hp { stroke: url(#grad-hp); }
 .look-gradient .arc-fill.stamina { stroke: url(#grad-stamina); }
 .look-gradient .arc-fill.mp { stroke: url(#grad-mp); }
 .look-gradient .arc-fill.flight { stroke: url(#grad-flight); }
 .look-gradient .arc-fill.cast { stroke: url(#grad-cast); }
 /* Framed: a light frame like glass, a dark track in it, the fill inset. */
-.arc-frame { fill: none; stroke: rgba(255, 255, 255, 0.5); stroke-linecap: round; }
+.arc-frame { fill: none; stroke: color-mix(in srgb, var(--arc-line) calc(55% * var(--arc-by, 1)), transparent); stroke-linecap: round; }
 /* The effects (flames, lightning and the rest): on a canvas under the arcs (vitals.js),
    each fill glowing in its colour over them; the flames show through the fills. */
 .arc-fx { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -482,7 +496,7 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .fx .arc-fill.mp { filter: drop-shadow(0 0 4px var(--arc-mp)); }
 .fx .arc-fill.flight { filter: drop-shadow(0 0 4px var(--arc-flight)); }
 .fx .arc-shield { filter: drop-shadow(0 0 4px var(--arc-shield)); }
-.look-framed .arc-track { stroke: rgba(10, 10, 14, 0.82); }
+.look-framed .arc-track { stroke: rgba(var(--arc-ground), 0.82); }
 /* Ticks: thin, with notches outside the outer arcs, in their colours. */
 .arc-tick { stroke-width: 2px; stroke-linecap: round; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
 .arc-tick.hp { stroke: var(--arc-hp); }
@@ -505,9 +519,9 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 .arc-text.arc-pct { font-size: calc(0.6em * var(--vt)); }
 .arc-text.cast.arc-pct, .arc-text.cast-end { font-size: calc(0.7em * var(--vt)); }
 /* What's behind the numbers. */
-.backing-outline .arc-text { paint-order: stroke; stroke: rgba(0, 0, 0, 0.8); stroke-width: 3px; stroke-linejoin: round; }
-.backing-shadow .arc-text { filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 3px rgba(0, 0, 0, 0.6)); }
-.arc-plate { fill: rgba(8, 8, 12, 0.72); }
+.backing-outline .arc-text { paint-order: stroke; stroke: var(--arc-edge, rgba(0, 0, 0, 0.8)); stroke-width: 3px; stroke-linejoin: round; }
+.backing-shadow .arc-text { filter: drop-shadow(0 1px 1.5px var(--arc-edge, rgba(0, 0, 0, 0.95))) drop-shadow(0 0 3px var(--arc-edge, rgba(0, 0, 0, 0.6))); }
+.arc-plate { fill: rgba(var(--arc-ground), 0.72); }
 #vitals #empty { position: absolute; inset: auto 0 0; margin: 0; text-align: center; }
 /* A Brawler's Rage arc, over your head; full (and not in Rampage), a glow under it fades
    in and out, a layer of its own: only its opacity moves. */
@@ -621,8 +635,10 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 .bar-slot.missing .icon { filter: grayscale(1); }
 .bar-sweep { position: absolute; inset: 0; background: conic-gradient(transparent var(--done), rgba(0, 0, 0, 0.62) var(--done)); }
 .bar-time { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 3px #000; font-variant-numeric: tabular-nums; }
-.bar-time.soon, .bar-left.soon { color: #f1c073; }
-.bar-time.urgent, .bar-left.urgent { color: #f87070; }
+/* (On an icon or a dark track: their own amber and red, till the player picks a Warning and a
+   Danger colour. widgets.css has the pale track's.) */
+.bar-time.soon, .bar-left.soon { color: var(--warn-own, #f1c073); }
+.bar-time.urgent, .bar-left.urgent { color: var(--bad-own, #f87070); }
 .bar-count { position: absolute; right: 0.12em; bottom: 0; color: #fff; font-size: 0.7em; font-weight: 700; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 /* A buff on you rimmed in the running colour, a debuff in the cooldown colour. */
 .bar-slot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
@@ -666,9 +682,9 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 /* ---------------------------------------------------------------- timer pins */
 
 /* Timer pins (timerpins.js): no box, as big as what they show. A grid of icons with the
-   time under each (and the name), or a slim row each. Rings: green while on or up, the
-   accent when soon, pulsing when an alert's due. */
-.pins-page #panel.pins { display: grid; grid-template-columns: repeat(var(--cols), max-content); gap: 0.5em 0.6em; width: max-content; height: auto; padding: 4px; background: none; border-radius: 0; --pin: 40px; --cols: 6; --pin-on: #79dcaa; --pin-soon: var(--accent); }
+   time under each (and the name), or a slim row each. Good's colour while on or up,
+   Warning's when soon, pulsing when an alert's due. */
+.pins-page #panel.pins { display: grid; grid-template-columns: repeat(var(--cols), max-content); gap: 0.5em 0.6em; width: max-content; height: auto; padding: 4px; background: none; border-radius: 0; --pin: 40px; --cols: 6; --pin-on: var(--ok); --pin-soon: var(--warn); }
 .pins[data-layout="list"] { grid-template-columns: max-content !important; gap: 0.25em !important; }
 .pin { display: flex; flex-direction: column; align-items: center; gap: 0.15em; width: calc(var(--pin) * 1.6); text-align: center; }
 .pin-ring { display: grid; place-items: center; width: var(--pin); height: var(--pin); border-radius: 50%; background: rgba(10, 10, 14, 0.72); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28); color: var(--text); }
@@ -706,16 +722,16 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 .fr-effect { position: relative; width: 1.15em; height: 1.15em; border-radius: 0.2em; overflow: hidden; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
 .fr-effect .icon { width: 100%; height: 100%; display: block; object-fit: cover; }
 .fr-effect .icon.blank { display: grid; place-items: center; font-size: 0.6em; background: rgba(0, 0, 0, 0.5); }
-.fr-effect.debuff { box-shadow: 0 0 0 1.5px var(--bad, #f87070); }
+.fr-effect.debuff { box-shadow: 0 0 0 1.5px var(--bad); }
 .fr-effect-time, .fr-effect-stacks { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 0.62em; font-weight: 700; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .fr-effect-stacks { inset: auto 0 0 auto; place-items: end; font-size: 0.55em; }
 /* (Its pulse is a glow inside the rim, a layer of its own fading in and out: animated
    without the page being drawn again.) */
-.frame.targeted { box-shadow: inset 0 0 0 2px var(--bad, #f87070); }
-.frame.targeted::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0.7em 0.15em var(--bad, #f87070); opacity: 0; will-change: opacity; animation: fr-targeted 0.9s ease-in-out infinite alternate; }
+.frame.targeted { box-shadow: inset 0 0 0 2px var(--bad); }
+.frame.targeted::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0.7em 0.15em var(--bad); opacity: 0; will-change: opacity; animation: fr-targeted 0.9s ease-in-out infinite alternate; }
 @keyframes fr-targeted { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .frame.targeted::after { content: none; } }
-.fr-target { position: absolute; right: 0.4em; bottom: 0.3em; font-size: 0.85em; color: var(--bad, #f87070); text-shadow: 0 0 2px #000; }
+.fr-target { position: absolute; right: 0.4em; bottom: 0.3em; font-size: 0.85em; color: var(--bad); text-shadow: 0 0 2px #000; }
 .frame.dead { filter: grayscale(1); opacity: 0.65; }
 /* Party frames: a member with a debuff a cleanse is known to take off, outlined in teal
    with a slow pulse (an opacity animation on its ::before, in step on every tile however
@@ -724,7 +740,7 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
    the tile is built again: --flash-at); and the damage taken in the last 3 s, in red. */
 .frame { --cleanse: #4fd1c5; }
 .frame.needs-cleanse { box-shadow: inset 0 0 0 2px var(--cleanse); }
-.frame.targeted.needs-cleanse { box-shadow: inset 0 0 0 2px var(--bad, #f87070), inset 0 0 0 4px var(--cleanse); }
+.frame.targeted.needs-cleanse { box-shadow: inset 0 0 0 2px var(--bad), inset 0 0 0 4px var(--cleanse); }
 .frame.needs-cleanse::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0.6em 0.12em var(--cleanse); opacity: 0; will-change: opacity; animation: fr-needs-cleanse 0.9s ease-in-out var(--pulse-at, 0ms) infinite alternate; }
 @keyframes fr-needs-cleanse { to { opacity: 1; } }
 .fr-effect.cleansable { box-shadow: 0 0 0 1.5px var(--cleanse, #4fd1c5); }
@@ -733,7 +749,7 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 /* With Windows' animations off: no pulse (the outline stays), and the flash a steady tint
    for as long as it's there, not a fade too short to see (the option would do nothing). */
 @media (prefers-reduced-motion: reduce) { .frame.needs-cleanse::before { content: none; } .fr-cleansed { animation: none; opacity: 0.6; } }
-.fr-incoming { position: absolute; right: 0.4em; bottom: 0.3em; font-size: 0.72em; font-weight: 700; color: var(--bad, #f87070); font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.fr-incoming { position: absolute; right: 0.4em; bottom: 0.3em; font-size: 0.72em; font-weight: 700; color: var(--bad); font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .frame.targeted .fr-incoming { right: 1.7em; }
 /* The effects stop short of the damage figure: those that don't fit go (the row wraps
    below the tile, unseen), the debuffs and the ones a cleanse takes off being first. */

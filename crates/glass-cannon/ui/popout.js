@@ -30,7 +30,7 @@ const SAID_MS = 6000;
 // Who this window is, as `popout_state` said: { page, name, slot, load, … }.
 let me = null;
 // The page's frame: how it's told, and what it was told last.
-const page = { frame: null, tell: null, told: false, came: false };
+const page = { frame: null, tell: null, told: false, came: false, steps: 0, stepBack: null };
 
 // ---------------------------------------------------------------- what goes wrong
 
@@ -76,6 +76,21 @@ function title(text) {
   if (win.setTitle) win.setTitle(whole).catch(() => {});
 }
 
+// Back, as far as there's a way here: a step taken in the page (someone clicked in its list:
+// inshell.js). With none left the arrow is gone, and Esc does nothing: never the window.
+function goBack() {
+  if (page.steps) page.stepBack();
+}
+const backHere = () => {
+  goBack();
+  // (Its last step back: the arrow is gone, and the keys go on in the page.)
+  if ($("back").hidden && page.frame) page.frame.contentWindow.focus();
+};
+$("back").addEventListener("click", backHere);
+// (With the keys on the strip, on that arrow say: in the page Esc is the page's, inshell.js.)
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.repeat && !e.defaultPrevented) backHere();
+});
 $("min").addEventListener("click", () => win.minimize().catch(() => {}));
 // (As Alt+F4: the app asks this page for where it is first, "popout-closing" below.)
 $("exit").addEventListener("click", () => win.close().catch(() => {}));
@@ -176,9 +191,11 @@ const mine = (w) => !!page.frame && page.frame.contentWindow === w;
 window.GCShell = {
   popped: true,
   app: tauri,
-  join(w, tell, redress) {
+  join(w, tell, redress, keep, stepBack) {
     if (!mine(w)) return { shown: false, part: false };
     page.tell = tell;
+    page.stepBack = stepBack;
+    this.steps(w, 0);
     page.told = up.showing && !going;
     if (page.told) page.came = true;
     Skin.join(w, redress, () => page.told);
@@ -197,8 +214,14 @@ window.GCShell = {
   },
   counts,
   errorOf,
-  // There's nowhere to go back to: Esc closes what's open in the page, and never the window.
-  back() {},
+  // There's no page before it: Esc closes what's open in the page or takes a step in it back,
+  // and never the window.
+  back: goBack,
+  steps(w, n) {
+    if (!mine(w)) return;
+    page.steps = n;
+    $("back").hidden = !n;
+  },
   dress: Skin.page,
   // (Stopped as the page goes: see shell.js.)
   listen(from, event, handler, options) {

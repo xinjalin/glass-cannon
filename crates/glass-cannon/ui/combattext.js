@@ -29,6 +29,10 @@
 // more of them with critical hits in line and text of the usual size; with a column for
 // critical hits, or large text, a column does.
 //
+// Or none of that: in one spot, the newest number stands in the middle of the box, the ones
+// before it a step along, smaller and fainter, as many as are set, and then away together.
+// That's a way of its own, beside the columns (toSpot and what follows it).
+//
 // The app sends each event as it reads it (combattext.rs → push), so a number is up as
 // soon as its hit is known; the widget asks only as it loads and now and then after, for
 // anything that didn't arrive. A number shows whole at once (no fading in).
@@ -134,12 +138,39 @@ const SAMPLE_MS = 650;
 const SAMPLE_BUSY_MS = 100;
 const RESIZED_MS = 150;
 
+// In one spot: how big and how solid the newest number is and each one before it (one more
+// than can be kept: where the last goes as it fades); how long a number takes over a step
+// (ms), and one that has to go over fading.
+const SLOT_SIZES = [1, 0.8, 0.7, 0.62, 0.56, 0.5];
+const SLOT_OPACITIES = [1, 0.85, 0.72, 0.6, 0.5, 0];
+const STEP_MS = 110;
+const LEAVE_MS = 180;
+// How tall a number, its tags and the DPS line are there, in rows.
+const SPOT_ROW = 1.2;
+const TAG_ROW = 0.5;
+const DPS_ROW = 0.68;
+
+// The share of the text's size a digit is reckoned at, by style (combatstyles.css; measured:
+// BESIDE of all that's reckoned, the icon's part too, is no less than a number like 137,905 or
+// 888.8K takes in its face with its icon), and for the fonts the overlay's text is likely to
+// be in; and a letter of a tag.
+const DIGIT = 0.6;
+const FIGURES = { outline: 0.67, ember: 0.65, heavy: 0.72, slab: 0.66, serif: 0.79, console: 0.74, neon: 0.65 };
+const digit = () => FIGURES[setup.style] || DIGIT;
+const TAG_LETTER = 0.36;
+
 const MISSES = { evaded: "evaded", resisted: "resisted", immune: "immune" };
+// What a hit can be, in the order it's said. (Only what the game said: a hit it gave no side
+// for has no tag for that. Life drained by a hit comes as healing, and is told from a heal's.)
+const TAGS = [["crit", "Crit"], ["double", "Double"], ["perfect", "Perfect"], ["back", "Back"], ["front", "Front"], ["drain", "Life steal"]];
+const FLAGS = TAGS.map(([k]) => k);
+// Shown in the settings (combattextsettings.js), with nothing but the samples.
+const PREVIEW = new URLSearchParams(window.location ? window.location.search : "").has("preview");
 const box = $("ct");
 box.dataset.area = AREA;
 
 // The area's settings (combattext.rs → AreaSetup), as it is at first until they come.
-let setup = { motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 100, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 0, who: false, colour: null, crit_colour: null };
+let setup = { motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 100, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 0, who: false, colour: null, crit_colour: null, style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false };
 let editing = false;
 // The last event seen (its number); none yet: from now on.
 let last = null;
@@ -168,6 +199,7 @@ const clockOf = (c, now) => c.clock + (now - c.since) * c.rate;
 // animations off there, as many players have them, choosing arc or straight did nothing.
 // How the numbers move is this setting's to say, and the list is its no-motion choice.)
 const still = () => setup.motion === "static";
+const oneSpot = () => setup.motion === "spot";
 // Whether every number keeps to its column's own line, however many come. (A list has a row
 // for each and puts none beside another: there's nothing to choose there.)
 const inLine = () => setup.busy === "column" && !still();
@@ -185,6 +217,9 @@ function measure() {
 
 function applySetup() {
   box.dataset.align = setup.align;
+  box.dataset.style = setup.style;
+  if (oneSpot()) box.dataset.spot = setup.direction;
+  else delete box.dataset.spot;
   const s = box.style;
   s.setProperty("--ct-size", String(setup.size / 100));
   s.setProperty("--ct-opacity", String(setup.opacity / 100));
@@ -215,7 +250,8 @@ function change(to) {
 // While arranging: the area's name in its box, so an empty one can be told from the rest.
 function hint() {
   let h = box.querySelector(".ct-hint");
-  if (!editing) {
+  // (In the settings it's plain which area it is.)
+  if (!editing || PREVIEW) {
     if (h) h.remove();
     return;
   }
@@ -231,8 +267,11 @@ function amountText(n) {
   return AREA === "taken" ? `−${text}` : AREA === "dealt" ? text : `+${text}`;
 }
 
+// The words beside a number, if they're to show.
+const tagsOf = (l) => (setup.tags && !l.miss ? TAGS.filter(([k]) => l[k]) : []);
+
 // A number's content: the icon, the amount (or what the miss was), how many hits it
-// stands for, the skill's name, and who.
+// stands for, the skill's name, who, and its tags.
 function fill(l) {
   const kids = [];
   if (setup.icon && l.icon_key != null) {
@@ -247,12 +286,21 @@ function fill(l) {
       iconFor(l.icon_key);
     }
   }
-  kids.push(el("span", "ct-num", l.miss ? MISSES[l.miss] || "missed" : amountText(l.amount)));
+  const num = el("span", "ct-num", l.miss ? MISSES[l.miss] || "missed" : amountText(l.amount));
+  // (Once more for the styles that shade it: combatstyles.css.)
+  if (setup.style !== "plain") num.dataset.n = num.textContent;
+  kids.push(num);
   if (!l.miss && l.hits > 1) kids.push(el("span", "ct-x", `×${l.hits}`));
   // Damage that bounced back: yours on you, or another's off you.
   if (l.reflected) kids.push(el("span", "ct-x", "reflected"));
   if (setup.name && l.name) kids.push(el("span", "ct-name", l.name));
   if (setup.who && l.who) kids.push(el("span", "ct-who", l.who));
+  const tags = tagsOf(l);
+  if (tags.length) {
+    const t = el("span", "ct-tags");
+    t.append(...tags.map(([k, word]) => el("span", `ct-tag ${k}`, word)));
+    kids.push(t);
+  }
   morph(l.line, kids);
   l.wide = wideOf(l);
   l.line.classList.toggle("crit", !!l.crit && !l.miss);
@@ -266,15 +314,18 @@ function fill(l) {
 const keyOf = (e) => `${e.skill}|${e.miss || ""}|${e.tick ? "t" : ""}|${e.crit ? "c" : ""}|${e.fall ? "f" : ""}|${e.who || ""}|${e.reflected ? "r" : ""}`;
 
 function make(e, now) {
-  const l = { key: keyOf(e), at: now, line: el("div", "ct-line"), wide: 0, amount: e.amount, hits: e.hits || 1, crit: e.crit, tick: e.tick, miss: e.miss, name: e.name, who: e.who, icon_key: e.icon_key, started: 0, from: 0, fades: 0, ends: 0, going: null, zero: 0, spot: null, nudge: null, hurried: false, reflected: !!e.reflected };
+  const l = { key: keyOf(e), at: now, line: el("div", "ct-line"), wide: 0, amount: e.amount, hits: e.hits || 1, crit: e.crit, tick: e.tick, miss: e.miss, name: e.name, who: e.who, icon_key: e.icon_key, started: 0, from: 0, fades: 0, ends: 0, going: null, zero: 0, spot: null, nudge: null, hush: null, hurried: false, reflected: !!e.reflected };
+  for (const k of FLAGS) l[k] = !!e[k];
   fill(l);
   return l;
 }
 
-// Counts `amount` in so many `hits` into a number.
-function countIn(l, amount, hits) {
+// Counts `amount` in so many `hits` into a number: those of `from` (an event, or a number
+// there was no room for). A tag stays only while every hit in the number has it.
+function countIn(l, amount, hits, from) {
   l.amount += amount;
   l.hits += hits;
+  for (const k of FLAGS) l[k] = l[k] && !!from[k];
   fill(l);
   // A nudge, so the count is seen going up.
   const num = l.started && l.line.querySelector(".ct-num");
@@ -289,11 +340,12 @@ function take(e) {
   if (e.miss ? !setup.misses : e.amount < setup.minimum) return;
   if (e.tick && !setup.ticks) return;
   const now = performance.now();
+  if (oneSpot()) return toSpot(e, now);
   if (setup.merge) {
     const key = keyOf(e);
     const into = all().find((l) => l.key === key && (!l.started || now - l.started < MERGE_MS));
     if (into) {
-      countIn(into, e.amount, e.hits || 1);
+      countIn(into, e.amount, e.hits || 1, e);
       return;
     }
   }
@@ -316,7 +368,7 @@ function noRoom(c, l, now) {
   if (!setup.merge) return;
   const at = clockOf(c, now);
   const into = c.live.findLast((o) => o.key === l.key && !o.hurried && at < o.from + (o.ends - o.from) * 0.7);
-  if (into) countIn(into, l.amount, l.hits);
+  if (into) countIn(into, l.amount, l.hits, l);
 }
 
 function gone(c, l) {
@@ -326,6 +378,7 @@ function gone(c, l) {
   // (An animation goes on without its element in the page until it's stopped.)
   if (l.going) l.going.cancel();
   if (l.nudge) l.nudge.cancel();
+  if (l.hush) l.hush.cancel();
 }
 
 // Takes away every number, on its way or waiting, with whatever was to come of it.
@@ -337,6 +390,7 @@ function clear() {
   }
   clearTimeout(sweeper);
   sweeper = null;
+  clearSpot();
 }
 
 // Has a number fade from here, before it's come to where it would. One animation in place
@@ -484,12 +538,13 @@ function travelMs(l) {
 
 // About how wide a number is (px), from what it says: measuring it would have the page laid
 // out for each.
-const DIGIT = 0.6;
 function wideOf(l) {
   const small = (text) => (text ? 0.3 + Math.min(11, text.length * DIGIT) * 0.62 : 0);
   const said = l.miss ? MISSES[l.miss] || "missed" : amountText(l.amount);
-  const em = (setup.icon ? 1.45 : 0) + said.length * DIGIT + (!l.miss && l.hits > 1 ? 0.3 + `×${l.hits}`.length * DIGIT * 0.72 : 0) + (l.reflected ? 4.2 : 0) + small(setup.name && l.name) + small(setup.who && l.who);
-  return em * textPx() * (l.miss ? 0.8 : l.crit ? 1.35 : l.tick ? 0.75 : 1);
+  const em = (setup.icon ? 1.45 : 0) + said.length * digit() + (!l.miss && l.hits > 1 ? 0.3 + `×${l.hits}`.length * digit() * 0.72 : 0) + (l.reflected ? 4.2 : 0) + small(setup.name && l.name) + small(setup.who && l.who);
+  // (The tags are one size, whatever the number's.)
+  const tags = tagsOf(l).reduce((sum, [, word]) => sum + 0.2 + word.length * TAG_LETTER, 0);
+  return em * textPx() * (l.miss ? 0.8 : l.crit ? 1.35 : l.tick ? 0.75 : 1) + (tags && (tags + 0.3) * textPx());
 }
 
 // How far an arc swings out, to the left (less than 0) or the right. With critical hits in
@@ -507,7 +562,7 @@ function bowOf(c) {
 const leftShare = () => (setup.align === "left" ? 0 : setup.align === "right" ? 1 : 0.5);
 // The width a number needs (px), and a critical hit's of the usual length.
 const needs = (l) => l.wide * BESIDE;
-const critNeeds = () => ((setup.icon ? 1.45 : 0) + 5 * DIGIT) * textPx() * 1.35 * BESIDE;
+const critNeeds = () => ((setup.icon ? 1.45 : 0) + 5 * digit()) * textPx() * 1.35 * BESIDE;
 
 // How far from its column's place `l` can go (px, left and right of it) with all of it, and
 // a "×2" it may yet get, on the page (the box and its bleed) wherever its arc takes it. With
@@ -758,6 +813,226 @@ function rush(c, now) {
   for (const l of without) noRoom(c, l, now);
 }
 
+// ---- one spot
+
+// The numbers up, the newest first, and those fading out of it; the one that's next and the
+// timer that has it start; when the last one did; the timer that takes away what's done, and
+// when; and the DPS line and its figure (what the meter has on your row).
+const place = () => ({ live: [], next: null, pump: null, last: -Infinity, sweeper: null, sweepAt: 0, dps: null, figure: null });
+let spotted = place();
+
+function clearSpot() {
+  for (const l of [...spotted.live]) gone(spotted, l);
+  clearTimeout(spotted.pump);
+  clearTimeout(spotted.sweeper);
+  if (spotted.dps) spotted.dps.remove();
+  spotted = place();
+}
+
+// Takes an event for the spot: counted into a number of its kind that's next or up, or next
+// itself. At most one starts a tick: of several, a critical hit before the rest, then the
+// biggest. (There's one place to be read in: the others are counted into their kind's number
+// if that's still up, or go unseen.)
+function toSpot(e, now) {
+  if (setup.merge) {
+    const key = keyOf(e);
+    const next = spotted.next && spotted.next.key === key && spotted.next;
+    const into = next || spotted.live.find((l) => l.key === key && !l.leaving && now - l.started < MERGE_MS);
+    if (into) return countIn(into, e.amount, e.hits || 1, e);
+  }
+  const l = make(e, now);
+  if (!spotted.next) {
+    spotted.next = l;
+    // (With nothing just before it, as soon as what came together with it has been taken.)
+    spotted.pump = setTimeout(nextUp, spotWait(now));
+    return;
+  }
+  const weight = (n) => (n.miss ? -1 : n.amount) + (n.crit && !n.miss ? 1e12 : 0);
+  const without = weight(l) >= weight(spotted.next) ? spotted.next : l;
+  if (without !== l) spotted.next = l;
+  const into = setup.merge && spotted.live.find((o) => o.key === without.key && !o.leaving);
+  if (into) countIn(into, without.amount, without.hits, without);
+}
+
+// How long until the next may start (ms): at once with none started within a tick, else the
+// first of the shared ticks that isn't on that one's heels.
+function spotWait(now) {
+  const since = now - spotted.last;
+  if (since >= RUSH_TICK_MS) return 0;
+  const at = Date.now();
+  return Math.ceil((at + Math.max(1, RUSH_TICK_MS / 2 - since)) / RUSH_TICK_MS) * RUSH_TICK_MS - at;
+}
+
+// Where a number is and how it looks: px from its place, its size each way, its opacity.
+// Between two moments of a way it's worked out in a straight line, as the browser does.
+const pose = (x, y, w, h, o) => [x, y, w, h, o];
+const between = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+function poseAt(l, now) {
+  const at = now - l.zero;
+  const i = l.way.findIndex(([ms]) => ms > at);
+  if (i < 0) return l.way.at(-1)[1];
+  if (!i) return l.way[0][1];
+  const [from, a] = l.way[i - 1];
+  const [to, b] = l.way[i];
+  return between(a, b, (at - from) / (to - from));
+}
+
+// The place of the number `slot` steps from the newest. They go up from it or down; down,
+// past its tags and the DPS line, which are under it whichever way.
+function slotPose(slot) {
+  const row = rowPx();
+  const tags = setup.tags ? TAG_ROW : 0;
+  let y = 0;
+  if (slot) {
+    const up = setup.direction === "up";
+    // (From the middle of the newest, a critical hit's height, to the edge the first begins at.)
+    y = CRIT_TALLER / 2 + (up ? 0 : tags + (showsDps() ? DPS_ROW : 0));
+    for (let i = 1; i < slot; i++) y += (SPOT_ROW + tags) * SLOT_SIZES[i];
+    y += (SPOT_ROW / 2 + (up ? tags : 0)) * SLOT_SIZES[slot];
+    if (up) y = -y;
+  }
+  return pose(0, y * row, SLOT_SIZES[slot], SLOT_SIZES[slot], slot && setup.spot_hits > 1 ? SLOT_OPACITIES[slot] : 1);
+}
+
+// How a number appears (setup.pop): the moments before it stands still, as [ms, how it is].
+// `k` is how much is made of it: more of a critical hit.
+const POPS = {
+  punch: (k) => [[0, pose(0, 0, 1 + 0.5 * k, 1 + 0.5 * k, 1)], [90, pose(0, 0, 0.94, 0.94, 1)], [150, pose(0, 0, 1, 1, 1)]],
+  rise: (k, row) => [[0, pose(0, 0.8 * k * row, 0.9, 0.9, 0.2)], [90, pose(0, -0.1 * k * row, 1, 1, 1)], [160, pose(0, 0, 1, 1, 1)]],
+  drop: (k, row) => [[0, pose(0, -0.9 * k * row, 1, 1, 0.2)], [90, pose(0, 0.08 * row, 1.05, 0.88, 1)], [170, pose(0, 0, 1, 1, 1)]],
+  slam: (k) => [[0, pose(0, 0, 1 + 1.1 * k, 1 + 1.1 * k, 0.15)], [100, pose(0, 0, 1.08, 0.86, 1)], [190, pose(0, 0, 1, 1, 1)]],
+  slide: (k, row) => [[0, pose(-1.6 * k * row, 0, 1, 1, 0.1)], [100, pose(0.12 * k * row, 0, 1, 1, 1)], [170, pose(0, 0, 1, 1, 1)]],
+  flip: (k) => [[0, pose(0, 0, 1, 0.02, 1)], [110, pose(0, 0, 1, 1 + 0.18 * k, 1)], [190, pose(0, 0, 1, 1, 1)]],
+  shake: (k, row) => [[0, pose(0, 0, 1.1, 1.1, 1)], ...[-1, 0.9, -0.7, 0.5, -0.25].map((x, i) => [35 * (i + 1), pose(0.16 * k * x * row, 0, 1.06, 1.06, 1)]), [215, pose(0, 0, 1, 1, 1)]],
+  fade: () => [[0, pose(0, 0, 1, 1, 0)], [140, pose(0, 0, 1, 1, 1)]],
+  none: () => [],
+};
+const POP_MORE = 1.5;
+// A number's tags are as much bigger as it is while it pops, and so further down: over the DPS
+// line, for some. How long they aren't shown for it (ms): until the first moment of its `pop`
+// from which they stay clear of its letters (OVER of a row, with their own foot's room).
+const OVER = 0.35;
+function tagsWait(l, pop) {
+  const row = rowPx();
+  const foot = heightOf(l) / 2 + TAG_ROW * row;
+  const clear = (CRIT_TALLER / 2 + TAG_ROW + OVER) * row;
+  const last = pop.findLastIndex(([, [, y, , h]]) => y + foot * h > clear);
+  return last < 0 ? 0 : pop[last + 1][0];
+}
+
+// Sends a number along `way` ([ms from now, how it is then]…) in one animation in place of
+// the one it had, and out of the page's sight at its end.
+function send(l, way, now) {
+  l.way = way;
+  l.zero = now;
+  const ms = way.at(-1)[0];
+  l.ends = now + ms;
+  const across = `calc(${ANCHOR[setup.align]} + `;
+  const at = startX([0, boxW]);
+  const looks = ([x, y, w, h, o]) => ({ transform: `translate(${across}${(at + x).toFixed(2)}px), calc(-50% + ${(boxH / 2 + y).toFixed(2)}px)) scale(${w.toFixed(3)}, ${h.toFixed(3)})`, opacity: Number(o.toFixed(3)) });
+  const frames = way.map(([t, how]) => ({ offset: t / (ms + HOLD_MS), ...looks(how) }));
+  frames.push({ offset: 1, ...looks(way.at(-1)[1]) });
+  if (l.going) l.going.cancel();
+  l.going = l.line.animate(frames, { duration: ms + HOLD_MS, fill: "both" });
+  // (By the clock, not by the first frame that shows it: as for the columns, inTime.)
+  l.going.startTime = now;
+}
+
+// The next number's turn: it's the newest, and each before it goes a step along, or, past as
+// many as are kept, away.
+function nextUp() {
+  const l = spotted.next;
+  spotted.next = spotted.pump = null;
+  if (!l) return;
+  // (The box can have had no size when it was last read: the page starts hidden.)
+  if (!boxH) measure();
+  const now = performance.now();
+  spotAway(now);
+  spotted.last = now;
+  // They all stay as long as the newest does, and fade together.
+  const stay = (STAY_MS * 100) / setup.speed;
+  const fades = stay * FADE_FROM_LIST;
+  const then = (how) => [[fades, how], [stay, [...how.slice(0, 4), 0]]];
+  for (const o of spotted.live) {
+    if (o.leaving) continue;
+    const from = poseAt(o, now);
+    o.slot += 1;
+    const to = slotPose(o.slot);
+    // (One that has begun to fade doesn't come back.)
+    o.leaving = o.slot >= setup.spot_hits || now > o.fades;
+    if (o.leaving) send(o, [[0, from], [LEAVE_MS, [...to.slice(0, 4), 0]]], now);
+    else send(o, [[0, from], [STEP_MS * 0.4, between(from, to, 0.7)], [STEP_MS, to], ...then(to)], now);
+    o.fades = now + fades;
+  }
+  box.append(l.line);
+  spotted.live.unshift(l);
+  l.started = now;
+  l.slot = 0;
+  l.leaving = false;
+  l.fades = now + fades;
+  const more = l.crit && !l.miss && setup.crit_pop ? POP_MORE : 1;
+  const pop = (POPS[setup.pop] || POPS.punch)(more, rowPx());
+  send(l, [...(pop.length ? pop : [[0, slotPose(0)]]), ...then(slotPose(0))], now);
+  const tags = showsDps() && l.line.querySelector(".ct-tags");
+  const wait = tags ? tagsWait(l, pop) : 0;
+  if (wait) {
+    l.hush = tags.animate([{ opacity: 0 }, { opacity: 0 }], { duration: wait });
+    l.hush.startTime = now;
+  }
+  drawDps(now);
+  sweepSpot();
+}
+
+function spotAway(now) {
+  for (const l of spotted.live.filter((o) => o.ends <= now)) gone(spotted, l);
+}
+
+// Takes away what has finished, and has the DPS line fade as the last numbers do: at the
+// tick after, with no timer while there's nothing up.
+function sweepSpot() {
+  if (!spotted.live.length) return;
+  const now = performance.now();
+  const at = spotted.live.map((l) => l.ends);
+  const newest = spotted.live[0];
+  if (showsDps() && now < newest.fades) at.push(newest.fades);
+  const tick = Math.ceil((Date.now() + Math.max(0, Math.min(...at) - now)) / SWEEP_MS) * SWEEP_MS;
+  if (spotted.sweeper) {
+    if (spotted.sweepAt <= tick) return;
+    clearTimeout(spotted.sweeper);
+  }
+  spotted.sweepAt = tick;
+  spotted.sweeper = setTimeout(() => {
+    spotted.sweeper = null;
+    const then = performance.now();
+    spotAway(then);
+    drawDps(then);
+    sweepSpot();
+  }, Math.max(1, tick - Date.now()));
+}
+
+// Your DPS under the number, for as long as one's up.
+const showsDps = () => setup.dps && oneSpot() && AREA === "dealt";
+function drawDps(now) {
+  const newest = spotted.live[0];
+  const up = showsDps() && spotted.figure != null && !!newest && now < newest.fades;
+  if (!spotted.dps) {
+    if (!up) return;
+    spotted.dps = el("div", "ct-dps");
+    spotted.dps.style.top = `calc(50% + ${((CRIT_TALLER / 2 + (setup.tags ? TAG_ROW : 0)) * rowPx()).toFixed(2)}px)`;
+    box.append(spotted.dps);
+  }
+  if (up) setText(spotted.dps, `DPS ${Math.round(spotted.figure).toLocaleString("en-US")}`);
+  spotted.dps.classList.toggle("on", up);
+}
+// The figure, sent with the numbers now and then (combattext.rs → push).
+function tellDps(figure) {
+  if (figure == null || !showsDps()) return;
+  spotted.figure = figure;
+  drawDps(performance.now());
+}
+
+// ---- the samples
+
 // While arranging: made-up numbers, so the area can be seen as it'll be with its settings.
 // They're taken as the app's are (take), so what happens to them is what would in play: a
 // busy spell, as in a pull with everything ready, then a few seconds of a slow fight, a
@@ -773,11 +1048,16 @@ const SPELL = [
 const SAMPLE_SKILLS = [["Spark", 1_500], ["Quick Jab", 4_000], ["Low Sweep", 9_000], ["Twin Cut", 16_000], ["Heavy Strike", 26_000], ["Long Rushing Blow", 40_000], ["Falling Star", 62_000], ["Last Word", 90_000]];
 // A plain picture in the place, and of the size, of a skill's own.
 const SAMPLE_ICON = "sample";
+// What the hits among them are, one after another (a skill's next hit is as the one before
+// it): for the tags. And about what the made-up DPS is.
+const SAMPLE_TAGS = [["back"], ["front"], ["back", "perfect"], [], ["back", "double"], ["perfect"], [], ["front", "double"], ["back"]];
+const SAMPLE_DPS = 1_234_567;
 icons.set(SAMPLE_ICON, `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#5b6472"/><path d="M32 14 50 32 32 50 14 32z" fill="#aeb6c2"/></svg>')}`);
 
 let sampler = null;
 let step = 0;
 let skill = 0;
+let hitsShown = 0;
 
 // Has the sample numbers begin (again), at once or in `ms`, or, when it isn't being
 // arranged, end.
@@ -785,6 +1065,7 @@ function preview(ms = 0) {
   clearTimeout(sampler);
   sampler = null;
   step = 0;
+  hitsShown = 0;
   if (!editing) return;
   if (ms) sampler = setTimeout(samples, ms);
   else samples();
@@ -814,6 +1095,7 @@ function samples() {
 function sample(kind) {
   const heal = AREA === "healed" || AREA === "heals";
   // Ticks are of the lesser skills.
+  if (kind !== "s") hitsShown += 1;
   if (kind !== "s") skill = Math.floor(Math.random() * (kind === "t" ? 4 : SAMPLE_SKILLS.length));
   const [name, usual] = SAMPLE_SKILLS[skill];
   // (No heal is a critical hit or misses.)
@@ -821,6 +1103,8 @@ function sample(kind) {
   const share = (AREA === "dealt" ? 1 : heal ? 0.3 : 0.4) * (crit ? 2 : kind === "t" ? 0.03 : 1);
   // Who, as the app has it: every heal of yours on another has one; of those you get, not
   // your own; and of what you hit or are hit by, only another player.
+  const is = (tag) => !heal && kind !== "t" && kind !== "m" && SAMPLE_TAGS[hitsShown % SAMPLE_TAGS.length].includes(tag);
+  if (showsDps()) spotted.figure = SAMPLE_DPS + ((step * 7919) % 9000);
   const who = AREA === "heals" || (AREA === "healed" ? skill % 3 !== 0 : skill % 3 === 0);
   take({
     amount: Math.round(usual * share * (0.7 + 0.6 * Math.random())),
@@ -834,6 +1118,12 @@ function sample(kind) {
     name,
     who: who ? "Player" : null,
     icon_key: SAMPLE_ICON,
+    back: is("back"),
+    front: is("front"),
+    perfect: is("perfect"),
+    double: is("double"),
+    // (Of the healing you get, some is life your own hits drained.)
+    drain: AREA === "healed" && !who && kind !== "t",
   });
 }
 
@@ -858,6 +1148,7 @@ function taken(events) {
 
 // Asks for what may have been missed (and, the first time, where the numbering stands).
 async function ask() {
+  if (PREVIEW) return;
   if (document.hidden) {
     // Hidden, nothing's watched: what comes meanwhile isn't played back afterwards.
     last = null;
@@ -869,6 +1160,7 @@ async function ask() {
     const got = await invoke("combat_text", { area: AREA, after: last });
     if (last == null) last = got.last;
     else taken(got.events);
+    if (!editing) tellDps(got.dps);
   } catch {
     // Next time, then.
   } finally {
@@ -881,9 +1173,10 @@ window.addEventListener("message", (e) => {
 });
 tauri.event.listen("combat-text", (e) => {
   // (Before the first answer there's no numbering to go by: from this one on.)
-  if (!e.payload || document.hidden) return;
+  if (!e.payload || document.hidden || PREVIEW) return;
   if (last == null) last = e.payload.events.length ? e.payload.events[0].seq - 1 : e.payload.last;
   taken(e.payload.events);
+  if (!editing) tellDps(e.payload.dps);
 });
 tauri.event.listen("combat-text-setup", (e) => {
   if (!e.payload || e.payload.area !== AREA) return;

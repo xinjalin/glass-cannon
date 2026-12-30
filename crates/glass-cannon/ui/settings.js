@@ -19,7 +19,9 @@ const SCOPE_HINTS = {
 };
 
 let state = null;
-const DEFAULT_FONT = "Cascadia Mono";
+// The font that's two, and comes first: the launcher's own, one for words and one for figures.
+const BOTH_FONTS = "Launcher";
+const BUILT_IN_FONT = "Cascadia Mono"; // saved as ""
 
 function setCheck(id, check) {
   const row = $(id);
@@ -70,20 +72,27 @@ function sayPicked(box) {
   if (line) setText(line, on ? on.title : "");
 }
 
-// The overlay's look on the box beside its themes, as it's saved: its colours, glass, font, edge
-// and bars, by the same sums as the overlay's own pages (theme.js), which put them on the page
-// and here on the box alone. (The page itself has the launcher's.)
+// The meter's look on the box beside the themes, as it's saved: its colours, its glass (its own, or
+// the overall one), font, edge and bars, by the same sums as the overlay's own pages (theme.js),
+// which put them on the page and here on the box alone. (The page itself has the launcher's.) Its
+// rows are always blocks: with another row style it says so.
 let previewed = "";
-const PREVIEW_VARS = ["--accent", "--accent-2", "--tint-rgb", "--accent-fill", "--ink", "--line-base", "--win-rgb", "--raised", "--bar", "--bar-ink"];
+const PREVIEW_VARS = [...PART_VARS, "--bar", "--bar-ink"];
 function drawPreview(a) {
   const key = JSON.stringify(a);
   if (key === previewed) return;
   previewed = key;
   const box = $("preview");
   const own = isHexColor(a.theme);
-  box.dataset.theme = own ? "custom" : a.theme;
-  box.dataset.backdrop = a.backdrop;
+  const glass = glassOf(a, "meter");
+  // (The light theme on clear glass turns to its dark side, as the widgets do.)
+  const theme = turnsDark(a, glass) ? DARK_SIDE[a.theme] : a.theme;
+  box.dataset.theme = own ? "custom" : theme;
+  box.dataset.own = ownParts(a, box.dataset.theme);
+  box.dataset.backdrop = glass;
   box.dataset.highlight = a.highlight;
+  box.classList.toggle("fill-tint", !!a.fill_tint);
+  box.classList.toggle("thin-fill", !!a.fill_tint && a.opacity < 50);
   box.dataset.bars = isHexColor(a.bar_color) ? "custom" : a.bar_color;
   for (const v of PREVIEW_VARS) box.style.removeProperty(v);
   if (own) customTheme(box, a.theme);
@@ -93,9 +102,16 @@ function drawPreview(a) {
     box.style.setProperty("--bar-ink", inkOn(a.bar_color));
   }
   box.style.setProperty("--alpha", (a.opacity / 100).toFixed(2));
-  // (A name with anything of CSS in it isn't a font's: as theme.js has it.)
-  box.style.setProperty("--mono", `${a.font && !/["'\\;{}<>]/.test(a.font) ? `"${a.font}", ` : ""}"Cascadia Mono", "Cascadia Code", Consolas, monospace`);
+  // The launcher's two are this page's own (settings.css has which is where). Any other is one
+  // font for all of it. (A name with anything of CSS in it isn't a font's: as theme.js has it.)
+  const both = a.font === BOTH_FONTS;
+  box.dataset.font = both ? "launcher" : "own";
+  box.style.setProperty("--mono", both ? "var(--sans)" : `${a.font && !/["'\\;{}<>]/.test(a.font) ? `"${a.font}", ` : ""}"Cascadia Mono", "Cascadia Code", Consolas, monospace`);
   applyText(box, a);
+  const style = a.row_style || "blocks";
+  const other = style === "blocks" ? null : document.querySelector(`[data-row-style-choice="${style}"]`);
+  $("preview-note").hidden = !other;
+  setText($("preview-note"), other ? `Drawn as Blocks. Your rows: ${other.textContent.trim()}` : "");
   // What says "the theme's" beside a colour has this theme's now.
   if (vitals) drawArcColours(vitals.colours || {});
   if (castBar) drawCastColour(castBar.colour);
@@ -132,11 +148,11 @@ function drawAppearance(a) {
     b.setAttribute("aria-checked", String(b.dataset.backdropChoice === a.backdrop));
   }
   $("font-value").textContent = `${a.font_size} px`;
-  $("font-name").textContent = a.font || DEFAULT_FONT;
+  $("font-name").textContent = a.font || BUILT_IN_FONT;
   $("font-down").disabled = a.font_size <= FONT_MIN;
   $("font-up").disabled = a.font_size >= FONT_MAX;
-  // "clear" has no tint to adjust.
-  const clear = a.backdrop === "clear";
+  // "clear" has no tint to adjust, unless a widget has a glass of its own that does.
+  const clear = a.backdrop === "clear" && Object.values(a.glass || {}).every((g) => g === "clear");
   $("opacity-value").textContent = clear ? "None" : `${a.opacity}%`;
   $("opacity-down").disabled = clear || a.opacity <= OPACITY_MIN;
   $("opacity-up").disabled = clear || a.opacity >= OPACITY_MAX;
@@ -153,6 +169,19 @@ function drawAppearance(a) {
     b.setAttribute("aria-checked", String(b.dataset.rowStyleChoice === (a.row_style || "blocks")));
   }
   sayPicked(document.querySelector("[data-row-style-choice]").parentElement);
+  drawOwnGlass(a);
+  drawColumns(a);
+}
+
+// How many widgets have a glass of their own (each beside its settings), and one button that
+// has them all follow the overall one again.
+const ownGlass = (a) => Object.keys((a && a.glass) || {});
+function drawOwnGlass(a) {
+  const n = ownGlass(a).length;
+  $("own-glass").hidden = !n;
+  // (The meter's own is said: it's the one the preview has.)
+  const meter = !!(a.glass && a.glass.meter);
+  if (n) setText($("own-glass-count"), n === 1 ? `${meter ? "The meter" : "1 widget"} has its own glass${meter ? ", as in the picture" : ""}` : `${n} widgets have their own glass${meter ? ", the meter among them" : ""}`);
 }
 
 function drawScope(scope, partySize, auto) {
@@ -273,10 +302,6 @@ async function refresh() {
       b.setAttribute("aria-pressed", String(on));
       b.querySelector(".state").textContent = on ? "on" : "off";
     }
-    for (const b of document.querySelectorAll("[data-party-cd-choice]")) {
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-checked", String((b.dataset.partyCdChoice === "class") === state.party_cooldowns_by_class));
-    }
     for (const b of document.querySelectorAll("[data-region-choice]")) {
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(b.dataset.regionChoice === state.timer_region));
@@ -313,10 +338,11 @@ async function refresh() {
 // Appearance changes are sent one after another, so a later one is never overtaken by an
 // earlier one still on its way (the app may run two at once).
 let appearanceQueue = Promise.resolve();
-function queueAppearance(command, change) {
+const queueAppearance = (command, change) => queueLook(command, { change });
+function queueLook(command, args) {
   appearanceQueue = appearanceQueue.then(async () => {
     try {
-      const a = await invoke(command, { change });
+      const a = await invoke(command, args);
       if (state) state.appearance = a;
       drawAppearance(a);
     } catch (e) {
@@ -341,6 +367,9 @@ for (const b of document.querySelectorAll("[data-highlight-choice]")) {
 for (const b of document.querySelectorAll("[data-backdrop-choice]")) {
   b.addEventListener("click", () => setAppearance({ backdrop: b.dataset.backdropChoice }));
 }
+$("own-glass-reset").addEventListener("click", () => {
+  for (const name of ownGlass(state && state.appearance)) queueLook("set_widget_glass", { name, glass: null });
+});
 $("font-down").addEventListener("click", () => setAppearance({ fontSize: state.appearance.font_size - 1 }));
 $("font-up").addEventListener("click", () => setAppearance({ fontSize: state.appearance.font_size + 1 }));
 // The tint moves in steps of 5, snapping to them first (the default is 62), within 0-100.
@@ -471,11 +500,28 @@ const EDGE_COLOURS = [
 const TEXT_OP = { min: 40, max: 100, step: 10 };
 // The theme's parts (settings → colours), each with a few colours from the palettes.
 const PARTS = [
-  ["background", "background_color", "backgroundColor", [["carbon black", "#191716"], ["ink black", "#01161e"], ["space indigo", "#1e2749"], ["jet black", "#30343f"], ["deep navy", "#0c1821"]]],
-  ["accent", "accent_color", "accentColor", [["mint", "#aee7d2"], ["scarlet", "#ff4d3d"], ["ash grey", "#aec3b0"], ["periwinkle", "#e4d9ff"], ["teal", "#76ada3"]]],
-  ["numbers", "number_color", "numberColor", [["powder petal", "#ecded5"], ["beige", "#eff6e0"], ["ghost white", "#fafaff"], ["light teal", "#bbe4df"], ["sky", "#9fc3dd"]]],
-  ["lines", "line_color", "lineColor", [["charcoal", "#7d8186"], ["air force blue", "#598392"], ["teal", "#76ada3"], ["indigo", "#8e94d6"], ["grey", "#707175"]]],
-  ["fills", "fill_color", "fillColor", [["mint", "#aee7d2"], ["scarlet", "#ff311f"], ["dark teal", "#124559"], ["periwinkle", "#e4d9ff"], ["twilight indigo", "#273469"]]],
+  ["background", "background_color", "backgroundColor", [["carbon black", "#191716"], ["ink black", "#01161e"], ["space indigo", "#1e2749"], ["jet black", "#30343f"], ["deep navy", "#0c1821"], ["midnight", "#070b18"]]],
+  ["accent", "accent_color", "accentColor", [["mint", "#aee7d2"], ["scarlet", "#ff4d3d"], ["ash grey", "#aec3b0"], ["periwinkle", "#e4d9ff"], ["teal", "#76ada3"], ["crest gold", "#e9bf55"]]],
+  ["numbers", "number_color", "numberColor", [["powder petal", "#ecded5"], ["beige", "#eff6e0"], ["ghost white", "#fafaff"], ["light teal", "#bbe4df"], ["sky", "#9fc3dd"], ["crystal blue", "#7fc4ff"]]],
+  ["lines", "line_color", "lineColor", [["charcoal", "#7d8186"], ["air force blue", "#598392"], ["teal", "#76ada3"], ["indigo", "#8e94d6"], ["grey", "#707175"], ["old gold", "#b08d3c"]]],
+  ["fills", "fill_color", "fillColor", [["mint", "#aee7d2"], ["scarlet", "#ff311f"], ["dark teal", "#124559"], ["periwinkle", "#e4d9ff"], ["twilight indigo", "#273469"], ["gold", "#e0b043"]]],
+  // What a state is drawn in. (The first of each: a set of three that stay apart with red-green
+  // colour blindness, the blue deep enough not to be Tier 1's or Seafoam's Numbers. All of them are
+  // light enough to be drawn as they are on dark glass.)
+  ["good", "ok_color", "okColor", [["blue, for colour blindness", "#4490ff"], ["green", "#5fe08a"], ["mint", "#8ff0c8"], ["lime", "#b9f05e"], ["teal", "#5ee1d2"], ["white", "#ffffff"]]],
+  ["warning", "warn_color", "warnColor", [["orange, for colour blindness", "#ffae3d"], ["yellow", "#ffe14d"], ["gold", "#f1c34f"], ["peach", "#ffc09a"], ["citron", "#d9ee5a"], ["pink", "#ffa8c5"]]],
+  ["danger", "bad_color", "badColor", [["magenta, for colour blindness", "#f14ba1"], ["red", "#ff5c5c"], ["scarlet", "#ff6a45"], ["crimson", "#ee4f63"], ["coral", "#ff9380"], ["violet", "#b98cff"]]],
+  // Fills, with figures on them.
+  ["hp", "hp_color", "hpColor", [["red", "#e0474c"], ["crimson", "#a82a3c"], ["green", "#4fb46a"], ["teal", "#3fb3a2"], ["amber", "#e0a13c"], ["rose", "#f08aa0"]]],
+  ["mp", "mp_color", "mpColor", [["blue", "#4a90e2"], ["sky", "#5fc3ee"], ["indigo", "#5560d8"], ["violet", "#9171e8"], ["teal", "#35a9a4"], ["silver", "#a9b6c6"]]],
+];
+// The choices beside them: the buttons' data name and the change's, the buttons, the setting, and
+// what it is till the app says.
+const PART_CHOICES = [
+  ["colorAmount", "[data-color-amount]", "color_amount", "themed"],
+  ["lineStrength", "[data-line-strength]", "line_strength", "normal"],
+  // (The buttons by their tag: a widget's page has the same name on its root, for the sheet.)
+  ["ornaments", "button[data-ornaments]", "ornaments", "regalia"],
 ];
 const partRows = {};
 
@@ -484,6 +530,23 @@ function drawParts(a) {
     if (!partRows[name]) partRows[name] = makeColourRow(`part-${name}`, presets, true, (v) => setAppearance({ [key]: v }));
     markColourRow(partRows[name], a[field] || "theme");
   }
+  for (const [key, all, field, first] of PART_CHOICES) {
+    for (const b of document.querySelectorAll(all)) {
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(b.dataset[key] === (a[field] || first)));
+    }
+  }
+  // The ornaments' row is there only with a theme that has them (theme.js).
+  const row = $("ornaments-row");
+  const none = !ORNAMENTS[a.theme];
+  if (row.hidden !== none) {
+    row.hidden = none;
+    // (A theme picked among a search's results: the row is found, or not, from now on.)
+    if (searching()) runSearch();
+  }
+}
+for (const [key, all] of PART_CHOICES) {
+  for (const b of document.querySelectorAll(all)) b.addEventListener("click", () => setAppearance({ [key]: b.dataset[key] }));
 }
 const colourRows = {};
 
@@ -657,6 +720,324 @@ $("fill-tint").addEventListener("click", () => setAppearance({ fillTint: !state.
 $("row-motion").addEventListener("click", () => setAppearance({ rowMotion: state.appearance.row_motion === false }));
 for (const b of document.querySelectorAll("[data-row-style-choice]")) {
   b.addEventListener("click", () => setAppearance({ rowStyle: b.dataset.rowStyleChoice }));
+}
+
+// ---------------------------------------------------------------- the meter's tabs
+
+// The meter's settings, a tab each; the last one chosen remembered.
+const MT_TAB_KEY = "settings-meter-tab";
+function showMeterTab(name) {
+  const panels = [...document.querySelectorAll("[data-mt-panel]")];
+  if (!panels.some((p) => p.dataset.mtPanel === name)) name = panels[0].dataset.mtPanel;
+  for (const b of document.querySelectorAll("[data-mt-tab]")) b.setAttribute("aria-selected", String(b.dataset.mtTab === name));
+  for (const p of panels) p.hidden = p.dataset.mtPanel !== name;
+  if (name === "columns") askMeterWidth();
+  try {
+    localStorage.setItem(MT_TAB_KEY, name);
+  } catch {
+    // Not remembered, then.
+  }
+}
+
+// What the ledger's columns and an open row's can be: each one's name in the app
+// (LEDGER_COLUMNS and SKILL_COLUMNS in store.rs), its name here, and what it is.
+const OF_HITS = {
+  crit: ["Crit %", "How many of the hits were crits (damage over time counts as hits)"],
+  back: ["Back %", "How many of the hits landed from behind"],
+  front: ["Front %", "How many of the hits landed from the front"],
+  perfect: ["Perfect %", "How many of the hits were perfect"],
+  double: ["Double %", "How many of the hits were doubles"],
+  avg: ["Average hit", "The damage of a hit, on average"],
+  max: ["Biggest hit", "The most damage in one hit"],
+};
+const LEDGER_COLUMNS = {
+  crit: OF_HITS.crit,
+  back: OF_HITS.back,
+  front: OF_HITS.front,
+  perfect: OF_HITS.perfect,
+  double: OF_HITS.double,
+  multi: ["Multi-hit %", "How many of the hits struck more than once"],
+  hits: ["Hits", "How many hits landed"],
+  casts: ["Casts", "How many times a skill was used"],
+  cpm: ["Casts a minute", "How many times a minute a skill was used"],
+  avg: OF_HITS.avg,
+  max: OF_HITS.max,
+  landed: ["Landed %", "How many of the hits landed: the rest missed"],
+  damage: ["Damage", "All the damage in the fight"],
+};
+const SKILL_COLUMNS = {
+  damage: ["Damage", "The skill's damage in the fight"],
+  share: ["Share", "The skill's part of the player's damage"],
+  hits: ["Hits", "How many times the skill hit"],
+  crit: OF_HITS.crit,
+  back: OF_HITS.back,
+  front: OF_HITS.front,
+  perfect: OF_HITS.perfect,
+  double: OF_HITS.double,
+  avg: OF_HITS.avg,
+  max: OF_HITS.max,
+  min: ["Smallest hit", "The least damage in one hit"],
+};
+const COLUMNS_MOST = 8;
+// The two lists. `field` and `change`: as the look has it, and as a change to it names it.
+// `wanted`: what was just picked, shown (and added to) till every change of it is saved.
+const COLUMN_LISTS = [
+  { id: "lg", field: "ledger_columns", change: "ledgerColumns", first: ["crit", "back", "max"], all: LEDGER_COLUMNS, none: "None: the name, the damage a second and the share.", wanted: null, waiting: 0 },
+  { id: "sk", field: "skill_columns", change: "skillColumns", first: ["damage", "share", "hits"], all: SKILL_COLUMNS, none: "None: each skill's name alone.", wanted: null, waiting: 0 },
+];
+const isLedger = () => !!state && (state.appearance.row_style || "blocks") === "ledger";
+
+// The columns a list has now. (One this page doesn't know isn't shown.)
+function columnsOf(list) {
+  const saved = state && state.appearance[list.field];
+  return (list.wanted || (Array.isArray(saved) ? saved : list.first)).filter((c) => Object.hasOwn(list.all, c));
+}
+
+async function setColumns(list, columns) {
+  list.wanted = columns;
+  list.waiting += 1;
+  drawList(list);
+  await setAppearance({ [list.change]: columns });
+  list.waiting -= 1;
+  if (list.waiting) return;
+  list.wanted = null;
+  GCKit.redraw(list.draw);
+}
+
+// A column that's shown: a click takes it off, a drag puts it before or after the one it's
+// let go on, and with the keys on it Left and Right move it a place. (By the pointer, as an
+// action bar's skills: the app's window takes the page's own drag and drop for files.)
+function shownColumn(list, ids, i) {
+  const [name, what] = list.all[ids[i]];
+  const b = el("button", "gk-chip st-column-chip", name);
+  b.type = "button";
+  b.dataset.key = ids[i];
+  b.title = `${what} · drag to move it · click to take it off`;
+  b.setAttribute("aria-label", `${name}, ${i + 1} of ${ids.length}`);
+  const takeOff = () => setColumns(list, ids.filter((_, j) => j !== i));
+  // To before the one that's at `to` now (the length: to the end).
+  const moveTo = (to) => {
+    if (to < 0 || to > ids.length || to === i || to === i + 1) return;
+    const next = [...ids];
+    const [one] = next.splice(i, 1);
+    next.splice(to > i ? to - 1 : to, 0, one);
+    setColumns(list, next);
+  };
+  b.addEventListener("keydown", (e) => {
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 2, Home: 0, End: ids.length }[e.key];
+    if (to === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    moveTo(to);
+  });
+  // (A click by the pointer has been one already, as it was let go.)
+  b.addEventListener("click", (e) => !e.detail && takeOff());
+  b.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || b.disabled) return;
+    e.preventDefault();
+    b.focus({ preventScroll: true });
+    const start = { x: e.clientX, y: e.clientY };
+    const items = [...b.parentElement.children];
+    let moved = false;
+    let to = i;
+    try {
+      b.setPointerCapture(e.pointerId);
+    } catch {
+      // Moves still come while the pointer's over it.
+    }
+    const clear = () => {
+      for (const x of items) x.classList.remove("drop-before", "drop-after");
+    };
+    const move = (m) => {
+      if (!moved && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 5) return;
+      moved = true;
+      b.classList.add("dragging");
+      clear();
+      to = i;
+      // The nearest in the row the pointer's in: before it on its left half, after it on
+      // its right.
+      let best = null;
+      for (const [j, x] of items.entries()) {
+        const r = x.getBoundingClientRect();
+        if (m.clientY < r.top - 4 || m.clientY > r.bottom + 4) continue;
+        const d = m.clientX < r.left ? r.left - m.clientX : Math.max(0, m.clientX - r.right);
+        if (!best || d < best.d) best = { j, x, r, d };
+      }
+      if (!best) return;
+      const after = m.clientX > (best.r.left + best.r.right) / 2;
+      to = best.j + (after ? 1 : 0);
+      if (to !== i && to !== i + 1) best.x.classList.add(after ? "drop-after" : "drop-before");
+    };
+    const over = () => {
+      b.removeEventListener("pointermove", move);
+      b.removeEventListener("pointerup", up);
+      b.removeEventListener("pointercancel", over);
+      b.classList.remove("dragging");
+      clear();
+    };
+    const up = () => {
+      over();
+      if (moved) moveTo(to);
+      else takeOff();
+    };
+    b.addEventListener("pointermove", move);
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointercancel", over);
+  });
+  return b;
+}
+
+function drawList(list) {
+  const ids = columnsOf(list);
+  const off = list.id === "lg" && !isLedger();
+  drawFit();
+  // (The settings are read again every few seconds: made anew only when it's another list, or
+  // what's under the pointer or has the keys would go.)
+  const key = JSON.stringify([ids, off]);
+  if (list.drawn === key) return;
+  list.drawn = key;
+  const full = ids.length >= COLUMNS_MOST;
+  const shown = ids.map((_, i) => shownColumn(list, ids, i));
+  const more = Object.keys(list.all).filter((c) => !ids.includes(c)).map((c) => {
+    const [name, what] = list.all[c];
+    const b = el("button", "gk-chip st-add-column");
+    b.type = "button";
+    b.dataset.key = c;
+    b.append(GCKit.icon("plus", "small"), el("span", "", name));
+    b.title = full ? `${what} · ${COLUMNS_MOST} at most: take one off first` : `${what} · click to add it`;
+    b.disabled = off || full;
+    b.addEventListener("click", () => setColumns(list, [...ids, c]));
+    return b;
+  });
+  for (const b of shown) b.disabled = off;
+  const [on, rest, reset] = [$(`${list.id}-on`), $(`${list.id}-more`), $(`${list.id}-reset`)];
+  // The keys stay on the one that was moved; from one taken off or added they go to what now
+  // has its place. Where that can't have them (the eighth added: the rest wait; Reset, with
+  // nothing left to put back), to the last one shown, or with none shown the first to add.
+  const has = (n) => !!n && (on.contains(n) || rest.contains(n) || n === reset);
+  const hadKeys = has(document.activeElement);
+  GCKit.keep(on, () => on.replaceChildren(...(shown.length ? shown : [el("span", "gk-note", list.none)])));
+  GCKit.keep(rest, () => rest.replaceChildren(...more));
+  reset.disabled = off || String(ids) === String(list.first);
+  const now = document.activeElement;
+  if (hadKeys && (!has(now) || now.disabled)) {
+    const next = shown.at(-1) || more[0];
+    if (next) next.focus({ preventScroll: true });
+  }
+}
+// (Each once, for what waits while something's pressed.)
+for (const list of COLUMN_LISTS) {
+  list.draw = () => drawList(list);
+  $(`${list.id}-reset`).addEventListener("click", () => setColumns(list, [...list.first]));
+}
+
+function drawColumns(a) {
+  const ledger = (a.row_style || "blocks") === "ledger";
+  $("to-columns").hidden = !ledger;
+  // (The button that picks the Ledger goes once it's picked: the keys on it go to its looks.)
+  const picked = ledger && document.activeElement === $("lg-use");
+  $("lg-other").hidden = ledger;
+  for (const row of document.querySelectorAll(".lg-own")) row.classList.toggle("off", !ledger);
+  for (const b of document.querySelectorAll("[data-ledger-look]")) {
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(b.dataset.ledgerLook === (a.ledger_look || "table")));
+    b.disabled = !ledger;
+    if (picked && b.getAttribute("aria-checked") === "true") b.focus({ preventScroll: true });
+  }
+  sayPicked(document.querySelector("[data-ledger-look]").parentElement);
+  for (const list of COLUMN_LISTS) GCKit.redraw(list.draw);
+}
+
+// How many of the ledger's columns the meter has room for, about, and a line that says so when
+// that isn't all of them. In the meter's letters, as rowstyles.css has each look: what the
+// place, the name, the damage and the share take (and combat power, when it shows), what a
+// column takes, one with a wide figure, and what's before each. (Lines wraps: room for any.)
+const METER_WIDE = 420;
+const METER_SIDES = 0.9;
+const LEDGER_ROOM = {
+  table: { rest: 16.28, power: 3.3, column: 1.96, wide: 2.44, gap: 0.4 },
+  sheet: { rest: 15.1, power: 3.5, column: 2.68, wide: 3.16, gap: 0 },
+  bars: { rest: 16.53, power: 3.3, column: 2.36, wide: 2.72, gap: 0.4 },
+};
+const WIDE_COLUMNS = ["avg", "max", "damage"];
+// Narrower than this the rows leave combat power out.
+const POWER_FROM = 20;
+// The table with its first three columns: how wide the rows are as each one shows, with
+// combat power and without.
+const FIRST_THREE = { power: [21.6, 23.9, 26.8], none: [18.3, 20.7, 23.5] };
+// An open row's columns, in its own letters (a part of the meter's: widgets.css's --f-text,
+// smaller with the launcher's fonts): how wide each is (app.js's SKILL_COLUMNS), the room the
+// skill's name keeps (style.css), and what's to the sides of the list in each row style, in the
+// meter's letters, with the launcher's fonts and with any other. (The first three have a table
+// of their own, where the name gives way.)
+const SKILL_ROOM = { damage: 5.3, share: 3.9, hits: 3.4, crit: 3.4, back: 3.4, front: 3.6, perfect: 3.4, double: 3.4, avg: 4.4, max: 4.4, min: 4.4 };
+const SKILL_NAME = 9;
+const SKILL_LETTERS = [0.857, 0.943];
+const SKILL_SIDES = { cards: [3.74, 3.99], hairline: [3.77, 4], tower: [3.81, 3.87], podium: [4.57, 4.86], tiles: [4, 4.14], ladder: [6.78, 6.78], ledger: [3.7, 4], terminal: [4.18, 3.55] };
+const SKILL_SIDES_MOST = [4.14, 4.14];
+let meterWide = 0;
+// How many of the columns fit in the room, one after another.
+function fitIn(room, ids, width) {
+  let fits = 0;
+  for (const c of ids) {
+    room -= width(c);
+    if (room < 0) break;
+    fits += 1;
+  }
+  return fits;
+}
+function ledgerFits(ids, a) {
+  const look = a.ledger_look || "table";
+  const need = isLedger() ? LEDGER_ROOM[look] : null;
+  if (!need) return ids.length;
+  const rows = meterWide / a.font_size - METER_SIDES;
+  const power = a.combat_power !== false;
+  if (look === "table" && String(ids) === String(COLUMN_LISTS[0].first)) return FIRST_THREE[power ? "power" : "none"].filter((from) => rows >= from).length;
+  return fitIn(rows - need.rest - (power && rows >= POWER_FROM ? need.power : 0), ids, (c) => (WIDE_COLUMNS.includes(c) ? need.wide : need.column) + need.gap);
+}
+function skillFits(ids, a) {
+  if (String(ids) === String(COLUMN_LISTS[1].first)) return ids.length;
+  const f = a.font === BOTH_FONTS ? 0 : 1;
+  const list = (meterWide / a.font_size - (SKILL_SIDES[a.row_style] || SKILL_SIDES_MOST)[f]) / SKILL_LETTERS[f];
+  return fitIn(list - SKILL_NAME, ids, (c) => SKILL_ROOM[c]);
+}
+function drawFit() {
+  if (!state) return;
+  for (const [list, count, what] of [[COLUMN_LISTS[0], ledgerFits, "Make it wider, or pick Lines."], [COLUMN_LISTS[1], skillFits, "Make it wider."]]) {
+    const line = $(`${list.id}-fit`);
+    const ids = columnsOf(list);
+    const fits = meterWide ? count(ids, state.appearance) : ids.length;
+    line.hidden = fits >= ids.length;
+    if (!line.hidden) setText(line, `Your meter is ${Math.round(meterWide)} px wide: ${fits ? `about ${fits}` : "none"} of these ${ids.length} ${fits === 1 ? "fits" : "fit"}. ${what}`);
+  }
+}
+// (Only where these settings show. It may be made wider meanwhile: asked again as the pointer
+// comes in.)
+function askMeterWidth() {
+  if (typeof FRAME === "undefined" || FRAME !== "meter") return;
+  invoke("hud_layout")
+    .then((layout) => {
+      meterWide = Number(layout && layout.meter && layout.meter.w) || METER_WIDE;
+      drawFit();
+    })
+    .catch(() => {});
+}
+$("mt-panel-columns").addEventListener("pointerenter", askMeterWidth);
+
+for (const b of document.querySelectorAll("[data-ledger-look]")) b.addEventListener("click", () => setAppearance({ ledgerLook: b.dataset.ledgerLook }));
+$("lg-use").addEventListener("click", () => setAppearance({ rowStyle: "ledger" }));
+$("to-columns").addEventListener("click", () => {
+  showMeterTab("columns");
+  $("mt-tab-columns").focus();
+});
+for (const b of document.querySelectorAll("[data-mt-tab]")) b.addEventListener("click", () => showMeterTab(b.dataset.mtTab));
+{
+  let last = "meter";
+  try {
+    last = localStorage.getItem(MT_TAB_KEY) || last;
+  } catch {
+    // The first, then.
+  }
+  showMeterTab(last);
 }
 
 for (const b of document.querySelectorAll("[data-scope-choice]")) {
@@ -1085,7 +1466,7 @@ function drawSoundFiles() {
       );
     } else {
       row.append(
-        soundButton(f.name, "delete", "square danger", f.uses ? `Delete it: what plays it (${f.uses}) goes back to its chime, an action bar to nothing` : "Delete it", "bin", () => askSound(f.name)),
+        soundButton(f.name, "delete", "square danger", f.uses ? `Delete it: what plays it (${f.uses}) goes back to its chime, or to nothing where it had none at first` : "Delete it", "bin", () => askSound(f.name)),
       );
     }
     return row;
@@ -1670,13 +2051,6 @@ follow("cast-bar-setup", (c) => {
   drawCastBar();
 });
 
-for (const b of document.querySelectorAll("[data-party-cd-choice]")) {
-  b.addEventListener("click", async () => {
-    await invoke("set_party_cooldowns_by_class", { on: b.dataset.partyCdChoice === "class" });
-    refresh();
-  });
-}
-
 // The launcher's own: its Themes page (there only in the launcher), and what its x does.
 $("to-themes").hidden = !document.documentElement.classList.contains("in-shell");
 $("open-themes").addEventListener("click", () => invoke("visit_page", { page: "themes" }).catch(() => {}));
@@ -1760,25 +2134,36 @@ function drawFontList(filter) {
     item.setAttribute("role", "option");
     item.setAttribute("aria-selected", String(name === current));
     // Each font shows in itself (names come from Windows and are checked by the app).
-    if (name) item.style.fontFamily = `"${name}", monospace`;
+    // (The launcher's two are this page's own: its name is in the one, and what they're for
+    // in both.)
+    if (name === BOTH_FONTS) {
+      const what = el("small", "gk-note", "The launcher's own: Sora for words, ");
+      what.append(el("span", "gk-n", "JetBrains Mono for figures 0123"));
+      item.append(what);
+      item.title = "The launcher's own fonts: Sora for words, JetBrains Mono for figures";
+    } else item.style.fontFamily = `"${name || BUILT_IN_FONT}", monospace`;
     item.addEventListener("click", () => chooseFont(name));
     item.addEventListener("mousemove", () => setActive(menuItems.indexOf(item), false));
     list.append(item);
     menuItems.push(item);
   };
   const group = (title) => list.append(el("li", "gk-label", title));
-  if (!q || DEFAULT_FONT.toLowerCase().includes(q)) {
+  // (Found by its two fonts' names as well.)
+  if ([BOTH_FONTS, "Sora", "JetBrains Mono"].some((n) => n.toLowerCase().startsWith(q))) {
     group("Default");
-    add("", `${DEFAULT_FONT} (built in)`);
+    add(BOTH_FONTS, BOTH_FONTS);
   }
-  // The built-in default is listed once, above.
+  // (Both of these are listed once: the app has "Launcher" in its list too, and the built-in one
+  // may be installed.)
+  const builtIn = BUILT_IN_FONT.toLowerCase().includes(q);
   const matches = (fonts || []).filter(
-    (f) => f.name !== DEFAULT_FONT && (!q || f.name.toLowerCase().includes(q)),
+    (f) => f.name !== BUILT_IN_FONT && f.name !== BOTH_FONTS && (!q || f.name.toLowerCase().includes(q)),
   );
   const mono = matches.filter((f) => f.mono);
   const other = matches.filter((f) => !f.mono);
-  if (mono.length) {
+  if (builtIn || mono.length) {
     group("Monospace");
+    if (builtIn) add("", `${BUILT_IN_FONT} (built in)`);
     for (const f of mono) add(f.name, f.name);
   }
   if (other.length) {
@@ -1953,8 +2338,8 @@ function showTab(name, focus = false) {
   }
 }
 
-// The overlay tab's widget settings: a tab each (cooldowns, party cooldowns, action bar,
-// vitals arcs), the last one chosen remembered.
+// The overlay tab's widget settings: a tab each (cooldowns, action bar, vitals arcs…), the
+// last one chosen remembered.
 const SUBTAB_KEY = "settings-subtab";
 const subtabButtons = [...document.querySelectorAll("#subtabs [role=tab]")];
 const subpanels = [...document.querySelectorAll(".subpanel")];
@@ -2220,7 +2605,8 @@ function runSearch() {
       score += m.score;
       pos = pos.concat(m.pos);
     }
-    const hit = !on || score !== null;
+    // (A row that isn't there now isn't found.)
+    const hit = !on || (score !== null && !item.row.hidden);
     item.row.toggleAttribute("data-miss", !hit);
     markKey(item.key, on && hit ? pos : []);
     if (on && hit) {
@@ -2231,10 +2617,13 @@ function runSearch() {
       }
     }
   }
-  // Hints show under a setting that matched; sections and tabs with nothing left go.
+  // Hints show under a setting that matched; sections and tabs with nothing left go. (The one that
+  // says which colours are for colour blindness shows where that's what is looked for.)
+  const blind = norm($("states-hint").dataset.keywords).split(" ");
+  const forStates = tokens.every((t) => blind.some((w) => w.startsWith(t)));
   for (const hint of document.querySelectorAll(".tab-panel .hint")) {
     const prev = hint.previousElementSibling;
-    const keep = !on || hint.id === "hotkeys-hint" || (prev && prev.matches(".line, .opt") && !prev.hasAttribute("data-miss"));
+    const keep = !on || hint.id === "hotkeys-hint" || (hint.id === "states-hint" && forStates) || (prev && prev.matches(".line, .opt") && !prev.hasAttribute("data-miss"));
     hint.toggleAttribute("data-miss", !keep);
   }
   for (const b of document.querySelectorAll(".tab-panel .box")) {

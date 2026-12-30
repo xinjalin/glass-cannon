@@ -124,10 +124,19 @@ fn base(skill: u32) -> u32 {
 /// the endless one (put on you once and never taken off) as on for good.
 ///
 /// The rule itself is the meter's (`meter_core::uptime::effect_family`), which the
-/// analysis's buff uptime goes by too.
+/// analysis's buff uptime goes by too (with their names). But the game's general effects
+/// ([`GENERAL_EFFECTS`]) come from no one skill in forms either: Stun (100000301), Root
+/// (100000201) and Slow (100000011) are one family by that rule, and shared a slot. Each is
+/// itself alone, as in the status effects widget.
 fn family(effect: u32) -> u32 {
+    if GENERAL_EFFECTS.contains(&effect) {
+        return effect;
+    }
     meter_core::uptime::effect_family(effect)
 }
+
+/// The effects any skill can give (crowd control, mostly): below the classes' own.
+const GENERAL_EFFECTS: std::ops::Range<u32> = 100_000_000..110_000_000;
 
 /// Whether an effect from `from` is the buff casting `skill` gives you (for a bar that
 /// tracks both): the skill itself in one of its forms (its levels and specialties are
@@ -576,14 +585,25 @@ fn left_of(s: &meter_core::buffs::EffectSpan, now: u64) -> (u32, u32) {
     (ms(ends.saturating_sub(now)), ms(ends.saturating_sub(s.renewed_us)))
 }
 
+/// Whether an effect said to last this long shows as endless: it has no set length, or an
+/// hour or more.
+pub(crate) fn is_endless(duration_ms: u32) -> bool {
+    duration_ms == 0 || duration_ms >= ENDLESS_MS
+}
+
+/// Of an effect's instances, the one that lasts the longest.
+pub(crate) fn longest<'a>(on: &[&'a meter_core::buffs::EffectSpan]) -> Option<&'a meter_core::buffs::EffectSpan> {
+    on.iter().copied().max_by_key(|s| s.start_us + u64::from(s.duration_ms) * 1000)
+}
+
 /// An effect on you, as a slot: its longest-lasting instance, and how many there are.
 /// `remembered` is the skill it last came from, for its name and icon while it isn't on
 /// you (the game says the skill only with the effect). An effect that stacks, counted for
 /// `you` (Some on a buffs or debuffs bar): your stacks of it, 0 to its most, and their
-/// time.
-fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32, on: &[&meter_core::buffs::EffectSpan], now: u64, remembered: Option<u32>, you: Option<u64>) -> Slot {
+/// time. (The status effects widget's rows are made of these too.)
+pub(crate) fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32, on: &[&meter_core::buffs::EffectSpan], now: u64, remembered: Option<u32>, you: Option<u64>) -> Slot {
     let (name, icon_key) = data.effect_meta(effect);
-    let longest = on.iter().max_by_key(|s| s.start_us + u64::from(s.duration_ms) * 1000);
+    let longest = longest(on);
     let skill = longest.and_then(|s| s.skill).or(remembered).map(|s| data.skill_meta(s));
     if let (Some(max), Some(you)) = (meter_core::buffs::stacking_max(effect), you) {
         let stacks = meter_core::buffs::stack_count(on, effect, you, now);
@@ -616,7 +636,7 @@ fn effect_slot(data: &crate::gamedata::GameData, kind: &'static str, effect: u32
         duration_ms,
         charges: None,
         stacks: on.len() as u32,
-        endless: !on.is_empty() && (duration_ms == 0 || duration_ms >= ENDLESS_MS),
+        endless: !on.is_empty() && is_endless(duration_ms),
         running: !on.is_empty(),
         buff: false,
         missing: on.is_empty(),
@@ -1073,6 +1093,9 @@ mod tests {
         assert_ne!(family(181_200_101), family(181_201_901));
         assert_ne!(family(184_200_101), family(182_500_101));
         assert_ne!(family(161_900_002), family(161_900_001));
+        // The game's general ones (Stun, Root, Slow, Seal) are each their own.
+        let general = [100_000_301, 100_000_201, 100_000_011, 100_000_801];
+        assert_eq!(general.map(family), general);
         // Theostones' and items' are as they are.
         assert_eq!((family(12_011), family(80_001), family(20_100)), (12_011, 80_001, 20_100));
         // A bar's picks: the same buff picked again in another form is one pick, the first.

@@ -3,10 +3,9 @@
 html.widget, html.widget body { background: transparent; overflow: hidden; }
 /* The page is bigger than the box by its bleed all round, for a large word's height. */
 #ad { position: absolute; inset: var(--bleed, 0px); display: grid; grid-template: 100% / 100%; place-items: center; pointer-events: none; }
-/* No plate behind it, so a dark edge of its own, as the combat text has. */
+/* No plate behind it, so a dark edge of its own, as the combat text has (widgets.css has it in the
+   glass's colour, pale round the light theme's dark words, or as your own text edge). */
 .ad-word { white-space: nowrap; font-size: calc(28px * var(--ad-size, 1)); line-height: 1.1; font-weight: 700; letter-spacing: 0.02em; text-shadow: 0 0 2px #000, 0 0 4px rgba(0, 0, 0, 0.9), 0 1px 2px #000; }
-/* (The light theme's colours are dark: a light one.) */
-[data-theme="seafoam-light"] .ad-word { text-shadow: 0 0 2px #fff, 0 0 4px rgba(255, 255, 255, 0.95), 0 0 6px rgba(255, 255, 255, 0.8); }
 /* A word's colour, the theme's own; in the settings, the colour to pick. */
 [data-tone="good"] { --tone: var(--ok); }
 [data-tone="warn"] { --tone: var(--warn); }

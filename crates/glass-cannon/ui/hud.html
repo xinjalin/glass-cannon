@@ -6,6 +6,7 @@
   <title>Glass Cannon overlay</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="widgets.css">
 </head>
 <body>
   <!-- The overlay: one transparent window over the game's picture. Each widget sits where
@@ -97,6 +98,12 @@
       <span id="widget-panel-off" class="ar-note" title="Turn it on in the arrange menu to see it over the game" hidden>Off</span>
       <button id="widget-panel-close" class="ar-sign" type="button" title="Close" aria-label="Close"><span class="ar-i i-cross" aria-hidden="true"></span></button>
     </header>
+    <!-- Its glass: the overlay's, or one of its own (hud.js). All there is for a widget with a
+         panel and no settings. -->
+    <div id="widget-panel-glass" hidden>
+      <span id="widget-panel-glass-name">Glass</span>
+      <div id="widget-panel-glasses" class="ar-seg" role="group" aria-labelledby="widget-panel-glass-name"></div>
+    </div>
     <iframe id="widget-panel-frame" title="Widget settings"></iframe>
   </div>
 

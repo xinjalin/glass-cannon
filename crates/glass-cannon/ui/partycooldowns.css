@@ -1,0 +1,108 @@
+/* The party cooldowns widget's own (party-cooldowns.js): its three layouts, by player and by
+   class. All in em of #panel, which has the size chosen for the widget. Nothing here moves by
+   itself: a bar and a shade change once a second. */
+
+[data-panel="party-cooldowns"] #panel { padding: 0.3em 0.4em; }
+[data-panel="party-cooldowns"] .scroll { padding-right: 0; }
+[data-panel="party-cooldowns"] .empty { margin: 0; padding: 0.6em 0.4em; }
+#more { margin: 0; padding: 0.15em 0.2em; color: var(--muted); text-align: center; }
+
+/* ---------------------------------------------------------------- parts */
+
+/* An icon is as big as its box, a blank one (its picture not come, or none) as well. */
+.pc-class, .pc-icon { flex: none; display: block; width: 1.35em; height: 1.35em; border-radius: 0.2em; overflow: hidden; }
+.pc-class { width: 1.2em; height: 1.2em; }
+/* (The class icons are silver: on pale glass a dark edge, as in the meter's rows: style.css.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .pc-class { filter: drop-shadow(0 0 1px var(--muted)); }
+[data-own~="close"] .pc-class { filter: drop-shadow(0 0 1px rgb(var(--halo-rgb))) drop-shadow(0 1px 1px rgba(var(--halo-rgb), 0.7)); }
+.pc-class > .icon, .pc-icon > .icon { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.pc-class > .icon.blank, .pc-icon > .icon.blank { display: grid; }
+.pc-who, .pc-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* (The party's mark is beside the name, and stays where the name is cut.) */
+.pc-skill { display: flex; align-items: baseline; gap: 0.25em; min-width: 0; overflow: hidden; white-space: nowrap; }
+.pc-who { color: var(--named, var(--accent)); }
+.class-colours .pc-who { color: var(--class, var(--accent)); }
+/* The class colours are pastel: on pale glass with dark words (the light theme's, or a player's own,
+   "turned": theme.js) made dark enough to read, the hue kept, one of the player's own as well. */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) .class-colours .pc-who { color: color-mix(in srgb, var(--class, var(--accent)) 25%, var(--text)); }
+@supports (color: oklch(from red l c h)) {
+  :is([data-theme="seafoam-light"], [data-own~="turned"]) .class-colours .pc-who { color: oklch(from var(--class, var(--accent)) min(l, 0.45) c h); }
+}
+.pc-who.self { font-weight: 700; }
+.pc-mark { flex: none; align-self: center; color: var(--accent-2); font-size: 0.8em; }
+.pc-time { flex: none; color: var(--accent-2); font-variant-numeric: tabular-nums; text-align: right; }
+.ready > .pc-time, .ready > .pc-over > .pc-time { color: var(--ok); }
+
+/* ---------------------------------------------------------------- list */
+
+/* Side by side as the widget's wide enough, or as many as set. */
+#members[data-layout="list"] { columns: var(--pc-list, 13em auto); column-gap: 0.6em; }
+/* (Below every one, the last too, or the columns come out uneven: so the panel has none of its
+   own below. Taken off with a margin instead, it would still count in the height told to the
+   overlay, and leave a strip of glass under the panel.) */
+.pc-block { break-inside: avoid; padding-bottom: 0.3em; }
+[data-panel="party-cooldowns"] #panel:has(.pc-block) { padding-bottom: 0; }
+.pc-head { display: flex; align-items: center; gap: 0.35em; line-height: 1.35; }
+.pc-block.bare { display: flex; gap: 0.35em; }
+.pc-block.bare > .pc-head { align-items: flex-start; padding-top: 0.075em; }
+.pc-lines { flex: 1; min-width: 0; }
+.pc-group { break-inside: avoid; }
+.pc-line { position: relative; display: flex; gap: 0.3em; height: 1.35em; margin-top: 1px; line-height: 1.35em; }
+.pc-bar { position: absolute; inset: 0 0 0 1.65em; border-radius: 0.2em; background: var(--line-faint); overflow: hidden; }
+.pc-fill { display: block; height: 100%; background: var(--cd-cooling, var(--bar, var(--accent-fill))); opacity: 0.45; transform-origin: 0 50%; }
+.pc-over { position: relative; display: flex; flex: 1; gap: 0.5em; min-width: 0; padding: 0 0.35em; }
+/* Short of room, the skill's name gives way down to 5em; from there who has it does too. */
+.pc-over > .pc-skill { flex: 1 1 5em; }
+.pc-over > .pc-skill:empty { flex-basis: 0; }
+.pc-over > .pc-who { flex: 0 1 auto; max-width: 50%; }
+/* In the action bar's colours and background (settings → cooldowns), as the cooldowns'. */
+.cd-bar-look .pc-line.ready .pc-fill { background: var(--cd-ready); transform: none !important; }
+.cd-no-track .pc-bar { background: transparent; }
+
+/* ---------------------------------------------------------------- rows and grid */
+
+/* (Rows side by side too, in a widget wide enough for two of them.) */
+#members[data-layout="rows"] { columns: var(--pc-rows, 19em auto); column-gap: 0.8em; }
+/* What a row has goes under its name where there's no room for a few of it beside. */
+.pc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 0.35em; padding: 1px 0; break-inside: avoid; }
+.pc-row > .pc-who { flex: 0 1 8.6em; }
+/* (With room to spare a skill's name has some of it, or it was cut beside an empty half.) */
+.pc-row > .pc-skill { flex: 1 1 8.5em; max-width: 12em; }
+.pc-row > .pc-chips { flex: 1 1 5.6em; }
+.pc-row > .pc-owners { flex: 1 1 8.9em; }
+#members[data-layout="grid"] { display: grid; grid-template-columns: var(--pc-cols, repeat(auto-fill, minmax(min(8.5em, 100%), 1fr))); grid-auto-flow: dense; gap: 0.3em; }
+.pc-cell { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; gap: 0.15em 0.3em; min-width: 0; padding: 0.2em 0.3em; border-radius: 4px; background: var(--line-faint); }
+.pc-cell.wide { grid-column: 1 / -1; }
+.pc-cell:not(.bare) > :is(.pc-chips, .pc-owners) { grid-column: 1 / -1; }
+
+.pc-chips { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.pc-chip { position: relative; flex: none; width: 1.7em; height: 1.7em; border-radius: 0.2em; overflow: hidden; }
+.pc-chip > .pc-icon { width: 100%; height: 100%; }
+.pc-chip.cooling > .pc-icon { filter: saturate(0.4); }
+.pc-sweep { position: absolute; inset: 0; background: conic-gradient(transparent var(--done, 360deg), rgb(0 0 0 / 0.62) var(--done, 360deg)); }
+.pc-chip.ready > .pc-sweep { display: none; }
+.pc-on { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 0.8em; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #000, 0 0 3px #000; }
+/* It affects the party: rimmed. */
+.pc-chip.party::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--accent-2); }
+
+/* By class: a skill, and who has it. */
+.pc-owners { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; font-size: 0.9em; }
+.pc-owner { display: flex; gap: 0.35em; min-width: 0; max-width: 100%; padding: 0 0.35em; border-radius: 0.2em; background: var(--line-faint); }
+.pc-owner.ready { background: color-mix(in srgb, var(--ok) 26%, transparent); }
+.pc-owner.ready > .pc-time { display: none; }
+.pc-row.by-skill.first:not(:first-child) { margin-top: 0.25em; }
+
+/* ---------------------------------------------------------------- not seen used */
+
+/* A picked skill its player hasn't been seen using: grey and dimmed, a dash for its time, and
+   none of ready's green (they may not have it). */
+.unseen > .pc-icon { opacity: 0.5; filter: grayscale(1); }
+.pc-line.unseen > .pc-over, .pc-owner.unseen { opacity: 0.6; }
+/* (Dark words on a light ground fade sooner.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"]) :is(.pc-line.unseen > .pc-over, .pc-owner.unseen) { opacity: 0.8; }
+.pc-line.unseen > .pc-bar { opacity: 0.5; }
+.pc-line.unseen .pc-time, .pc-owner.unseen > .pc-time { color: inherit; }
+/* (On a dark ground of its own: the dash is white on every theme and glass.) */
+.pc-chip.unseen { background: rgb(14 16 20 / 0.75); }
+.pc-chip.unseen > .pc-sweep { display: none; }
+.pc-chip.unseen.party::after { opacity: 0.4; }

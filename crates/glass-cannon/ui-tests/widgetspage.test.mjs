@@ -53,7 +53,7 @@ check("each has a line about it, short enough for the list", () => {
 });
 check("the pages are there, and take the launcher's adapter first", () => {
   const pages = new Set(list.flatMap(([, l]) => l.map((w) => w[3])).filter(Boolean).map((p) => p.split("?")[0]));
-  assert.equal(pages.size, 8);
+  assert.equal(pages.size, 10);
   for (const p of pages) {
     assert.ok(existsSync(new URL(p, ui)), p);
     assert.equal((read(ui, p).match(/<script src="([^"]+)"/) || [])[1], "inshell.js", `${p}: its first script`);

@@ -174,7 +174,7 @@ await run({
     }
     // (Rose's are the root's own, in one rule with it.)
     themes.rose ||= {};
-    assert.ok(Object.keys(themes).length >= 13, Object.keys(themes).join(" "));
+    assert.ok(Object.keys(themes).length >= 14, Object.keys(themes).join(" "));
     const share = (name) => +outside.match(new RegExp(`${name}: color-mix\\(in srgb, var\\(--text\\) (\\d+)%, transparent\\)`))[1] / 100;
     for (const name of Object.keys(themes).filter(Boolean)) {
       const t = { ...themes[""], ...themes[name] };

@@ -76,6 +76,7 @@ mod targetframe;
 mod castbar;
 mod combattext;
 mod attackdirection;
+mod statuseffects;
 mod vitals;
 mod walk;
 mod widgets;
@@ -1330,6 +1331,7 @@ fn main() {
             settings::settings_status,
             settings::set_record,
             settings::set_appearance,
+            settings::set_widget_glass,
             settings::pick_colour,
             analysis::open_analysis,
             analysis::follow_fight,
@@ -1373,7 +1375,6 @@ fn main() {
             widgets::set_boss_mechanics,
             widgets::set_boss_on_you,
             widgets::set_cubes_need_key,
-            widgets::set_party_cooldowns_by_class,
             widgets::set_pet_souls,
             widgets::dummy_runs,
             widgets::pet_tracker,
@@ -1432,6 +1433,7 @@ fn main() {
             inspect::open_inspect,
             inspect::inspect_setup,
             inspect::inspect_lookup,
+            inspect::inspect_stepped,
             inspect::inspect_piece,
             inspect::inspect_board,
             inspect::set_inspect_lookups,
@@ -1518,6 +1520,10 @@ fn main() {
             attackdirection::attack_direction_setup,
             attackdirection::set_attack_direction,
             attackdirection::reset_attack_direction,
+            statuseffects::status_effects,
+            statuseffects::status_effects_setup,
+            statuseffects::set_status_effects,
+            statuseffects::reset_status_effects,
             targetframe::target_setup,
             targetframe::set_target_setup,
             targetframe::reset_target_setup,
@@ -1540,6 +1546,9 @@ fn main() {
             widgets::set_pins_look,
             widgets::set_timer_favourites_only,
             widgets::party_cooldowns,
+            widgets::class_skills,
+            widgets::party_cooldowns_look,
+            widgets::set_party_cooldowns_look,
             launcher::launcher_state,
             launcher::set_launcher_on_top,
             launcherlook::launcher_look,

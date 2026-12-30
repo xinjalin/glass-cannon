@@ -85,6 +85,10 @@
     { id: "cinder", name: "Cinder", colours: ["#e06833", "#be370f", "#410e05", "#0e0706", "#040404"] },
     { id: "violet", name: "Violet", colours: ["#c3b6df", "#a480ef", "#451b8f", "#110724", "#050509"] },
     { id: "aurora", name: "Aurora", colours: ["#9bd6c1", "#62dbb2", "#0b8568", "#062820", "#050807"] },
+    // A guild's colours: crest gold in a midnight sky. Its lightest is crystal blue, not a paler
+    // gold: the second accent comes from that one, and over the gold it's a silver light. With so
+    // little red in the ground, Dither's specks there are blue, as stars, and not grey.
+    { id: "tier1", name: "Tier 1", colours: ["#b9d9ff", "#e9bf55", "#7d5714", "#0b1a4a", "#02060f"] },
   ];
 
   const CURRENT = [

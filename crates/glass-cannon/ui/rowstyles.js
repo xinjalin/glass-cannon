@@ -628,51 +628,106 @@ RowStyles.define(
 
 // ---------------------------------------------------------------- ledger
 
-// Ledger: each row's own figures, written into the first three blocks of its strip (this
-// style shows them as table cells), each with its column's name, and a mark on the highest
-// of each column (every player whose figure reads the same as the highest one's).
-// Attributes only, and only when a value changed. Rates count hits, as the analysis
-// window's do. Healing and damage taken carry no crits or positions, so those views show
-// the total, the biggest one, and how many. A figure the fight doesn't carry (one saved
-// before outcomes were kept: hits, but not one outcome) is left empty, never shown as 0%.
+// Ledger: each row's own figures, written into the first blocks of its strip (this style
+// shows them as table cells), each with its column's name, and a mark on the highest of
+// each column (every player whose figure reads the same as the highest one's). Which
+// figures, and in what order, is chosen in the settings (columns), for the damage view:
+// crit, back and max unless changed. Attributes only, and only when a value changed. Rates
+// count hits, as the analysis window's do. Healing and damage taken carry no crits or
+// positions, so those views show the total, the biggest one, and how many, whatever was
+// chosen. A figure the fight doesn't carry (one saved before outcomes were kept: hits, but
+// not one outcome) is left empty, never shown as 0%.
 // Rows change places at once: this style has no motion.
-RowStyles.define("ledger", {
-  write(ctx) {
-    // A number in five characters at most, and a count in four (nothing for one that isn't
-    // a number at all).
-    const wide = (n) => (!n || !Number.isFinite(n) ? "" : n >= 99950000 ? `${Math.round(n / 1e6)}M` : n >= 9995000 ? `${(n / 1e6).toFixed(1)}M` : n >= 999500 ? `${(n / 1e6).toFixed(2)}M` : n >= 99950 ? `${Math.round(n / 1e3)}K` : n >= 10000 ? `${(n / 1e3).toFixed(1)}K` : Math.round(n).toLocaleString("en-US"));
-    const count = (n) => (!Number.isFinite(n) ? "" : n >= 9950000 ? `${Math.round(n / 1e6)}M` : n >= 999500 ? `${(n / 1e6).toFixed(1)}M` : n >= 10000 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
-    const rate = (x) => (!Number.isFinite(x) ? "" : `${Math.round(x * 100)}%`);
-    const of = (p, key) => {
-      const o = p.outcomes || {};
-      const kept = p.hits > 0 && !!(o.casts || o.crits || o.back || o.front || o.perfect || o.double || o.multi || o.multi_hits);
-      return kept ? (o[key] || 0) / p.hits : null;
-    };
-    const cols =
-      ctx.view === "damage"
-        ? [["crit", (p) => of(p, "crits"), rate], ["back", (p) => of(p, "back"), rate], ["max", (p) => p.max_hit, wide]]
-        : [["total", (p) => p.damage, wide], ["max", (p) => p.max_hit, wide], [ctx.view === "healing" ? "ticks" : "hits", (p) => p.hits, count]];
-    // The rate column's name: what it is a rate of.
-    const unit = { damage: "dps", healing: "hps", taken: "dtps" }[ctx.view] || "dps";
-    const values = ctx.rows.map((p) => cols.map(([, get]) => get(p)));
-    const best = cols.map(([, , show], i) => show(Math.max(0, ...values.map((v) => v[i] || 0))));
-    ctx.rows.forEach((p, n) => {
-      const r = ctx.row(p.id);
-      if (!r) return;
-      ctx.update(r, "ledger-rate", unit, (v) => (r.dps.dataset.k = v));
-      cols.forEach(([label, , show], i) => {
-        const cell = r.segs[i];
-        const text = show(values[n][i]);
-        ctx.update(r, `ledger-k${i}`, label, (v) => (cell.dataset.k = v));
-        ctx.update(r, `ledger-v${i}`, text, (v) => (cell.dataset.v = v));
-        ctx.update(r, `ledger-b${i}`, ctx.rows.length > 1 && !!values[n][i] && text === best[i], (on) => {
-          if (on) cell.dataset.best = "";
-          else delete cell.dataset.best;
+{
+  // A number in five characters at most, and a count in four (nothing for one that isn't
+  // a number at all).
+  const wide = (n) => (!n || !Number.isFinite(n) ? "" : n >= 99950000 ? `${Math.round(n / 1e6)}M` : n >= 9995000 ? `${(n / 1e6).toFixed(1)}M` : n >= 999500 ? `${(n / 1e6).toFixed(2)}M` : n >= 99950 ? `${Math.round(n / 1e3)}K` : n >= 10000 ? `${(n / 1e3).toFixed(1)}K` : Math.round(n).toLocaleString("en-US"));
+  const count = (n) => (!Number.isFinite(n) ? "" : n >= 9950000 ? `${Math.round(n / 1e6)}M` : n >= 999500 ? `${(n / 1e6).toFixed(1)}M` : n >= 10000 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
+  const rate = (x) => (!Number.isFinite(x) ? "" : `${Math.round(x * 100)}%`);
+  // How many of a row's hits (or casts) were something; null when the fight doesn't say.
+  const told = (p, key) => {
+    const o = p.outcomes || {};
+    const kept = p.hits > 0 && !!(o.casts || o.crits || o.back || o.front || o.perfect || o.double || o.multi || o.multi_hits);
+    return kept ? o[key] || 0 : null;
+  };
+  const of = (key) => (p) => {
+    const n = told(p, key);
+    return n === null ? null : n / p.hits;
+  };
+  // The columns there are, by the settings' names for them: heading, figure, how it's
+  // written, and which of the three widths it needs.
+  const FIGURES = {
+    crit: ["crit", of("crits"), rate, "rate"],
+    back: ["back", of("back"), rate, "rate"],
+    front: ["front", of("front"), rate, "rate"],
+    perfect: ["perf", of("perfect"), rate, "rate"],
+    double: ["dbl", of("double"), rate, "rate"],
+    multi: ["multi", of("multi"), rate, "rate"],
+    hits: ["hits", (p) => p.hits, count, "count"],
+    casts: ["casts", (p) => told(p, "casts"), count, "count"],
+    // (Casts a minute of the fight. Not before its first seconds are over: they'd say hundreds.)
+    cpm: ["cpm", (p, ctx) => (told(p, "casts") === null || !(ctx.clock >= 5) ? null : (told(p, "casts") * 60) / ctx.clock), count, "count"],
+    avg: ["avg", (p) => (p.hits > 0 ? p.damage / p.hits : null), wide, "wide"],
+    max: ["max", (p) => p.max_hit, wide, "wide"],
+    landed: ["land", (p) => (told(p, "missed") === null ? null : p.hits / (p.hits + told(p, "missed"))), rate, "rate"],
+    damage: ["dmg", (p) => p.damage, wide, "wide"],
+  };
+  const TOTAL = ["total", (p) => p.damage, wide, "wide"];
+  const flow = { healing: [TOTAL, FIGURES.max, ["ticks", FIGURES.hits[1], count, "count"]], taken: [TOTAL, FIGURES.max, FIGURES.hits] };
+  const USUAL = "crit,back,max";
+
+  RowStyles.define("ledger", {
+    write(ctx) {
+      const { look, columns } = ctx.ledger || { look: "table", columns: USUAL.split(",") };
+      const damage = ctx.view === "damage";
+      const cols = damage ? columns.filter((id) => Object.hasOwn(FIGURES, id)).slice(0, ctx.SEGMENTS).map((id) => FIGURES[id]) : flow[ctx.view] || flow.taken;
+      // The table with its three usual figures has steps of its own as it narrows. Any other
+      // set, and any other look, is marked as such: its cells are laid out by their kind,
+      // and told how many of each kind there are up to them, which is what the sheet of
+      // styles needs to drop those off the end that there's no room for.
+      const usual = look === "table" && (!damage || columns.join() === USUAL);
+      const bars = look === "bars";
+      const upTo = cols.map((_, i) => cols.slice(0, i + 1).filter((c) => c[3] === "wide").length);
+      // The rate column's name: what it is a rate of.
+      const unit = { damage: "dps", healing: "hps", taken: "dtps" }[ctx.view] || "dps";
+      const values = ctx.rows.map((p) => cols.map(([, get]) => get(p, ctx)));
+      const most = cols.map((_, i) => Math.max(0, ...values.map((v) => v[i] || 0)));
+      const best = cols.map(([, , show], i) => show(most[i]));
+      ctx.rows.forEach((p, n) => {
+        const r = ctx.row(p.id);
+        if (!r) return;
+        // Sets an attribute, or takes it off again (undefined).
+        const put = (key, el, name, value) =>
+          ctx.update(r, key, value, (v) => {
+            if (v === undefined) delete el.dataset[name];
+            else el.dataset[name] = v;
+          });
+        // The same for a custom property.
+        const set = (key, el, name, value) =>
+          ctx.update(r, key, value, (v) => {
+            if (v === undefined) el.style.removeProperty(name);
+            else el.style.setProperty(name, v);
+          });
+        put("ledger-rate", r.dps, "k", unit);
+        put("ledger-set", r.row, "figures", usual ? undefined : String(cols.length));
+        // (The cells past the last column too: they may have been in use a moment ago.)
+        r.segs.forEach((cell, i) => {
+          const col = cols[i];
+          const value = col && values[n][i];
+          const text = col && col[2](value);
+          put(`ledger-k${i}`, cell, "k", col && col[0]);
+          put(`ledger-v${i}`, cell, "v", text);
+          put(`ledger-b${i}`, cell, "best", col && ctx.rows.length > 1 && !!value && text === best[i] ? "" : undefined);
+          put(`ledger-t${i}`, cell, "kind", col && !usual ? col[3] : undefined);
+          set(`ledger-n${i}`, cell, "--lg-n", col && !usual ? String(i + 1 - upTo[i]) : undefined);
+          set(`ledger-w${i}`, cell, "--lg-w", col && !usual ? String(upTo[i]) : undefined);
+          // How long the bar behind it is: against the column's highest.
+          set(`ledger-p${i}`, cell, "--v", col && bars ? String(most[i] > 0 ? Math.round(((value || 0) / most[i]) * 100) / 100 : 0) : undefined);
         });
       });
-    });
-  },
-});
+    },
+  });
+}
 
 // ---------------------------------------------------------------- terminal
 

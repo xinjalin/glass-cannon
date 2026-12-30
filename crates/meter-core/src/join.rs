@@ -162,6 +162,7 @@ fn join_rows<'a>(lists: impl Iterator<Item = &'a Vec<PlayerRow>>, duration_s: f6
         r.is_self |= row.is_self;
         r.class_code = r.class_code.or(row.class_code);
         r.combat_power = r.combat_power.or(row.combat_power);
+        r.server = r.server.or(row.server);
         if r.class_name.is_none() {
             r.class_name.clone_from(&row.class_name);
         }
@@ -231,6 +232,7 @@ mod tests {
             max_hit: damage / 2,
             outcomes: Outcomes { crits: 1, ..Outcomes::default() },
             combat_power: None,
+            server: None,
             skills: vec![SkillRow {
                 skill,
                 name: None,

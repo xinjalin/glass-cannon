@@ -388,7 +388,8 @@ impl Shown {
     }
 
     /// The page has its frame (what it had open is still there).
-    pub fn holds(&self, page: Page) -> bool {
+    #[cfg(test)]
+    fn holds(&self, page: Page) -> bool {
         lock(&self.inner).frames.iter().any(|f| f.page == page)
     }
 
@@ -622,17 +623,6 @@ pub fn say<R: Runtime>(handle: &AppHandle<R>, app: &AppState, page: Page, word: 
         popout::deliver(handle, app, &popout::label(page, 0));
     } else {
         deliver(handle, app);
-    }
-}
-
-/// The same, to the page as it is in this one window (see [`Shown::waits_at`]).
-pub fn say_at<R: Runtime>(handle: &AppHandle<R>, app: &AppState, label: &str, page: Page, word: Word) {
-    if popout::is(label) {
-        // (Nothing's kept for a window that's gone.)
-        let _ = app.shown.outs.keep(label, word);
-        popout::deliver(handle, app, label);
-    } else {
-        say(handle, app, page, word);
     }
 }
 
@@ -1058,12 +1048,7 @@ pub fn visit(handle: &AppHandle, app: &AppState, page: Page) {
     if app.shown.current() == page {
         return;
     }
-    // Nobody's on the inspect page yet: it opens on you, with that setting.
-    let nobody = page == Page::Inspect && !app.shown.holds(page);
     app.shown.turn(page, false, kept(app));
-    if nobody {
-        crate::inspect::opened_on_nobody(handle, app, LAUNCHER);
-    }
     tell(handle);
     remember(app);
 }
@@ -1102,9 +1087,6 @@ pub fn visit_page(handle: AppHandle, app: State<'_, Arc<AppState>>, from: Webvie
     if from.label() == LAUNCHER {
         visit(&handle, &app, page);
         return;
-    }
-    if page == Page::Inspect && !app.shown.holds(page) {
-        crate::inspect::opened_on_nobody(&handle, &app, LAUNCHER);
     }
     let _ = open(&handle, &app, &from, page, None, false);
 }

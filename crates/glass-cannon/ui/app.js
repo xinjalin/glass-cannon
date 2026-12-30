@@ -148,15 +148,48 @@ function showError(err) {
 
 // ---------------------------------------------------------------- skills
 
+// What the ledger row style shows: its look, and which figures a row has, in order (the
+// settings' Columns). Without them (an older app's answer): as it was before there was a
+// choice.
+const ledgerOf = (a) => ({ look: (a && a.ledger_look) || "table", columns: (a && a.ledger_columns) || ["crit", "back", "max"] });
+
+// An open row's columns, whatever the row style: the head, the figure, and its width in em
+// (the gap before it with it) where the columns aren't the usual three. The rates count hits, ticks among them, as the
+// ledger's do.
+const SKILL_FIGURES = ["damage", "share", "hits"];
+const ofHits = (key) => (s) => {
+  // (A fight saved before outcomes were kept has hits, but not one outcome.)
+  const { missed, ...o } = s.outcomes || {};
+  return s.hits > 0 && Object.values(o).some(Boolean) ? `${Math.round(((o[key] || 0) / s.hits) * 100)}%` : "–";
+};
+const SKILL_COLUMNS = {
+  damage: ["damage", (s) => fmt(s.damage), 5.3],
+  share: ["%", (s) => (s.share * 100).toFixed(1), 3.9],
+  hits: ["hits", (s) => String(s.hits), 3.4],
+  crit: ["crit", ofHits("crits"), 3.4, true],
+  back: ["back", ofHits("back"), 3.4, true],
+  front: ["front", ofHits("front"), 3.6, true],
+  perfect: ["perf", ofHits("perfect"), 3.4, true],
+  double: ["dbl", ofHits("double"), 3.4, true],
+  avg: ["avg", (s) => (s.hits > 0 ? fmt(s.damage / s.hits) : "–"), 4.4],
+  max: ["max", (s) => (s.max ? fmt(s.max) : "–"), 4.4],
+  min: ["min", (s) => (s.min ? fmt(s.min) : "–"), 4.4],
+};
+
+// The columns to draw. Healing and damage taken carry no crits or positions, so there the
+// rates are left out (all that was chosen were rates: the usual three).
+function skillColumns() {
+  const chosen = ((lastView && lastView.appearance && lastView.appearance.skill_columns) || SKILL_FIGURES).filter((id) => Object.hasOwn(SKILL_COLUMNS, id));
+  if (rowView() === "damage") return chosen;
+  const kept = chosen.filter((id) => !SKILL_COLUMNS[id][3]);
+  return kept.length || !chosen.length ? kept : SKILL_FIGURES;
+}
+
 function skillList(p) {
+  const columns = skillColumns();
+  if (columns.join() !== SKILL_FIGURES.join()) return pickedSkillList(p, columns);
   const box = el("div", "skills");
-  const stats = el("div", "stats");
-  stats.append(
-    el("span", "", `${fmt(p.damage)} ${VIEW_UNITS[rowView()]}`),
-    el("span", "", `${p.hits} ${rowView() === "healing" ? "ticks" : "hits"}`),
-    el("span", "", `max ${fmt(p.max_hit)}`),
-  );
-  box.append(stats);
+  box.append(skillStats(p));
   const head = el("div", "skill head");
   const amount = { damage: "damage", healing: "healing", taken: "taken" }[rowView()];
   head.append(el("span", "", rowView() === "taken" ? "hit by" : "skill"), el("span", "", amount), el("span", "", "%"), el("span", "", "hits"));
@@ -171,6 +204,47 @@ function skillList(p) {
     );
     box.append(r);
   }
+  return box;
+}
+
+// The line over the skills: the row's amount, how many hits, the biggest.
+function skillStats(p) {
+  const stats = el("div", "stats");
+  stats.append(
+    el("span", "", `${fmt(p.damage)} ${VIEW_UNITS[rowView()]}`),
+    el("span", "", `${p.hits} ${rowView() === "healing" ? "ticks" : "hits"}`),
+    el("span", "", `max ${fmt(p.max_hit)}`),
+  );
+  return stats;
+}
+
+// The list with columns of the player's choosing: each skill's figures in a strip of its
+// own, where those that don't fit the meter's width drop off the end (style.css: each has
+// its width, and where it ends).
+function pickedSkillList(p, columns) {
+  const box = el("div", "skills picked");
+  box.append(skillStats(p));
+  // (The head's words are smaller than the figures, each in a box of its own in its cell: the
+  // cell's width is in the figures' letters in every line.)
+  const line = (label, className, say, head) => {
+    const r = el("div", className);
+    const strip = el("span", "skill-figures");
+    let end = 0;
+    for (const id of columns) {
+      const cell = el("span", id === "damage" ? "amount" : "", head ? undefined : say(id));
+      if (head) cell.append(el("small", "", say(id)));
+      const width = SKILL_COLUMNS[id][2];
+      end += width;
+      cell.style.setProperty("--w", `${width}em`);
+      cell.style.setProperty("--end", `${end.toFixed(1)}em`);
+      strip.append(cell);
+    }
+    r.append(label, strip);
+    box.append(r);
+  };
+  const amount = { damage: "damage", healing: "healing", taken: "taken" }[rowView()];
+  line(el("span", "", rowView() === "taken" ? "hit by" : "skill"), "skill head", (id) => (id === "damage" ? amount : SKILL_COLUMNS[id][0]), true);
+  for (const s of p.skills) line(skillLabel(s), "skill", (id) => SKILL_COLUMNS[id][1](s));
   return box;
 }
 
@@ -335,7 +409,7 @@ function drawRows(enc) {
     update(r, "share", `${(p.share * 100).toFixed(0)}%`, (v) => (r.share.textContent = v));
     // The skill list, when open: rebuilt only when something in it changed.
     const open = expanded.has(p.id);
-    const skillsKey = open ? `${rowView()}|${iconsLoaded}|${p.damage}|${p.hits}|${p.max_hit}|${JSON.stringify(p.skills)}` : "";
+    const skillsKey = open ? `${rowView()}|${skillColumns()}|${iconsLoaded}|${p.damage}|${p.hits}|${p.max_hit}|${JSON.stringify(p.skills)}` : "";
     update(r, "skills", skillsKey, () => {
       if (r.skills) r.skills.remove();
       r.skills = open ? skillList(p) : null;
@@ -367,6 +441,7 @@ function drawRows(enc) {
       update,
       fmt: fmtRate,
       SEGMENTS,
+      ledger: ledgerOf(lastView && lastView.appearance),
     });
   }
 }
@@ -489,13 +564,13 @@ function drawPartyRows(list, members, top, sort) {
     const who = el("span", "who");
     who.append(classBadge(m), el("span", "name", m.name));
     if (m.leader) {
-      const lead = el("span", "leader-mark", "★");
+      const lead = sign("star", "leader-mark");
       lead.title = "Leader";
       who.append(lead);
     }
     // In a party-finder group before the start: who has readied up.
     if (m.ready != null) {
-      const mark = el("span", "ready-mark" + (m.ready ? " ready" : ""), m.ready ? "✓" : "○");
+      const mark = sign(m.ready ? "check" : "wait", "ready-mark" + (m.ready ? " ready" : ""));
       mark.title = m.ready ? "Ready" : "Not ready yet";
       who.append(mark);
     }
@@ -679,6 +754,7 @@ function noticeSouls(souls) {
   }
 }
 
+const NOTICE_SIGNS = { "🔔": "bell", "◆": "star" };
 function drawNotice() {
   const now = Date.now();
   notices = notices.filter((n) => n.until > now);
@@ -686,7 +762,9 @@ function drawNotice() {
   line.hidden = notices.length === 0;
   if (line.hidden) return;
   const n = notices[noticeTurn % notices.length];
-  line.replaceChildren(el("span", "", n.text));
+  // (The sign a notice begins with is drawn; its text, and the title, keep the letter.)
+  const said = NOTICE_SIGNS[[...n.text][0]];
+  line.replaceChildren(...(said ? [sign(said)] : []), el("span", "", said ? [...n.text].slice(1).join("").trim() : n.text));
   line.className = n.kind;
   line.title = notices.map((x) => x.text).join("\n");
   placeNotice();
@@ -953,13 +1031,13 @@ function drawBossCast(enc, t) {
   }
   if (!castLine) {
     line.className = "idle";
-    $("bc-name").textContent = "";
+    sayCast("", "");
     $("bc-time").textContent = "";
     $("bc-fill").style.width = "0";
     return;
   }
   line.className = castLine.kind;
-  $("bc-name").textContent = castLine.kind === "next" ? `next: ${castLine.name}` : castLine.kind === "landing" ? `⚠ ${castLine.name}` : castLine.name;
+  sayCast(castLine.kind, castLine.name);
   line.title =
     castLine.kind === "next"
       ? "What it cast next the last time you fought it, from where this fight is"
@@ -967,6 +1045,16 @@ function drawBossCast(enc, t) {
         ? "Cast: when it lands"
         : "Casting";
   tickCastLine();
+}
+
+// The cast's name, written as it changes: with "next:" before it while it's only coming,
+// and a drawn sign once it's about to land.
+let castSaid = "";
+function sayCast(kind, name) {
+  const key = `${kind}|${name}`;
+  if (key === castSaid) return;
+  castSaid = key;
+  $("bc-name").replaceChildren(...(kind === "landing" ? [sign("warning")] : []), kind === "next" ? `next: ${name}` : name);
 }
 
 // One loop, however often the line's redrawn: each redraw starts it again, so the one
@@ -1002,9 +1090,16 @@ function drawViewSwitch() {
   const view = meterView();
   const next = VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
   const b = $("view");
-  b.textContent = VIEW_LABELS[view];
+  setText(b, VIEW_LABELS[view]);
   b.classList.toggle("on", view !== "damage");
-  b.title = `${VIEW_TITLES[view]}\nClick for ${VIEW_TITLES[next].split(" (")[0].toLowerCase()}`;
+  sayMode(b, `Rows show: ${VIEW_LABELS[view]}, ${VIEW_TITLES[view].split(" (")[0].toLowerCase()}`, `${VIEW_TITLES[view]}\nClick for ${VIEW_TITLES[next].split(" (")[0].toLowerCase()}`);
+}
+
+// What a mode button is called (its mode, for a screen reader) and its tip; each written only as
+// it changes: this runs with every refresh.
+function sayMode(button, name, tip) {
+  if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+  if (button.title !== tip) button.title = tip;
 }
 
 // ---------------------------------------------------------------- history
@@ -1012,11 +1107,11 @@ function drawViewSwitch() {
 // How a fight ended, for kills and wipes (and its deaths): null for the rest.
 function endTag(end, deaths) {
   const parts = [];
-  if (end === "kill") parts.push("✓ kill");
-  if (end === "wipe") parts.push("✗ wipe");
-  if (deaths) parts.push(`☠${deaths > 1 ? deaths : ""}`);
+  if (end === "kill" || end === "wipe") parts.push(end);
+  if (deaths) parts.push(sign("skull"), ...(deaths > 1 ? [String(deaths)] : []));
   if (!parts.length) return null;
-  const tag = el("span", `end-tag ${end || ""}`, ` · ${parts.join(" ")}`);
+  const tag = el("span", `end-tag ${end || ""}`);
+  tag.append(...parts);
   tag.title = [end === "kill" ? "Ended on the kill" : end === "wipe" ? "The boss reset (a wipe)" : "", deaths ? `${deaths} death${deaths > 1 ? "s" : ""}` : ""]
     .filter(Boolean)
     .join(" · ");
@@ -1046,11 +1141,15 @@ function drawScope(meter, auto) {
     title += meter.party_size > 1 ? ` (${meter.party_size} people)` : " (not in a party: just you)";
   }
   if (auto) title = `Auto: follows your party (your party's fight in a party or expedition, yours on your own)\nNow: ${title}`;
+  // On auto it says so, and smaller what that comes to now (widgets.css leaves that out where
+  // the meter's too narrow for both; the tip and the name always have it).
+  const label = SCOPE_LABELS[scope] || scope;
   const b = $("scope");
-  b.textContent = SCOPE_LABELS[scope] || scope;
+  setText($("scope-mode"), auto ? "auto" : label);
+  setText($("scope-now"), auto ? label : "");
+  $("scope-now").hidden = !auto;
   b.classList.toggle("on", scope !== "mine");
-  b.classList.toggle("auto", auto);
-  b.title = `${title}\nClick for ${SCOPE_LABELS[next] || next}`;
+  sayMode(b, `Whose damage counts: ${auto ? `auto, now ${label}` : label}`, `${title}\nClick for ${SCOPE_LABELS[next] || next}`);
 }
 
 // The pills sit on the target's line (or the top line when there's no fight), and the
@@ -1096,6 +1195,28 @@ function naturalHeight() {
   return height;
 }
 
+// The boss's figures stand under its HP, on a second line where the meter's too narrow for
+// one. Once a fight has taken it the room is kept until the fight's over (or the meter's made
+// wider, or looks different): figures get longer and shorter, and the rows would jump up and
+// down with them. Read where the height is worked out, which has the page laid out anyway.
+let bossRoom = { key: "", height: 0 };
+function bossBarHeight() {
+  const bar = $("boss-bar");
+  if (bar.hidden) return 0;
+  const enc = lastView && lastView.meter.encounter;
+  const key = [$("panel").offsetWidth, appliedAppearance, enc ? enc.start_us : 0].join("|");
+  if (key !== bossRoom.key) {
+    bossRoom = { key, height: 0 };
+    bar.style.minHeight = "";
+  }
+  const height = bar.offsetHeight;
+  if (height > bossRoom.height) {
+    bossRoom.height = height;
+    bar.style.minHeight = `${height}px`;
+  }
+  return bossRoom.height;
+}
+
 function fitHeight() {
   const v = lastView;
   if (!v) return;
@@ -1116,7 +1237,9 @@ function fitHeight() {
     }
     const shown = ["info", "totals", "boss-bar", "boss-cast", "dummy-bar", "pvp-bar", "empty", "status"].map((id) => ($(id).offsetParent ? 1 : 0)).join("");
     const skills = [...$("rows").querySelectorAll(".skills")].map((s) => s.children.length).join(",");
-    const key = [panel.offsetWidth, appliedAppearance, $("rows").children.length, shown, skills].join("|");
+    // (The ledger's "lines" look: a row is as tall as its figures need, which the view decides.)
+    const figures = document.documentElement.dataset.ledger === "lines" ? rowView() : "";
+    const key = [panel.offsetWidth, appliedAppearance, $("rows").children.length, shown, skills, figures, bossBarHeight()].join("|");
     if (key === fitFor) return;
     fitFor = key;
     const most = Math.round((window.parent.innerHeight || innerHeight) * FIT_MAX_SHARE);
@@ -1314,11 +1437,23 @@ tauri.event.listen("meter-changed", () => {
 // Applies the appearance. Going to or from one of the newer row styles, the fight's rows
 // are made again (what such a style wrote on them goes with them): true then. Between
 // blocks and bars nothing is remade, as ever; nor while a name is being typed.
+// Another look or other columns for the ledger, or for the open rows' skills, only need
+// the rows drawn again (the ledger tidies up after its last columns itself): true as well.
+let columnsShown = null;
 function restyle(appearance) {
-  const was = document.documentElement.dataset.rowStyle;
+  const root = document.documentElement;
+  const was = root.dataset.rowStyle;
   applyAppearance(appearance);
-  const now = document.documentElement.dataset.rowStyle;
-  if (was === now || editing || !rowStyles || !rowStyles.switched(was, now)) return false;
+  const now = root.dataset.rowStyle;
+  // (The ledger's look is on the root, by theme.js. The table is the style as it always was
+  // and has no rule of its own: its page stays as it was too.)
+  const { look, columns } = ledgerOf(appearance);
+  if (look === "table") delete root.dataset.ledger;
+  const shown = `${now === "ledger" ? `${look}|${columns}` : ""}/${(appearance && appearance.skill_columns) || SKILL_FIGURES}`;
+  const other = columnsShown !== null && columnsShown !== shown;
+  columnsShown = shown;
+  if (editing) return false;
+  if (was === now || !rowStyles || !rowStyles.switched(was, now)) return other;
   $("rows").replaceChildren();
   rowCache.clear();
   return true;
@@ -1334,6 +1469,26 @@ tauri.event.listen("appearance", (e) => {
   if (remade) redraw();
   else fitHeight();
 });
+
+// The newer row styles' stylesheet is only on while one of them is chosen, and arrives a
+// moment after it's turned on: the height that fits is measured again with it.
+if ($("row-styles")) {
+  $("row-styles").addEventListener("load", () => {
+    fitFor = null;
+    fitHeight();
+  });
+}
+
+// The launcher's fonts (widgets.css) arrive a moment after the first words, in a stand-in
+// until then: the switches' place and the height go by how wide the words are.
+if (document.fonts) {
+  document.fonts.addEventListener("loadingdone", () => {
+    bossRoom.key = "";
+    fitFor = null;
+    requestAnimationFrame(placeFloat);
+    fitHeight();
+  });
+}
 
 // ---------------------------------------------------------------- controls
 

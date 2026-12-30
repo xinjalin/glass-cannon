@@ -116,12 +116,12 @@ function fill(card) {
   const ds = card.deaths;
   const title = el("div", "dp-title");
   if (ds.length === 1) {
-    title.append(el("span", "dp-skull", "☠"), el("span", "", `${ds[0].you ? "you" : ds[0].death.name} died`));
+    title.append(sign("skull", "dp-skull"), el("span", "", `${ds[0].you ? "you" : ds[0].death.name} died`));
   } else {
     // "3 died", and to what when it was one move.
     const skills = new Set(ds.map((c) => c.death.skill));
     const one = skills.size === 1 && ds[0].death.skill ? ` to ${skillText(ds[0].death.skill_name, ds[0].death.skill)}` : "";
-    title.append(el("span", "dp-skull", "☠"), el("span", "", `${ds.length} died${one}`));
+    title.append(sign("skull", "dp-skull"), el("span", "", `${ds.length} died${one}`));
   }
   const kids = [title];
   for (const c of ds.slice(0, LINES_UP_TO)) kids.push(deathLine(c, ds.length <= HITS_UP_TO, ds.length > 1));

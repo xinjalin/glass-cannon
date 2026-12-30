@@ -156,6 +156,10 @@ pub struct Settings {
     everyone: bool,
     #[serde(default)]
     pub appearance: Appearance,
+    /// The font has been looked at once for the change of the default ([`FORMER_FONT`] is
+    /// the app's own now, any other stays): from then on Calibri Light is one you picked.
+    #[serde(default)]
+    pub font_moved: bool,
     /// How often the overlay redraws, in milliseconds: one of [`REFRESH_RATES`]
     /// ([`REALTIME`]: as soon as new data arrives).
     #[serde(default)]
@@ -230,9 +234,13 @@ pub struct Settings {
     /// Dungeon bosses' mechanics in the boss warnings (`gamedata/boss-mechanics.json`).
     #[serde(default = "default_true")]
     pub boss_mechanics: bool,
-    /// The party cooldowns widget grouped by class, then skill, then player (else by player).
+    /// How the party cooldowns widget looks, and what it shows.
     #[serde(default)]
-    pub party_cooldowns_by_class: bool,
+    pub party_cooldowns_look: crate::widgets::PartyCooldownsLook,
+    /// Older settings files, and setups shared from them: it was grouped by class, or not
+    /// (see [`Settings::adopt_party_cooldowns_by_class`]).
+    #[serde(default, skip_serializing)]
+    party_cooldowns_by_class: Option<bool>,
     /// The black market window opens by itself when the merchant is opened in game.
     #[serde(default = "default_true")]
     pub black_market_auto: bool,
@@ -395,6 +403,9 @@ pub struct Settings {
     /// The attack direction widget: its words, their colours, how long one stays.
     #[serde(default)]
     pub attack_direction: crate::attackdirection::DirectionSetup,
+    /// The status effects widget: whose effects, which, and how it looks.
+    #[serde(default)]
+    pub status_effects: crate::statuseffects::StatusSetup,
     /// The player bars widget shows your cast under your HP and MP.
     #[serde(default = "default_true")]
     pub player_cast: bool,
@@ -605,6 +616,14 @@ impl Settings {
             (false, false) => Scope::Mine,
         }
     }
+
+    /// Puts how an older version grouped the party cooldowns, when that's been read, into
+    /// their look.
+    pub(crate) fn adopt_party_cooldowns_by_class(&mut self) {
+        if let Some(by_class) = self.party_cooldowns_by_class.take() {
+            self.party_cooldowns_look.group = crate::widgets::PARTY_CD_GROUPS[usize::from(by_class)].into();
+        }
+    }
 }
 
 /// What the meter's rows show: damage dealt, healing done or damage taken.
@@ -625,7 +644,7 @@ pub const REFRESH_RATES: [u32; 5] = [REALTIME, 200, 500, 1000, 2000];
 pub const REALTIME: u32 = 100;
 pub const DEFAULT_REFRESH_MS: u32 = 500;
 
-pub const THEMES: [&str; 12] = ["night", "rose", "lavender", "mint", "sky", "amber", "mono", "seafoam", "seafoam-light", "scarlet", "teal", "indigo"];
+pub const THEMES: [&str; 13] = ["night", "rose", "lavender", "mint", "sky", "amber", "mono", "seafoam", "seafoam-light", "scarlet", "teal", "indigo", "tier1"];
 pub const HIGHLIGHTS: [&str; 3] = ["self", "all", "off"];
 pub const BACKDROPS: [&str; 3] = ["frosted", "tinted", "clear"];
 /// How the meter's rows show each player's share: a strip of blocks beside the numbers
@@ -633,6 +652,15 @@ pub const BACKDROPS: [&str; 3] = ["frosted", "tinted", "clear"];
 /// ("fill", shown as "bars"), or one of the newer looks, each a set of rules of its own in
 /// `ui/rowstyles.css` with a few lines in `ui/rowstyles.js`.
 pub const ROW_STYLES: [&str; 13] = ["blocks", "fill", "cards", "hairline", "tower", "podium", "rival", "tiles", "ladder", "stigma", "pulse", "ledger", "terminal"];
+/// The ledger row style's own looks: today's table (the first, and what an unknown name
+/// falls back to), a spreadsheet, bars behind the figures, or two lines a player.
+pub const LEDGER_LOOKS: [&str; 4] = ["table", "sheet", "bars", "lines"];
+/// What the ledger's columns can be, by `ui/rowstyles.js`'s names for them.
+pub const LEDGER_COLUMNS: [&str; 13] = ["crit", "back", "front", "perfect", "double", "multi", "hits", "casts", "cpm", "avg", "max", "landed", "damage"];
+/// What an opened row's skills can show, by `ui/app.js`'s names for them.
+pub const SKILL_COLUMNS: [&str; 11] = ["damage", "share", "hits", "crit", "back", "front", "perfect", "double", "avg", "max", "min"];
+/// The most columns the ledger or an opened row's skills can have.
+pub const COLUMNS_MOST: usize = 8;
 /// Bar colours: follow the theme, each player's class, or one of the theme colours.
 pub const BAR_COLORS: [&str; 8] = ["theme", "class", "rose", "lavender", "mint", "sky", "amber", "mono"];
 pub const FONT_SIZES: std::ops::RangeInclusive<u8> = 10..=18;
@@ -658,8 +686,8 @@ pub struct Appearance {
     /// Text size in pixels.
     #[serde(default = "default_font_size")]
     pub font_size: u8,
-    /// An installed font family (Calibri Light unless chosen); empty for the built-in
-    /// monospace (Cascadia Mono).
+    /// The app's own pair of fonts ([`crate::fonts::LAUNCHER`], unless chosen), or an
+    /// installed font family; empty for the built-in monospace (Cascadia Mono).
     #[serde(default = "default_font")]
     pub font: String,
     /// How opaque the dark tint over the background is, in percent.
@@ -668,6 +696,10 @@ pub struct Appearance {
     /// "frosted": blurred glass; "tinted": see-through tint, no blur; "clear": nothing at all.
     #[serde(default = "default_backdrop")]
     pub backdrop: String,
+    /// A widget's own glass, by the widget's name: one of [`BACKDROPS`]. One not here goes
+    /// by `backdrop` (see [`Appearance::glass_of`]).
+    #[serde(default)]
+    pub glass: BTreeMap<String, String>,
     /// A thin strip at the top with the local time.
     #[serde(default)]
     pub info_bar: bool,
@@ -678,6 +710,16 @@ pub struct Appearance {
     /// One of [`ROW_STYLES`].
     #[serde(default = "default_row_style")]
     pub row_style: String,
+    /// The ledger row style's look: one of [`LEDGER_LOOKS`].
+    #[serde(default = "default_ledger_look")]
+    pub ledger_look: String,
+    /// Its columns, in order: of [`LEDGER_COLUMNS`], each once, at most [`COLUMNS_MOST`].
+    /// None at all is a choice too (a file without the list has the first ones).
+    #[serde(default = "default_ledger_columns")]
+    pub ledger_columns: Vec<String>,
+    /// What an opened row's skills show, in every row style: of [`SKILL_COLUMNS`], likewise.
+    #[serde(default = "default_skill_columns")]
+    pub skill_columns: Vec<String>,
     /// The rows' fill as see-through as the tint (else solid).
     #[serde(default)]
     pub fill_tint: bool,
@@ -707,9 +749,11 @@ pub struct Appearance {
     /// The edge's colour (`#rrggbb`).
     #[serde(default = "default_edge_color")]
     pub edge_color: String,
-    /// The theme's parts in colours of your own, each "theme" (the theme's) or `#rrggbb`:
-    /// the glass behind everything, the accent (headings, buttons, tabs), the numbers, the
-    /// lines (borders, dividers), and the fills (selected buttons, bars, filled rows).
+    /// The theme's parts in colours of your own, each "theme" (the theme's) or `#rrggbb`, and
+    /// each with one job on every widget: the glass behind everything, the accent (headings,
+    /// signs, thin bars, the line under what's picked), the numbers (a widget's main figures),
+    /// the lines (edges, dividers, the empty part of bars), and the fills (filled rows and
+    /// bars, tags, the meter's mode buttons).
     #[serde(default = "default_theme_word")]
     pub background_color: String,
     #[serde(default = "default_theme_word")]
@@ -720,6 +764,47 @@ pub struct Appearance {
     pub line_color: String,
     #[serde(default = "default_theme_word")]
     pub fill_color: String,
+    /// What a state is drawn in, on every widget: good (ready, up, gained), a warning (soon,
+    /// under half) and danger (about to land, a wipe, dead). Each "theme" or `#rrggbb`.
+    #[serde(default = "default_theme_word")]
+    pub ok_color: String,
+    #[serde(default = "default_theme_word")]
+    pub warn_color: String,
+    #[serde(default = "default_theme_word")]
+    pub bad_color: String,
+    /// The fills of HP and MP bars, likewise. (HP's is the theme's own danger colour till it's
+    /// picked, whatever `bad_color` is.)
+    #[serde(default = "default_theme_word")]
+    pub hp_color: String,
+    #[serde(default = "default_theme_word")]
+    pub mp_color: String,
+    /// How strong the lines' colour is on edges, dividers and bars' tracks: one of
+    /// [`LINE_STRENGTHS`].
+    #[serde(default = "default_line_strength")]
+    pub line_strength: String,
+    /// How much of the widgets takes the player's colours: one of [`COLOR_AMOUNTS`].
+    #[serde(default = "default_color_amount")]
+    pub color_amount: String,
+    /// How much of the guild's crest the Tier 1 theme wears: one of [`ORNAMENTS`]. (Kept, and
+    /// of no effect, in any other theme.)
+    #[serde(default = "default_ornaments")]
+    pub ornaments: String,
+}
+
+pub const LINE_STRENGTHS: [&str; 3] = ["faint", "normal", "strong"];
+/// Figures and lines in the text's colour, the theme's colours on their parts, or more of them.
+pub const COLOR_AMOUNTS: [&str; 3] = ["quiet", "themed", "bold"];
+/// The theme's colours alone, a few details of the crest, or the full dress.
+pub const ORNAMENTS: [&str; 3] = ["none", "trim", "regalia"];
+
+fn default_line_strength() -> String {
+    "normal".into()
+}
+fn default_color_amount() -> String {
+    "themed".into()
+}
+fn default_ornaments() -> String {
+    "regalia".into()
 }
 
 /// The text's edges: the theme's, none, a drop shadow, an outline, raised, depressed.
@@ -765,8 +850,10 @@ fn default_font_size() -> u8 {
     14
 }
 fn default_font() -> String {
-    "Calibri Light".into()
+    crate::fonts::LAUNCHER.into()
 }
+/// The default font up to v1.0.0.
+const FORMER_FONT: &str = "Calibri Light";
 fn default_opacity() -> u8 {
     62
 }
@@ -775,6 +862,31 @@ fn default_backdrop() -> String {
 }
 fn default_row_style() -> String {
     ROW_STYLES[0].into()
+}
+fn default_ledger_look() -> String {
+    LEDGER_LOOKS[0].into()
+}
+fn default_ledger_columns() -> Vec<String> {
+    ["crit", "back", "max"].map(String::from).to_vec()
+}
+fn default_skill_columns() -> Vec<String> {
+    ["damage", "share", "hits"].map(String::from).to_vec()
+}
+
+/// The columns there are among `picked`, in its order: each once, at most [`COLUMNS_MOST`].
+fn valid_columns(picked: Vec<String>, known: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in picked {
+        if known.contains(&c.as_str()) && !out.contains(&c) && out.len() < COLUMNS_MOST {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A name of a glass there is.
+fn is_backdrop(name: &str) -> bool {
+    BACKDROPS.contains(&name)
 }
 
 impl Default for Appearance {
@@ -788,9 +900,13 @@ impl Default for Appearance {
             font: default_font(),
             opacity: default_opacity(),
             backdrop: default_backdrop(),
+            glass: BTreeMap::new(),
             info_bar: false,
             quiet_notes: false,
             row_style: default_row_style(),
+            ledger_look: default_ledger_look(),
+            ledger_columns: default_ledger_columns(),
+            skill_columns: default_skill_columns(),
             fill_tint: false,
             row_motion: true,
             combat_power: true,
@@ -805,6 +921,14 @@ impl Default for Appearance {
             number_color: default_theme_word(),
             line_color: default_theme_word(),
             fill_color: default_theme_word(),
+            ok_color: default_theme_word(),
+            warn_color: default_theme_word(),
+            bad_color: default_theme_word(),
+            hp_color: default_theme_word(),
+            mp_color: default_theme_word(),
+            line_strength: default_line_strength(),
+            color_amount: default_color_amount(),
+            ornaments: default_ornaments(),
         }
     }
 }
@@ -825,6 +949,10 @@ pub struct AppearanceChange {
     pub info_bar: Option<bool>,
     pub quiet_notes: Option<bool>,
     pub row_style: Option<String>,
+    pub ledger_look: Option<String>,
+    /// The whole list each, in order (an empty one: no columns).
+    pub ledger_columns: Option<Vec<String>>,
+    pub skill_columns: Option<Vec<String>>,
     pub fill_tint: Option<bool>,
     pub row_motion: Option<bool>,
     pub combat_power: Option<bool>,
@@ -842,6 +970,14 @@ pub struct AppearanceChange {
     pub number_color: Option<String>,
     pub line_color: Option<String>,
     pub fill_color: Option<String>,
+    pub ok_color: Option<String>,
+    pub warn_color: Option<String>,
+    pub bad_color: Option<String>,
+    pub hp_color: Option<String>,
+    pub mp_color: Option<String>,
+    pub line_strength: Option<String>,
+    pub color_amount: Option<String>,
+    pub ornaments: Option<String>,
 }
 
 /// "theme" or a colour of your own, lowercased; anything else: `None`.
@@ -850,6 +986,28 @@ fn theme_or_hex(c: Option<String>) -> Option<String> {
 }
 
 impl Appearance {
+    /// A widget's glass: its own, else the overlay's.
+    pub fn glass_of(&self, widget: &str) -> &str {
+        self.glass.get(widget).unwrap_or(&self.backdrop)
+    }
+
+    /// Gives a widget a glass of its own, or (None) has it follow the overlay's again.
+    pub fn set_glass(&mut self, widget: &str, glass: Option<&str>) -> Result<(), String> {
+        if !crate::widgets::WIDGETS.contains(&widget) {
+            return Err(format!("no widget called {widget}"));
+        }
+        match glass {
+            None => {
+                self.glass.remove(widget);
+            }
+            Some(g) if is_backdrop(g) => {
+                self.glass.insert(widget.into(), g.into());
+            }
+            Some(g) => return Err(format!("no glass called {g}")),
+        }
+        Ok(())
+    }
+
     /// Applies the given changes, keeping every value valid.
     pub fn update(&mut self, c: AppearanceChange) {
         if let Some(t) = c.theme.filter(|t| THEMES.contains(&t.as_str()) || is_hex_color(t)) {
@@ -881,6 +1039,15 @@ impl Appearance {
         }
         if let Some(r) = c.row_style.filter(|r| ROW_STYLES.contains(&r.as_str())) {
             self.row_style = r;
+        }
+        if let Some(l) = c.ledger_look.filter(|l| LEDGER_LOOKS.contains(&l.as_str())) {
+            self.ledger_look = l;
+        }
+        if let Some(list) = c.ledger_columns {
+            self.ledger_columns = valid_columns(list, &LEDGER_COLUMNS);
+        }
+        if let Some(list) = c.skill_columns {
+            self.skill_columns = valid_columns(list, &SKILL_COLUMNS);
         }
         if let Some(v) = c.fill_tint {
             self.fill_tint = v;
@@ -915,10 +1082,24 @@ impl Appearance {
             (c.number_color, &mut self.number_color),
             (c.line_color, &mut self.line_color),
             (c.fill_color, &mut self.fill_color),
+            (c.ok_color, &mut self.ok_color),
+            (c.warn_color, &mut self.warn_color),
+            (c.bad_color, &mut self.bad_color),
+            (c.hp_color, &mut self.hp_color),
+            (c.mp_color, &mut self.mp_color),
         ] {
             if let Some(v) = theme_or_hex(change) {
                 *now = v;
             }
+        }
+        if let Some(l) = c.line_strength.filter(|l| LINE_STRENGTHS.contains(&l.as_str())) {
+            self.line_strength = l;
+        }
+        if let Some(m) = c.color_amount.filter(|m| COLOR_AMOUNTS.contains(&m.as_str())) {
+            self.color_amount = m;
+        }
+        if let Some(o) = c.ornaments.filter(|o| ORNAMENTS.contains(&o.as_str())) {
+            self.ornaments = o;
         }
     }
 
@@ -946,12 +1127,18 @@ impl Appearance {
         if !OPACITIES.contains(&self.opacity) {
             self.opacity = fixed.opacity;
         }
-        if !BACKDROPS.contains(&self.backdrop.as_str()) {
+        if !is_backdrop(&self.backdrop) {
             self.backdrop = fixed.backdrop;
         }
+        self.glass.retain(|widget, g| crate::widgets::WIDGETS.contains(&widget.as_str()) && is_backdrop(g));
         if !ROW_STYLES.contains(&self.row_style.as_str()) {
             self.row_style = fixed.row_style;
         }
+        if !LEDGER_LOOKS.contains(&self.ledger_look.as_str()) {
+            self.ledger_look = fixed.ledger_look;
+        }
+        self.ledger_columns = valid_columns(std::mem::take(&mut self.ledger_columns), &LEDGER_COLUMNS);
+        self.skill_columns = valid_columns(std::mem::take(&mut self.skill_columns), &SKILL_COLUMNS);
         self.class_palette = valid_palette(std::mem::take(&mut self.class_palette));
         if self.text_color != "theme" && !is_hex_color(&self.text_color) {
             self.text_color = fixed.text_color.clone();
@@ -965,10 +1152,30 @@ impl Appearance {
         if !is_hex_color(&self.edge_color) {
             self.edge_color = fixed.edge_color.clone();
         }
-        for part in [&mut self.background_color, &mut self.accent_color, &mut self.number_color, &mut self.line_color, &mut self.fill_color] {
+        for part in [
+            &mut self.background_color,
+            &mut self.accent_color,
+            &mut self.number_color,
+            &mut self.line_color,
+            &mut self.fill_color,
+            &mut self.ok_color,
+            &mut self.warn_color,
+            &mut self.bad_color,
+            &mut self.hp_color,
+            &mut self.mp_color,
+        ] {
             if part != "theme" && !is_hex_color(part) {
                 *part = "theme".into();
             }
+        }
+        if !LINE_STRENGTHS.contains(&self.line_strength.as_str()) {
+            self.line_strength = fixed.line_strength;
+        }
+        if !COLOR_AMOUNTS.contains(&self.color_amount.as_str()) {
+            self.color_amount = fixed.color_amount;
+        }
+        if !ORNAMENTS.contains(&self.ornaments.as_str()) {
+            self.ornaments = fixed.ornaments;
         }
         self
     }
@@ -978,6 +1185,12 @@ impl Settings {
     pub fn load(dir: &Path) -> Self {
         let mut s: Settings = load(&dir.join("settings.json"));
         s.appearance = s.appearance.sanitized();
+        // Once a settings file: the old default can't be told from Calibri Light picked by
+        // hand, so either becomes the new one. (Unsaved, it's done again next time, which is
+        // the same: nothing's been picked since.)
+        if !std::mem::replace(&mut s.font_moved, true) && s.appearance.font == FORMER_FONT {
+            s.appearance.font = default_font();
+        }
         s.launcher_look = std::mem::take(&mut s.launcher_look).sanitized();
         if !crate::shell::CLOSES.contains(&s.launcher_close.as_str()) {
             s.launcher_close = default_launcher_close();
@@ -986,10 +1199,13 @@ impl Settings {
         s.cast_bar = std::mem::take(&mut s.cast_bar).sanitized();
         s.combat_text = crate::combattext::sanitized(std::mem::take(&mut s.combat_text));
         s.attack_direction = std::mem::take(&mut s.attack_direction).sanitized();
+        s.status_effects = std::mem::take(&mut s.status_effects).sanitized();
         s.target = std::mem::take(&mut s.target).sanitized();
         s.action_bar_look = std::mem::take(&mut s.action_bar_look).sanitized();
         s.pins_look = std::mem::take(&mut s.pins_look).sanitized();
         s.party_look = std::mem::take(&mut s.party_look).sanitized();
+        s.adopt_party_cooldowns_by_class();
+        s.party_cooldowns_look = std::mem::take(&mut s.party_cooldowns_look).sanitized();
         s.timer_pins = crate::widgets::clean_pins(std::mem::take(&mut s.timer_pins));
         // The one bar each class had, carried over to its bars once.
         if s.bars.is_empty() && !s.action_bars.is_empty() {
@@ -2368,9 +2584,11 @@ mod tests {
         // Saved and read again.
         let mut s = Settings { launcher_page: crate::shell::Page::BossCasts, launcher_close: "minimise".into(), ..Settings::default() };
         s.launcher_look.motion = "still".into();
+        s.launcher_look.crest = false;
         s.save(&dir);
         let again = Settings::load(&dir);
         assert_eq!((again.launcher_page, again.launcher_close.as_str(), again.launcher_look.motion.as_str()), (crate::shell::Page::BossCasts, "minimise", "still"));
+        assert_eq!((again.launcher_look.crest, again.launcher_look.emblem), (false, true));
         fs::remove_dir_all(dir).ok();
     }
 
@@ -2682,6 +2900,9 @@ mod tests {
             info_bar: Some(true),
             quiet_notes: Some(true),
             row_style: Some("fill".into()),
+            ledger_look: Some("lines".into()),
+            ledger_columns: Some(["max", "crit"].map(String::from).to_vec()),
+            skill_columns: Some(Vec::new()),
             fill_tint: Some(true),
             row_motion: Some(false),
             combat_power: Some(false),
@@ -2696,6 +2917,14 @@ mod tests {
             number_color: None,
             line_color: Some("theme".into()),
             fill_color: Some("#AEE7D2".into()),
+            ok_color: Some("#5AA9FF".into()),
+            warn_color: Some("orange".into()),
+            bad_color: Some("#E667C8".into()),
+            hp_color: None,
+            mp_color: Some("#3366CC".into()),
+            line_strength: Some("strong".into()),
+            color_amount: Some("bold".into()),
+            ornaments: Some("trim".into()),
         });
         // The theme's parts: colours kept (lowercased), "theme" kept, anything else ignored.
         let a = &s.appearance;
@@ -2703,9 +2932,13 @@ mod tests {
             [&a.background_color, &a.accent_color, &a.number_color, &a.line_color, &a.fill_color].map(String::as_str),
             ["#01161e", "theme", "theme", "theme", "#aee7d2"]
         );
+        assert_eq!([&a.ok_color, &a.warn_color, &a.bad_color, &a.hp_color, &a.mp_color].map(String::as_str), ["#5aa9ff", "theme", "#e667c8", "theme", "#3366cc"]);
+        assert_eq!((a.line_strength.as_str(), a.color_amount.as_str(), a.ornaments.as_str()), ("strong", "bold", "trim"));
         assert_eq!((s.appearance.text_color.as_str(), s.appearance.text_opacity, s.appearance.text_edge.as_str(), s.appearance.edge_color.as_str()), ("#aabbcc", 40, "outline", "#000000"));
         assert_eq!((s.appearance.row_style.as_str(), s.appearance.fill_tint, s.appearance.combat_power, s.appearance.odyle), ("fill", true, false, false));
         assert!(!s.appearance.row_motion);
+        assert_eq!((s.appearance.ledger_look.as_str(), s.appearance.ledger_columns.clone(), s.appearance.skill_columns.len()), ("lines", vec!["max".to_string(), "crit".into()], 0));
+        s.appearance.set_glass("party", Some("tinted")).unwrap();
         // Class colours: only real classes and colours are kept.
         s.appearance.update(AppearanceChange {
             class_palette: Some([("12", "#FF0000"), ("99", "#00ff00"), ("13", "blue")].map(|(k, v)| (k.to_string(), v.to_string())).into()),
@@ -2738,6 +2971,143 @@ mod tests {
         assert_eq!((old.row_style.as_str(), old.fill_tint, old.combat_power, old.odyle), ("blocks", false, true, true));
         assert!(old.row_motion);
         fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn older_settings_keep_how_the_party_cooldowns_were_grouped() {
+        let dir = temp_dir("party-cooldowns");
+        let write = |text: &str| fs::write(dir.join("settings.json"), text).unwrap();
+        write(r#"{"party_cooldowns_by_class":true}"#);
+        let s = Settings::load(&dir);
+        assert_eq!(s.party_cooldowns_look.group, "class");
+        // Saved, it's the look's alone, and stays as picked from then on.
+        s.save(&dir);
+        assert!(!fs::read_to_string(dir.join("settings.json")).unwrap().contains("party_cooldowns_by_class"));
+        assert_eq!(Settings::load(&dir).party_cooldowns_look, s.party_cooldowns_look);
+        for old in [r#"{"party_cooldowns_by_class":false}"#, "{}"] {
+            write(old);
+            assert_eq!(Settings::load(&dir).party_cooldowns_look, crate::widgets::PartyCooldownsLook::default());
+        }
+        // Out of range by hand: put right as it's read.
+        write(r#"{"party_cooldowns_look":{"layout":"spiral","columns":40,"times":false}}"#);
+        let look = Settings::load(&dir).party_cooldowns_look;
+        assert_eq!((look.layout.as_str(), look.columns, look.times, look.names), ("auto", 8, false, true));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_party_cooldowns_picked_skills_are_kept() {
+        let dir = temp_dir("party-cooldown-picks");
+        // A look from before there were any (this branch's first): none picked.
+        fs::write(dir.join("settings.json"), r#"{"party_cooldowns_look":{"layout":"rows","most":3}}"#).unwrap();
+        let mut s = Settings::load(&dir);
+        assert_eq!((s.party_cooldowns_look.layout.as_str(), s.party_cooldowns_look.most, s.party_cooldowns_look.tracked.len()), ("rows", 3, 0));
+        s.party_cooldowns_look.tracked.insert("12".into(), vec![12_450_000, 12_230_000]);
+        s.save(&dir);
+        assert_eq!(Settings::load(&dir).party_cooldowns_look, s.party_cooldowns_look);
+        // Put right by hand: what can't be one goes, as it's read.
+        fs::write(dir.join("settings.json"), r#"{"party_cooldowns_look":{"tracked":{"12":[12450040,17390000],"77":[1]}}}"#).unwrap();
+        assert_eq!(Settings::load(&dir).party_cooldowns_look.tracked, [("12".to_string(), vec![12_450_000])].into());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_former_default_font_moves_to_the_apps_own_once() {
+        let dir = temp_dir("font-moved");
+        let write = |text: &str| fs::write(dir.join("settings.json"), text).unwrap();
+        let font = || Settings::load(&dir).appearance.font;
+        // No settings yet: the app's own, and Calibri Light picked by hand stays.
+        let mut s = Settings::load(&dir);
+        assert_eq!((s.appearance.font.as_str(), s.font_moved), ("Launcher", true));
+        s.appearance.update(AppearanceChange { font: Some("Calibri Light".into()), ..Default::default() });
+        s.save(&dir);
+        assert_eq!(font(), "Calibri Light");
+        // As v1.0.0 saved it: the default moves, the rest of the look stays.
+        write(r#"{"record":false,"appearance":{"theme":"mint","bar_color":"theme","highlight":"self","font_size":16,"font":"Calibri Light","opacity":40,"backdrop":"tinted"},"refresh_ms":100}"#);
+        let mut s = Settings::load(&dir);
+        assert_eq!((s.appearance.font.as_str(), s.font_moved), ("Launcher", true));
+        assert_eq!((s.appearance.theme.as_str(), s.appearance.font_size, s.appearance.opacity, s.appearance.backdrop.as_str()), ("mint", 16, 40, "tinted"));
+        // Not saved, it's the same the next time; saved, it's read back as it is.
+        assert_eq!(font(), "Launcher");
+        s.save(&dir);
+        assert_eq!(font(), "Launcher");
+        // Then Calibri Light is one you picked.
+        s.appearance.update(AppearanceChange { font: Some("Calibri Light".into()), ..Default::default() });
+        s.save(&dir);
+        assert_eq!(font(), "Calibri Light");
+        assert_eq!(font(), "Calibri Light");
+        // Any other font of an older file stays, the built-in monospace (none) too.
+        for own in ["Consolas", "Calibri", "Segoe UI", ""] {
+            write(&format!(r#"{{"appearance":{{"font":"{own}"}}}}"#));
+            assert_eq!(font(), own);
+        }
+        // "Reset appearance" gives this, an appearance as at first.
+        assert_eq!(Appearance::default().font, "Launcher");
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_widget_has_the_overlays_glass_or_its_own() {
+        // A file from before it: every widget as the overlay.
+        let mut a: Appearance = serde_json::from_str(r#"{"backdrop":"tinted"}"#).unwrap();
+        assert!(a.glass.is_empty());
+        assert_eq!((a.glass_of("meter"), a.glass_of("party")), ("tinted", "tinted"));
+        // One of its own stays when the overlay's changes; None has it follow again.
+        a.set_glass("party", Some("clear")).unwrap();
+        a.set_glass("meter", Some("frosted")).unwrap();
+        a.update(AppearanceChange { backdrop: Some("frosted".into()), ..Default::default() });
+        assert_eq!((a.glass_of("meter"), a.glass_of("party"), a.glass_of("target")), ("frosted", "clear", "frosted"));
+        a.set_glass("party", None).unwrap();
+        assert_eq!((a.glass_of("party"), a.glass.len()), ("frosted", 1));
+        // A widget or a glass there isn't is refused, and changes nothing.
+        let before = a.clone();
+        assert!(a.set_glass("launcher", Some("clear")).is_err() && a.set_glass("launcher", None).is_err());
+        assert!(a.set_glass("meter", Some("overall")).is_err() && a.set_glass("meter", Some("")).is_err());
+        assert_eq!(a, before);
+        // Saved and read back, it's the same; what isn't a widget or a glass is dropped.
+        let again: Appearance = serde_json::from_value(serde_json::to_value(&a).unwrap()).unwrap();
+        assert_eq!(again.sanitized(), a);
+        let edited: Appearance = serde_json::from_str(r#"{"glass":{"party":"wavy","nothing":"clear","target":"clear"}}"#).unwrap();
+        assert_eq!(edited.sanitized().glass, [("target".to_string(), "clear".to_string())].into());
+    }
+
+    #[test]
+    fn the_ledgers_look_and_columns_stay_valid() {
+        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        // A file without them: the ledger as it was.
+        let old: Appearance = serde_json::from_str("{}").unwrap();
+        assert_eq!((old.ledger_look.as_str(), &old.ledger_columns, &old.skill_columns), ("table", &words(&["crit", "back", "max"]), &words(&["damage", "share", "hits"])));
+        assert_eq!(old.clone().sanitized(), Appearance::default());
+        // None picked isn't the same as none said.
+        let none: Appearance = serde_json::from_str(r#"{"ledger_columns":[],"skill_columns":[]}"#).unwrap();
+        let none = none.sanitized();
+        assert!(none.ledger_columns.is_empty() && none.skill_columns.is_empty());
+        // Every look and column there is can be picked; the order is yours.
+        let mut a = Appearance::default();
+        for look in LEDGER_LOOKS {
+            a.update(AppearanceChange { ledger_look: Some(look.into()), ..Default::default() });
+            assert_eq!(a.ledger_look, look);
+        }
+        a.update(AppearanceChange { ledger_look: Some("wavy".into()), ..Default::default() });
+        assert_eq!(a.ledger_look, LEDGER_LOOKS[3], "one there isn't is ignored");
+        for c in LEDGER_COLUMNS {
+            a.update(AppearanceChange { ledger_columns: Some(words(&[c])), ..Default::default() });
+            assert_eq!(a.ledger_columns, [c]);
+        }
+        for c in SKILL_COLUMNS {
+            a.update(AppearanceChange { skill_columns: Some(words(&[c])), ..Default::default() });
+            assert_eq!(a.skill_columns, [c]);
+        }
+        // Unknown ones and doubles are dropped (a rate only one list has, too), and the rest cut to eight.
+        let change: AppearanceChange = serde_json::from_str(r#"{"ledgerLook":"bars","ledgerColumns":["max","min","crit","max","hats"],"skillColumns":["min","multi","crit","min"]}"#).unwrap();
+        a.update(change);
+        assert_eq!((a.ledger_look.as_str(), &a.ledger_columns, &a.skill_columns), ("bars", &words(&["max", "crit"]), &words(&["min", "crit"])));
+        a.update(AppearanceChange { ledger_columns: Some(words(&LEDGER_COLUMNS)), skill_columns: Some(words(&SKILL_COLUMNS)), ..Default::default() });
+        assert_eq!((&a.ledger_columns[..], &a.skill_columns[..]), (&words(&LEDGER_COLUMNS[..COLUMNS_MOST])[..], &words(&SKILL_COLUMNS[..COLUMNS_MOST])[..]));
+        // The same from a file edited by hand, or a newer version's.
+        let edited: Appearance = serde_json::from_str(r#"{"ledger_look":"hologram","ledger_columns":["hits","hits","luck"],"skill_columns":["share"],"fill_tint":true}"#).unwrap();
+        let fixed = edited.sanitized();
+        assert_eq!((fixed.ledger_look.as_str(), &fixed.ledger_columns, &fixed.skill_columns, fixed.fill_tint), ("table", &words(&["hits"]), &words(&["share"]), true));
     }
 
     #[test]
@@ -3197,6 +3567,74 @@ mod tests {
     }
 
     #[test]
+    fn status_and_bar_colours_line_strength_and_colour_amount() {
+        let of = |a: &Appearance| [&a.ok_color, &a.warn_color, &a.bad_color, &a.hp_color, &a.mp_color, &a.line_strength, &a.color_amount].map(Clone::clone);
+        let first = ["theme", "theme", "theme", "theme", "theme", "normal", "themed"].map(String::from);
+        assert_eq!(of(&Appearance::default()), first);
+        // A save from before there were any: as it was, with these at their first.
+        let old = r##"{ "theme": "teal", "accent_color": "#aabbcc", "fill_color": "theme", "opacity": 40, "backdrop": "tinted" }"##;
+        let a = serde_json::from_str::<Appearance>(old).unwrap().sanitized();
+        assert_eq!(of(&a), first);
+        assert_eq!(a, Appearance { theme: "teal".into(), accent_color: "#aabbcc".into(), opacity: 40, backdrop: "tinted".into(), ..Appearance::default() });
+        // As the pages send them.
+        let mut a = Appearance::default();
+        let change = r##"{ "okColor": "#5AA9FF", "warnColor": "#ff9f1c", "badColor": "#E667C8", "hpColor": "#112233", "mpColor": "#445566", "lineStrength": "faint", "colorAmount": "quiet" }"##;
+        a.update(serde_json::from_str(change).unwrap());
+        let picked = ["#5aa9ff", "#ff9f1c", "#e667c8", "#112233", "#445566", "faint", "quiet"].map(String::from);
+        assert_eq!(of(&a), picked);
+        assert_eq!(a.clone().sanitized(), a);
+        // What isn't a colour, or a name there is, changes nothing.
+        a.update(serde_json::from_str(r##"{ "okColor": "green", "warnColor": "#12345", "badColor": "", "hpColor": "#ggg000", "mpColor": "Theme", "lineStrength": "Strong", "colorAmount": "loud" }"##).unwrap());
+        assert_eq!(of(&a), picked);
+        // One of them is put back alone.
+        a.update(AppearanceChange { bad_color: Some("theme".into()), line_strength: Some("normal".into()), ..AppearanceChange::default() });
+        assert_eq!((a.bad_color.as_str(), a.line_strength.as_str(), a.ok_color.as_str()), ("theme", "normal", "#5aa9ff"));
+        // In a file edited by hand it goes back to the first.
+        let broken = r##"{ "ok_color": "green", "warn_color": "#12", "bad_color": "", "hp_color": "#zzzzzz", "mp_color": "red", "line_strength": "thick", "color_amount": "" }"##;
+        assert_eq!(serde_json::from_str::<Appearance>(broken).unwrap().sanitized(), Appearance::default());
+    }
+
+    #[test]
+    fn the_tier_1_ornaments_are_kept_as_picked() {
+        assert_eq!(Appearance::default().ornaments, "regalia");
+        // A save from before there were any, in the theme or another.
+        for theme in ["tier1", "teal"] {
+            let old = serde_json::json!({ "theme": theme, "line_strength": "strong", "color_amount": "bold" });
+            let a = serde_json::from_value::<Appearance>(old).unwrap().sanitized();
+            assert_eq!((a.theme.as_str(), a.ornaments.as_str(), a.line_strength.as_str()), (theme, "regalia", "strong"));
+        }
+        // As the pages send them, saved and read back; a word there isn't changes nothing.
+        let mut a = Appearance::default();
+        for level in ORNAMENTS {
+            a.update(serde_json::from_value(serde_json::json!({ "ornaments": level })).unwrap());
+            for bad in ["Trim", "crest", ""] {
+                a.update(serde_json::from_value(serde_json::json!({ "ornaments": bad })).unwrap());
+            }
+            let saved = serde_json::to_value(&a).unwrap();
+            assert_eq!(saved["ornaments"], level);
+            assert_eq!(serde_json::from_value::<Appearance>(saved).unwrap().sanitized(), a);
+        }
+        // Another change, another theme too, leaves the pick.
+        a.update(AppearanceChange { ornaments: Some("trim".into()), ..AppearanceChange::default() });
+        a.update(AppearanceChange { theme: Some("teal".into()), line_strength: Some("faint".into()), ..AppearanceChange::default() });
+        assert_eq!((a.theme.as_str(), a.ornaments.as_str()), ("teal", "trim"));
+        // In a file edited by hand it goes back to the first.
+        assert_eq!(serde_json::from_str::<Appearance>(r#"{ "ornaments": "loud" }"#).unwrap().sanitized(), Appearance::default());
+    }
+
+    #[test]
+    fn every_theme_is_kept_as_picked() {
+        assert!(THEMES.contains(&"tier1"));
+        for theme in THEMES {
+            let mut a = Appearance::default();
+            a.update(AppearanceChange { theme: Some(theme.into()), ..AppearanceChange::default() });
+            assert_eq!(a.theme, theme);
+            // And read back from the settings file.
+            assert_eq!(a.clone().sanitized(), a);
+        }
+    }
+
+    #[test]
     fn appearance_stays_valid() {
         let mut a = Appearance::default();
         a.update(AppearanceChange {
@@ -3214,7 +3652,7 @@ mod tests {
         assert_eq!(a.highlight, "self");
         assert_eq!(a.font_size, 18);
         // An unusable font name is refused: the default stays.
-        assert_eq!(a.font, "Calibri Light");
+        assert_eq!(a.font, "Launcher");
         assert_eq!(a.opacity, 100);
         // A stepper that overshoots below zero (the old 62% default, minus 5s) clamps.
         a.update(AppearanceChange {

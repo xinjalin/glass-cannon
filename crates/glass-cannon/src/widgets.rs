@@ -14,7 +14,7 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 29] = [
+pub const WIDGETS: [&str; 30] = [
     "meter",
     "boss-warnings",
     "boss-timers",
@@ -31,6 +31,7 @@ pub const WIDGETS: [&str; 29] = [
     "combat-text-heals",
     "party",
     "cooldowns",
+    "status-effects",
     "action-bar",
     "action-bar-2",
     "action-bar-3",
@@ -404,13 +405,6 @@ pub fn set_boss_casts(app: State<'_, Arc<AppState>>, on: bool) {
 }
 
 #[tauri::command]
-pub fn set_party_cooldowns_by_class(app: State<'_, Arc<AppState>>, on: bool) {
-    let mut s = lock(&app.settings);
-    s.party_cooldowns_by_class = on;
-    s.save(&app.config_dir);
-}
-
-#[tauri::command]
 pub fn set_boss_mechanics(app: State<'_, Arc<AppState>>, on: bool) {
     let mut s = lock(&app.settings);
     s.boss_mechanics = on;
@@ -706,25 +700,183 @@ pub fn set_timer_favourites_only(app: State<'_, Arc<AppState>>, on: bool) {
 const LONG_MS: u32 = 60_000;
 const PARTY_SKILL_MS: u32 = 30_000;
 
+/// Whether the party cooldowns list a skill by themselves: by the longer of its cooldown as
+/// cast and as the data has it. As cast alone, a specialty or cooldown reduction took a skill
+/// under the limit, and the cast was dropped while your own list still said "ready"
+/// (Battlefield Banner: 90 s in the data, 48 to 57 s with "-30s cooldown").
+fn worth_watching(cast_ms: u32, data_ms: Option<u32>, party: bool) -> bool {
+    let ms = cast_ms.max(data_ms.unwrap_or(0));
+    ms >= LONG_MS || (party && ms >= PARTY_SKILL_MS)
+}
+
+/// A skill's cooldown in the game data (ms): at its first level and at its last. (One number
+/// there for most; a pair for those that shorten as the skill levels.)
+fn data_cooldowns_ms(details: &serde_json::Value) -> Option<(u32, u32)> {
+    let v = details.get("cooldown_s")?;
+    let ms = |v: &serde_json::Value| v.as_f64().filter(|s| *s > 0.0).map(|s| (s * 1000.0).round() as u32);
+    ms(v).map(|one| (one, one)).or_else(|| Some((ms(v.get(0)?)?, ms(v.as_array()?.last()?)?)))
+}
+
+/// How the party cooldowns are laid out: by how many members there are, one line a skill,
+/// one line a member, or a cell a member.
+pub const PARTY_CD_LAYOUTS: [&str; 4] = ["auto", "list", "rows", "grid"];
+/// By player, or by class, then skill, then player.
+pub const PARTY_CD_GROUPS: [&str; 2] = ["player", "class"];
+/// Which cooldowns show: all, those running, or those ready.
+pub const PARTY_CD_SHOWS: [&str; 3] = ["all", "cooling", "ready"];
+/// Where you are among them.
+pub const PARTY_CD_YOU: [&str; 3] = ["first", "name", "hidden"];
+/// Columns (0: as many as fit).
+pub const PARTY_CD_COLUMNS: std::ops::RangeInclusive<u16> = 0..=8;
+pub const PARTY_CD_SIZES: std::ops::RangeInclusive<u16> = 70..=200;
+/// The most cooldowns a member shows (0: all of them).
+pub const PARTY_CD_MOST: std::ops::RangeInclusive<u16> = 0..=12;
+/// The most skills picked for a class.
+pub const PARTY_CD_PICKS: usize = 12;
+/// The shortest cooldown (by the data) a skill can be picked with: under it there's none
+/// worth watching, and with none it could only ever say "ready".
+const PARTY_CD_PICK_MS: u32 = 10_000;
+/// Skills with a cooldown in the data whose casts never say one, so nothing could ever be
+/// shown of them: a member's would stay "not seen used" and your own "ready". Dimensional
+/// Control goes off by itself as a Spirit uses its skill (30 s in the data; none of its 2,079
+/// casts in our recordings had a cooldown or charges).
+const PARTY_CD_NEVER_SAID: [u32; 1] = [16_330_000];
+
+/// How the party cooldowns widget looks, and what it shows (settings beside it on the
+/// overlay).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PartyCooldownsLook {
+    /// One of [`PARTY_CD_LAYOUTS`].
+    pub layout: String,
+    /// One of [`PARTY_CD_GROUPS`].
+    pub group: String,
+    /// List and grid: how many columns ([`PARTY_CD_COLUMNS`]).
+    pub columns: u16,
+    /// In percent.
+    pub size: u16,
+    pub names: bool,
+    /// Names in their class's colour.
+    pub class_colours: bool,
+    /// One of [`PARTY_CD_SHOWS`].
+    pub show: String,
+    /// Only the skills that affect the party.
+    pub party_only: bool,
+    /// The longest so many of each member ([`PARTY_CD_MOST`]).
+    pub most: u16,
+    /// One of [`PARTY_CD_YOU`].
+    pub you: String,
+    /// The time left on the icons.
+    pub times: bool,
+    /// The skills picked for each class (its code as text), in order: base IDs. A class with
+    /// none here has them chosen by themselves (see [`worth_watching`]).
+    pub tracked: std::collections::BTreeMap<String, Vec<u32>>,
+}
+
+impl Default for PartyCooldownsLook {
+    fn default() -> Self {
+        Self {
+            layout: PARTY_CD_LAYOUTS[0].into(),
+            group: PARTY_CD_GROUPS[0].into(),
+            columns: 0,
+            size: 100,
+            names: true,
+            class_colours: true,
+            show: PARTY_CD_SHOWS[0].into(),
+            party_only: false,
+            most: 0,
+            you: PARTY_CD_YOU[0].into(),
+            times: true,
+            tracked: Default::default(),
+        }
+    }
+}
+
+/// The skills picked for each class as they can be: a class there is, its own skills (each
+/// button's base ID, once) that can be picked, at most [`PARTY_CD_PICKS`]. A class left with none has no picks.
+fn picks_clean(picked: std::collections::BTreeMap<String, Vec<u32>>) -> std::collections::BTreeMap<String, Vec<u32>> {
+    let mut out = std::collections::BTreeMap::new();
+    for (class, skills) in picked {
+        let Some(code) = class.trim().parse::<u32>().ok().filter(|c| meter_core::classes::class_name(*c).is_some()) else { continue };
+        let mut kept: Vec<u32> = Vec::new();
+        for s in skills.into_iter().map(meter_core::cooldowns::base).filter(|s| s / 1_000_000 == code && !PARTY_CD_NEVER_SAID.contains(s)) {
+            if !kept.contains(&s) && kept.len() < PARTY_CD_PICKS {
+                kept.push(s);
+            }
+        }
+        if !kept.is_empty() {
+            out.insert(code.to_string(), kept);
+        }
+    }
+    out
+}
+
+impl PartyCooldownsLook {
+    pub fn sanitized(mut self) -> Self {
+        for (now, choices) in [(&mut self.layout, &PARTY_CD_LAYOUTS[..]), (&mut self.group, &PARTY_CD_GROUPS), (&mut self.show, &PARTY_CD_SHOWS), (&mut self.you, &PARTY_CD_YOU)] {
+            if !choices.contains(&now.as_str()) {
+                *now = choices[0].into();
+            }
+        }
+        for (now, range) in [(&mut self.columns, PARTY_CD_COLUMNS), (&mut self.size, PARTY_CD_SIZES), (&mut self.most, PARTY_CD_MOST)] {
+            *now = (*now).clamp(*range.start(), *range.end());
+        }
+        self.tracked = picks_clean(std::mem::take(&mut self.tracked));
+        self
+    }
+
+    /// The skills picked for a class, if any.
+    fn picks(&self, class: Option<u32>) -> Option<&[u32]> {
+        self.tracked.get(&class?.to_string()).filter(|p| !p.is_empty()).map(Vec::as_slice)
+    }
+
+    fn by_class(&self) -> bool {
+        self.group == PARTY_CD_GROUPS[1]
+    }
+}
+
+#[tauri::command]
+pub fn party_cooldowns_look(app: State<'_, Arc<AppState>>) -> PartyCooldownsLook {
+    lock(&app.settings).party_cooldowns_look.clone()
+}
+
+#[tauri::command]
+pub fn set_party_cooldowns_look(handle: AppHandle, app: State<'_, Arc<AppState>>, look: PartyCooldownsLook) -> PartyCooldownsLook {
+    let mut s = lock(&app.settings);
+    s.party_cooldowns_look = look.sanitized();
+    let out = s.party_cooldowns_look.clone();
+    s.save(&app.config_dir);
+    drop(s);
+    let _ = handle.emit("party-cooldowns-look", out.clone());
+    out
+}
+
 /// The party cooldowns widget: its members, and how it groups them.
 #[derive(Serialize)]
 pub struct PartyCooldowns {
     /// By class, then skill, then player (else by player).
     pub by_class: bool,
+    /// How many members there are to list, those with nothing to show now too: what the
+    /// auto layout goes by, so that it doesn't change as cooldowns run out.
+    pub people: u32,
     pub members: Vec<MemberCooldowns>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemberCooldowns {
     pub entity: u64,
     pub name: String,
     pub class_code: Option<u32>,
     pub class_name: Option<&'static str>,
     pub is_self: bool,
+    /// Of their cooldowns (party skills only, when that's picked), how many are ready and
+    /// how many there are: `skills` can leave some out.
+    pub ready: u32,
+    pub total: u32,
     pub skills: Vec<PartySkill>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PartySkill {
     pub skill: u32,
     pub name: Option<String>,
@@ -733,77 +885,196 @@ pub struct PartySkill {
     pub duration_ms: u32,
     /// It affects the party (its description says so).
     pub party: bool,
+    /// Picked for their class, and they haven't been seen using it: they may not have it, or
+    /// it may be cooling, so it isn't said to be ready (`remaining_ms` is 0 all the same).
+    pub unseen: bool,
+    /// Its place among the skills picked for their class (None: chosen by itself).
+    pub place: Option<u32>,
 }
 
-/// Your party's long cooldowns (you included), each member's longest first. Your own
-/// long-cooldown skills are listed from the game's list of your skills, ready until used.
-#[tauri::command]
-pub fn party_cooldowns(app: State<'_, Arc<AppState>>) -> PartyCooldowns {
-    let by_class = lock(&app.settings).party_cooldowns_by_class;
-    let now = app.engine.now();
-    let (list, labels, me, yours) = {
-        let m = app.engine.meter();
-        let list = m.party_cooldowns(now);
-        let r = m.registry();
-        // A member whose name we haven't seen yet goes by their class.
-        let label = |c: &meter_core::cooldowns::CasterCooldown| match r.player_name(c.entity) {
-            None if !r.is_self(c.entity) => meter_core::classes::class_code_of_skill(c.skill)
-                .and_then(meter_core::classes::class_name)
-                .map_or_else(|| r.label(c.entity), String::from),
-            _ => r.label(c.entity),
-        };
-        let mut labels: Vec<(u64, String)> = list.iter().map(|c| (c.entity, label(c))).collect();
-        let me = m.registry().self_id();
-        if let Some(me) = me {
-            labels.push((me, m.registry().label(me)));
+/// What the game's data says of a skill, for the party cooldowns.
+#[derive(Debug, Clone, Default)]
+struct SkillFacts {
+    name: Option<String>,
+    icon_key: Option<u32>,
+    party: bool,
+    stigma: bool,
+    /// Its cooldown at its first level and at its last ([`data_cooldowns_ms`]).
+    cooldown_ms: Option<(u32, u32)>,
+}
+
+impl SkillFacts {
+    fn of(data: &crate::gamedata::GameData, skill: u32) -> Self {
+        let (name, icon_key) = data.skill_meta(skill);
+        let details = data.skill_details(skill);
+        let says = |key: &str| details.as_ref().and_then(|d| d.get(key)?.as_str());
+        let party = says("desc").is_some_and(|s| s.to_lowercase().contains("party"));
+        // (A few Elementalist skills are named only there.)
+        let name = name.or_else(|| says("name").map(str::to_string));
+        Self { name, icon_key, party, stigma: data.is_stigma(skill), cooldown_ms: details.as_ref().and_then(data_cooldowns_ms) }
+    }
+
+    /// The one a cast is judged by, and one never seen cast is timed by: the last level's.
+    fn last_ms(&self) -> Option<u32> {
+        self.cooldown_ms.map(|(_, last)| last)
+    }
+}
+
+/// A cooldown's time left and length, that of one used out of view and never seen cast by
+/// the data (None: the data has none).
+fn timed(c: &meter_core::cooldowns::CasterCooldown, facts: &SkillFacts) -> Option<(u32, u32)> {
+    match c.since_ms {
+        None => Some((c.remaining_ms, c.duration_ms)),
+        Some(since) => facts.last_ms().map(|ms| (ms.saturating_sub(since), ms)),
+    }
+}
+
+/// Everyone's cooldowns: for a class with skills picked, those, in order; for the others,
+/// the ones worth watching. `yours`: your skill list (empty: not known yet), and `ready`
+/// those of it that are ready until used ([`ready_from_the_start`]).
+fn cooldowns_of(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], ready: &[meter_core::cooldowns::CasterCooldown], look: &PartyCooldownsLook, facts: impl Fn(u32) -> SkillFacts) -> Vec<MemberCooldowns> {
+    use meter_core::cooldowns::base;
+    let mut out = Vec::new();
+    for p in people {
+        let mut skills: Vec<PartySkill> = Vec::new();
+        if let Some(picks) = look.picks(p.class_code) {
+            for (place, &pick) in picks.iter().enumerate() {
+                let f = facts(pick);
+                let used = p.skills.iter().find(|c| base(c.skill) == pick).and_then(|c| timed(c, &f));
+                // Yours, by your skill list: a stigma that isn't in it isn't equipped, so not
+                // yours to use now.
+                let have = p.is_self && yours.iter().any(|s| base(*s) == pick);
+                if p.is_self && !yours.is_empty() && !have && f.stigma && used.is_none_or(|(left, _)| left == 0) {
+                    continue;
+                }
+                let (remaining_ms, duration_ms) = used.unwrap_or((0, f.cooldown_ms.map_or(0, |(first, _)| first)));
+                let unseen = used.is_none() && !have;
+                skills.push(PartySkill { skill: pick, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, party: f.party, unseen, place: Some(place as u32) });
+            }
+        } else {
+            // The skills used this session, then yours not used yet: one that was, and isn't
+            // worth watching, isn't told as ready either.
+            let not_used = ready.iter().filter(|r| p.is_self && !p.skills.iter().any(|c| base(c.skill) == base(r.skill)));
+            for c in p.skills.iter().chain(not_used) {
+                let f = facts(c.skill);
+                let Some((remaining_ms, duration_ms)) = timed(c, &f).filter(|(_, ms)| worth_watching(*ms, f.last_ms(), f.party)) else { continue };
+                skills.push(PartySkill { skill: c.skill, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, party: f.party, unseen: false, place: None });
+            }
         }
-        (list, labels, me, m.your_skills().to_vec())
-    };
-    let data = lock(&app.data);
-    let affects_party = |skill: u32| {
-        data.skill_details(skill)
-            .and_then(|d| d.get("desc").and_then(|v| v.as_str()).map(|s| s.to_lowercase().contains("party")))
-            .unwrap_or(false)
-    };
-    let long = |duration_ms: u32, party: bool| duration_ms >= LONG_MS || (party && duration_ms >= PARTY_SKILL_MS);
-    let ready_ones = yours.iter().filter_map(|&skill| {
-        let cooldown_s = data.skill_details(skill)?.get("cooldown_s")?.as_f64()?;
-        Some(meter_core::cooldowns::CasterCooldown {
-            entity: me?,
-            skill,
-            remaining_ms: 0,
-            duration_ms: (cooldown_s * 1000.0) as u32,
-        })
-    });
-    // Skills used this session first, so a used skill isn't listed again as ready.
-    let all: Vec<_> = list.into_iter().chain(ready_ones).collect();
-    let mut out: Vec<MemberCooldowns> = Vec::new();
-    for c in all {
-        let party = affects_party(c.skill);
-        if !long(c.duration_ms, party) {
+        if skills.is_empty() {
             continue;
         }
-        let (name, icon_key) = data.skill_meta(c.skill);
-        let skill = PartySkill { skill: c.skill, name, icon_key, remaining_ms: c.remaining_ms, duration_ms: c.duration_ms, party };
-        match out.iter_mut().find(|m| m.entity == c.entity) {
-            Some(m) if m.skills.iter().any(|s| meter_core::cooldowns::base(s.skill) == meter_core::cooldowns::base(c.skill)) => {}
-            Some(m) => m.skills.push(skill),
-            None => out.push(MemberCooldowns {
-                entity: c.entity,
-                name: labels.iter().find(|(e, _)| *e == c.entity).map(|(_, n)| n.clone()).unwrap_or_default(),
-                class_code: meter_core::classes::class_code_of_skill(c.skill),
-                class_name: meter_core::classes::class_code_of_skill(c.skill).and_then(meter_core::classes::class_name),
-                is_self: me == Some(c.entity),
-                skills: vec![skill],
-            }),
+        let class_name = p.class_code.and_then(meter_core::classes::class_name);
+        // A member whose name we haven't seen yet goes by their class.
+        let name = p.name.clone().unwrap_or_else(|| match class_name {
+            _ if p.is_self => format!("You (#{})", p.entity),
+            Some(class) => class.into(),
+            None => format!("#{}", p.entity),
+        });
+        out.push(MemberCooldowns { entity: p.entity, name, class_code: p.class_code, class_name, is_self: p.is_self, ready: 0, total: 0, skills });
+    }
+    out
+}
+
+/// The members as the look has them: which cooldowns of each (longest first, or as they were
+/// picked), in what order, and without those who have none to show. With how many there were
+/// to list. Picked skills show whether or not they're the party's, and however many.
+fn cooldowns_arranged(mut members: Vec<MemberCooldowns>, look: &PartyCooldownsLook) -> (u32, Vec<MemberCooldowns>) {
+    members.retain(|m| !(m.is_self && look.you == "hidden"));
+    for m in &mut members {
+        m.skills.retain(|s| s.party || s.place.is_some() || !look.party_only);
+        (m.ready, m.total) = (m.skills.iter().filter(|s| s.remaining_ms == 0 && !s.unseen).count() as u32, m.skills.len() as u32);
+    }
+    members.retain(|m| m.total > 0);
+    let people = members.len() as u32;
+    for m in &mut members {
+        m.skills.retain(|s| match look.show.as_str() {
+            "cooling" => s.remaining_ms > 0,
+            "ready" => s.remaining_ms == 0 && !s.unseen,
+            _ => true,
+        });
+        if m.skills.iter().any(|s| s.place.is_some()) {
+            continue;
+        }
+        m.skills.sort_by_key(|s| std::cmp::Reverse(s.duration_ms));
+        if look.most > 0 {
+            m.skills.truncate(look.most.into());
         }
     }
-    for m in &mut out {
-        m.skills.sort_by_key(|s| std::cmp::Reverse(s.duration_ms));
-    }
-    // You first, then the others by name.
-    out.sort_by(|a, b| b.is_self.cmp(&a.is_self).then(a.name.cmp(&b.name)));
-    PartyCooldowns { by_class, members: out }
+    members.retain(|m| !m.skills.is_empty());
+    let first = |m: &MemberCooldowns| m.is_self && look.you == "first";
+    members.sort_by(|a, b| first(b).cmp(&first(a)).then_with(|| a.name.cmp(&b.name)));
+    (people, members)
+}
+
+/// Your own skills, as ready ones, from the game's list of them, with the data's cooldowns.
+/// One that gets shorter with the skill's level is a list there (level 1's, the top one's);
+/// the app doesn't know your levels, so level 1's stands in until you've cast it: from then
+/// on the cast's own counts, long enough to be listed or not.
+fn ready_from_the_start(data: &crate::gamedata::GameData, me: Option<u64>, yours: &[u32], cast: &[u32]) -> Vec<meter_core::cooldowns::CasterCooldown> {
+    let of = |&skill: &u32| {
+        let (first, last) = data_cooldowns_ms(&data.skill_details(skill)?)?;
+        if first != last && cast.contains(&meter_core::cooldowns::base(skill)) {
+            return None;
+        }
+        Some(meter_core::cooldowns::CasterCooldown { entity: me?, skill, remaining_ms: 0, duration_ms: first, since_ms: None, used_us: 0, last_ms: 0 })
+    };
+    yours.iter().filter_map(of).collect()
+}
+
+/// Your party's cooldowns (you included), as the widget's look has them: the skills picked for
+/// a class, else the long ones. Your own long-cooldown skills are listed from the game's list
+/// of your skills, ready until used.
+#[tauri::command]
+pub fn party_cooldowns(app: State<'_, Arc<AppState>>) -> PartyCooldowns {
+    let look = lock(&app.settings).party_cooldowns_look.clone();
+    let now = app.engine.now();
+    let (people, me, yours, cast) = {
+        let m = app.engine.meter();
+        (m.party_cooldowns(now), m.self_entity(), m.your_skills().to_vec(), m.your_cast_skills())
+    };
+    let all = {
+        let data = lock(&app.data);
+        let ready = ready_from_the_start(&data, me, &yours, &cast);
+        cooldowns_of(&people, &yours, &ready, &look, |skill| SkillFacts::of(&data, skill))
+    };
+    let (people, members) = cooldowns_arranged(all, &look);
+    PartyCooldowns { by_class: look.by_class(), people, members }
+}
+
+/// A skill that can be picked for the party cooldowns.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ClassSkill {
+    pub id: u32,
+    pub name: Option<String>,
+    pub icon_key: Option<u32>,
+    pub stigma: bool,
+    /// By the data, at its first level (its longest).
+    pub cooldown_s: f64,
+    /// It affects the party.
+    pub party: bool,
+    /// Shown when none are picked.
+    pub auto: bool,
+}
+
+fn class_skills_of(data: &crate::gamedata::GameData, class: u32) -> Vec<ClassSkill> {
+    // (A Brawler's Rampage forms are their skills' buttons.)
+    let buttons = data.class_skills(class).into_iter().filter(|(id, _)| meter_core::cooldowns::base(*id) == *id && !PARTY_CD_NEVER_SAID.contains(id));
+    let skills = buttons.map(|(id, _)| (id, SkillFacts::of(data, id)));
+    skills
+        .filter_map(|(id, f)| {
+            let (first, _) = f.cooldown_ms.filter(|(first, _)| *first >= PARTY_CD_PICK_MS)?;
+            let auto = worth_watching(0, f.last_ms(), f.party);
+            Some(ClassSkill { id, name: f.name, icon_key: f.icon_key, stigma: f.stigma, cooldown_s: f64::from(first) / 1000.0, party: f.party, auto })
+        })
+        .collect()
+}
+
+/// A class's skills that can be picked for the party cooldowns, any class's (the action bars'
+/// are yours alone).
+#[tauri::command]
+pub fn class_skills(app: State<'_, Arc<AppState>>, class: u32) -> Vec<ClassSkill> {
+    class_skills_of(&lock(&app.data), class)
 }
 
 /// Odyle energy, the other content tickets and who holds the Abyss artifacts, for the world
@@ -1207,6 +1478,9 @@ pub fn self_bars(app: State<'_, Arc<AppState>>) -> Option<meter_core::meter::Sel
 pub const PARTY_LAYOUTS: [&str; 2] = ["grid", "list"];
 /// What a tile's HP says: the share, the value, or nothing.
 pub const PARTY_HP_TEXTS: [&str; 3] = ["percent", "value", "none"];
+/// What a tile's HP is filled in: the member's class colour, the HP bars' colour or the
+/// accent (both of the appearance's).
+pub const PARTY_FILLS: [&str; 3] = ["class", "hp", "accent"];
 /// The effects on each tile: none, the buffs you put on them, their debuffs, or both.
 pub const PARTY_EFFECTS: [&str; 4] = ["none", "mine", "debuffs", "both"];
 /// Their order: as the party has them, the lowest HP first, by class, or who needs a
@@ -1234,6 +1508,8 @@ pub struct PartyLook {
     pub columns: u16,
     /// In percent.
     pub size: u16,
+    /// One of [`PARTY_FILLS`].
+    pub fill: String,
     /// One of [`PARTY_HP_TEXTS`].
     pub hp_text: String,
     pub names: bool,
@@ -1262,6 +1538,7 @@ impl Default for PartyLook {
             layout: PARTY_LAYOUTS[0].into(),
             columns: 0,
             size: 100,
+            fill: PARTY_FILLS[0].into(),
             hp_text: PARTY_HP_TEXTS[0].into(),
             names: true,
             effects: "both".into(),
@@ -1281,6 +1558,7 @@ impl PartyLook {
         let fixed = Self::default();
         let keep = |choices: &[&str], v: String, d: String| if choices.contains(&v.as_str()) { v } else { d };
         self.layout = keep(&PARTY_LAYOUTS, self.layout, fixed.layout);
+        self.fill = keep(&PARTY_FILLS, self.fill, fixed.fill);
         self.hp_text = keep(&PARTY_HP_TEXTS, self.hp_text, fixed.hp_text);
         self.effects = keep(&PARTY_EFFECTS, self.effects, fixed.effects);
         self.sort = keep(&PARTY_SORTS, self.sort, fixed.sort);
@@ -1477,6 +1755,11 @@ mod pin_tests {
         assert_eq!((l.layout.as_str(), l.hp_text.as_str(), l.effects.as_str(), l.sort.as_str(), l.columns, l.size), ("grid", "percent", "both", "roster", 8, 70));
         let old: PartyLook = serde_json::from_str("{}").unwrap();
         assert_eq!(old, PartyLook::default());
+        // What fills the tiles: the class colours, as before there was a choice.
+        assert_eq!(old.fill, "class");
+        for (said, fill) in [("hp", "hp"), ("accent", "accent"), ("class", "class"), ("Class", "class"), ("rainbow", "class"), ("", "class")] {
+            assert_eq!(PartyLook { fill: said.into(), ..PartyLook::default() }.sanitized().fill, fill, "{said}");
+        }
     }
 
     #[test]
@@ -1490,6 +1773,209 @@ mod pin_tests {
         assert_eq!((l.cleanse_mark.as_str(), l.sort.as_str()), ("off", "need"));
         let l = PartyLook { cleanse_mark: "known".into(), ..PartyLook::default() }.sanitized();
         assert_eq!(l.cleanse_mark, "known");
+    }
+
+    #[test]
+    fn the_party_cooldowns_look_stays_valid() {
+        let old: PartyCooldownsLook = serde_json::from_str("{}").unwrap();
+        assert_eq!(old, PartyCooldownsLook::default());
+        assert_eq!(old.clone().sanitized(), old);
+        assert_eq!((old.layout.as_str(), old.group.as_str(), old.show.as_str(), old.you.as_str()), ("auto", "player", "all", "first"));
+        let junk = PartyCooldownsLook { layout: "circle".into(), group: "guild".into(), show: "some".into(), you: "last".into(), columns: 99, size: 5, most: 40, ..old.clone() }.sanitized();
+        assert_eq!(junk, PartyCooldownsLook { columns: 8, size: 70, most: 12, ..old.clone() });
+        for layout in PARTY_CD_LAYOUTS {
+            assert_eq!(PartyCooldownsLook { layout: layout.into(), ..old.clone() }.sanitized().layout, layout);
+        }
+    }
+
+    #[test]
+    fn the_party_cooldowns_show_what_the_look_picks() {
+        let skill = |skill, remaining_ms, duration_ms, party| PartySkill { skill, name: None, icon_key: None, remaining_ms, duration_ms, party, unseen: false, place: None };
+        let member = |entity, name: &str, is_self, skills| MemberCooldowns { entity, name: name.into(), class_code: None, class_name: None, is_self, ready: 0, total: 0, skills };
+        let party = vec![
+            member(3, "Seliane", false, vec![skill(31, 0, 60_000, false), skill(32, 9_000, 30_000, true)]),
+            member(1, "Orrin", true, vec![skill(11, 0, 90_000, true), skill(12, 5_000, 120_000, false), skill(13, 0, 60_000, false)]),
+            member(2, "Brannoc", false, vec![skill(21, 0, 60_000, false)]),
+        ];
+        let look = PartyCooldownsLook::default();
+        // (Each member shown, with their skills' IDs.)
+        let of = |look: PartyCooldownsLook| {
+            let (people, members) = cooldowns_arranged(party.clone(), &look);
+            (people, members.iter().map(|m| (m.name.clone(), m.skills.iter().map(|s| s.skill).collect::<Vec<_>>())).collect::<Vec<_>>())
+        };
+        let list = |of: &[(&str, &[u32])]| of.iter().map(|(n, s)| (n.to_string(), s.to_vec())).collect::<Vec<_>>();
+        // At first: you, then the others by name; the longest first.
+        assert_eq!(of(look.clone()), (3, list(&[("Orrin", &[12, 11, 13]), ("Brannoc", &[21]), ("Seliane", &[31, 32])])));
+        assert_eq!(of(PartyCooldownsLook { you: "name".into(), ..look.clone() }).1[1].0, "Orrin");
+        assert_eq!(of(PartyCooldownsLook { you: "hidden".into(), ..look.clone() }), (2, list(&[("Brannoc", &[21]), ("Seliane", &[31, 32])])));
+        // Running or ready ones only: who has none goes, but still counts as there.
+        assert_eq!(of(PartyCooldownsLook { show: "cooling".into(), ..look.clone() }), (3, list(&[("Orrin", &[12]), ("Seliane", &[32])])));
+        assert_eq!(of(PartyCooldownsLook { show: "ready".into(), ..look.clone() }), (3, list(&[("Orrin", &[11, 13]), ("Brannoc", &[21]), ("Seliane", &[31])])));
+        // The party's skills only: who has none isn't there to list.
+        assert_eq!(of(PartyCooldownsLook { party_only: true, ..look.clone() }), (2, list(&[("Orrin", &[11]), ("Seliane", &[32])])));
+        // At most so many, of those that show.
+        assert_eq!(of(PartyCooldownsLook { most: 1, ..look.clone() }).1, list(&[("Orrin", &[12]), ("Brannoc", &[21]), ("Seliane", &[31])]));
+        assert_eq!(of(PartyCooldownsLook { most: 1, show: "ready".into(), ..look.clone() }).1[0].1, [11]);
+        // How many are ready, out of all of theirs, whatever shows.
+        let (_, members) = cooldowns_arranged(party.clone(), &PartyCooldownsLook { show: "cooling".into(), most: 1, ..look });
+        assert_eq!((members[0].ready, members[0].total, members[1].ready, members[1].total), (2, 3, 1, 2));
+    }
+
+    #[test]
+    fn a_shortened_cooldown_is_still_worth_watching() {
+        let ms = |v: serde_json::Value| data_cooldowns_ms(&serde_json::json!({ "cooldown_s": v }));
+        assert_eq!(ms(serde_json::json!(90.0)), Some((90_000, 90_000)));
+        assert_eq!(ms(serde_json::json!([120.0, 72.0])), Some((120_000, 72_000))); // Summon Resurrection
+        assert_eq!([serde_json::json!(0), serde_json::json!(null), serde_json::json!([]), serde_json::json!([120.0, 0])].map(ms), [None; 4]);
+        assert!(worth_watching(56_700, Some(90_000), false)); // Battlefield Banner, "-30s cooldown"
+        assert!(worth_watching(57_750, Some(60_000), false)); // a 60 s skill with cooldown reduction
+        assert!(!worth_watching(55_850, Some(21_000), false)); // Defiance: not listed, as before
+        assert!(worth_watching(28_950, Some(30_000), true)); // Healing Touch
+        assert!(!worth_watching(28_950, Some(30_000), false) && !worth_watching(10_000, None, true));
+    }
+
+    const BANNER: u32 = 12_450_000;
+    const NOBLE_ARMOR: u32 = 12_230_000;
+    const DOOM_SHIELD: u32 = 12_070_000;
+    const DEFIANCE: u32 = 12_260_000;
+
+    /// A cooldown of `skill`: `left` of `of` ms.
+    fn cd(skill: u32, left: u32, of: u32) -> meter_core::cooldowns::CasterCooldown {
+        meter_core::cooldowns::CasterCooldown { entity: 0, skill, remaining_ms: left, duration_ms: of, since_ms: None, used_us: 1, last_ms: of }
+    }
+
+    /// One used `ago` ms ago out of view, never seen cast.
+    fn only_its_effect(skill: u32, ago: u32) -> meter_core::cooldowns::CasterCooldown {
+        meter_core::cooldowns::CasterCooldown { since_ms: Some(ago), ..cd(skill, 0, 0) }
+    }
+
+    fn person(entity: u64, name: &str, class: u32, skills: Vec<meter_core::cooldowns::CasterCooldown>) -> meter_core::meter::PartyCooldowns {
+        meter_core::meter::PartyCooldowns { entity, name: Some(name.into()), class_code: Some(class), is_self: entity == 1, skills }
+    }
+
+    /// Each member's skills as shown: (skill, left, out of, unseen).
+    type Shown = Vec<(String, Vec<(u32, u32, u32, bool)>)>;
+
+    /// As the command puts it together, `yours` your skill list.
+    fn shown(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], look: &PartyCooldownsLook) -> (u32, Shown) {
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let ready = ready_from_the_start(&data, Some(1), yours, &[]);
+        let (n, members) = cooldowns_arranged(cooldowns_of(people, yours, &ready, look, |s| SkillFacts::of(&data, s)), look);
+        (n, members.into_iter().map(|m| (m.name, m.skills.iter().map(|s| (s.skill, s.remaining_ms, s.duration_ms, s.unseen)).collect())).collect())
+    }
+
+    #[test]
+    fn a_banner_cast_with_a_shorter_cooldown_counts_down() {
+        // Cast with "-30s cooldown" by you and by a member: listed once each, and cooling.
+        let people = [person(1, "Orrin", 12, vec![cd(BANNER + 40, 45_000, 55_000)]), person(2, "Brannoc", 12, vec![cd(BANNER + 40, 30_000, 48_000), cd(DOOM_SHIELD, 9_000, 40_000)])];
+        let look = PartyCooldownsLook::default();
+        let (_, all) = shown(&people, &[BANNER, NOBLE_ARMOR], &look);
+        assert_eq!(all, [("Orrin".to_string(), vec![(NOBLE_ARMOR, 0, 300_000, false), (BANNER + 40, 45_000, 55_000, false)]), ("Brannoc".to_string(), vec![(BANNER + 40, 30_000, 48_000, false)])]);
+        // Out of view and never seen cast: as long as the data says, then ready.
+        let far = |ago| shown(&[person(2, "Brannoc", 12, vec![only_its_effect(BANNER + 30, ago)])], &[], &look).1[0].1.clone();
+        assert_eq!((far(10_000), far(95_000)), (vec![(BANNER + 30, 80_000, 90_000, false)], vec![(BANNER + 30, 0, 90_000, false)]));
+        // One of yours that shortens by level (Defiance), used: not worth watching, and not
+        // told as ready.
+        let defiance = DEFIANCE;
+        let (_, all) = shown(&[person(1, "Orrin", 12, vec![cd(defiance, 9_000, 30_000)])], &[defiance, BANNER], &look);
+        assert_eq!(all[0].1, [(BANNER, 0, 90_000, false)]);
+    }
+
+    #[test]
+    fn a_class_with_skills_picked_shows_those() {
+        let picks = |list: &[u32]| PartyCooldownsLook { tracked: [("12".to_string(), list.to_vec())].into(), ..PartyCooldownsLook::default() };
+        let look = picks(&[BANNER, DOOM_SHIELD, NOBLE_ARMOR]);
+        let people = [
+            person(1, "Orrin", 12, vec![cd(DOOM_SHIELD + 20, 9_000, 40_000)]),
+            person(2, "Brannoc", 12, vec![cd(BANNER + 40, 30_000, 48_000), cd(12_310_000, 5_000, 60_000)]),
+            person(3, "Seliane", 17, vec![cd(17_390_000, 1_000, 112_000)]),
+            person(4, "Ysolde", 12, vec![]),
+        ];
+        let (n, all) = shown(&people, &[BANNER, DOOM_SHIELD], &look);
+        assert_eq!(n, 4);
+        assert_eq!(all, [
+            // Yours: ready or cooling; Noble Armor, a stigma you haven't equipped, isn't there.
+            ("Orrin".to_string(), vec![(BANNER, 0, 90_000, false), (DOOM_SHIELD, 9_000, 40_000, false)]),
+            // A member's: in the order picked, those never seen used said to be so.
+            ("Brannoc".to_string(), vec![(BANNER, 30_000, 48_000, false), (DOOM_SHIELD, 0, 45_000, true), (NOBLE_ARMOR, 0, 300_000, true)]),
+            // Another class is as it was.
+            ("Seliane".to_string(), vec![(17_390_000, 1_000, 112_000, false)]),
+            ("Ysolde".to_string(), vec![(BANNER, 0, 90_000, true), (DOOM_SHIELD, 0, 45_000, true), (NOBLE_ARMOR, 0, 300_000, true)]),
+        ]);
+        // Your skill list not known yet: what you have isn't either.
+        assert_eq!(shown(&people[..1], &[], &look).1[0].1, [(BANNER, 0, 90_000, true), (DOOM_SHIELD, 9_000, 40_000, false), (NOBLE_ARMOR, 0, 300_000, true)]);
+        // Neither the party's only nor so many a player: a pick is a pick.
+        assert_eq!(shown(&people, &[BANNER, DOOM_SHIELD], &PartyCooldownsLook { party_only: true, most: 1, ..look.clone() }).1[1].1.len(), 3);
+        // An unseen one is neither ready nor cooling.
+        assert_eq!(shown(&people, &[BANNER], &PartyCooldownsLook { show: "ready".into(), ..look.clone() }).1, [("Orrin".to_string(), vec![(BANNER, 0, 90_000, false)])]);
+        assert_eq!(shown(&people, &[], &PartyCooldownsLook { show: "cooling".into(), ..look }).1.iter().map(|m| m.1.len()).collect::<Vec<_>>(), [1, 1, 1]);
+        // How many are ready doesn't count it either.
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let look = picks(&[BANNER, NOBLE_ARMOR]);
+        let (_, m) = cooldowns_arranged(cooldowns_of(&people[1..2], &[], &[], &look, |s| SkillFacts::of(&data, s)), &look);
+        assert_eq!((m[0].ready, m[0].total), (0, 2));
+        assert_eq!(m[0].skills.iter().map(|s| (s.name.as_deref(), s.place)).collect::<Vec<_>>(), [(Some("Battlefield Banner"), Some(0)), (Some("Noble Armor"), Some(1))]);
+    }
+
+    #[test]
+    fn the_picked_skills_stay_valid() {
+        let tracked = |v: serde_json::Value| serde_json::from_value::<PartyCooldownsLook>(serde_json::json!({ "tracked": v })).unwrap().sanitized().tracked;
+        let as_json = |t: &std::collections::BTreeMap<String, Vec<u32>>| serde_json::to_value(t).unwrap();
+        // Variants become the skill, each once; other classes' go; a Rampage form is its skill.
+        let some = tracked(serde_json::json!({ "12": [12_450_040, 12_450_000, 17_390_000, 12_230_000], "19": [19_150_240], "17": [], "99": [99_010_000], "x": [1], "18": [12_450_000] }));
+        assert_eq!(as_json(&some), serde_json::json!({ "12": [12_450_000, 12_230_000], "19": [19_160_000] }));
+        let many: Vec<u32> = (1..=20).map(|n| 13_000_000 + n * 10_000).collect();
+        assert_eq!(tracked(serde_json::json!({ "13": many }))["13"], many[..PARTY_CD_PICKS]);
+        // One whose casts never say a cooldown (Dimensional Control) isn't one to watch.
+        assert_eq!(tracked(serde_json::json!({ "16": [16_330_020, 16_250_000] }))["16"], [16_250_000]);
+        assert!(PartyCooldownsLook::default().tracked.is_empty());
+        assert_eq!(PartyCooldownsLook::default().picks(Some(12)), None);
+    }
+
+    #[test]
+    fn any_classs_skills_can_be_picked() {
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let templar = class_skills_of(&data, 12);
+        let one = |id: u32| templar.iter().find(|s| s.id == id).unwrap();
+        assert_eq!((one(BANNER).name.as_deref(), one(BANNER).stigma, one(BANNER).cooldown_s, one(BANNER).party, one(BANNER).auto), (Some("Battlefield Banner"), true, 90.0, false, true));
+        assert!(!one(DOOM_SHIELD).auto && !one(DEFIANCE).stigma);
+        // One that shortens by level is there, by its longest.
+        assert_eq!((one(DEFIANCE).cooldown_s, one(DEFIANCE).auto), (60.0, false));
+        for class in 11..=19 {
+            let all = class_skills_of(&data, class);
+            assert!(all.len() >= 15, "{class}: {}", all.len());
+            assert!(all.iter().all(|s| s.cooldown_s >= 10.0 && s.id / 1_000_000 == class));
+            let bare: Vec<_> = all.iter().filter(|s| s.name.is_none() || s.icon_key.is_none()).collect();
+            assert!(bare.is_empty(), "{bare:?}");
+            // Each can be picked as it is.
+            assert!(all.iter().all(|s| meter_core::cooldowns::base(s.id) == s.id));
+        }
+        assert!(class_skills_of(&data, 99).is_empty());
+        // Dimensional Control: 30 s in the data, and never in its casts.
+        assert_eq!(data.skill_details(16_330_000).unwrap()["cooldown_s"], 30.0);
+        assert!(!class_skills_of(&data, 16).iter().any(|s| s.id == 16_330_000));
+    }
+
+    #[test]
+    fn your_skills_are_ready_from_the_start_whatever_shape_their_cooldown_has() {
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        // Benevolence, with one cooldown, and Salvation's, which gets shorter by level.
+        let (one, by_level) = (17_160_000, 17_270_000);
+        let details = |s: u32| data.skill_details(s).unwrap()["cooldown_s"].clone();
+        assert!(details(one).is_number());
+        assert_eq!(details(by_level), serde_json::json!([150.0, 102.0]));
+        let of = |yours: &[u32], cast: &[u32]| ready_from_the_start(&data, Some(7), yours, cast).iter().map(|c| (c.skill, c.remaining_ms, c.duration_ms)).collect::<Vec<_>>();
+        let ms = |s: f64| (s * 1000.0) as u32;
+        assert_eq!(of(&[one, by_level], &[]), [(one, 0, ms(details(one).as_f64().unwrap())), (by_level, 0, 150_000)]);
+        // Cast: what it was cast with is known now. Defiance's 21 s at the top level isn't a
+        // long one, and mustn't be told as ready while it's cooling.
+        assert_eq!(of(&[one, by_level, 17_240_000], &[one, by_level, 17_240_000]).iter().map(|c| c.0).collect::<Vec<_>>(), [one]);
+        // A skill with no cooldown isn't one; nor is any before you're known.
+        assert!(ready_from_the_start(&data, None, &[one, by_level], &[]).is_empty());
+        // Every skill the data has a list for: the first is its longest, and is told.
+        let lists: Vec<u32> = (11..=19).flat_map(|c| data.class_skills(c)).map(|(id, _)| id).filter(|id| data.skill_details(*id).is_some_and(|d| d["cooldown_s"].is_array())).collect();
+        assert_eq!(of(&lists, &[]).len(), lists.len());
+        assert!(lists.len() >= 27 && of(&lists, &[]).iter().all(|c| c.2 >= LONG_MS));
     }
 
     #[test]

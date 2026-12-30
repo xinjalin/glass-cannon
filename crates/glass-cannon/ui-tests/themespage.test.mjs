@@ -202,6 +202,42 @@ await run({
     assert.deepEqual([q.chosen("th-styles"), q.$("th-style-for").textContent], [["clean"], "for the artworks"]);
   },
 
+  async "a guild's preset has its own two switches, there only while it's the one chosen"() {
+    const p = await on();
+    // Off to the eye: hidden itself, or in the panel that is.
+    const shown = () => !p.$("th-palette").hidden && !p.$("th-house").hidden;
+    const now = () => ["house", "crest", "emblem"].map((k) => p.root.dataset[k] ?? null);
+    const states = () => ["th-crest", "th-emblem"].map((id) => p.$(id).getAttribute("aria-checked"));
+    // (Never by `disabled`: a link put out by it while it's still loading stays out for good.)
+    const sheets = () => p.doc.head.querySelectorAll("link").map((l) => (assert.ok(!l.disabled), [l.href, { all: true, "not all": false }[l.media]]));
+    assert.deepEqual([shown(), now(), sheets()], [false, [null, null, null], []], "Flare");
+    await p.pick("th-scenes", "horizon");
+    assert.deepEqual([shown(), now(), sheets()], [false, [null, null, null], []], "Horizon in Rose");
+    await p.pick("th-presets", "tier1");
+    assert.deepEqual([shown(), now(), states(), sheets()], [true, ["tier1", null, null], ["true", "true"], [["themes/tier1-launcher.css", true]]]);
+    assert.deepEqual([p.$("th-house-name").textContent, p.$("th-house").querySelectorAll("label").map((l) => l.textContent.trim())], ["Tier 1 look", ["Crest on Home", "Emblem by the name"]]);
+    // One, the other, and the first again: marked on the page at once, and saved as they are.
+    const saved = () => [p.saved().at(-1).crest, p.saved().at(-1).emblem];
+    const sent = p.saved().length;
+    await p.click("th-crest");
+    assert.deepEqual([now(), states(), saved()], [["tier1", "off", null], ["false", "true"], [false, true]]);
+    await p.click("th-emblem");
+    assert.deepEqual([now(), states(), saved()], [["tier1", "off", "off"], ["false", "false"], [false, false]]);
+    await p.click("th-crest");
+    assert.deepEqual([now(), states(), saved(), p.saved().length - sent], [["tier1", null, "off"], ["true", "false"], [true, false], 3]);
+    // Another look has none of it, and coming back it's as it was left.
+    for (const [group, value] of [["th-presets", "violet"], ["th-scenes", "flare"], ["th-scenes", "overlay"]]) {
+      await p.pick(group, value);
+      assert.deepEqual([shown(), now(), sheets()], [false, [null, null, null], [["themes/tier1-launcher.css", false]]], value);
+    }
+    await p.pick("th-scenes", "horizon");
+    await p.pick("th-presets", "tier1");
+    assert.deepEqual([shown(), now(), states(), sheets()], [true, ["tier1", null, "off"], ["true", "false"], [["themes/tier1-launcher.css", true]]], "one sheet, in use again");
+    // And so the next time the launcher comes up, on Home.
+    const q = await launcher({ up: true, look: p.saved().at(-1) });
+    assert.deepEqual([q.root.dataset.house, q.root.dataset.crest ?? null, q.root.dataset.emblem], ["tier1", null, "off"]);
+  },
+
   async "matching the overlay is a plain ground in its colours, that nothing is drawn for"() {
     const p = await on();
     await p.pick("th-scenes", "overlay");

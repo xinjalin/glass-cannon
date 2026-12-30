@@ -11,6 +11,7 @@
 // page can't be seen; and a list read again doesn't take a press away.
 
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Node, flush, parse, read, run } from "./shellpage.mjs";
 
@@ -42,7 +43,7 @@ const STYLE = { look: "icons", icon_size: 40, spacing: 3, vertical: false, shape
 const SETUP = { tracks: "both", skills: [11, 12, 13], effects: [51], all_effects: false, show: "always", hide_idle: false, hide_unequipped: false, style: STYLE, sounds: { ready: "chime", gained: "none", ending: "none", ended: "builtin:one", ending_s: 3, off: false } };
 const BAR = (more = {}, style = {}) => ({ bar: 1, class: 18, bars: [1, 2], exists: true, setup: { ...SETUP, ...more, style: { ...STYLE, ...style } }, stigmas_known: true, active: [skill(11), skill(12), skill(13), skill(14)], stigma: [skill(21), skill(22, { learned: false })], buffs: [skill(51, { source: "Player-B" }), skill(52, { name: null })], debuffs: [skill(61)] });
 const SOUNDS = { on: true, volume: 100, built_in: [{ id: "builtin:one", name: "bell, made up" }], files: [{ name: "Made-up Horn.wav" }] };
-const PARTY = { layout: "grid", columns: 0, size: 100, hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: true, trail: false, target_mark: true, cleanse_mark: "known", cleanse_flash: false, incoming: true };
+const PARTY = { layout: "grid", columns: 0, size: 100, fill: "class", hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: true, trail: false, target_mark: true, cleanse_mark: "known", cleanse_flash: false, incoming: true };
 
 // `inside`: in the launcher's Widgets page. `hidden`: not to be seen.
 async function open(page, answers, { inside = false, hidden = false } = {}) {
@@ -385,6 +386,10 @@ await run({
     assert.equal(p.q('.bs-value[data-for="columns"]').textContent, "Fit");
     const sent = () => last(p, "set_party_look").look;
     let look = { ...PARTY };
+    // What the tiles are filled in, by the names the app knows (PARTY_FILLS in widgets.rs).
+    const fills = p.q('[data-key="fill"]').children;
+    assert.deepEqual(fills.map((b) => [b.dataset.v, b.textContent]), [["class", "Class colours"], ["hp", "HP colour"], ["accent", "Accent"]]);
+    assert.deepEqual(fills.map((b) => b.dataset.v), JSON.parse(`[${readFileSync(new URL("../src/widgets.rs", import.meta.url), "utf8").match(/PARTY_FILLS: \[&str; 3\] = \[([^\]]+)\]/)[1]}]`));
     for (const c of p.all(".bs-choice")) for (const b of c.children) {
       if (b.disabled) continue;
       await p.click(b);
@@ -434,7 +439,7 @@ await run({
       assert.match(html, /<html lang="en" class="widget kit">/, p);
       assert.match(html, /href="barsettings\.css"/, p);
     }
-    const said = pages.map((p) => read(`${p}.html`) + read(`${p}.js`)).join("\n") + read("timericons.js") + read("panel.js");
+    const said = pages.map((p) => read(`${p}.html`) + read(`${p}.js`)).join("\n") + read("timericons.js") + read("panel.js") + read("skillpicks.js");
     for (const [, s] of css.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
       for (const one of s.trim().split(/,\s*(?![^(]*\))/)) assert.match(one, /^html\.kit[ .:]/);
       for (const [, name] of s.matchAll(/\.([a-z][\w-]*)/g)) assert.ok(["kit", "in-shell"].includes(name) || new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(said), `no page has .${name}`);

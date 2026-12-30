@@ -308,7 +308,9 @@ drops feed, and an overlay widget), on these conditions, which the app keeps:
   (a 403 `access_restricted`, whatever its ref) the app waits by steps, as agreed with
   A2-Tracker on 2026-12-29: it asks nothing for 1 minute after the first, 2 minutes after
   the second in a row, 5 after the third, and 10 after the fourth and every later one (10
-  is the most); the first successful answer starts the count again. It never tries again by
+  is the most); the first successful answer starts the count again. (A wait left behind by
+  v0.68.0 or earlier, which waited an hour after every refusal, is kept as a first refusal's:
+  1 minute from when it was refused.) It never tries again by
   itself: once the wait is over the next request goes out only when the player does
   something, and it is a single one. The ref is shown each time. A busy history (503
   `history_busy`) isn't one of these steps and keeps its own rule (the one more try above,
@@ -395,9 +397,9 @@ full are in [docs/development.md](docs/development.md) (The Market page's price 
 ## Fonts (`crates/glass-cannon/ui/fonts`, built into the program)
 
 The launcher and its pages, and the overlay's arrange menu and settings panels, are set in two
-fonts, both under the SIL Open Font License 1.1 and shipped unmodified but for the files'
-names. Neither is covered by Glass Cannon's MIT licence; each licence is beside its font, as
-published.
+fonts, both under the SIL Open Font License 1.1. These two files are shipped unmodified but for
+their names (the overlay's widgets have cut-down copies, below). Neither is covered by Glass
+Cannon's MIT licence; each licence is beside its font, as published.
 
 - [Sora](https://github.com/sora-xor/sora-font) (Copyright 2019 The Sora Project Authors,
   and others its licence lists): `sora/sora.woff2`, its
@@ -408,12 +410,35 @@ published.
   `fonts/webfonts/JetBrainsMono[wght].woff2` (commit 19371302b95d). Its licence:
   `crates/glass-cannon/ui/fonts/jetbrains-mono/OFL.txt`.
 
+The overlay's widgets use cut-down copies of the same two fonts, made by us from the files
+above: `widgets/glass-cannon-sans.woff2` (from Sora) and `widgets/glass-cannon-mono.woff2`
+(from JetBrains Mono). What was changed:
+
+- the weights are limited to 400 to 700;
+- the characters are cut to Latin (Basic Latin, Latin-1, Latin Extended-A, S and T with a comma
+  below, the Welsh W, capital sharp S), general punctuation, the euro and trade mark signs, and
+  a few arrows and signs, as far as the source has them;
+- layout features not needed are dropped (in the second, the one that raises a colon between
+  figures was written again);
+- the fonts are named "Glass Cannon Sans" and "Glass Cannon Mono".
+
+They stay under the SIL Open Font License 1.1, with the copyright notices and the licence's
+address kept inside the files; the licence texts are the two `OFL.txt` files beside the
+originals. The Reserved Font Names those declare are "Source" (Adobe) and "UniHieroglyphica"
+(Regents of the University of California), both in Sora's; JetBrains Mono's declares none. The
+copies use neither.
+
 ## The launcher's artwork (`crates/glass-cannon/ui/art`, built into the program)
 
 The eleven pictures behind the launcher (Eclipse, Bloom, Glimmer, Koi maple, Lantern, Cranes,
 Deer, Koi lotus, Peacock, Tiger and Wisteria; each is kept as four strips) and the small copies
 of them in its Themes page are all the maintainer's own work, all rights reserved. They are not
 covered by Glass Cannon's MIT licence.
+
+The pictures in `crates/glass-cannon/ui/art/tier1` are not the maintainer's: they are the crest of
+the Tier 1 guild, and the winged emblem made from it, included for the theme that has the guild's
+name. The same goes for the crest's sign drawn in `crates/glass-cannon/ui/themes/tier1.css`. All
+rights in the crest stay with the guild. It is not covered by Glass Cannon's MIT licence either.
 
 ## Npcap (installed separately)
 

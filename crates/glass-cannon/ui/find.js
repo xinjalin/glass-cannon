@@ -25,19 +25,58 @@ const findPlace = (id) => (setup.servers.find((s) => s.id === id) || {}).name ||
 
 let findRestored = false;
 
+// Opened from what's shown, it's a step: shut again, by its button or Esc or Back, the page is as it
+// was before it (inspect.js). So while it's open the last step is always its own.
 function finderToggle() {
+  if (findOpen) return finderBack();
   // The class last listed, the first time it's opened.
   if (!findRestored) {
     findRestored = true;
     const last = stored("inspect-find-class");
     if (setup.classes.includes(last)) findClass = last;
   }
-  findOpen = !findOpen;
-  document.body.classList.toggle("finding", findOpen);
-  $("find").setAttribute("aria-pressed", String(findOpen));
-  drawFinder();
+  tookStep();
+  finderOpen();
   // Opening it asks for the list, if there's none for this server yet.
-  if (findOpen && setup.search && findServer() && !findBusy && !(found && found.server === findServer())) findList(false);
+  if (setup.search && findServer() && !findBusy && !(found && found.server === findServer())) findList(false);
+}
+
+function finderOpen() {
+  findOpen = true;
+  document.body.classList.add("finding");
+  $("find").setAttribute("aria-pressed", "true");
+  drawFinder();
+}
+
+// As it was, for a step back to it: which list, its order and how far down, and what in it had
+// the keys, a row's name say (inspect.js, place).
+function finderPlace() {
+  const at = document.activeElement;
+  return { server: findServer(), class: findClass, sort: findSort, found, scroll: $("fd-list").scrollTop, key: at && $("fd-list").contains(at) ? at.dataset.key : null };
+}
+// (A page of it that has come since is in it.)
+function finderReturn(w) {
+  $("server").value = String(w.server || "");
+  findClass = w.class;
+  findSort = w.sort;
+  if (found ? found.server !== w.server || found.class !== w.class : w.found) {
+    found = w.found;
+    findAsked++;
+    findBusy = false;
+    findError = "";
+  }
+  finderOpen();
+  $("fd-list").scrollTop = w.scroll;
+  // The keys go on from the row that was picked, unless they're on something that's still to be
+  // seen, or outside the page (on the launcher's own arrow).
+  const at = document.activeElement;
+  const lost = !at || at === document.body || at.hidden || !!at.closest("#who, #views, #view, #empty");
+  const row = w.key && lost && document.hasFocus() && [...$("fd-list").querySelectorAll("[data-key]")].find((n) => n.dataset.key === w.key);
+  if (row) row.focus({ preventScroll: true });
+}
+
+function finderBack() {
+  if (!stepBack()) finderClose();
 }
 
 function finderClose() {
@@ -205,7 +244,7 @@ function finderTable(shown) {
       who.dataset.key = `name-${r.name}`;
       // (Ctrl+click and the like open a window: eager.js, with the hint.)
       who.dataset.lookHint = JSON.stringify(hint);
-      who.addEventListener("click", () => look(r.name, shown.server, false, false, hint));
+      who.addEventListener("click", () => goTo(r.name, shown.server, hint));
     } else who = cut(r.name);
     // Beside the character shown: a click sets this one against them.
     if (setup.enabled && character && !(character.server === shown.server && character.name.toLowerCase() === r.name.toLowerCase())) {
@@ -214,10 +253,20 @@ function finderTable(shown) {
       vs.prepend(GCKit.icon("swap", "small"));
       vs.dataset.key = `vs-${r.name}`;
       vs.addEventListener("click", () => {
+        tookStep();
         finderClose();
         tab = "compare";
-        drawTabs();
-        compareWith(r.name, shown.server);
+        if (character && character === drawn) {
+          drawTabs();
+          compareWith(r.name, shown.server);
+          return;
+        }
+        // (Stepped back to the list from someone else, or a refresh failed: the one it's over is
+        // read first.)
+        compareClear();
+        otherKept = { name: r.name, server: shown.server };
+        character = null;
+        look(lastLook.name, lastLook.server, false, true);
       });
       act.append(vs);
     }

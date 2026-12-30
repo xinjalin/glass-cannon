@@ -45,8 +45,11 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
   /* Lines (borders, dividers): the accent's unless a theme (or you) gives them their own. */
   --line-base: var(--accent);
-  --line: color-mix(in srgb, var(--line-base) 50%, transparent);
-  --line-faint: color-mix(in srgb, var(--line-base) 20%, transparent);
+  /* How strong they're drawn, as chosen (data-lines, under the themes): 1 is as each is made. */
+  --line-k: 1;
+  --ground-k: 1;
+  --line: color-mix(in srgb, var(--line-base) calc(50% * var(--line-k)), transparent);
+  --line-faint: color-mix(in srgb, var(--line-base) calc(20% * var(--line-k)), transparent);
   /* Text on fills of the accent: dark, or light when a picked colour is dark. */
   --ink: #1b0f11;
   /* Fills (selected buttons, bars, filled rows) use a picked colour as it is; text in the
@@ -55,6 +58,15 @@
   --ok: #a8e6bd;
   --warn: #f6d38f;
   --bad: #ff9393;
+  /* What an HP and an MP bar are filled with. HP is the theme's danger colour, said a second time
+     beside each of them: a danger colour of the player's own is no HP bar's. */
+  --hp: #ff9393;
+  --mp: #5b8def;
+  /* The gold of a star (the party's leader, a favourite), of the guides while arranging and of a gold
+     hidden cube, and a red cube's red. No states, so no warning or danger colour of the player's own
+     is theirs: the theme's --warn and --bad, said again beside each of those as well. */
+  --star: #f6d38f;
+  --cube-red: #ff9393;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
 }
 
@@ -71,6 +83,9 @@
   --ok: #79dcaa;
   --warn: #ffe59e;
   --bad: #f87070;
+  --hp: #f87070;
+  --star: #ffe59e;
+  --cube-red: #f87070;
 }
 
 /* Palette themes: each part its own colour from one palette: the glass, the accent
@@ -104,6 +119,10 @@
   --ok: #217a4a;
   --warn: #93630f;
   --bad: #b8332f;
+  --hp: #b8332f;
+  --mp: #3f6fd6;
+  --star: #93630f;
+  --cube-red: #b8332f;
   --shadow: 0 0 2px rgba(255, 255, 255, 0.7);
 }
 /* With no glass at all, the light text needs its halo stronger to read over the game. */
@@ -147,6 +166,31 @@
   --accent-fill: #e4d9ff;
   --ink: #1e2749;
 }
+/* Tier 1: crest gold over midnight, crystal-blue numbers, wing-silver text, old-gold lines,
+   midnight on the gold fills. */
+[data-theme="tier1"] {
+  --accent: #e9bf55;
+  --accent-2: #7fc4ff;
+  --tint-rgb: 7, 11, 24;
+  --text: #e6ebf5;
+  --muted: rgba(230, 235, 245, 0.76);
+  --faint: rgba(230, 235, 245, 0.52);
+  --line-base: #b08d3c;
+  --accent-fill: #e0b043;
+  --ink: #0a1022;
+}
+
+/* How strong the widgets' lines are (settings → appearance → line strength): --line-k for the
+   lines, --ground-k for the empty part of a bar and the grounds made of the same colour, which
+   have to be seen when faint. */
+[data-lines="faint"] { --line-k: 0.55; --ground-k: 0.65; }
+[data-lines="strong"] { --line-k: 1.6; --ground-k: 1.6; }
+/* (Dark lines on pale glass differ less from it: wider steps there, for the light theme's and for a
+   player's own with dark words, but not where a widget has no glass.) */
+[data-lines="faint"]:is([data-theme="seafoam-light"], [data-own~="turned"]) { --line-k: 0.4; --ground-k: 0.5; }
+[data-lines="strong"]:is([data-theme="seafoam-light"], [data-own~="turned"]) { --line-k: 2; --ground-k: 2; }
+[data-lines="faint"][data-backdrop="clear"], [data-lines="faint"] .widget[data-glass="clear"] { --line-k: 0.55; --ground-k: 0.65; }
+[data-lines="strong"][data-backdrop="clear"], [data-lines="strong"] .widget[data-glass="clear"] { --line-k: 1.6; --ground-k: 1.6; }
 
 /* Bar colour, independent of the theme (settings → meter → rows → bars). Unset: the theme's accent. */
 /* "clear": no tint at all, so the text gets a heavier outline to stay readable. Every
@@ -202,3 +246,6 @@ html.widget { --widget-radius: 4px; }
 /* Frost (settings): the overlay picks Windows' blur behind the widgets (none at 0, a light
    one, then acrylic thickening to solid at 100); the widgets keep their usual light tint. */
 html.widget[data-backdrop="frosted"] { --tint: rgba(var(--tint-rgb), calc(var(--alpha) * 0.55)); }
+/* (Pale glass with dark words, the light theme's or a player's own ("turned": theme.js), is the
+   ground those are read on: a light tint over a dark game was a mid grey, with the words lost in it.) */
+html.widget[data-backdrop="frosted"]:is([data-theme="seafoam-light"], [data-own~="turned"]) { --tint: rgba(var(--tint-rgb), calc(var(--alpha) + 0.1)); }

@@ -23,6 +23,25 @@ body {
 /* Frosted: as in the widgets' own pages, a stronger tint. */
 [data-backdrop="frosted"] { --tint: rgba(var(--tint-rgb), calc(var(--alpha) + 0.15)); }
 
+/* Each widget's own glass (data-glass: hud.js), over the page's: seen in the three drawn in
+   this page (the warnings, the timers, the cubes), and under any widget while arranging. The
+   page's tint is worked out on the root and comes down as it is there, so each kind says its
+   own again; and so does the text, whose shadow comes down the same way.
+   The two shadows are the widgets' own pages' (on a tint, and on none; the light theme's are
+   halos), or your own text edge, which theme.js sets on the root over both. */
+:root {
+  --shadow-ground: 0 1px 2px rgba(0, 0, 0, 0.55);
+  --shadow-clear: 0 0 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.8), 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+[data-theme="seafoam-light"] { --shadow-ground: 0 0 2px rgba(255, 255, 255, 0.7); }
+/* (On clear glass its words are pale, so their shadow's dark, but in a dark one or on a glass of your own:
+   widgets.css.) */
+[data-theme="seafoam-light"]:is([data-own~="dark"], [data-own~="ground"]) { --shadow-clear: 0 0 2px rgba(255, 255, 255, 0.95), 0 1px 3px rgba(255, 255, 255, 0.85); }
+.widget[data-glass] { --shadow: var(--shadow-ground); --sign-edge: var(--sign-edge-ground); text-shadow: var(--shadow); }
+.widget[data-glass="frosted"] { --tint: rgba(var(--tint-rgb), calc(var(--alpha) + 0.15)); }
+.widget[data-glass="tinted"] { --tint: rgba(var(--tint-rgb), var(--alpha)); }
+.widget[data-glass="clear"] { --tint: transparent; --shadow: var(--shadow-clear); --sign-edge: var(--sign-edge-clear); }
+
 #widgets { position: absolute; inset: 0; }
 /* Out of the way for the world map (hud.js). */
 .map-hidden #widgets { visibility: hidden; }
@@ -134,7 +153,7 @@ body {
 
 #cubes { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35em; }
 .cube {
-  --cube: var(--warn);
+  --cube: var(--star);
   display: flex;
   align-items: center;
   gap: 0.55em;
@@ -144,17 +163,12 @@ body {
   background: var(--tint);
   white-space: nowrap;
 }
-.cube.red { --cube: var(--bad); }
+.cube.red { --cube: var(--cube-red); }
 .cube .mark { color: var(--cube); }
 .cube .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cube); font-weight: 700; }
 .cube .state { color: var(--muted); }
 .cube.opened { opacity: 0.6; }
-/* Just came into view: it glows for a few seconds. */
-.cube.new { animation: cube-new 0.9s ease-in-out 3 alternate; }
-@keyframes cube-new {
-  to { box-shadow: 0 0 0 1px var(--cube), 0 0 0.9em 0.15em color-mix(in srgb, var(--cube) 45%, transparent); }
-}
-@media (prefers-reduced-motion: reduce) { .cube.new { animation: none; } }
+/* (One that just came into view glows for a few seconds: widgets.css, by its opacity.) */
 
 /* ---------------------------------------------------------------- arranging */
 
@@ -181,18 +195,18 @@ body {
 .guide.h.centre { top: 50%; }
 .guide.v.on, .guide.v.met { border-left-style: solid; border-left-width: 3px; margin-left: -1.5px; }
 .guide.h.on, .guide.h.met { border-top-style: solid; border-top-width: 3px; margin-top: -1.5px; }
-.guide.centre.on, .guide.met.own { border-color: var(--warn); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0.5em var(--warn); }
+.guide.centre.on, .guide.met.own { border-color: var(--star); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0.5em var(--star); }
 .guide.met:not(.own) { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 0.4em var(--accent); }
 /* Each box a line-up runs along. */
 .guide-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.7); border-radius: 2px; background: var(--accent); }
 /* A distance: a line along it, a mark at each end, its length on it. Equal ones (a mirror's
    two, equal gaps, equal sizes) in the brighter colour; how far things are, fainter. */
-.guide.v:is(.mirror, .spacing, .size) { border-left: 2px solid var(--warn); margin-left: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
-.guide.h:is(.mirror, .spacing, .size) { border-top: 2px solid var(--warn); margin-top: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+.guide.v:is(.mirror, .spacing, .size) { border-left: 2px solid var(--star); margin-left: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
+.guide.h:is(.mirror, .spacing, .size) { border-top: 2px solid var(--star); margin-top: -1px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
 .guide.mirror.reach { border-left-style: dashed; border-top-style: dashed; }
 .guide.v.far { border-left: 1px solid rgba(255, 255, 255, 0.65); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3); }
 .guide.h.far { border-top: 1px solid rgba(255, 255, 255, 0.65); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3); }
-.guide-label { position: absolute; transform: translate(-50%, -50%); padding: 0 0.35em; border-radius: 3px; background: rgba(0, 0, 0, 0.82); color: color-mix(in srgb, var(--warn) 60%, white); text-shadow: none; font-size: 0.85em; line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guide-label { position: absolute; transform: translate(-50%, -50%); padding: 0 0.35em; border-radius: 3px; background: rgba(0, 0, 0, 0.82); color: color-mix(in srgb, var(--star) 60%, white); text-shadow: none; font-size: 0.85em; line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .guide-label.mirror, .guide-label.spacing, .guide-label.size { font-weight: 700; }
 .guide-label.far { color: #fff; }
 /* Too short for its label: beside it. */
@@ -208,7 +222,7 @@ body {
 .own-line { position: absolute; pointer-events: auto; }
 .own-line.v { top: 0; bottom: 0; width: 11px; margin-left: -5px; cursor: ew-resize; }
 .own-line.h { left: 0; right: 0; height: 11px; margin-top: -5px; cursor: ns-resize; }
-.own-line::before { content: ""; position: absolute; background: var(--warn); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
+.own-line::before { content: ""; position: absolute; background: var(--star); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
 .own-line.v::before { inset: 0 5px; }
 .own-line.h::before { inset: 5px 0; }
-.own-line:hover::before { box-shadow: 0 0 0 1px var(--warn); }
+.own-line:hover::before { box-shadow: 0 0 0 1px var(--star); }

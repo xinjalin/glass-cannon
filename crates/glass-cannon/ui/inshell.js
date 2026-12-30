@@ -10,7 +10,8 @@
 //
 // In the launcher it lends the page the app (frames don't get it themselves) with a stand-in
 // for the page's window: the window it would get is the launcher itself, and its own Esc and
-// close button would then hide the whole of it. Here both go back to where you came from.
+// close button would then hide the whole of it. Here both go back to where you came from: a step
+// back in the page, while it has one (below), and then the page before it.
 // It also tells the page when it's shown and left, which a frame isn't told by the browser,
 // has it take the launcher's colours (theme.js asks for them), and tells the launcher when
 // the page has loaded and listens. A page in the launcher's look (pagekit.css: the class kit
@@ -97,6 +98,20 @@
   // the frame's box).
   const root = document.documentElement;
   const kit = root.classList.contains("kit");
+  // (And a guild's ornaments, while the launcher wears them: skin.js's data-house and its sheet.)
+  let dressing = null;
+  const wear = (house) => {
+    if (house && !dressing) {
+      dressing = document.createElement("link");
+      dressing.rel = "stylesheet";
+      dressing.href = `themes/${house}-launcher.css`;
+      document.head.append(dressing);
+    }
+    if (house) root.dataset.house = house;
+    else delete root.dataset.house;
+    // (By its media, as in skin.js, which says why.)
+    if (dressing) dressing.media = house ? "all" : "not all";
+  };
   const scene = () => {
     try {
       const from = window.parent.document;
@@ -105,6 +120,7 @@
       // (The overlay has none, and its ground is solid.)
       const win = from.getElementById("win");
       root.classList.toggle("bright", !!win && win.classList.contains("bright"));
+      wear(from.documentElement.dataset.house);
     } catch {
       // (Its colours are then the page's own, by pagekit.css.)
     }
@@ -144,11 +160,30 @@
   // The launcher's settings at one of their tabs, for a page that says what's switched off there.
   // (Null while the launcher has no such way: no button then.)
   const settings = shell.settings ? (tab) => shown && shell.settings(tab) : null;
+  // The steps taken in the page (someone clicked in a list, say), the last at the end: what takes
+  // each back. The launcher's back arrow and Esc do that first, and leave the page only when
+  // there's none left; the arrow is there for these too. They go with the page's document, and
+  // the oldest when there are too many.
+  const STEPS = 20;
+  const steps = [];
+  const stepped = () => shell.steps && shell.steps(window, steps.length);
+  // The last of them, taken back (false: there was none).
+  const stepBack = () => {
+    const undo = steps.pop();
+    if (!undo) return false;
+    stepped();
+    undo();
+    return true;
+  };
   // What the page has saved where it is with, for when it's asked to without being left.
   let keeps = null;
   // `saved`: the overlay's own appearance, as last given. `say(text)`: a sentence in the strip,
   // for a moment. `title(text)`: what the page is on, for the strip of a window of its own; ""
   // for nothing. `keep(fn)`: fn() saves where the page is.
+  // `step(undo)`: a step was taken in the page, and undo() takes it back. `stepBack()`: does that
+  // now, for a button of the page's own. `noSteps()`: they lead nowhere any more. `oneStep(undo)`,
+  // for a page that's a list and what's opened from it: said at each drawing, with what goes back
+  // to the list, or null on the list itself.
   window.GCInShell = {
     dress,
     fonts,
@@ -158,6 +193,21 @@
     say: (text) => shown && shell.say && shell.say(text),
     title: (text) => shell.title && shell.title(window, text),
     keep: (fn) => (keeps = fn),
+    step(undo) {
+      steps.push(undo);
+      if (steps.length > STEPS) steps.shift();
+      stepped();
+    },
+    stepBack,
+    noSteps() {
+      steps.length = 0;
+      stepped();
+    },
+    oneStep(undo) {
+      const had = steps.length;
+      steps.splice(0, had, ...(undo ? [undo] : []));
+      if (steps.length !== had) stepped();
+    },
   };
 
   // Esc held down is one Esc. Its repeats would go to each page it comes back to, all the way
@@ -235,6 +285,7 @@
     },
     (saved) => looks.forEach((f) => f({ event: "appearance", payload: saved })),
     () => keeps && keeps(),
+    stepBack,
   );
   shown = joined.shown;
   if (shown) askFonts();

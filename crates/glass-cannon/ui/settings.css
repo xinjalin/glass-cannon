@@ -84,6 +84,7 @@ html.kit .st-fonts { min-height: 0; margin: 0; padding: 0; overflow-y: auto; lis
 html.kit .st-fonts > .gk-label { padding: 8px 8px 3px; }
 html.kit .st-fonts > .gk-note { padding: 6px 8px; }
 html.kit .st-font { padding: 4px 8px; border-radius: 3px; color: var(--t1); font-size: var(--f-name); cursor: pointer; }
+html.kit .st-font > .gk-note, html.kit .st-font > .gk-note > .gk-n { display: block; white-space: normal; }
 html.kit .st-font.active { background: var(--over); }
 html.kit .st-font[aria-selected="true"] { background: var(--chosen); box-shadow: inset 2px 0 0 var(--mark); color: var(--t0); }
 
@@ -92,7 +93,7 @@ html.kit .message:empty { display: none; }
 /* The overlay's preview, and each theme's tile, have that theme's own variables by their data-theme
    (theme.css). These are the ones a theme leaves to the page there: here the page's are the
    launcher's. (No weight of its own, so that every theme's rule is over it.) */
-:where(.st-preview, .st-art) { --text: #fff7f3; --muted: rgba(255, 247, 243, 0.8); --faint: rgba(255, 247, 243, 0.58); --shadow: 0 1px 2px rgba(0, 0, 0, 0.55); --ink: #1b0f11; --accent-fill: var(--accent); --line-base: var(--accent); --bar: initial; --bar-ink: initial; }
+:where(.st-preview, .st-art) { --text: #fff7f3; --muted: rgba(255, 247, 243, 0.8); --faint: rgba(255, 247, 243, 0.58); --shadow: 0 1px 2px rgba(0, 0, 0, 0.55); --ink: #1b0f11; --accent-fill: var(--accent); --line-base: var(--accent); --bar: initial; --bar-ink: initial; --ok: #a8e6bd; --warn: #f6d38f; --bad: #ff9393; --hp: #ff9393; --mp: #5b8def; }
 
 /* ---------------------------------------------------------------- one widget's own, in a frame */
 
@@ -106,10 +107,19 @@ html.kit.framed .st-top > .gk-tabbar { display: none; }
 html.kit.framed :is(.tab-panel > :not(.st-framed), .tab-panel:not(:has(.frame-show)), .box:not(.frame-show), #subtabs, .subtabs-hint, #no-results) { display: none; }
 /* (Apart by the box they're in, not by margins: how tall they are is told to the overlay.) */
 html.kit.framed #panels { display: flex; flex-direction: column; gap: 16px; }
-html.kit.framed :is(.st-framed, .subpanels) { display: flex; flex-direction: column; gap: 16px; }
+html.kit.framed :is(.st-framed, .subpanels, .mt-panel) { display: flex; flex-direction: column; gap: 16px; }
 html.kit.framed .st-scroll { padding-right: 4px; }
 html.kit.framed .st-sub { margin: 12px 0 4px; }
 html.kit.framed .vt-tabs { margin-bottom: 6px; }
+html.kit.framed .st-framed > .vt-tabs { margin-bottom: -6px; }
+/* The columns shown, in their order: in a well of their own, each moved by hand. */
+html.kit.framed .st-shown { min-height: calc(26 * var(--u) + 14px); padding: 6px; border: 1px solid var(--edge-low); border-radius: 4px; background: var(--well); }
+html.kit.framed .st-column-chip { background: var(--picked); color: var(--t0); cursor: grab; touch-action: none; }
+html.kit.framed .st-column-chip.dragging { opacity: 0.35; cursor: grabbing; }
+html.kit.framed .st-column-chip.drop-before { box-shadow: -4px 0 0 var(--mark); }
+html.kit.framed .st-column-chip.drop-after { box-shadow: 4px 0 0 var(--mark); }
+html.kit.framed .gk-row:not(.off) .st-add-column:disabled { background: none; color: var(--t-off); cursor: default; }
+html.kit.framed .st-to { align-self: flex-start; padding-bottom: 4px; }
 html.kit.framed .message { border-top: 1px solid var(--edge); border-bottom: 0; padding: 4px 0; }
 html.kit.framed .st-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 html.kit.framed .st-pair > .gk-row:nth-last-child(-n + 2) { border-bottom: 0; }
@@ -158,7 +168,8 @@ html.in-shell:not(.framed) .st-theme-pick { display: grid; grid-template-columns
 html.in-shell:not(.framed) .st-theme-pick .gk-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 /* (A small window of the page's own: the preview over the themes, whose names then fit.) */
 @container set (max-width: 48rem) { html.in-shell:not(.framed) .st-themes { grid-template-columns: minmax(0, 1fr); } }
-html.in-shell:not(.framed) .gk-tile > .st-art { display: flex; align-items: center; justify-content: center; gap: 5px; height: calc(30 * var(--u)); background: rgb(var(--tint-rgb)); }
+/* (On each theme's tile its fill, accent and numbers, on its glass with its lines round it.) */
+html.in-shell:not(.framed) .gk-tile > .st-art { display: flex; align-items: center; justify-content: center; gap: 5px; height: calc(30 * var(--u)); border: 1px solid color-mix(in srgb, var(--line-base) 50%, transparent); background: rgb(var(--tint-rgb)); }
 html.in-shell:not(.framed) .st-art > i { width: 20px; height: 8px; border-radius: 1px; background: var(--accent-fill); }
 html.in-shell:not(.framed) .st-art > i:nth-child(2) { width: 14px; background: var(--accent); }
 html.in-shell:not(.framed) .st-art > i:nth-child(3) { width: 8px; background: var(--accent-2); }
@@ -173,25 +184,100 @@ html.in-shell:not(.framed) .st-own > .art { flex: 1; height: auto; background: v
   html.in-shell:not(.framed) .st-own > .art { height: calc(24 * var(--u)); background: var(--swatch, linear-gradient(90deg, #f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7)); }
 }
 
-html.in-shell:not(.framed) .st-preview { display: grid; align-items: center; padding: 12px; overflow: hidden; border-radius: 4px; background: linear-gradient(172deg, transparent 58%, #2c4436 58.6% 74%, transparent 74.6%), linear-gradient(196deg, transparent 50%, #3c5a48 50.6%), linear-gradient(#7d93a0, #b9b8a4 70%); }
-html.in-shell:not(.framed) .st-hud { min-width: 0; padding: 7px 8px 8px; border-radius: 4px; background: rgba(var(--tint-rgb), var(--alpha)); color: var(--text); font: 400 calc(12 * var(--u))/1.4 var(--mono); text-shadow: var(--shadow); }
+/* A theme's own ornaments, under the tiles: no wider than a row of the groups below, so that the
+   choice stays by its name. */
+html.in-shell:not(.framed) .st-ornaments { max-width: calc(480 * var(--u)); margin-top: 6px; }
+html.in-shell:not(.framed) .searching .st-ornaments { max-width: none; }
+
+html.in-shell:not(.framed) .st-preview { display: grid; grid-template-rows: 1fr auto; align-items: center; padding: 12px; overflow: hidden; border-radius: 4px; background: linear-gradient(172deg, transparent 58%, #2c4436 58.6% 74%, transparent 74.6%), linear-gradient(196deg, transparent 50%, #3c5a48 50.6%), linear-gradient(#7d93a0, #b9b8a4 70%); }
+/* (The meter's frame, its boss tag, its mode buttons and its bars are widgets.css's, and its blocks
+   style.css's, by the same sums: change them together.) */
+html.in-shell:not(.framed) .st-hud { --hud-pole: #fff; --hud-top: rgba(255, 255, 255, 0.09); --hud-1: color-mix(in srgb, var(--text) 45%, var(--hud-pole)); --hud-w: var(--line-base); --hud-card: var(--card-own, var(--tint-rgb)); --hud-line: var(--line-k); --hud-ground: var(--ground-k); --hud-thicker: 0px; --hud-track: color-mix(in srgb, var(--hud-w) calc(20% * var(--hud-ground)), transparent); container: hud / inline-size; min-width: 0; padding: 7px 8px 8px; border-radius: 4px; background: rgba(var(--tint-rgb), var(--alpha)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hud-w) calc(34% * var(--hud-line)), transparent), inset 0 2px 0 var(--hud-top); color: var(--text); font: 400 calc(12 * var(--u))/1.4 var(--mono); text-shadow: var(--shadow); }
+html.in-shell:not(.framed) .st-preview[data-theme="seafoam-light"] > .st-hud { --hud-pole: #0a1330; --hud-top: rgba(255, 255, 255, 0.6); }
+html.in-shell:not(.framed) .st-preview[data-own~="text"] > .st-hud { --hud-pole: var(--text); }
+@supports (color: oklch(from red l c h)) {
+  html.in-shell:not(.framed) .st-hud { --hud-w: oklch(from var(--line-base) max(l, 0.72) c h); }
+  html.in-shell:not(.framed) .st-preview:is([data-theme="seafoam-light"], [data-own~="close"], [data-own~="turned"]):not([data-backdrop="clear"]) > .st-hud { --hud-w: oklch(from var(--line-base) min(l, 0.48) c h); }
+}
 html.in-shell:not(.framed) .st-preview[data-backdrop="frosted"] > .st-hud { background: rgba(var(--tint-rgb), calc(var(--alpha) * 0.55)); backdrop-filter: blur(9px); }
-html.in-shell:not(.framed) .st-preview[data-backdrop="clear"] > .st-hud { background: none; }
-html.in-shell:not(.framed) .st-hud-head { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1px solid color-mix(in srgb, var(--line-base) 50%, transparent); white-space: nowrap; }
-html.in-shell:not(.framed) .st-hud-boss { padding: 0 4px; border-radius: 3px; background: var(--accent-fill); color: var(--ink); font-size: 0.78em; font-weight: 700; text-shadow: none; }
-html.in-shell:not(.framed) .st-hud-target { flex: 1; overflow: hidden; color: var(--accent); }
-html.in-shell:not(.framed) .st-hud-time { color: var(--muted); }
-html.in-shell:not(.framed) .st-hud-row { --row: var(--bar, var(--accent-fill)); --row-ink: var(--bar-ink, var(--ink)); --on: var(--row); --at: 45; display: grid; grid-template-columns: 1ch minmax(0, 1fr) 4.4em 5ch; align-items: center; gap: 7px; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
+html.in-shell:not(.framed) .st-preview[data-backdrop="frosted"]:is([data-theme="seafoam-light"], [data-own~="turned"]) > .st-hud { background: rgba(var(--tint-rgb), calc(var(--alpha) + 0.1)); }
+html.in-shell:not(.framed) .st-preview[data-backdrop="clear"] > .st-hud { background: none; box-shadow: none; }
+html.in-shell:not(.framed) .st-preview:is([data-backdrop="clear"], [data-own~="close"]) > .st-hud { --hud-track: color-mix(in srgb, var(--hud-w) calc(22% * var(--hud-ground)), rgba(var(--hud-card), 0.6)); }
+html.in-shell:not(.framed) .st-preview[data-backdrop="clear"]:not([data-theme="seafoam-light"]) { --shadow: 0 0 2px rgba(0, 0, 0, 0.95), 0 0 3px rgba(0, 0, 0, 0.8), 0 1px 3px rgba(0, 0, 0, 0.85); }
+html.in-shell:not(.framed) .st-hud-head { display: flex; align-items: center; gap: 3px; margin-bottom: 3px; white-space: nowrap; }
+html.in-shell:not(.framed) .st-hud-boss { padding: 0 4px; border-radius: 3px; background: var(--accent-fill); color: var(--ink); font-size: 0.78em; font-weight: 600; letter-spacing: 0.08em; text-shadow: none; }
+html.in-shell:not(.framed) .st-hud-target { flex: 1; overflow: hidden; margin-left: 4px; color: color-mix(in srgb, var(--text) 15%, var(--hud-pole)); font-weight: 600; }
+/* The two mode buttons: a narrow meter's say only "Auto". */
+html.in-shell:not(.framed) .st-hud-mode { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 0.33em; min-width: 3.66em; height: 1.75em; padding: 0 0.58em; border-radius: 4px; background: linear-gradient(color-mix(in srgb, var(--accent-fill) 34%, transparent) 0 0), rgba(var(--hud-card), max(var(--alpha), 0.62)); box-shadow: inset 0 -2px 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); color: color-mix(in srgb, var(--text) 15%, var(--hud-pole)); font-weight: 600; line-height: 1; }
+html.in-shell:not(.framed) .st-hud-now { color: var(--hud-1); font-size: 0.86em; font-weight: 400; }
+@container hud (max-width: 19.5em) {
+  html.in-shell:not(.framed) .st-hud-mode { padding: 0 0.25em; }
+  html.in-shell:not(.framed) .st-hud-now { display: none; }
+}
+/* Its HP, and under the bar how much is left, a warning (it enrages soon) and what's good (you're
+   doing better than your best): the states' colours. */
+html.in-shell:not(.framed) .st-hud-hp { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; margin-bottom: 2px; padding: 0 5px; font-size: 0.86em; white-space: nowrap; }
+html.in-shell:not(.framed) .st-hud-life { flex: 1 0 100%; height: 0.45em; border-radius: 1px; background: linear-gradient(var(--hp) 0 0) 0 / 62% 100% no-repeat, var(--hud-track); }
+html.in-shell:not(.framed) .st-hud-left { color: var(--accent-2); font-weight: 600; }
+html.in-shell:not(.framed) .st-hud-enrage { color: var(--warn); }
+html.in-shell:not(.framed) .st-hud-best { color: var(--ok); }
+/* What it's casting: a thin bar in the accent, on its track. */
+html.in-shell:not(.framed) .st-hud-cast { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 9px; margin-bottom: 3px; padding: 0 5px; white-space: nowrap; }
+html.in-shell:not(.framed) .st-hud-cast-name { color: var(--accent); font-weight: 500; }
+html.in-shell:not(.framed) .st-hud-track { height: calc(0.42em + var(--hud-thicker)); border-radius: 1px; background: linear-gradient(var(--accent) 0 0) 0 / 74% 100% no-repeat, var(--hud-track); }
+html.in-shell:not(.framed) .st-hud-time { color: var(--accent-2); font-size: 0.92em; }
+html.in-shell:not(.framed) .st-hud-row { --row: var(--bar, var(--accent-fill)); --row-ink: var(--bar-ink, var(--ink)); --lit: var(--row); --on: var(--lit); --unlit: var(--hud-track); --at: 45; display: grid; grid-template-columns: 1ch minmax(0, 1fr) 4.4em 5ch; align-items: center; gap: 7px; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
 html.in-shell:not(.framed) .st-preview[data-bars="class"] .st-hud-row { --row: var(--class); --row-ink: var(--class-ink); }
-html.in-shell:not(.framed) .st-hud-row:nth-child(2) { --at: 100; }
-html.in-shell:not(.framed) .st-hud-row:nth-child(3) { --at: 90; }
-html.in-shell:not(.framed) .st-hud-row:nth-child(4) { --at: 75; }
+/* (Its blocks no darker than shows on dark glass, no paler than shows on pale, as the meter's.) */
+@supports (color: oklch(from red l c h)) {
+  html.in-shell:not(.framed) .st-hud-row { --lit: oklch(from var(--row) clamp(0.55, l, 1) c h); }
+  html.in-shell:not(.framed) .st-preview:is([data-theme="seafoam-light"], [data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) .st-hud-row { --lit: oklch(from var(--row) clamp(0, l, 0.62) c h); }
+}
+html.in-shell:not(.framed) .st-hud-row.c18 { --at: 100; }
+html.in-shell:not(.framed) .st-hud-row.c14 { --at: 90; }
+html.in-shell:not(.framed) .st-hud-row.c15 { --at: 75; }
 html.in-shell:not(.framed) .st-hud-rank { color: var(--faint); }
+html.in-shell:not(.framed) .st-preview[data-own~="close"] .st-hud-rank { color: color-mix(in srgb, var(--hud-1) 84%, transparent); }
 html.in-shell:not(.framed) .st-hud-name { overflow: hidden; }
-html.in-shell:not(.framed) .st-hud-blocks { height: 8px; background: linear-gradient(90deg, var(--on) calc(var(--at) * 1%), color-mix(in srgb, var(--on) 22%, transparent) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
+html.in-shell:not(.framed) .self > .st-hud-name { font-weight: 700; }
+/* (One who died in the fight. The mark may stand in the gap after a name with no room to spare.) */
+html.in-shell:not(.framed) .st-hud-name:has(> .st-hud-died) { overflow: visible; }
+html.in-shell:not(.framed) .st-hud-died { width: 0.8em; height: 0.8em; margin-left: 0.2em; color: var(--bad); vertical-align: -0.06em; }
+/* (With the launcher's fonts: figures and small labels in the second, as on the overlay.) */
+html.in-shell:not(.framed) .st-preview[data-font="launcher"] :is(.st-hud-boss, .st-hud-hp, .st-hud-time, .st-hud-rank, .st-hud-dps) { font-family: var(--code); }
+html.in-shell:not(.framed) .st-preview[data-font="launcher"] .st-hud-hp { word-spacing: -0.28em; }
+html.in-shell:not(.framed) .st-hud-blocks { height: 8px; background: linear-gradient(90deg, var(--on) calc(var(--at) * 1%), var(--unlit) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
 html.in-shell:not(.framed) .st-hud-dps { color: var(--accent-2); text-align: right; }
-html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) { --on: var(--row-ink); background: var(--row); color: var(--row-ink); text-shadow: none; }
+html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) { --on: var(--row-ink); --unlit: color-mix(in srgb, var(--row-ink) 20%, transparent); background: var(--row); color: var(--row-ink); text-shadow: none; }
 html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) > * { color: inherit; }
+/* See-through highlight: as see-through as the tint, and under half a tint in the usual text's colours. */
+html.in-shell:not(.framed) :is(.st-preview.fill-tint[data-highlight="self"] .self, .st-preview.fill-tint[data-highlight="all"] .st-hud-row) { background: color-mix(in srgb, var(--row) calc(var(--alpha) * 100%), transparent); }
+html.in-shell:not(.framed) :is(.st-preview.thin-fill[data-highlight="self"] .self, .st-preview.thin-fill[data-highlight="all"] .st-hud-row) { --on: var(--lit); color: var(--text); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+html.in-shell:not(.framed) .st-preview:is([data-theme="seafoam-light"], [data-own~="turned"], [data-own~="edge"]).thin-fill:is([data-highlight="self"], [data-highlight="all"]) .st-hud-row { text-shadow: var(--shadow); }
+html.in-shell:not(.framed) :is(.st-preview.thin-fill[data-highlight="self"] .self, .st-preview.thin-fill[data-highlight="all"] .st-hud-row) > :is(.st-hud-dps, .st-hud-rank) { color: var(--accent-2); }
+html.in-shell:not(.framed) .st-preview[data-highlight="off"] .self > .st-hud-rank { color: var(--lit); }
+/* How much of the colours is worn (widgets.css, data-amount, by the same sums). Quiet: figures, lines
+   and names as the words, but for a Numbers or Lines colour of the player's own; the tag an edge, the
+   buttons plain with the accent's line. */
+html.in-shell:not(.framed) .st-preview[data-amount="quiet"]:not([data-own~="numbers"]) > .st-hud { --accent-2: var(--hud-1); }
+html.in-shell:not(.framed) .st-preview[data-amount="quiet"]:not([data-own~="lines"]) > .st-hud { --line-base: var(--hud-1); --hud-line: calc(var(--line-k) * 0.45); --hud-ground: calc(var(--ground-k) * 0.8); }
+html.in-shell:not(.framed) .st-preview[data-amount="quiet"] .st-hud-cast-name { color: var(--hud-1); }
+html.in-shell:not(.framed) .st-preview[data-amount="quiet"] .st-hud-boss { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hud-w) calc(45% * var(--line-k)), transparent); color: var(--hud-1); text-shadow: inherit; }
+html.in-shell:not(.framed) .st-preview[data-amount="quiet"] .st-hud-mode { --hud-chosen: color-mix(in srgb, var(--hud-w) calc(18% * var(--hud-ground)), transparent); background: linear-gradient(var(--hud-chosen) 0 0), rgba(var(--hud-card), max(var(--alpha), 0.62)); box-shadow: inset 0 -2px 0 var(--accent); }
+html.in-shell:not(.framed) .st-preview[data-amount="quiet"]:is([data-backdrop="clear"], [data-own~="close"]) .st-hud-mode { --hud-chosen: color-mix(in srgb, var(--hud-w) calc(20% * var(--hud-ground)), rgba(var(--hud-card), 0.6)); }
+@supports (color: oklch(from red l c h)) {
+  html.in-shell:not(.framed) .st-preview[data-amount="quiet"]:not([data-own~="lines"]) > .st-hud { --line-base: rgb(from var(--hud-1) r g b / 1); }
+}
+/* Bold: the buttons filled, the target's name in the accent, its line along the top (over the frame),
+   thicker thin bars. */
+html.in-shell:not(.framed) .st-preview[data-amount="bold"] > .st-hud { --hud-top: var(--accent); --hud-thicker: calc(2 * var(--u)); }
+html.in-shell:not(.framed) .st-preview[data-amount="bold"]:not([data-backdrop="clear"]) > .st-hud { box-shadow: inset 0 2px 0 var(--hud-top), inset 0 0 0 1px color-mix(in srgb, var(--hud-w) calc(34% * var(--hud-line)), transparent); }
+html.in-shell:not(.framed) .st-preview[data-amount="bold"] .st-hud-target { color: var(--accent); }
+html.in-shell:not(.framed) .st-preview[data-amount="bold"]:is([data-theme="seafoam-light"], [data-own~="turned"]) .st-hud-target { color: color-mix(in srgb, var(--accent) 50%, var(--hud-pole)); }
+html.in-shell:not(.framed) .st-preview[data-amount="bold"] .st-hud-mode { background: var(--accent-fill); box-shadow: none; color: var(--ink); text-shadow: none; }
+html.in-shell:not(.framed) .st-preview[data-amount="bold"] .st-hud-now { color: inherit; }
+/* Another row style than the one drawn here: said. */
+html.in-shell:not(.framed) .st-preview-note { align-self: end; color: #fff; font: 500 var(--f-note)/1.35 var(--sans); text-align: center; text-shadow: 0 0 2px #000, 0 1px 3px rgba(0, 0, 0, 0.8); }
 
 /* Overlay: what goes for all of it, then its widgets, in three columns of groups. */
 html.in-shell:not(.framed) .st-over .st-pair { display: grid; grid-template-rows: repeat(4, auto); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; gap: 0 28px; }
@@ -244,6 +330,7 @@ html.in-shell:not(.framed) .sign { color: var(--lab); }
   html.in-shell:not(.framed) .st-own > .art { height: calc(24 * var(--u)); background: var(--swatch, linear-gradient(90deg, #f29a9a, #f1d073, #94dcb9, #95caf3, #c8b4f7)); }
   html.in-shell:not(.framed) .st-theme-pick .gk-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   html.in-shell:not(.framed) .gk-tile > .st-art { height: calc(44 * var(--u)); }
+  html.in-shell:not(.framed) .st-ornaments { max-width: none; }
   html.in-shell:not(.framed) .st-overlay { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
   html.in-shell:not(.framed) .st-over .st-pair { grid-template-rows: none; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
   html.in-shell:not(.framed) .st-over .gk-row { border-bottom: 1px solid var(--rule); }

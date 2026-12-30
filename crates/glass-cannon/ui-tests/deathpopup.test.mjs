@@ -29,6 +29,7 @@ function node(tag) {
     append(...k) { for (const x of k) { x.parent = n; n.kids.push(x); } },
     prepend(...k) { for (const x of k) x.parent = n; n.kids.unshift(...k); },
     replaceChildren(...k) { n.kids = []; n.append(...k); },
+    setAttribute(k, v) { n[k] = v; },
     remove() { if (n.parent) n.parent.kids = n.parent.kids.filter((x) => x !== n); n.parent = null; },
   };
   return n;
@@ -42,7 +43,7 @@ const one = (n, c) => {
 };
 const text = (n) => n.textContent + n.kids.map(text).join("");
 
-// The page's own el and fmt (panel.js), on the made-up elements.
+// The page's own el and fmt (panel.js) and sign (theme.js), on the made-up elements.
 const panelJs = read("panel.js");
 const helper = (name) => {
   const src = panelJs.match(new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{\\n[\\s\\S]*?\\n\\}\\n`));
@@ -50,7 +51,7 @@ const helper = (name) => {
   return src[0];
 };
 const document = { hidden: true, createElement: node, addEventListener() {} };
-const { el, fmt } = new Function("document", `${helper("el")}${helper("fmt")}; return { el, fmt };`)(document);
+const { el, fmt, sign } = new Function("document", `${helper("el")}${helper("fmt")}${read("theme.js").match(/\nwindow\.sign = [^]*?\n\};\n/)[0].replace("window.sign =", "const sign =")}; return { el, fmt, sign };`)(document);
 
 // deathpopup.js itself, whole, with what theme.js and panel.js would have given it, and a
 // way in to what it keeps.
@@ -64,6 +65,7 @@ const page = {
   document,
   el,
   fmt,
+  sign,
   iconFor: (key, label) => el("span", "icon blank", label ? label[0] : ""),
   $: (id) => (id === "panel" ? panel : null),
   setTimeout: () => 0,
@@ -117,7 +119,12 @@ const card = (deaths) => {
   dp.fill(c);
   return c.box;
 };
-const title = (box) => text(one(box, "dp-title"));
+// (The skull before a title's words is drawn: a sign, with no text of its own.)
+const title = (box) => {
+  const t = one(box, "dp-title");
+  assert.deepEqual([has(t.kids[0], "dp-skull"), has(t.kids[0], "i-skull"), t.kids[0]["aria-hidden"], text(t.kids[0])], [true, true, "true", ""]);
+  return text(t);
+};
 // A fresh page: no cards up.
 function clear() {
   for (const c of dp.cards()) c.box.remove();
@@ -126,7 +133,7 @@ function clear() {
 
 await test("one death: the title, the blow, HP and the hits it was given", () => {
   const box = card([death(1000)]);
-  assert.equal(title(box), "☠Testchanter died");
+  assert.equal(title(box), "Testchanter died");
   const line = one(box, "dp-death");
   // Alone on the card: the title says who, so the line doesn't.
   assert.equal(all(line, "dp-name").length, 0);
@@ -155,14 +162,14 @@ await test("the sample card keeps only as many hits as the look says", async () 
   for (const l of listeners.filter((x) => x.type === "message")) l.fn({ data: { type: "gc-editing", on: true } });
   const [sample] = dp.cards();
   assert.ok(sample && sample.sample, "a sample card while arranging");
-  assert.equal(title(sample.box), "☠Testchanter died");
+  assert.equal(title(sample.box), "Testchanter died");
   // The last two of its three, and no effects.
   assert.deepEqual(one(sample.box, "dp-hits").kids.map((h) => text(h.kids[1])), ["Sample burn ·dot", "Sample skill"]);
   assert.equal(all(sample.box, "dp-effects").length, 0);
   // A real death takes its place.
   answers.push({ look: { ...LOOK, hits: 2, effects: false }, seq: 5, cards: [death(50_000, "Testcleric")] });
   await dp.poll();
-  assert.deepEqual(dp.cards().map((c) => [!!c.sample, title(c.box)]), [[false, "☠Testcleric died"]]);
+  assert.deepEqual(dp.cards().map((c) => [!!c.sample, title(c.box)]), [[false, "Testcleric died"]]);
   for (const l of listeners.filter((x) => x.type === "message")) l.fn({ data: { type: "gc-editing", on: false } });
   document.hidden = true;
   clear();
@@ -174,7 +181,7 @@ await test("two deaths 0.9 s apart share a card, each with its hits", () => {
   const cards = dp.cards();
   assert.equal(cards.length, 1);
   const box = cards[0].box;
-  assert.equal(title(box), "☠2 died to Test Slam");
+  assert.equal(title(box), "2 died to Test Slam");
   const lines = all(box, "dp-death");
   assert.deepEqual(lines.map((l) => text(one(l, "dp-name"))), ["Testchanter", "Testcleric"]);
   for (const l of lines) assert.equal(one(l, "dp-hits").kids.length, 3);
@@ -188,14 +195,14 @@ await test("two deaths 2.1 s apart get a card each", () => {
   dp.add(death(20_000, "Testchanter"));
   dp.add(death(22_100, "Testcleric"));
   // Newest first.
-  assert.deepEqual(dp.cards().map((c) => title(c.box)), ["☠Testcleric died", "☠Testchanter died"]);
+  assert.deepEqual(dp.cards().map((c) => title(c.box)), ["Testcleric died", "Testchanter died"]);
   assert.equal(panel.kids.length, 2);
   clear();
   // 2 s from the card's last death, not its first: a run of deaths stays one card.
   dp.add(death(30_000, "Testchanter"));
   dp.add(death(31_500, "Testcleric"));
   dp.add(death(33_400, "Testtemplar"));
-  assert.deepEqual(dp.cards().map((c) => title(c.box)), ["☠3 died to Test Slam"]);
+  assert.deepEqual(dp.cards().map((c) => title(c.box)), ["3 died to Test Slam"]);
   clear();
 });
 
@@ -204,7 +211,7 @@ await test("eight deaths on a card: five lines, the rest counted, no hits", () =
   names.forEach((n, i) => dp.add(death(40_000 + i * 200, n)));
   assert.equal(dp.cards().length, 1);
   const box = dp.cards()[0].box;
-  assert.equal(title(box), "☠8 died to Test Slam");
+  assert.equal(title(box), "8 died to Test Slam");
   const lines = all(box, "dp-death");
   assert.deepEqual(lines.map((l) => text(one(l, "dp-name"))), names.slice(0, 5));
   assert.equal(text(one(box, "dp-more")), "+3 more");
@@ -214,7 +221,7 @@ await test("eight deaths on a card: five lines, the rest counted, no hits", () =
   clear();
   // Not all to one skill: just how many.
   const mixed = names.map((n, i) => death(40_000 + i * 200, n, i === 3 ? { death: { skill: 100030, skill_name: "Test Sweep" } } : {}));
-  assert.equal(title(card(mixed)), "☠8 died");
+  assert.equal(title(card(mixed)), "8 died");
 });
 
 await test("a killing blow under 0.05 s before the death reads 0", () => {

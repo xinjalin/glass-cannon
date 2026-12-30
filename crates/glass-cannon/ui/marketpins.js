@@ -221,7 +221,8 @@ function rowSpec(p, now) {
     // when it's that one; else the ask that met it is said beside the alert.
     const mf = met ? figuresOf(L, p.item) : null;
     const which = met && mainKey !== "server" ? `: server ${figText(mf.server)}` : "";
-    spec.sub.push({ text: `${met ? "⚑ " : ""}alert ${alertText(a)}${which}`, cls: met ? "met" : "" });
+    // (Met: first on the line, which is cut at its end.)
+    spec.sub[met ? "unshift" : "push"]({ text: `alert ${alertText(a)}${which}`, cls: met ? "met" : "" });
     if (met) spec.cls += mainKey === "server" ? " met met-fig" : " met";
   }
   if ((flashUntil.get(p.item) || 0) > now) spec.cls += " flash";
@@ -249,7 +250,9 @@ function fillRow(li, s) {
     const sub = el("div", "note mp-sub");
     s.sub.forEach((x, i) => {
       if (i) sub.append(" · ");
-      sub.append(x.cls ? el("span", x.cls, x.text) : x.text);
+      const said = x.cls ? el("span", x.cls, x.text) : x.text;
+      if (x.cls === "met") said.prepend(sign("flag"));
+      sub.append(said);
     });
     parts.push(sub);
   }
@@ -338,7 +341,7 @@ function draw() {
   // What's to say: prices off, a hold, the last click, an old read standing in.
   const clicked = saidNow(now);
   if (!view.enabled) note(elsewhere() ? `this widget shows A2-Tracker's asks, and the market page's prices are set to come from ${view.price_source_name || "elsewhere"}: the pins by name only` : "market prices are off (settings → general): the pins by name only", "");
-  else if (!view.pins.length && !look.kina) note("nothing pinned yet: 📌 an item on the market page", "");
+  else if (!view.pins.length && !look.kina) note("nothing pinned yet: pin an item on the market page", "");
   else if (hold) note(holdText(hold), "warn");
   else if (clicked) note(clicked.text, clicked.cls);
   else if (L && L.warning) note(`asks as read ${agoText(L.fetched_ms, now)}: ${warningSaid(L.warning)}`, "warn");
@@ -370,7 +373,12 @@ function draw() {
   const hiddenMet = view.enabled ? view.pins.slice(shown.length).filter((p) => alertMet(alertFor(p.item), L)) : [];
   const moreBox = $("mp-more");
   moreBox.hidden = more <= 0;
-  setText(moreBox, more > 0 ? `+${more} more pinned (rows shown: the widget's settings)${hiddenMet.length ? ` · ⚑ alert met: ${hiddenMet.map(pinName).join(", ")}` : ""}` : "");
+  const moreText = more > 0 ? `+${more} more pinned (rows shown: the widget's settings)` : "";
+  const metText = more > 0 && hiddenMet.length ? `alert met: ${hiddenMet.map(pinName).join(", ")}` : "";
+  if (moreBox.dataset.key !== moreText + metText) {
+    moreBox.dataset.key = moreText + metText;
+    moreBox.replaceChildren(moreText, ...(metText ? [" · ", sign("flag"), metText] : []));
+  }
   const moreCls = "note mp-more" + (hiddenMet.length ? " met" : "") + (hiddenMet.some((p) => (flashUntil.get(p.item) || 0) > now) ? " flash" : "");
   if (moreBox.className !== moreCls) moreBox.className = moreCls;
   drawKina(now);

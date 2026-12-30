@@ -92,22 +92,6 @@ button {
 button:hover { background: var(--line-faint); color: var(--text); }
 button:focus-visible { outline: 1px solid var(--accent); }
 button.on { color: var(--accent); }
-/* Whose damage counts: the same filled button whichever it shows, as wide as its longest
-   label ("party") so it doesn't change size. */
-.scope-switch,
-.scope-switch.on { position: relative; width: calc(5ch + 0.8em); min-width: 0; padding: 0; font-size: 0.9em; background: var(--accent-fill); color: var(--ink); text-shadow: none; }
-.scope-switch:hover { background: var(--accent-fill); color: var(--ink); filter: brightness(1.1); }
-/* Auto: a small mark in the corner (the scope follows your party). */
-.scope-switch.auto::after {
-  content: "";
-  position: absolute;
-  top: 0.15em;
-  right: 0.15em;
-  width: 0.3em;
-  height: 0.3em;
-  border-radius: 50%;
-  background: var(--ink);
-}
 
 /* People joining and leaving the party, alerts: under the last row, centred (app.js sets
    its top). */
@@ -150,14 +134,7 @@ svg {
   flex-direction: column;
 }
 
-/* What the rows show: the same filled button for dmg, heal and taken, as wide as the
-   longest ("taken") so it doesn't change size. Two classes, so `button.on` doesn't turn
-   its text the colour of its background. */
-.view-switch,
-.view-switch.on { width: calc(5ch + 0.7em); min-width: 0; height: 1.35em; padding: 0; background: var(--accent-fill); color: var(--ink); text-shadow: none; }
-.view-switch:hover { background: var(--accent-fill); color: var(--ink); filter: brightness(1.1); }
-#float .scope-switch,
-#float .view-switch { height: 1.35em; font-size: 0.9em; }
+/* (The two mode buttons, whose damage counts and what the rows show, are widgets.css's.) */
 .back {
   min-width: 1.1em;
   height: 1.3em;
@@ -179,6 +156,7 @@ svg {
 #boss-bar {
   display: flex;
   align-items: center;
+  align-content: flex-start;
   gap: 0.5em;
   padding: 0 var(--edge-small) 0.35em;
   margin-top: -0.15em;
@@ -187,7 +165,7 @@ svg {
   color: var(--muted);
 }
 .hp-track { flex: 1; height: 0.45em; border-radius: 0.2em; background: var(--line-faint); overflow: hidden; }
-#boss-hp-fill { display: block; height: 100%; background: var(--bad); }
+#boss-hp-fill { display: block; height: 100%; background: var(--hp); }
 #enrage { flex: none; color: var(--warn); }
 #boss-name { flex: none; max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
 #boss-ttk { flex: none; }
@@ -201,7 +179,7 @@ svg {
    move because of it (the name column, the bar and the time keep their places). */
 #boss-cast {
   display: grid;
-  grid-template-columns: minmax(0, 42%) minmax(0, 1fr) 9ch;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr) 10ch;
   align-items: center;
   gap: 0.5em;
   height: 1.4em;
@@ -213,6 +191,7 @@ svg {
   color: var(--text);
 }
 #bc-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#bc-name .w-i { margin-right: 0.35em; }
 #boss-cast .cast-track { height: 0.45em; border-radius: 0.2em; background: var(--line-faint); overflow: hidden; }
 #bc-fill { display: block; height: 100%; width: 0; background: var(--accent); }
 #bc-time { color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; }
@@ -289,6 +268,16 @@ svg {
    and the text drawn on it when the row is filled. */
 .row { --row: var(--bar, var(--accent-fill)); --row-ink: var(--bar-ink, var(--ink)); cursor: pointer; }
 [data-bars="class"] .row { --row: var(--class, var(--accent-fill)); --row-ink: var(--class-ink, var(--ink)); }
+/* The same where it's drawn small on the glass itself (the blocks, your mark): no darker than
+   shows on dark glass, no paler than shows on pale (the light theme's, or one picked by hand; but
+   words as pale as that glass have a dark ground on the game when there's no glass). A filled row,
+   whose words have an ink of their own, has it as it is. */
+#rows { --lit-lo: 0.55; --lit-hi: 1; }
+:is([data-theme="seafoam-light"], [data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows { --lit-lo: 0; --lit-hi: 0.62; }
+.row { --lit: var(--row); }
+@supports (color: oklch(from red l c h)) {
+  .row { --lit: oklch(from var(--row) clamp(var(--lit-lo), l, var(--lit-hi)) c h); }
+}
 /* Row height and spacing are whole pixels (set by app.js) so every gap is the same. */
 .row + .row { margin-top: var(--row-gap, 2px); }
 
@@ -308,9 +297,15 @@ svg {
 .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ready-mark { flex: none; color: var(--faint); }
 .ready-mark.ready { color: var(--ok); }
-.leader-mark { flex: none; color: var(--warn); }
+.leader-mark { flex: none; color: var(--star); }
+/* (On a filled row in the ink of its words: drawn thin, their own colours were lost on it.) */
+[data-row-style="blocks"]:not(.thin-fill)[data-highlight="self"] .row.self :is(.ready-mark, .leader-mark),
+[data-row-style="blocks"]:not(.thin-fill)[data-highlight="all"] .row :is(.ready-mark, .leader-mark) { color: var(--row-ink); filter: none; }
 .dps { text-align: right; font-variant-numeric: tabular-nums; color: var(--accent-2); }
 .share { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* (In the launcher's fonts the rows' figures are a step smaller, widgets.css. Not the ledger's:
+   its columns have room for them, and its column names hang from their size.) */
+[data-font="launcher"][data-row-style="ledger"] :is(.dps, .share) { font-size: 1em; }
 /* The party view's combat power and gear score: wider, each with its label. */
 .party-row .line { grid-template-columns: 1.3em minmax(0, 1fr) var(--meter-w, 4.5em) 4.6em 4.4em; }
 .stat-tag { margin-right: 0.35em; font-size: 0.78em; opacity: 0.65; }
@@ -336,7 +331,11 @@ svg {
   border-radius: 0.25em;
   filter: drop-shadow(var(--shadow));
 }
-.class-icon.blank { width: 0.35em; height: 1.1em; border-radius: 0.1em; background: var(--row); }
+.class-icon.blank { width: 0.35em; height: 1.1em; border-radius: 0.1em; background: var(--lit); }
+/* (They're silver, and were lost on pale glass: a dark edge there, in every row style and on a
+   filled row, so with the weight to win over each style's own. Round pale words, the signs' one.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"])[data-highlight] #rows .row .class-icon:not(.blank) { filter: drop-shadow(0 0 1px var(--muted)); }
+[data-own~="close"]:not([data-backdrop="clear"])[data-highlight] #rows .row .class-icon:not(.blank) { filter: drop-shadow(0 0 1px rgb(var(--halo-rgb))) drop-shadow(0 1px 1px rgba(var(--halo-rgb), 0.7)); }
 
 /* btop-style segmented meter: a fixed number of blocks, sized in whole pixels by app.js. */
 .meter {
@@ -349,7 +348,7 @@ svg {
   width: var(--seg, 3px);
   background: var(--line-faint);
 }
-.seg.on { background: var(--row); }
+.seg.on { background: var(--lit); }
 
 /* A filled row: yours with highlight "you", every row with "all", none with "off" (then
    the bars show the bar colour on every row, yours too). */
@@ -370,7 +369,7 @@ svg {
 .row.self .name { font-weight: 700; }
 .row.self .rank { font-size: 0; }
 .row.self .rank::before { content: "»"; font-size: var(--fs); }
-[data-highlight="off"] .row.self .rank::before { color: var(--row); }
+[data-highlight="off"] .row.self .rank::before { color: var(--lit); }
 [data-highlight="self"] .row.self .seg,
 [data-highlight="all"] .row .seg { background: color-mix(in srgb, var(--row-ink) 20%, transparent); }
 [data-highlight="self"] .row.self .seg.on,
@@ -391,6 +390,9 @@ svg {
 .cp::after { content: " cp"; font-size: 0.85em; opacity: 0.7; }
 [data-highlight="self"] .row.self .cp,
 [data-highlight="all"] .row .cp { color: var(--row-ink); opacity: 0.85; }
+/* (Midnight on Tier 1's gold: the small word came to 3.9 to 1.) */
+[data-theme="tier1"][data-highlight="self"] .row.self .cp::after,
+[data-theme="tier1"][data-highlight="all"] .row .cp::after { opacity: 0.9; }
 
 /* See-through highlight (settings → see-through highlight): the filled rows as see-through
    as the tint. Below half, the text on them is the usual light text. */
@@ -399,19 +401,32 @@ svg {
 .fill-tint[data-highlight="all"] .row .line { background: color-mix(in srgb, var(--row) calc(var(--alpha) * 100%), transparent); }
 .thin-fill[data-highlight="self"] .row.self .line,
 .thin-fill[data-highlight="all"] .row .line { color: var(--text); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85); }
+/* (But dark words have their pale glass's halo; and a text edge of the player's own wins.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"], [data-own~="edge"]).thin-fill[data-highlight="self"] .row.self .line,
+:is([data-theme="seafoam-light"], [data-own~="turned"], [data-own~="edge"]).thin-fill[data-highlight="all"] .row .line { text-shadow: var(--shadow); }
 .thin-fill[data-highlight="self"] .row.self :is(.dps, .rank),
 .thin-fill[data-highlight="all"] .row :is(.dps, .rank) { color: var(--accent-2); }
 .thin-fill[data-highlight="self"] .row.self :is(.share, .cp),
 .thin-fill[data-highlight="all"] .row :is(.share, .cp) { color: var(--muted); }
 .thin-fill[data-highlight="self"] .row.self .seg.on,
-.thin-fill[data-highlight="all"] .row .seg.on { background: var(--text); }
+.thin-fill[data-highlight="all"] .row .seg.on { background: var(--lit); }
 
 /* Rows as bars (settings → rows): no blocks; each row is filled as far as its share of the
    top player's (--pct, set by app.js), the highlighted ones stronger. The text is the
-   usual light text over both parts. */
-[data-row-style="fill"] .row { --fill: 32%; }
+   usual light text over both parts. (On dark glass a colour too dark to stand off it is lightened,
+   as the blocks' is, and the rest of the row is fainter than any fill: in Teal the bar was darker
+   than what's left of the row, and read backwards.) */
+[data-row-style="fill"] .row { --fill: 32%; --bar-fill: var(--row); --bar-rest: var(--wash); }
+@supports (color: oklch(from red l c h)) {
+  [data-row-style="fill"] .row { --bar-fill: oklch(from var(--row) max(var(--lit-lo), l) c h); }
+}
+/* (Pale words on a pale glass of the player's: the bar is the darker part there.) */
+[data-own~="close"]:not([data-backdrop="clear"])[data-row-style="fill"] .row { --bar-fill: var(--lit); --bar-rest: color-mix(in srgb, var(--w) 10%, transparent); }
 [data-row-style="fill"][data-highlight="self"] .row.self,
 [data-row-style="fill"][data-highlight="all"] .row { --fill: 62%; }
+/* (Seafoam's mint is the palest fill under the palest words.) */
+[data-theme="seafoam"][data-row-style="fill"][data-highlight="self"] .row.self,
+[data-theme="seafoam"][data-row-style="fill"][data-highlight="all"] .row { --fill: 50%; }
 .fill-tint[data-row-style="fill"] .row { --fill: calc(var(--alpha) * 50%); }
 .fill-tint[data-row-style="fill"][data-highlight="self"] .row.self,
 .fill-tint[data-row-style="fill"][data-highlight="all"] .row { --fill: calc(var(--alpha) * 100%); }
@@ -420,18 +435,31 @@ svg {
 [data-row-style="fill"] .party-row .line { grid-template-columns: 1.3em minmax(0, 1fr) 4.6em 4.4em; }
 [data-row-style="fill"][data-highlight] .row .line,
 [data-row-style="fill"][data-highlight] .row:hover .line {
-  background: linear-gradient(to right, color-mix(in srgb, var(--row) var(--fill), transparent) var(--pct, 0%), var(--line-faint) var(--pct, 0%));
+  background: linear-gradient(to right, color-mix(in srgb, var(--bar-fill) var(--fill), transparent) var(--pct, 0%), var(--bar-rest) var(--pct, 0%));
   color: var(--text);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   filter: none;
 }
+/* (Dark words on pale glass have that glass's halo instead; and a text edge of the player's own
+   wins, "none" too.) */
+:is([data-theme="seafoam-light"], [data-own~="turned"], [data-own~="edge"])[data-row-style="fill"][data-highlight] .row .line { text-shadow: var(--shadow); }
 [data-row-style="fill"][data-highlight] .row .dps { color: var(--accent-2); }
 [data-row-style="fill"][data-highlight] .row .share,
 [data-row-style="fill"][data-highlight] .row .cp { color: var(--muted); opacity: 1; }
 [data-row-style="fill"][data-highlight] .row .rank { color: var(--faint); }
 [data-row-style="fill"][data-highlight] .row.self .rank::before { color: var(--accent-2); }
-[data-row-style="fill"][data-highlight] .row .class-icon.blank { background: var(--row); }
+[data-row-style="fill"][data-highlight] .row .class-icon.blank { background: var(--lit); }
 [data-row-style="fill"][data-highlight] .row .name[data-deaths]::after { color: var(--bad); }
+/* Tier 1's crystal-blue numbers sink into a gold fill (and a ranger's blue one): in the styles
+   whose fill goes under them they're most of the way to the text's silver. Not a numbers colour
+   of your own, nor Quiet's, which is the text's already. */
+[data-theme="tier1"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row { --accent-2: color-mix(in srgb, #7fc4ff 35%, var(--text)); }
+/* The same for Seafoam's pale blue ones on its mint, where that's at its strongest: on the
+   highlighted rows. (Not the light theme's: its figures are dark.) */
+[data-theme="seafoam"][data-highlight="self"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row.self,
+[data-theme="seafoam"][data-highlight="all"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row { --accent-2: color-mix(in srgb, #9fc3dd 20%, var(--text)); }
+/* The Ledger has such a plate under your own row alone. */
+[data-theme="tier1"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="numbers"], [data-amount="quiet"]) #rows .row.self { --accent-2: color-mix(in srgb, #7fc4ff 35%, var(--text)); }
 
 /* ---------------------------------------------------------------- skill breakdown */
 
@@ -452,6 +480,22 @@ svg {
 }
 .skill > span:not(:first-child) { text-align: right; }
 .skill.head { color: var(--faint); }
+/* With columns of the player's choosing (settings → columns): one strip of figures. Each
+   is as wide as it needs (--w), or of no width when it would end (--end) past what the name,
+   12 letters or so with its icon, can spare: so they go from the end of the order chosen. */
+.skills.picked { container-type: inline-size; }
+.skills.picked .skill { grid-template-columns: minmax(0, 1fr) auto; gap: 0; }
+.skill-figures { display: flex; }
+.skill-figures > span {
+  flex: none;
+  width: min(var(--w), max(0px, (100cqi - 9em - var(--end)) * 9999));
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* (The ladder style sizes the list's lines itself, rowstyles.css: here at the sheet's sizes, as in
+   every other style. Without this its head came out larger than what's under it.) */
+[data-row-style="ladder"] #rows li.row .skills > * { font-size: var(--f-text); }
+[data-row-style="ladder"] #rows li.row .skills:not(.picked) > .skill.head { font-size: var(--f-label); }
 .skill-label { display: flex; align-items: center; gap: 0.4em; min-width: 0; cursor: text; }
 .skill-icon { flex: none; width: 1.35em; height: 1.35em; border-radius: 0.25em; }
 .skill-icon.blank {

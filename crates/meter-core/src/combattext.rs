@@ -62,8 +62,10 @@ pub struct TextEvent {
     pub amount: u64,
     pub skill: u32,
     pub crit: bool,
-    /// From behind.
+    /// From behind, and from the front, as the game said of the hit (a summon's: where the
+    /// summon stood). Neither: from the side, or the game didn't say.
     pub back: bool,
+    pub front: bool,
     pub perfect: bool,
     pub double: bool,
     /// A tick of an effect, not a hit.
@@ -79,6 +81,9 @@ pub struct TextEvent {
     /// Damage reflected back on whoever landed the hit: yours on you ([`Kind::Taken`]), or
     /// another's reflected by you ([`Kind::Dealt`]). `skill` is what reflected it.
     pub reflected: bool,
+    /// Life steal: HP a hit of yours gave back to you ([`Kind::Healed`]), not a heal.
+    /// `skill` is the hit's.
+    pub drain: bool,
 }
 
 /// An event before it has its number.
@@ -89,6 +94,7 @@ pub struct Event {
     pub skill: u32,
     pub crit: bool,
     pub back: bool,
+    pub front: bool,
     pub perfect: bool,
     pub double: bool,
     pub tick: bool,
@@ -97,12 +103,13 @@ pub struct Event {
     pub fall: bool,
     pub other: u64,
     pub reflected: bool,
+    pub drain: bool,
 }
 
 impl Event {
     /// A plain one: an amount from a skill, nothing else said of it.
     pub fn plain(kind: Kind, amount: u64, skill: u32, other: u64) -> Self {
-        Event { kind, amount, skill, crit: false, back: false, perfect: false, double: false, tick: false, hits: 1, miss: None, fall: false, other, reflected: false }
+        Event { kind, amount, skill, crit: false, back: false, front: false, perfect: false, double: false, tick: false, hits: 1, miss: None, fall: false, other, reflected: false, drain: false }
     }
 }
 
@@ -124,6 +131,7 @@ impl Feed {
             skill: e.skill,
             crit: e.crit,
             back: e.back,
+            front: e.front,
             perfect: e.perfect,
             double: e.double,
             tick: e.tick,
@@ -132,6 +140,7 @@ impl Feed {
             fall: e.fall,
             other: e.other,
             reflected: e.reflected,
+            drain: e.drain,
         });
         while self.events.len() > KEPT {
             self.events.pop_front();
@@ -183,6 +192,25 @@ mod tests {
         f.clear();
         f.push(1, Event::plain(Kind::Healed, 5, 0, 1));
         assert_eq!(f.since(last, 10).iter().map(|e| e.seq).collect::<Vec<_>>(), [last + 1]);
+    }
+
+    #[test]
+    fn an_event_is_kept_with_all_its_marks() {
+        let mut f = Feed::default();
+        f.push(1, Event { front: true, perfect: true, ..Event::plain(Kind::Dealt, 900, 18_010_340, 7) });
+        f.push(2, Event { back: true, double: true, crit: true, ..Event::plain(Kind::Dealt, 1800, 18_010_340, 7) });
+        f.push(3, Event { drain: true, ..Event::plain(Kind::Healed, 50, 18_010_340, 1) });
+        f.push(4, Event::plain(Kind::Healed, 60, 0, 1));
+        let e = f.since(0, 10);
+        assert_eq!(e.iter().map(|e| [e.crit, e.back, e.front, e.perfect, e.double, e.drain]).collect::<Vec<_>>(), [
+            [false, false, true, true, false, false],
+            [true, true, false, false, true, false],
+            [false, false, false, false, false, true],
+            [false; 6],
+        ]);
+        // As the widgets are given them.
+        let json = serde_json::to_value(&e[0]).unwrap();
+        assert_eq!((json["front"].as_bool(), json["back"].as_bool(), json["drain"].as_bool()), (Some(true), Some(false), Some(false)));
     }
 
     #[test]

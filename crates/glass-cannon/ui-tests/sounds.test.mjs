@@ -183,7 +183,7 @@ await test("every page that lists sounds lists the built-in ones", () => {
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".js") && n !== "theme.js")) {
     for (const line of read(f).split("\n")) if (/\bfillSounds\(/.test(line)) calls.push([f, line.trim()]);
   }
-  assert.deepEqual([...new Set(calls.map(([f]) => f))].sort(), ["barsettings.js", "bosscasts.js", "marketpinssettings.js", "settings.js"]);
+  assert.deepEqual([...new Set(calls.map(([f]) => f))].sort(), ["barsettings.js", "bosscasts.js", "marketpinssettings.js", "settings.js", "statuseffectssettings.js"]);
   for (const [f, line] of calls) assert.match(line, /built_in|builtIn/, `${f}: ${line}`);
   // The four alerts share one call; the Rage alert and the death popup have theirs.
   assert.equal(calls.filter(([f]) => f === "settings.js").length, 3);

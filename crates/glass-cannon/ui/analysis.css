@@ -47,8 +47,14 @@ html.in-shell .an-players:not(:has(> :nth-child(5))) { max-width: calc(880 * var
 html.in-shell .an-players:not(:has(> :nth-child(3))) { max-width: calc(440 * var(--u)); }
 html.in-shell .an-players:not(:has(> :nth-child(2))) { max-width: calc(220 * var(--u)); }
 html.in-shell .an-cell-name { gap: 5px; }
-/* (The name before the picture, where eight stand side by side beside the menu.) */
+/* Their combat power beside the name: the name gives way first, the figure is never cut. */
+html.in-shell .an-cp { flex: none; color: var(--t3); font: 400 calc(11 * var(--u))/1.35 var(--code); font-variant-numeric: tabular-nums; white-space: pre; }
+/* (The name before the picture, where eight stand side by side beside the menu; and before the
+   word "cp", till there's room for both. With more than eight the cells are as narrow in any
+   window.) */
 @container top (max-width: 80rem) { html.in-shell .an-players:has(> :nth-child(7)) .an-cell-name > .gk-face { display: none; } }
+@container top (min-width: 64.01rem) and (max-width: 100rem) { html.in-shell .an-players:has(> :nth-child(7)) .an-cp-word { display: none; } }
+@container top (min-width: 64.01rem) { html.in-shell .an-players:has(> :nth-child(9)) :is(.an-cell-name > .gk-face, .an-cp-word) { display: none; } }
 html.in-shell .an-cell-name > .gk-face { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
 @container top (max-width: 69rem) { html.in-shell .an-word { display: none; } html.in-shell .an-copy > .gk-btn { padding: 0 7px; } }
 @container top (max-width: 64rem) { html.in-shell .an-players { grid-template-columns: repeat(4, minmax(0, 1fr)); max-height: max(102px, calc(114 * var(--u))); } }
@@ -106,8 +112,13 @@ html.in-shell .an-two-lines { min-width: 0; line-height: 1.3; }
 
 html.in-shell .an-t-players th { width: calc(69 * var(--u)); }
 html.in-shell .an-t-players th:nth-child(1) { width: calc(36 * var(--u)); }
-html.in-shell .an-t-players th:nth-child(2) { width: calc(200 * var(--u)); }
-html.in-shell .an-t-players th.an-bar { width: calc(84 * var(--u)); }
+html.in-shell .an-t-players th:nth-child(2) { width: calc(178 * var(--u)); }
+html.in-shell .an-t-players th.an-bar { width: calc(70 * var(--u)); }
+/* (The inspect page's eye, at a row's end.) */
+html.in-shell .an-t-players th.an-c-eye { width: calc(44 * var(--u)); }
+html.in-shell .an-t-players .an-c-eye { padding-left: 0; }
+html.in-shell .an-eye { color: var(--t2); }
+html.in-shell .an-eye[aria-disabled="true"] { color: var(--t-off); }
 
 html.in-shell .an-t-skills th { width: calc(68 * var(--u)); }
 html.in-shell .an-t-skills th:nth-child(1) { width: calc(250 * var(--u)); }
@@ -323,8 +334,9 @@ html.in-shell #boss-line:not([hidden]) ~ .an-held .gk-label { display: none; }
 @container view (max-width: 73rem) {
   html.in-shell .an-t-players :is(th, td):not(:first-child, :last-child) { padding: 0 5px; }
   html.in-shell .an-t-players .an-bar { width: calc(56 * var(--u)); }
-  html.in-shell .an-t-players th { width: calc(60 * var(--u)); }
-  html.in-shell .an-t-players th:nth-child(2) { width: calc(150 * var(--u)); }
+  /* (At 18 with the menu open it's just as wide as the panel, the eye in sight.) */
+  html.in-shell .an-t-players th { width: calc(57 * var(--u)); }
+  html.in-shell .an-t-players th:nth-child(2) { width: calc(142 * var(--u)); }
 }
 
 /* Who healed, or was hit, beside the picked one's own. */
@@ -341,7 +353,7 @@ html.in-shell .an-flow > .an-chart { height: calc(200 * var(--u)); }
 /* The panel is no taller than what's in it, and two things stand beside each other. */
 @media (min-width: 1400px) { html.in-shell .an-view { flex: 0 1 auto; } }
 @container view (min-width: 100rem) and (min-width: 1300px) {
-  html.in-shell .an-overview { display: grid; grid-template-columns: minmax(calc(910 * var(--u)), 11fr) minmax(0, 9fr); grid-template-rows: auto minmax(calc(380 * var(--u)), auto); align-items: stretch; gap: 14px 0; }
+  html.in-shell .an-overview { display: grid; grid-template-columns: minmax(calc(954 * var(--u)), 11fr) minmax(0, 9fr); grid-template-rows: auto minmax(calc(380 * var(--u)), auto); align-items: stretch; gap: 14px 0; }
   html.in-shell .an-overview > .an-figs { grid-column: 1 / -1; }
   html.in-shell .an-overview > .an-chart { order: 2; max-height: calc(640 * var(--u)); padding-bottom: 16px; }
   html.in-shell .an-overview > .an-side { display: flex; flex-direction: column; gap: 6px; padding-bottom: 16px; }

@@ -6,7 +6,9 @@
 // together, what goes unseen first, that a slow fight's numbers start as they always have,
 // and that nothing stays behind once they're done. Both ways of a busy fight (one column
 // that goes faster, and a cluster), and the sample numbers while the overlay's arranged,
-// which are to show each setting as it is in play.
+// which are to show each setting as it is in play. And one spot, the way beside those: how many are
+// up, that a number pushed on goes from where it is, and what the DPS line does; the number
+// styles and the tags; and that with neither, a number is what it always was.
 
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -30,7 +32,7 @@ const BLEED = 120;
 // long before a change to one it drew its last (ms). A busy fight goes as `mode` says where the
 // settings don't name a way.
 let mode = "cluster";
-function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed = 1, answer = null, frame = () => 0 } = {}) {
+function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed = 1, answer = null, frame = () => 0, search = "" } = {}) {
   let now = 1000;
   let timers = [];
   let ids = 0;
@@ -47,7 +49,9 @@ function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed =
       clientWidth: WIDTH,
       clientHeight: height,
       offsetLeft: BLEED,
-      classList: { toggle() {} },
+      // (Beside className, which stays what it was made with.)
+      marks: new Set(),
+      classList: { toggle(c, on) { if (on) n.marks.add(c); else n.marks.delete(c); } },
       append(...k) { for (const x of k) { x.remove(); x.parent = n; n.kids.push(x); } },
       prepend(...k) { n.append(...k); },
       remove() { if (n.parent === box) n.goneAt = now; if (n.parent) n.parent.kids = n.parent.kids.filter((x) => x !== n); n.parent = null; },
@@ -87,7 +91,7 @@ function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed =
     AREA: area,
     AREA_LABELS: { dealt: "damage dealt" },
     document,
-    window: { addEventListener: (name, fn) => { listeners[name] = fn; } },
+    window: { addEventListener: (name, fn) => { listeners[name] = fn; }, location: { search } },
     Math: random,
     el: node,
     setText: (n, text) => { n.textContent = text; },
@@ -115,7 +119,7 @@ setup = { ...setup, ...${JSON.stringify({ busy: mode, ...settings })} };
 applySetup();
 const plain = start;
 start = (c, l, now, lane) => { started.push({ l, key: l.key, at: now, waited: now - l.at, lane, tall: heightOf(l), wide: l.wide, column: c === columns.crit ? "crit" : "main", rate: c.rate, crowded: c.crowded != null }); return plain(c, l, now, lane); };
-return { take, columns, first, setup: () => setup };`,
+return { take, columns, first, setup: () => setup, spot: () => spotted };`,
   )(...Object.values(page), started);
   // The clock on to `t`, what's due on the way done in its turn.
   function to(t) {
@@ -132,7 +136,7 @@ return { take, columns, first, setup: () => setup };`,
     ...ct, box, document, animations, started, to,
     on: (ms) => to(now + ms),
     now: () => now,
-    send: (events) => listeners["combat-text"]({ payload: { last: events.at(-1).seq, events } }),
+    send: (events, more = {}) => listeners["combat-text"]({ payload: { last: events.at(-1).seq, events, ...more } }),
     timers: () => timers.length,
     ticks,
     // The settings panel's change, and arranging the overlay or done with it.
@@ -1180,7 +1184,7 @@ test("the settings panel: each of the area's settings there, by its own name, an
   const busy = lineOf("busy");
   assert.deepEqual([...busy.matchAll(/ data-v="([^"]+)"/g)].map((m) => m[1]), ["column", "cluster"]);
   // (Greyed for a list, where it changes nothing.)
-  assert.match(busy, /^<div class="bs-line gk-row" data-not-motion="static">/);
+  assert.match(busy, /^<div class="bs-line gk-row" data-not-motion="static spot">/);
   // The same two as the app takes.
   const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
   assert.match(rust, /pub const BUSY: \[&str; 2\] = \["column", "cluster"\];/);
@@ -1199,6 +1203,7 @@ function arranged(settings, ms, more) {
 const ROUND = 8500;
 const part = (l, name) => l.line.kids.find((k) => k.className === name);
 const textOf = (l) => part(l, "ct-num").textContent;
+const tagsOf = (l) => (part(l, "ct-tags")?.kids || []).map((k) => k.textContent);
 
 test("arranging: the busy spell shows a column and a cluster apart, as play does", () => {
   for (const seed of [1, 2, 3, 4, 5]) {
@@ -1233,6 +1238,8 @@ test("arranging: every setting of the area shows in the samples", () => {
       const straight = arranged({ motion: "straight" }, 1000);
       assert.ok(across(straight).every((n) => n === 1) && down(straight).every((n) => n > 1));
       assert.ok(down(arranged({ motion: "static" }, 1000)).every((n) => n === 1));
+      const spot = arranged({ motion: "spot" }, 1000);
+      assert.ok(spot.spot().live.length >= 1 && spot.live() === 0 && !spot.started.length, "in no column");
     },
     direction: () => {
       const first = (p) => Number(p.animations[0].frames[0].transform.match(/, (-?[\d.]+)px/)[1]);
@@ -1344,6 +1351,30 @@ test("arranging: every setting of the area shows in the samples", () => {
       });
       assert.ok(shown.every((n, i) => n > 0 && (!i || n < shown[i - 1])), shown.join(", "));
     },
+    style: () => {
+      const page = arranged({ style: "ember" }, 100);
+      assert.equal(page.box.dataset.style, "ember");
+      assert.equal(part(page.started[0].l, "ct-num").dataset.n, textOf(page.started[0].l));
+    },
+    tags: () => {
+      const said = (more, area) => new Set(arranged({ tags: true, ...more }, ROUND, { area }).started.flatMap((s) => tagsOf(s.l)));
+      for (const area of ["dealt", "taken"]) assert.deepEqual([...said({}, area)].sort(), ["Back", "Crit", "Double", "Front", "Perfect"], area);
+      assert.deepEqual([[...said({}, "healed")], [...said({}, "heals")]], [["Life steal"], []]);
+      assert.equal(said({ tags: false }, "dealt").size, 0);
+    },
+    spot_hits: () => {
+      for (const spot_hits of [1, 2, 3, 4, 5]) assert.equal(arranged({ motion: "spot", spot_hits }, 1500).spot().live.filter((l) => !l.leaving).length, spot_hits);
+    },
+    pop: () => {
+      const first = (pop) => JSON.stringify(arranged({ motion: "spot", pop }, 40).animations[0].frames.slice(0, 2));
+      const all = ["punch", "rise", "drop", "slam", "slide", "flip", "shake", "fade", "none"].map(first);
+      assert.equal(new Set(all).size, all.length, "each its own");
+    },
+    dps: () => {
+      const line = (more) => arranged({ motion: "spot", dps: true, ...more }, 200).box.kids.find((k) => k.className === "ct-dps");
+      assert.match(line({}).textContent, /^DPS 1,2\d\d,\d{3}$/);
+      assert.ok(!line({ dps: false }) && !line({ motion: "arc" }));
+    },
     busy: () => {}, // The test before this one.
     // Nothing of the numbers' own: they're the box's style, for the samples as for the rest.
     opacity: () => {}, colour: () => {}, crit_colour: () => {},
@@ -1362,7 +1393,7 @@ test("arranging: every setting of the area shows in the samples", () => {
 
 test("arranging: a change shows at once, with nothing left of the way it was before", () => {
   const styles = [];
-  for (const [change, still] of [[{ busy: "cluster" }], [{ motion: "straight" }], [{ direction: "down" }], [{ side: "left" }], [{ align: "left" }], [{ crits: "right" }], [{ size: 200 }], [{ speed: 50 }], [{ steady: false }], [{ name: true }], [{ icon: false }], [{ merge: false }], [{ minimum: 5000 }], [{ opacity: 50 }, true], [{ colour: "#112233" }, true], [{ crit_colour: "#112233" }, true]]) {
+  for (const [change, still] of [[{ busy: "cluster" }], [{ motion: "straight" }], [{ direction: "down" }], [{ side: "left" }], [{ align: "left" }], [{ crits: "right" }], [{ size: 200 }], [{ speed: 50 }], [{ steady: false }], [{ name: true }], [{ icon: false }], [{ merge: false }], [{ minimum: 5000 }], [{ style: "slab" }], [{ tags: true }], [{ opacity: 50 }, true], [{ colour: "#112233" }, true], [{ crit_colour: "#112233" }, true]]) {
     // In the middle of the busy spell, and of the slow one.
     for (const ms of [900, 5000]) {
       const page = open({ busy: "column" });
@@ -1491,6 +1522,381 @@ test("arranging: no real numbers meanwhile, and nothing of either goes on into t
   tick.fn();
   assert.equal(page.live() + page.timers(), 0);
 }, BOTH);
+
+// ---- one spot
+
+// Where a frame has a number: px across and down from its place, its size each way, how solid.
+const look = (f) => [...f.transform.match(/\+ (-?[\d.]+)px\), calc\(-50% \+ (-?[\d.]+)px\)\) scale\(([\d.]+), ([\d.]+)\)/).slice(1).map(Number), f.opacity];
+// …and as the browser has it at an animation's time `ms`.
+function lookAt(a, ms) {
+  const share = Math.min(1, ms / a.options.duration);
+  const i = Math.max(1, a.frames.findIndex((f) => f.offset >= share));
+  const [from, to] = [a.frames[i - 1], a.frames[i]];
+  const t = (share - from.offset) / (to.offset - from.offset);
+  return look(from).map((v, k) => v + (look(to)[k] - v) * t);
+}
+const running = (page, line) => page.animations.filter((a) => a.on === line && !a.cancelled);
+const staying = (page) => page.spot().live.filter((l) => !l.leaving);
+// Every hit of a fight, with a look at the page after each.
+function flood(page, rate, seconds, each = () => {}, skills = 14) {
+  const roll = dice(11);
+  const from = page.now();
+  for (let i = 0; i < rate * seconds; i++) {
+    page.to(from + ((i + roll()) * 1000) / rate);
+    page.take(hit(skills ? Math.floor(roll() * skills) : i, { amount: Math.round(1000 + 90_000 * roll()), crit: roll() < 0.3, tick: roll() < 0.12, back: roll() < 0.5 }));
+    each();
+  }
+}
+function spotLeft(page) {
+  page.on(20_000);
+  const spot = page.spot();
+  assert.deepEqual([spot.live.length, spot.next, spot.pump, spot.sweeper], [0, null, null, null]);
+  assert.deepEqual(page.box.kids.filter((k) => k.className !== "ct-dps"), [], "no number in the page");
+  assert.equal(page.timers(), 0, "no timer left");
+  assert.ok(page.animations.length && page.animations.every((a) => a.cancelled || a.options.duration === 140), "every number's animation stopped");
+}
+const POP_NAMES = ["punch", "rise", "drop", "slam", "slide", "flip", "shake", "fade", "none"];
+
+test("one spot: never more numbers than are set, the newest in the middle, the rest a step along", () => {
+  for (const spot_hits of [1, 2, 3, 4, 5]) for (const direction of ["up", "down"]) {
+    const page = open({ motion: "spot", spot_hits, direction });
+    let most = 0;
+    flood(page, 15, 10, () => {
+      page.on(1);
+      assert.ok(staying(page).length <= spot_hits);
+      most = Math.max(most, staying(page).length);
+      // (With those on their way out: each is gone 0.18 s after, at the next tick.)
+      assert.ok(page.spot().live.length <= spot_hits + 5, `${page.spot().live.length} in the page`);
+      assert.equal(page.live() + page.waiting(), 0, "nothing in the columns");
+    });
+    assert.equal(most, spot_hits);
+    // Standing: in turn away from the middle, smaller and fainter by turns.
+    page.on(300);
+    const at = staying(page).map((l) => lookAt(running(page, l.line)[0], 300));
+    assert.deepEqual(at[0].map((v) => Math.round(v * 100) / 100), [WIDTH / 2, HEIGHT / 2, 1, 1, 1]);
+    for (let i = 1; i < at.length; i++) {
+      const step = (at[i][1] - at[i - 1][1]) * (direction === "up" ? -1 : 1);
+      assert.ok(step >= 0.5 * 27 * (at[i][2] + at[i - 1][2]) * 0.9, `${spot_hits}, ${direction}: ${step} px`);
+      assert.ok(at[i][2] < at[i - 1][2] && at[i][4] < at[i - 1][4]);
+    }
+    spotLeft(page);
+  }
+});
+
+test("one spot: one animation a number however it's pushed, from where it was, of transform and opacity alone", () => {
+  for (const pop of POP_NAMES) for (const spot_hits of [1, 3, 5]) {
+    const page = open({ motion: "spot", spot_hits, pop, tags: true, dps: true, merge: false });
+    flood(page, 30, 4, () => {
+      for (const l of page.spot().live) assert.equal(running(page, l.line).length, 1, `${pop}, ${spot_hits}`);
+    }, 0);
+    const pushed = new Map();
+    let moved = 0;
+    for (const a of page.animations) {
+      assert.ok(a.frames.every((f) => Object.keys(f).every((k) => ["offset", "transform", "opacity"].includes(k))));
+      if (a.options.duration === 140 || a.on.className === "ct-tags") continue;
+      assert.ok(a.frames.every((f, i) => f.offset >= 0 && f.offset <= 1 && (!i || f.offset > a.frames[i - 1].offset)), "its moments in order");
+      assert.equal(a.frames.at(-1).opacity, 0);
+      const was = pushed.get(a.on);
+      if (was) {
+        moved += 1;
+        const [before, now] = [lookAt(was, a.born - was.startTime), look(a.frames[0])];
+        now.forEach((v, i) => assert.ok(Math.abs(v - before[i]) < 0.02, `${pop}: ${now} from ${before}`));
+      }
+      pushed.set(a.on, a);
+    }
+    assert.ok(moved > 30, `${moved} pushed`);
+    spotLeft(page);
+  }
+});
+
+test("one spot: thirty hits a second for half a minute leave nothing behind", () => {
+  for (const more of [{}, { spot_hits: 5, merge: false }, { spot_hits: 3, style: "neon", tags: true, dps: true, speed: 200 }, { spot_hits: 5, direction: "down", speed: 50 }]) {
+    for (const late of [0, 30]) {
+      const page = open({ motion: "spot", ...more }, { late });
+      let kids = 0;
+      flood(page, 30, 30, () => {
+        kids = Math.max(kids, page.box.kids.length);
+        assert.ok(page.timers() <= 2, `${page.timers()} timers`);
+      });
+      assert.ok(kids <= (more.spot_hits || 1) + 7, `${kids} in the page`);
+      spotLeft(page);
+    }
+  }
+  // Another setting in the middle of it, or arranging: all of it at once.
+  for (const stop of [(p) => p.set({ motion: "arc" }), (p) => p.set({ spot_hits: 2 })]) {
+    const page = open({ motion: "spot", spot_hits: 5, dps: true });
+    flood(page, 30, 2);
+    stop(page);
+    assert.deepEqual([page.box.kids.length, page.timers(), page.spot().live.length], [0, 0, 0]);
+  }
+});
+
+test("one spot: a number is up at once, then at most one a tick: a critical hit first, then the biggest", () => {
+  const page = open({ motion: "spot", spot_hits: 5 });
+  // Together: one of them, as soon as they've all been taken.
+  page.take(hit(1, { amount: 90_000 }));
+  page.take(hit(2, { amount: 5_000, crit: true }));
+  page.take(hit(3, { amount: 70_000 }));
+  page.take(hit(4, { miss: "evaded", amount: 0 }));
+  page.on(0);
+  assert.deepEqual(page.spot().live.map((l) => [l.key.split("|")[0], page.now() - l.at]), [["2", 0]]);
+  // Without one: the biggest; of one skill, together.
+  page.on(500);
+  page.take(hit(5, { amount: 20_000 }));
+  page.take(hit(6, { amount: 30_000 }));
+  page.take(hit(6, { amount: 30_000 }));
+  page.take(hit(7, { amount: 50_000 }));
+  page.on(0);
+  assert.deepEqual([page.spot().live[0].amount, page.spot().live[0].hits], [60_000, 2]);
+  // One that lost to it is counted into its kind's that's still up.
+  page.on(600);
+  page.take(hit(6, { amount: 1_000 }));
+  page.take(hit(8, { amount: 80_000 }));
+  page.on(0);
+  assert.deepEqual(page.spot().live.slice(0, 2).map((l) => [l.amount, l.hits]), [[80_000, 1], [61_000, 3]]);
+  // No two within a tick of the clock's.
+  const busy = open({ motion: "spot", spot_hits: 2, merge: false });
+  const starts = [];
+  flood(busy, 60, 10, () => { const l = busy.spot().live[0]; if (l && starts.at(-1) !== l.started) starts.push(l.started); }, 0);
+  const ticks = starts.map((t) => Math.floor((t + 7_000_013) / 50));
+  assert.equal(new Set(ticks).size, ticks.length);
+  assert.ok(starts.length > 10 * 15, `${starts.length} in ten seconds`);
+  assert.ok(busy.animations.filter((a) => a.options.duration !== 140).every((a) => a.startTime === a.born));
+});
+
+test("one spot: hits of one skill count up in its number, which they nudge; all stay as long as the newest", () => {
+  const page = open({ motion: "spot", spot_hits: 3 });
+  page.take(hit(1));
+  page.on(200);
+  page.take(hit(1));
+  page.on(1);
+  assert.deepEqual(page.spot().live.map((l) => l.hits), [2]);
+  assert.equal(page.animations.filter((a) => a.options.duration === 140).length, 1);
+  page.on(400);
+  page.take(hit(1));
+  page.on(1);
+  assert.deepEqual(page.spot().live.map((l) => l.hits), [1, 2], "past 450 ms, one of its own");
+  page.on(1000);
+  page.take(hit(2));
+  page.on(1);
+  assert.equal(new Set(page.spot().live.map((l) => Math.round(l.ends))).size, 1);
+  // One that has begun to fade goes; it doesn't light up again.
+  page.on(1600);
+  page.take(hit(3));
+  page.on(1);
+  assert.deepEqual(page.spot().live.map((l) => l.leaving), [false, true, true, true]);
+  spotLeft(page);
+});
+
+test("one spot: a number's tags aren't shown while its pop would have them over the DPS line", () => {
+  // The line's top, and how far down the tags of a number are, in rows from the middle.
+  const LINE = 1.2;
+  const shown = (pop, crit, more = {}, area = "dealt") => {
+    const page = open({ motion: "spot", pop, tags: true, dps: true, ...more }, { area });
+    page.take({ ...hit(1, { crit }), back: true });
+    page.on(0);
+    const [l] = page.spot().live;
+    const tags = l.line.querySelector(".ct-tags");
+    const waits = page.animations.filter((a) => a.on === tags);
+    assert.ok(waits.length <= 1 && waits.every((a) => a.startTime === a.born && !a.options.fill && a.frames.every((f) => f.opacity === 0)));
+    const wait = waits.length ? waits[0].options.duration : 0;
+    const way = running(page, l.line)[0];
+    let most = 0;
+    for (let t = wait; t < 400; t += 2) {
+      const [, y, , h] = lookAt(way, t);
+      most = Math.max(most, (y - HEIGHT / 2) / 27 + ((crit ? 1.4 : 1) / 2 + 0.5) * h);
+    }
+    return { wait, most };
+  };
+  for (const pop of POP_NAMES) for (const crit of [false, true]) {
+    const { wait, most } = shown(pop, crit);
+    assert.ok(wait <= 100, `${pop}: ${wait} ms`);
+    assert.ok(most <= LINE + 0.35, `${pop}: ${(most - LINE).toFixed(2)} of a row over the line`);
+  }
+  assert.deepEqual([shown("punch", true).wait, shown("slam", true).wait, shown("slide", true).wait, shown("none", true).wait], [90, 100, 0, 0]);
+  // With no line there, they're there from the start.
+  assert.deepEqual([shown("punch", true, { dps: false }).wait, shown("punch", true, {}, "taken").wait], [0, 0]);
+});
+
+test("one spot: the DPS line, with the figure that's sent, as long as a number is up; for damage dealt alone", () => {
+  let seq = 0;
+  const one = (page, area, dps) => page.send([{ ...hit(1000 + seq), seq: ++seq, area }], dps === undefined ? {} : { dps });
+  const line = (page) => page.box.kids.find((k) => k.className === "ct-dps");
+  const page = open({ motion: "spot", dps: true });
+  one(page, "dealt", null);
+  page.on(10);
+  assert.ok(!line(page), "no figure, no line");
+  one(page, "dealt", 1_234_567.4);
+  page.on(100);
+  assert.deepEqual([line(page).textContent, line(page).marks.has("on")], ["DPS 1,234,567", true]);
+  one(page, "dealt", null);
+  page.on(100);
+  assert.equal(line(page).textContent, "DPS 1,234,567", "none sent: as it was");
+  assert.equal(page.animations.filter((a) => a.on === line(page)).length, 0, "it doesn't move");
+  // It goes with the last number's fade, and comes with the next.
+  page.on(1400);
+  assert.equal(line(page).marks.has("on"), false);
+  assert.equal(page.spot().live.length, 1, "still fading");
+  one(page, "dealt", 1_300_000);
+  page.on(1);
+  assert.deepEqual([line(page).textContent, line(page).marks.has("on")], ["DPS 1,300,000", true]);
+  spotLeft(page);
+  // Not asked for, not in this area, or not in one spot: none.
+  for (const [settings, area] of [[{ motion: "spot" }, "dealt"], [{ motion: "spot", dps: true }, "taken"], [{ dps: true }, "dealt"]]) {
+    const none = open(settings, { area });
+    seq = 0;
+    one(none, area, 5_000);
+    one(none, area, 6_000);
+    none.on(10);
+    assert.ok(none.box.kids.length && !line(none), JSON.stringify(settings));
+  }
+  // While arranging it's a made-up one, and the real one isn't there after.
+  const held = open({ motion: "spot", dps: true });
+  held.arrange(true);
+  held.on(100);
+  seq = 0;
+  one(held, "dealt", 42);
+  held.on(300);
+  assert.match(line(held).textContent, /^DPS 1,2/);
+  held.arrange(false);
+  assert.ok(!line(held) && held.spot().figure == null);
+});
+
+// ---- styles and tags
+
+const drawn = (l) => l.line.kids.map((k) => [k.tag, k.className, k.textContent, ...Object.entries(k.dataset).flat(), ...k.kids.map((x) => [x.tag, x.className, x.textContent])]);
+
+test("as it is at first, a number is what it always was, whatever its hit was", () => {
+  const all = { back: true, front: true, perfect: true, double: true, drain: true };
+  const page = open({ name: true, who: true });
+  for (const [e, is] of [
+    [hit(1, { ...all, icon_key: "sample" }), [["img", "ct-icon", ""], ["span", "ct-num", "40.0K"], ["span", "ct-name", "Test Jab"]]],
+    [hit(2, { ...all, crit: true, hits: 3, who: "Myrrine" }), [["span", "ct-num", "40.0K"], ["span", "ct-x", "\u00d73"], ["span", "ct-name", "Test Jab"], ["span", "ct-who", "Myrrine"]]],
+    [hit(3, { ...all, miss: "evaded", amount: 0 }), [["span", "ct-num", "evaded"], ["span", "ct-name", "Test Jab"]]],
+    [hit(4, { ...all, reflected: true }), [["span", "ct-num", "40.0K"], ["span", "ct-x", "reflected"], ["span", "ct-name", "Test Jab"]]],
+  ]) {
+    page.take(e);
+    const l = [...page.columns.main.waiting, ...page.columns.main.live].find((x) => x.key.startsWith(`${e.skill}|`));
+    assert.deepEqual(drawn(l), is);
+    assert.deepEqual([l.line.tag, l.line.className, Object.keys(l.line.dataset)], ["div", "ct-line", []]);
+  }
+  assert.ok(!("spot" in page.box.dataset));
+  assert.equal(page.box.kids.every((k) => k.className === "ct-line"), true);
+  // And as wide as it was reckoned: (icon + five digits) of the text's size.
+  const wide = open();
+  wide.take(hit(1, { amount: 12_345 }));
+  assert.equal(wide.columns.main.live[0].wide, (1.45 + 5 * 0.6) * 20);
+}, BOTH);
+
+test("tags: what the hit was, in one order; a merged number's only what every hit in it was", () => {
+  const page = open({ tags: true });
+  const last = () => [...page.columns.main.live, ...page.columns.main.waiting].at(-1);
+  page.take(hit(1, { crit: true, back: true, double: true, perfect: true }));
+  assert.deepEqual(tagsOf(last()), ["Crit", "Double", "Perfect", "Back"]);
+  page.take(hit(1, { crit: true, back: true, perfect: true }));
+  assert.deepEqual([last().hits, tagsOf(last())], [2, ["Crit", "Perfect", "Back"]]);
+  page.take(hit(1, { crit: true, front: true }));
+  assert.deepEqual([last().hits, tagsOf(last())], [3, ["Crit"]]);
+  page.take(hit(1, { crit: true, back: true }));
+  assert.deepEqual(tagsOf(last()), ["Crit"], "one that's gone doesn't come back");
+  // None on a hit that was nothing of it, or on a miss; no word for a side.
+  page.take(hit(2));
+  assert.ok(!part(last(), "ct-tags"));
+  page.take(hit(3, { miss: "resisted", amount: 0, back: true }));
+  assert.ok(!part(last(), "ct-tags"));
+  assert.ok(!/"Side"/.test(SOURCE));
+  // Life drained by a hit is told from a heal.
+  const healed = open({ tags: true }, { area: "healed" });
+  healed.take(hit(1, { drain: true }));
+  assert.deepEqual(tagsOf(healed.columns.main.live[0]), ["Life steal"]);
+  // They're counted in its width, so what goes beside it keeps clear of them; so is a wider face.
+  const wide = (settings, more) => { const p = open(settings); p.take(hit(1, more)); return p.columns.main.live[0].wide; };
+  assert.ok(wide({ tags: true }, { back: true }) > wide({ tags: true }, {}) + 25);
+  assert.ok(wide({ style: "serif" }, {}) > wide({}, {}) + 8);
+}, BOTH);
+
+test("a number has the room it takes in its style's face, icon and tags and all", () => {
+  // Measured in the browser (px, at size 100, with its icon): 137,905; 137.9K; 888.8K, a
+  // critical hit; 44.4K ×12; and 137.9K with the tag Back.
+  const TAKES = {
+    outline: [100.2, 91.3, 123.3, 109.8, 122],
+    ember: [97.4, 89, 120.1, 106.9, 119],
+    heavy: [105, 94.8, 131.1, 118.3, 125],
+    slab: [101.6, 90.5, 122.2, 109.7, 121],
+    serif: [113.7, 104, 140.4, 125.8, 134],
+    console: [111, 99.3, 134.1, 118.9, 130],
+    neon: [97.4, 89, 120.1, 106.9, 119],
+  };
+  const beside = Number(SOURCE.match(/const BESIDE = ([\d.]+);/)[1]);
+  assert.deepEqual(Object.keys(TAKES), [...SOURCE.match(/const FIGURES = \{([^}]*)\}/)[1].matchAll(/(\w+):/g)].map((m) => m[1]), "every style's measured");
+  for (const [style, takes] of Object.entries(TAKES)) {
+    const hits = [[{ amount: 137_905 }, { short: false }], [{ amount: 137_900 }], [{ amount: 888_800, crit: true }], [{ amount: 44_400, hits: 12 }], [{ amount: 137_900, back: true }, { tags: true }]];
+    hits.forEach(([e, settings], i) => {
+      const page = open({ busy: "cluster", style, ...settings });
+      page.take(hit(1, e));
+      const room = page.columns.main.live[0].wide * beside;
+      assert.ok(room >= takes[i] && room < takes[i] * 1.1, `${style}, ${JSON.stringify(e)}: ${room.toFixed(1)} px for ${takes[i]}`);
+    });
+  }
+});
+
+test("one spot: what stands still about the number keeps clear of it, or in line with it", () => {
+  // The area's name is at the edge the older numbers don't go towards.
+  const page = open({ motion: "spot" });
+  assert.equal(page.box.dataset.spot, "up");
+  assert.equal(open({ motion: "spot", direction: "down" }).box.dataset.spot, "down");
+  const css = read("combattext.css");
+  assert.match(css, /\.ct\[data-spot\] \.ct-hint \{ place-items: end center; \}\s+\.ct\[data-spot="down"\] \.ct-hint \{ place-items: start center; \}/);
+  // The DPS line sits by its own middle or edge, as the number does: held between the box's
+  // edges, one wider than the box went out to the right alone.
+  const styles = read("combatstyles.css");
+  assert.match(styles, /\n\.ct-dps \{ position: absolute; left: 50%; transform: translateX\(-50%\);/);
+  assert.match(styles, /\.ct\[data-align="left"\] \.ct-dps \{ left: 0; transform: none; \}/);
+  assert.match(styles, /\.ct\[data-align="right"\] \.ct-dps \{ right: 0; left: auto; transform: none; \}/);
+});
+
+test("the styles' sheet: a rule for each, nothing in it moves, nothing's fetched", () => {
+  const css = read("combatstyles.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const html = read("combattextsettings.html");
+  const styles = [...html.match(/data-choice="style"[\s\S]*?<\/section>/)[0].matchAll(/ role="radio" data-v="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(styles[0], open().first.style);
+  const figures = SOURCE.match(/const FIGURES = \{([^}]*)\}/)[1];
+  for (const s of styles.slice(1)) {
+    assert.ok(css.includes(`.ct[data-style="${s}"]`), s);
+    assert.match(figures, new RegExp(`\\b${s}: 0\\.\\d`), `${s}: how wide its digits are`);
+    // Its colours are for damage dealt; what you take and heal keep theirs.
+    assert.match(css, new RegExp(`\\[data-style="${s}"\\]\\[data-area="dealt"\\] \\{ --ct-colour: #[0-9a-f]{6}; --ct-crit: #[0-9a-f]{6}; \\}`));
+  }
+  assert.doesNotMatch(css, /@keyframes|animation|@import|url\(|filter:|will-change/);
+  assert.deepEqual([...css.matchAll(/transition: ([^;]+);/g)].map((m) => m[1]), ["opacity 0.3s", "none"]);
+  assert.ok(!/plain"\] \./.test(css.replace(/:not\(\[data-style="plain"\]\) /g, "")), "plain has nothing here");
+  for (const page of ["combattext.html", "combattextsettings.html"]) assert.match(read(page), /combattext\.css">\s*<link rel="stylesheet" href="combatstyles\.css">/, page);
+});
+
+test("in the settings' stage: the samples and nothing else, and nothing asked for", () => {
+  const asked = [];
+  const page = open({}, { search: "?area=dealt&bleed=120&preview=1", answer: (cmd) => { asked.push(cmd); return {}; } });
+  page.send([{ ...hit(1), seq: 1, area: "dealt" }], { dps: 5 });
+  assert.equal(page.live(), 0, "no real number");
+  page.arrange(true);
+  page.on(1000);
+  assert.ok(page.live() >= 3 && !page.box.kids.some((k) => k.className === "ct-hint"));
+  for (const t of page.ticks) t.fn();
+  assert.deepEqual(asked, ["combat_text_setup"]);
+  page.arrange(false);
+  nothingLeft(page);
+});
+
+test("the ways to move, the number styles and the ways to appear are the ones the app takes, in its order", () => {
+  const html = read("combattextsettings.html");
+  const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
+  for (const [name, choice] of [["MOTIONS", "motion"], ["STYLES", "style"], ["POPS", "pop"]]) {
+    const has = rust.match(new RegExp(`pub const ${name}: \\[&str; \\d+\\] = \\[([^\\]]*)\\]`));
+    assert.ok(has, `combattext.rs has no ${name}`);
+    const box = html.match(new RegExp(`data-choice="${choice}"[\\s\\S]*?</(?:div|section)>`))[0];
+    assert.deepEqual([...box.matchAll(/ role="radio" data-v="([^"]+)"/g)].map((m) => m[1]), [...has[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]), name);
+  }
+});
 
 // What happened while arranging isn't played back afterwards, not by the asking either: the
 // app answers with everything since the last one the page has had.

@@ -532,6 +532,10 @@ pub struct GameData {
     effect_names: BTreeMap<u32, String>,
     /// What each does, in the game's words, by effect ID.
     effect_descriptions: BTreeMap<u32, String>,
+    /// The kind of those that have one ([`crate::statuseffects::kind_of`]), by effect ID.
+    effect_kinds: std::collections::HashMap<u32, &'static str>,
+    /// Those that help whoever they're on ([`crate::statuseffects::is_boon`]).
+    effect_boons: std::collections::HashSet<u32>,
     /// The skills (bases) that give a shield: their description grants a Protective
     /// Shield (and doesn't only break one).
     shield_bases: std::collections::HashSet<u32>,
@@ -588,6 +592,8 @@ impl GameData {
             effect_icons: BTreeMap::new(),
             effect_names: BTreeMap::new(),
             effect_descriptions: BTreeMap::new(),
+            effect_kinds: std::collections::HashMap::new(),
+            effect_boons: std::collections::HashSet::new(),
             shield_bases: std::collections::HashSet::new(),
             groups: meter_core::skillgroups::SkillGroups::default(),
             theostones: TheostoneFile::default(),
@@ -696,6 +702,19 @@ impl GameData {
                     // Each effect's own icon, the same way (only files that are there), and
                     // what the game calls it.
                     let effects = read_json::<EffectFile>(&dir.join(EFFECTS_FILE)).unwrap_or_default();
+                    // (An icon says an effect's kind whether or not its picture is there.)
+                    let looks = |id: &u32| (effects.names.get(id).map_or("", String::as_str), effects.icons.get(id).map(String::as_str));
+                    let all = || effects.names.keys().chain(effects.icons.keys());
+                    let kind = |id: &u32| {
+                        let (name, icon) = looks(id);
+                        crate::statuseffects::kind_of(name, icon)
+                    };
+                    let boon = |id: &&u32| {
+                        let (name, icon) = looks(id);
+                        crate::statuseffects::is_boon(name, icon)
+                    };
+                    self.effect_kinds = all().filter_map(|id| Some((*id, kind(id)?))).collect();
+                    self.effect_boons = all().filter(boon).copied().collect();
                     self.effect_icons = effects
                         .icons
                         .into_iter()
@@ -814,6 +833,15 @@ impl GameData {
             .find_map(|k| self.skills.skills.get(&k).map(|e| (k, e)))
     }
 
+    /// Whether the names' entry under an effect's number is about the effect. Skills and
+    /// effects are numbered apart, and a few numbers are both: skill 12000001 is a "Basic
+    /// Attack", effect 12000001 the commonest stun there is. So where the game names the
+    /// effect itself, the entry is the skill's, unless it's a name you gave, a Theostone's,
+    /// or has more digits than a skill can.
+    fn names_effect(&self, effect: u32, entry: &Entry) -> bool {
+        entry.custom || effect >= 100_000_000 || THEOSTONE_SKILLS.contains(&(effect / 10)) || !self.effect_names.contains_key(&effect)
+    }
+
     /// An effect's name and icon key, for buffs and debuffs that don't say which skill
     /// they came from. Effect IDs are a skill ID and one more digit (Recuperation 18120010
     /// → 181200101), and some are in the data as they are (Theostones).
@@ -828,6 +856,7 @@ impl GameData {
             .skills
             .skills
             .get(&effect)
+            .filter(|e| self.names_effect(effect, e))
             .map(|e| (effect, e))
             .or_else(|| (effect >= 10_000_000).then(|| self.resolve_skill(effect / 10)).flatten());
         let own = self.effect_icons.contains_key(&effect).then_some(EFFECT_ICON | effect);
@@ -844,15 +873,37 @@ impl GameData {
         }
     }
 
+    /// An effect's name to tell it from others by: as [`Self::effect_meta`] has it, but not
+    /// the bare "Attack" of most mob skills, which says nothing (yours still does). For
+    /// those, what else the skill is called ([`Self::boss_skill_name`]), if anything.
+    pub fn effect_label(&self, effect: u32) -> Option<String> {
+        let telling = |n: &String| n != "Attack" || self.names.skills.contains_key(&effect);
+        self.effect_meta(effect).0.filter(telling).or_else(|| (effect >= 10_000_000).then(|| self.boss_skill_name(effect / 10)).flatten())
+    }
+
     /// What a buff or debuff does, in the game's words (`effects.json`), when it's known.
     pub fn effect_desc(&self, effect: u32) -> Option<String> {
         self.effect_descriptions.get(&effect).cloned()
     }
 
-    /// A name for this exact effect ID (one you gave it, or a Theostone's), not its
-    /// skill's, and whether you gave it.
+    /// An effect's kind, one of [`crate::statuseffects::KINDS`] ("other": there's no telling).
+    pub fn effect_kind(&self, effect: u32) -> &'static str {
+        self.effect_kinds.get(&effect).copied().unwrap_or(crate::statuseffects::OTHER)
+    }
+
+    /// Whether an effect helps whoever it's on, by its name and icon (false: there's no
+    /// telling).
+    pub fn effect_is_boon(&self, effect: u32) -> bool {
+        self.effect_boons.contains(&effect)
+    }
+
+    /// A name for this exact effect ID (one you gave it, or a Theostone's; the game's, where
+    /// a skill has the same number), not its skill's, and whether you gave it.
     pub fn effect_name(&self, effect: u32) -> Option<(String, bool)> {
         let e = self.skills.skills.get(&effect)?;
+        if !self.names_effect(effect, e) {
+            return self.effect_names.get(&effect).map(|n| (n.clone(), false));
+        }
         (!e.name.is_empty()).then(|| (e.name.clone(), e.custom))
     }
 
@@ -2126,8 +2177,8 @@ mod tests {
         fs::write(
             dir.join(EFFECTS_FILE),
             r#"{ "icons": { "181200101": "ICON_Abnormal_HpHealUp.png", "190900011": "ICON_Abnormal_HpHealUp.png", "16043901": "ICON_Abnormal_HpHealUp.png",
-                            "183300071": "ICON_Not_There.png", "5": "../up.png" },
-                 "names": { "183300072": "Dark Mark", "190900011": "Not this", "16043901": "Metastasis", "231": " " },
+                            "183300071": "ICON_Not_There.png", "5": "../up.png", "12000001": "ICON_Abnormal_HpHealUp.png" },
+                 "names": { "12000001": "Stun", "183300072": "Dark Mark", "190900011": "Not this", "16043901": "Metastasis", "231": " " },
                  "descriptions": { "183300072": "Takes more damage", "231": "" } }"#,
         )
         .unwrap();
@@ -2135,6 +2186,10 @@ mod tests {
             dir.join(SKILLS_FILE),
             r#"{ "skills": {
                 "30010151": { "name": "Theostone: Santras's Secret", "icon": "3001.png" },
+                "12000001": { "name": "Basic Attack" },
+                "12000009": { "name": "Glide" },
+                "1801400": { "name": "Attack" },
+                "1811011": { "name": "Rain" },
                 "18330000": { "name": "Marchutan's Wrath" },
                 "18120010": { "name": "Recuperation" },
                 "19090000": { "name": "Ground Smash" },
@@ -2173,6 +2228,23 @@ mod tests {
         assert_eq!(d.effect_meta(190_900_011).0.as_deref(), Some("Own picture"));
         assert_eq!(d.effect_meta(16_043_901).0.as_deref(), Some("Metastasis"));
         assert_eq!(d.effect_meta(231), (None, None));
+        // A skill that only has the same number isn't the effect; the name you give it is.
+        assert_eq!(d.effect_meta(12_000_001), (Some("Stun".to_string()), Some(EFFECT_ICON | 12_000_001)));
+        assert_eq!(d.effect_name(12_000_001), Some(("Stun".to_string(), false)));
+        assert_eq!(d.effect_own_name(12_000_001).as_deref(), Some("Stun"));
+        assert_eq!(d.skill_meta(12_000_001).0.as_deref(), Some("Basic Attack"));
+        let mut mine = GameData::load(vec![dir.clone()], Some(dir.join("names.json")));
+        mine.rename_skill(12_000_001, "Bonk").unwrap();
+        assert_eq!((mine.effect_meta(12_000_001).0, mine.effect_name(12_000_001)), (Some("Bonk".to_string()), Some(("Bonk".to_string(), true))));
+        // With no name of the game's for the effect, the entry is all there is to go by.
+        assert_eq!(d.effect_meta(12_000_009).0.as_deref(), Some("Glide"));
+        // A mob skill's bare "Attack" names the skill, but tells nobody which effect it is,
+        // unless you called it that.
+        assert_eq!((d.effect_meta(18_014_001).0.as_deref(), d.effect_label(18_014_001)), (Some("Attack"), None));
+        assert_eq!(d.effect_label(18_110_111).as_deref(), Some("Rain"));
+        assert_eq!((d.effect_label(12_000_001).as_deref(), d.effect_label(181_200_101).as_deref()), (Some("Stun"), Some("Recuperation")));
+        mine.rename_skill(18_014_001, "Attack").unwrap();
+        assert_eq!(mine.effect_label(18_014_001).as_deref(), Some("Attack"));
         // What it does, where the game says.
         assert_eq!(d.effect_desc(183_300_072).as_deref(), Some("Takes more damage"));
         assert_eq!((d.effect_desc(183_300_071), d.effect_desc(231)), (None, None));

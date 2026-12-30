@@ -29,10 +29,11 @@ const POLL_MS = 100;
 // Below this share of HP, the HP arc glows.
 const LOW_HP = 0.3;
 // HP warning colours (settings → vitals arcs): the HP arc yellow from half HP, red from a
-// fifth.
+// fifth; or the player's own Warning and Danger colours, made to read on the arc's dark track
+// (theme.js).
 const HP_WARN = [
-  [0.2, "#e5383b"],
-  [0.5, "#f5c542"],
+  [0.2, "var(--bad-own, #e5383b)"],
+  [0.5, "var(--warn-own, #f5c542)"],
 ];
 // Stamina and flight power are sent in hundredths of what the game shows.
 const HUNDREDTHS = 100;
@@ -680,6 +681,8 @@ async function refresh() {
 
 build();
 new ResizeObserver(layoutArcs).observe(document.documentElement);
+// (The overlay's own font comes a moment after the first numbers in it, and is another width.)
+document.fonts.addEventListener("loadingdone", drawPlates);
 tauri.event.listen("appearance", () =>
   requestAnimationFrame(() => {
     layoutArcs();

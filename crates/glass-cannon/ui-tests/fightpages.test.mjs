@@ -804,6 +804,82 @@ await test("analysis: a player picked, by a cell, a row or a line's name, is tol
   assert.match(p.text("skills-table"), /Made-up Shot/);
 });
 
+// A click as the browser has it: from what's clicked up to the row it's in, till it's stopped.
+const click = (node) => {
+  let going = true;
+  for (let n = node; n && going; n = n.tag === "tr" ? null : n.parent) n.fire("click", { target: node, stopPropagation: () => (going = false) });
+};
+const eyes = (p) => all(p.$("players-table")).filter((n) => n.dataset.key && String(n.dataset.key).startsWith("eye:"));
+
+await test("analysis: the eye at a player's row opens them on the Inspect page, and doesn't pick the row", async () => {
+  const p = await full((d) => d.view.players.forEach((r, i) => Object.assign(r, { class_name: ["Gladiator", "Templar", null][i], combat_power: [312480, 98270, null][i], server: 2501 + i })));
+  assert.deepEqual(eyes(p).map((e) => e.dataset.key), ["eye:1", "eye:2", "eye:3"]);
+  const hint = { class: "Templar", level: null, gear_score: null, combat_power: 98270, legion: null };
+  const eye = eyes(p)[1];
+  assert.equal(eye.tag, "button", "the keys go to it");
+  assert.equal(eye.attrs["aria-label"], "Inspect Player-B");
+  assert.equal(eye.attrs["aria-disabled"], undefined);
+  const was = p.text("tiles");
+  p.calls.length = 0;
+  click(eye);
+  assert.deepEqual(p.calls, [["open_inspect", { name: "Player-B", server: 2502, hint }]]);
+  assert.equal(p.text("tiles"), was, "whoever was picked still is");
+  // Marked for eager.js: looked up as the pointer rests on it, and Ctrl+click.
+  assert.match(read("analysis.html"), /<script src="eager\.js"><\/script>/);
+  assert.deepEqual([eye.dataset.look, eye.dataset.lookServer, JSON.parse(eye.dataset.lookHint)], ["Player-B", "2502", hint]);
+  // What isn't known of them isn't made up.
+  assert.deepEqual(JSON.parse(eyes(p)[2].dataset.lookHint), { class: null, level: null, gear_score: null, combat_power: null, legion: null });
+  // The row beside it is picked as ever.
+  click(p.row("players-table", "Player-B").kids[2]);
+  assert.match(p.text("tiles"), /DPS of Player-B/);
+});
+
+await test("analysis: without a server, a name or character lookups the eye is greyed, says why and does nothing", async () => {
+  const p = await full((d) => {
+    d.view.players.forEach((r) => (r.server = 2501));
+    // (Saved before it was kept: not there at all; or never told.)
+    delete d.view.players[0].server;
+    d.view.players[1].server = null;
+    d.view.players[2].name = d.names[3] = "#3";
+  });
+  const grey = (e, why) => {
+    assert.equal(e.attrs["aria-disabled"], "true");
+    assert.match(e.title, why);
+    assert.equal(e.attrs["aria-label"], e.title);
+    assert.equal(e.dataset.look, undefined, "nothing for eager.js to look up");
+    p.calls.length = 0;
+    click(e);
+    assert.deepEqual(p.calls, [], "nothing opened, and the row not picked");
+  };
+  const [a, b, c] = eyes(p);
+  grey(a, /^Can't inspect Player-A: their server isn't known/);
+  grey(b, /^Can't inspect Player-B: their server isn't known/);
+  grey(c, /^Can't inspect #3: the game never said their name/);
+  // Switched off in the settings while the page is up, and on again.
+  await p.again((d) => (d.view.players[1].server = 2502));
+  assert.equal(eyes(p)[1].attrs["aria-disabled"], undefined);
+  p.heard["inspect-changed"][0]({ payload: false });
+  await settled();
+  grey(eyes(p)[1], /character lookups are off/);
+  p.heard["inspect-changed"][0]({ payload: true });
+  await settled();
+  assert.equal(eyes(p)[1].attrs["aria-disabled"], undefined);
+});
+
+await test("analysis: a player's combat power is beside their name, its word apart so that the name can have the room", async () => {
+  const p = await full((d) => (d.view.players[0].combat_power = 312480));
+  const [a, b] = p.$("players").kids;
+  const cp = (cell) => all(cell).find((n) => n.className === "an-cp");
+  assert.equal(cp(a).textContent, "312.5K cp");
+  assert.equal(a.title, "Player-A · 312,480 combat power");
+  assert.deepEqual(cp(a).kids.map((n) => [n.className, n.textContent]), [["", "312.5K"], ["an-cp-word", " cp"]]);
+  assert.equal(cp(b).hidden, true);
+  assert.equal(b.title, "Player-B");
+  const sheet = read("analysis.css");
+  assert.match(sheet, /\.an-cp \{ flex: none;/, "the name gives way, not the figure");
+  assert.match(sheet, /\.an-players:has\(> :nth-child\(7\)\) \.an-cp-word \{ display: none; \}/);
+});
+
 await test("analysis: a head sorts; a sort by a column that isn't shown gives way to damage, and is back with it", async () => {
   const p = await full((d) => d.hits.push({ ...d.hits[0], t: 9800, skill: 101, damage: 20, flags: 0x48 }));
   const names = () => p.rows("skills-table").map((r) => r[0].slice(1)); // (past its letter)

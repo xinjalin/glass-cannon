@@ -231,6 +231,7 @@ fn border_rgb(theme: &str) -> u32 {
         "scarlet" => 0xb52a1d,
         "teal" => 0x598392,
         "indigo" => 0x4a5591,
+        "tier1" => 0x8f7230,
         hex if hex.len() == 7 && hex.starts_with('#') => match u32::from_str_radix(&hex[1..], 16) {
             // A picked colour, made readable as the pages make it, a little darker (as the
             // built-in themes' frames are than their accents).
@@ -365,5 +366,10 @@ mod tests {
         assert_eq!(border_rgb("#f2a8a4"), 0xc98b88);
         assert_eq!(border_rgb("rose"), 0xc98a86);
         assert_eq!(border_rgb("night"), 0x2c2f37);
+        assert_eq!(border_rgb("tier1"), 0x8f7230);
+        // Every theme has a frame of its own: rose's is also what an unknown name gets.
+        for theme in crate::store::THEMES.iter().filter(|t| **t != "rose") {
+            assert_ne!(border_rgb(theme), border_rgb("rose"), "{theme}");
+        }
     }
 }

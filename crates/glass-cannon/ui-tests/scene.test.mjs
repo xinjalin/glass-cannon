@@ -147,12 +147,12 @@ test("one global, with the scenes, and all the Themes page needs of them", () =>
   const list = window.GCScene.list();
   const family = (kind) => list.filter((s) => s.kind === kind).map((s) => (s.presets ? `${s.name}: ${s.presets.map((p) => p.name).join(" ")}` : s.name));
   assert.deepEqual(family("artwork"), ["Eclipse", "Bloom", "Glimmer", "Koi maple", "Lantern", "Cranes", "Deer", "Koi lotus", "Peacock", "Tiger", "Wisteria"]);
-  assert.deepEqual(family("colour"), ["Horizon: Rose Solar Cinder Violet Aurora", "Current: Cobalt Jade Orchid Ash", "Pond: Orange koi White koi Golden lotus Black gold Opal Silver moon Slate blossom Trio White scarlet Yin yang"]);
+  assert.deepEqual(family("colour"), ["Horizon: Rose Solar Cinder Violet Aurora Tier 1", "Current: Cobalt Jade Orchid Ash", "Pond: Orange koi White koi Golden lotus Black gold Opal Silver moon Slate blossom Trio White scarlet Yin yang"]);
   assert.deepEqual(family("generated"), ["Flare", "Ember", "Refraction", "Daybreak", "Drift", "Maelstrom", "Halo", "Mirror"]);
   assert.equal(list.length, 22, "and no other family");
   assert.equal(new Set(list.map((s) => s.id)).size, 22, "each id once");
   const presets = list.flatMap((s) => s.presets || []);
-  assert.equal(new Set(presets.map((p) => p.id)).size, 19, "and each preset's, over all the scenes");
+  assert.equal(new Set(presets.map((p) => p.id)).size, 20, "and each preset's, over all the scenes");
   for (const p of [...presets, ...list.filter((s) => !s.presets)]) for (const c of Object.values(p.accents)) assert.match(c, /^#[0-9a-f]{6}$/, p.id);
   for (const p of presets) {
     assert.equal(p.labels.length, p.colours.length, p.id);
@@ -192,6 +192,8 @@ test("accents: the picture's own, or the palette's two lightest made light enoug
     const { acc, acc2 } = accentsOf({ scene: "horizon", preset: p.id });
     assert.ok(light(acc) >= 0.395 && light(acc2) >= 0.595, `${p.id} ${acc} ${acc2}`);
   }
+  // Tier 1's are two hues, gold and crystal blue, each a colour of its palette as it is.
+  assert.deepEqual(accentsOf({ scene: "horizon", preset: "tier1" }), { acc: "#e9bf55", acc2: "#b9d9ff" });
   // Light enough already: as it is.
   assert.equal(lift("#ee679a", 0.4), "#ee679a");
   assert.notEqual(lift("#be370f", 0.4), "#be370f");
@@ -1161,7 +1163,7 @@ const EVERY = Scene.list().flatMap((s) => (s.presets ? s.presets.map((p) => ({ s
 const named = (o) => (o.preset ? `${o.scene}/${o.preset}` : o.scene);
 
 test("each scene has all its parts", () => {
-  assert.equal(EVERY.length, 38);
+  assert.equal(EVERY.length, 39);
   for (const o of EVERY) {
     const opts = choose(o);
     assert.equal(opts.scene, o.scene);

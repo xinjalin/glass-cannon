@@ -685,7 +685,12 @@ function drawPlayers() {
       c.icon.src = url;
     }
     c.word.textContent = p.name;
-    c.button.title = p.name;
+    // (A fight saved before it was kept, or someone the game never said it of: nothing.)
+    const cp = p.combat_power ? `${fmt(p.combat_power)} cp` : "";
+    // (The word apart: it goes where many stand side by side, analysis.css.)
+    if (c.cp.textContent !== cp) c.cp.replaceChildren(...(cp ? [el("span", "", fmt(p.combat_power)), el("span", "an-cp-word", " cp")] : []));
+    c.cp.hidden = !cp;
+    c.button.title = cp ? `${p.name} · ${p.combat_power.toLocaleString("en-US")} combat power` : p.name;
     c.button.setAttribute("aria-checked", String(on));
     c.dps.textContent = s ? fmt(s.damage / secs) : "–";
     c.share.textContent = s ? pct(s.damage, all) : "no damage";
@@ -712,7 +717,9 @@ function makeCell(p) {
   icon.alt = "";
   icon.hidden = true;
   const word = el("span", "gk-cut");
-  who.append(icon, word);
+  // Their combat power, when the game said it: beside the name, as on the meter.
+  const cp = el("span", "an-cp");
+  who.append(icon, word, cp);
   const nums = el("span", "nums");
   const [dps, share] = [el("b"), el("span")];
   nums.append(dps, share);
@@ -722,7 +729,7 @@ function makeCell(p) {
     if (tab === "deaths") deathOf(p.id);
     selectPlayer(p.id);
   });
-  return { button, icon, word, dps, share, bar: line.querySelector("i"), url: "" };
+  return { button, icon, word, cp, dps, share, bar: line.querySelector("i"), url: "" };
 }
 
 const damageOfAll = (by = derived) => [...by.players.values()].reduce((a, s) => a + s.damage, 0);
@@ -1050,6 +1057,39 @@ const PLAYER_COLUMNS = [
   ["Max hit", "max", (s) => s.max, (s) => fmt(s.max)],
 ];
 
+// The inspect page's eye for someone in the fight, at their row's end. Greyed, with why in its
+// title, where they can't be looked up (it can still be gone to by the keys, to hear why).
+function eyeCell(id) {
+  const p = data.view.players.find((r) => r.id === id) || {};
+  const who = p.name || name(id);
+  // (Not a name: what stands for one the game never said, as "#12".)
+  const nameless = /[#\s]/.test(who);
+  const why = data.inspect_lookups === false ? "character lookups are off (Settings, General)" : nameless ? "the game never said their name" : !p.server ? "their server isn't known. Fights saved before it was kept don't have it" : "";
+  const eye = el("button", "gk-btn square row an-eye");
+  eye.type = "button";
+  eye.dataset.key = `eye:${id}`;
+  eye.setAttribute("aria-label", why ? `Can't inspect ${who}: ${why}` : `Inspect ${who}`);
+  eye.title = why ? `Can't inspect ${who}: ${why}` : `Inspect ${who}: looks them up in the official character index. Ctrl+click: in a new window`;
+  eye.append(sign("eye"));
+  // (What the fight says of them goes along: the inspect page shows it at once.)
+  const hint = { class: p.class_name || null, level: null, gear_score: null, combat_power: p.combat_power || null, legion: null };
+  if (why) eye.setAttribute("aria-disabled", "true");
+  else {
+    // (eager.js: looked up as the pointer rests on the eye, ahead of the click; and Ctrl+click.)
+    eye.dataset.look = who;
+    eye.dataset.lookServer = String(p.server);
+    eye.dataset.lookHint = JSON.stringify(hint);
+  }
+  eye.addEventListener("click", (e) => {
+    // (The row under it isn't picked.)
+    e.stopPropagation();
+    if (!why) invoke("open_inspect", { name: who, server: p.server, hint }).catch(() => {});
+  });
+  const td = el("td", "an-c-eye");
+  td.append(eye);
+  return td;
+}
+
 function drawPlayersTable() {
   const secs = derived.durationMs / 1000;
   const all = damageOfAll();
@@ -1058,6 +1098,8 @@ function drawPlayersTable() {
   const best = PLAYER_COLUMNS.map(([, , of]) => (rows.length > 1 ? Math.max(...rows.map((r) => of(r.s))) : Infinity));
   const by = playerSort;
   const col = PLAYER_COLUMNS.find((c) => c[1] === by.key);
+  const eyes = head("", { className: "an-c-eye" });
+  eyes.setAttribute("aria-label", "Inspect");
   rows.sort((a, b) => by.dir * (by.key === "name" ? name(a.id).localeCompare(name(b.id)) : col[2](a.s) - col[2](b.s)) || a.place - b.place);
   fill(
     "players-table",
@@ -1068,6 +1110,7 @@ function drawPlayersTable() {
       head("DPS", { key: "damage", by }),
       head("", { className: "an-bar" }),
       ...PLAYER_COLUMNS.map(([text, key]) => (key === "damage" || key === "share" ? head(text) : head(text, { key, by }))),
+      eyes,
     ],
     rows.map(({ id, place, s }) => {
       const tr = pickRow(id, id === selection.player, () => selectPlayer(id));
@@ -1077,6 +1120,7 @@ function drawPlayersTable() {
         el("td", "main", fmt(s.damage / secs)),
         barCell(s.damage / top, colourOf(id)),
         ...PLAYER_COLUMNS.map(([, , of, say], i) => el("td", of(s) > 0 && of(s) === best[i] ? "best" : "", say(s, all))),
+        eyeCell(id),
       );
       return tr;
     }),
@@ -4032,6 +4076,12 @@ function select(s) {
   return load(fightChanged);
 }
 tauri.event.listen("analysis-select", (e) => select(e.payload));
+// The eye goes with character lookups (the inspect page's own switch).
+tauri.event.listen("inspect-changed", (e) => {
+  if (!data) return;
+  data.inspect_lookups = e.payload;
+  queueRedraw();
+});
 
 // Shown and left, in the launcher: what it should show may have changed meanwhile (the
 // meter on another fight says so only to a page that's up), and so may its size.

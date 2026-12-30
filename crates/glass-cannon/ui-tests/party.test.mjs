@@ -4,7 +4,9 @@
 //
 // What it holds the page to: a trail held for a member has the tiles built again until it's
 // let down, and no longer: not for one who left, died or whose trail was turned off in the
-// middle of it (every tile was then built four times a second from there on).
+// middle of it (every tile was then built four times a second from there on). And the party's
+// leader, the dead and the one your target's attacking told by drawn signs, not letters. And what
+// the tiles are filled in, and their HP warning colours.
 
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -28,6 +30,8 @@ function node(tag) {
     style: { setProperty(k, v) { n.style[k] = v; } },
     classList: { add: (c) => (n.className += ` ${c}`) },
     append: (...k) => n.kids.push(...k),
+    prepend: (...k) => n.kids.unshift(...k),
+    setAttribute: (k, v) => (n[k] = v),
     replaceChildren: (...k) => (n.kids = k),
   };
   return n;
@@ -56,7 +60,7 @@ const page = {
 const party = new Function(
   ...Object.keys(page),
   `const lastSeen = new Map();
-${helper("theme.js", "unchanged")}${helper("panel.js", "el")}${helper("panel.js", "fmt")}${helper("panel.js", "shieldSpan")}
+${helper("theme.js", "unchanged")}${read("theme.js").match(/\nwindow\.sign = [^]*?\n\};\n/)[0].replace("window.sign =", "const sign =")}${helper("panel.js", "el")}${helper("panel.js", "fmt")}${helper("panel.js", "shieldSpan")}
 ${read("party.js")}
 return { trails, flashes };`,
 )(...Object.values(page));
@@ -152,6 +156,44 @@ await test("a cleanse is forgotten with the member who had it", async () => {
   await poll();
   assert.equal(party.flashes.size + party.trails.size, 0);
   assert.equal(byId.empty.hidden, false);
+});
+
+await test("the leader, the dead and the one attacked have a drawn sign each, and no letter for it", async () => {
+  await start();
+  members = [member("Testchanter", 1000, { leader: true, targeted: true }), member("Testcleric", 0)];
+  hears({ payload: { ...LOOK, trail: false, target_mark: true } });
+  await settle();
+  const [lead, dead] = byId.frames.kids;
+  const part = (tile, cls) => tile.kids.find((k) => k.className.split(" ").includes(cls));
+  const signs = (n) => n.kids.map((k) => k.className);
+  assert.deepEqual([part(lead, "fr-name").textContent, signs(part(lead, "fr-name"))], ["Testchanter", ["w-i i-star"]]);
+  assert.equal(part(lead, "fr-target").className, "w-i i-aim fr-target");
+  assert.deepEqual([part(lead, "fr-value").textContent, signs(part(lead, "fr-value"))], ["100%", []]);
+  assert.deepEqual([part(dead, "fr-value").textContent, signs(part(dead, "fr-value"))], ["dead", ["w-i i-skull"]]);
+  assert.deepEqual([signs(part(dead, "fr-name")), part(dead, "fr-target")], [[], undefined]);
+});
+
+await test("the tiles say what they're filled in, and one under half or a fifth warns in the player's colours", async () => {
+  members = [member("Testchanter", 510), member("Testcleric", 500), member("Testranger", 200), member("Testtemplar", 0), member("Testbrawler", null)];
+  const drawn = async (look) => {
+    hears({ payload: { ...LOOK, trail: false, ...look } });
+    await settle();
+    return byId.frames.kids.map((t) => [t.className, t.kids.find((k) => k.className === "fr-hp").style.background]);
+  };
+  const plain = [["frame c11", undefined], ["frame c11", undefined], ["frame c11", undefined], ["frame c11 dead", undefined], ["frame c11 unknown", undefined]];
+  assert.deepEqual(await drawn({}), plain);
+  // (A look saved before there was a choice, or none sent: the classes'.)
+  assert.equal(byId.frames.dataset.fill, "class");
+  for (const fill of ["class", "hp", "accent"]) {
+    assert.deepEqual(await drawn({ fill, hp_warn: true }), [
+      plain[0],
+      ["frame c11 half", "color-mix(in srgb, var(--warn-own, #f5c542) 70%, transparent)"],
+      ["frame c11 low", "color-mix(in srgb, var(--bad-own, #e5383b) 70%, transparent)"],
+      plain[3],
+      plain[4],
+    ]);
+    assert.equal(byId.frames.dataset.fill, fill);
+  }
 });
 
 console.log(`${passed} passed`);

@@ -86,6 +86,12 @@ class Node {
   getAttribute(k) {
     return k in this.attrs ? this.attrs[k] : null;
   }
+  prepend(...kids) {
+    const was = this.kids;
+    this.kids = [];
+    this.append(...kids);
+    this.kids.push(...was);
+  }
   append(...kids) {
     for (const k of kids) {
       if (typeof k !== "string") {
@@ -267,6 +273,8 @@ function page(first, opts = {}) {
   const panel = read("panel.js");
   const start = panel.indexOf("\nfunction el(");
   vm.runInContext(panel.slice(start, panel.indexOf("\n}\n", start) + 3), ctx);
+  // (A drawn sign, as theme.js makes it.)
+  vm.runInContext(read("theme.js").match(/\nwindow\.sign = [^]*?\n\};\n/)[0].replace("window.sign =", "var sign ="), ctx);
   vm.runInContext("const $ = (id) => document.getElementById(id);", ctx);
   vm.runInContext(read("marketpins.js"), ctx, { filename: "marketpins.js" });
   const flush = async () => {
@@ -428,7 +436,10 @@ await test("an alert met by a current ask flashes once and sounds once; a stale 
   await p.tick(5_000);
   assert.ok(!p.row(A).classList.contains("flash"));
   assert.ok(p.row(A).classList.contains("met"));
-  assert.match(p.row(A).textContent, /⚑ alert ≤ 950/);
+  // Its flag is drawn, and it's the first thing on its line, whose end is what's cut.
+  const said = p.row(A).all().find((n) => n.className === "met");
+  assert.deepEqual([said.textContent, said.children.map((n) => n.className)], ["alert ≤ 950", ["w-i i-flag"]]);
+  assert.equal(said.parentElement.kids[0], said);
   // Clicked again within 5 minutes: the same figures (asked nothing): no flash, no sound.
   p.state.refresh = () => p.state.view;
   p.$("mp-refresh").click();
@@ -617,7 +628,8 @@ await test("an alert met past the rows shown: named on the \"+n more\" line, mar
   await p.flush();
   assert.equal(p.posted.filter((m) => m.type === "gc-sound").length, 1);
   const more = p.$("mp-more");
-  assert.equal(more.textContent, "+2 more pinned (rows shown: the widget's settings) · ⚑ alert met: Testpin 5");
+  assert.equal(more.textContent, "+2 more pinned (rows shown: the widget's settings) · alert met: Testpin 5");
+  assert.deepEqual(more.children.map((n) => n.className), ["w-i i-flag"]);
   assert.ok(more.classList.contains("met") && more.classList.contains("flash"), more.className);
   await p.tick(5_000);
   assert.ok(more.classList.contains("met") && !more.classList.contains("flash"), more.className);
@@ -640,7 +652,7 @@ await test("with the server ask not the row's figure, the ask that met an alert 
   assert.ok(!row.classList.contains("met-fig"), "the median isn't what met it: not marked");
   assert.equal(row.all().find((n) => n.className === "mp-fig").textContent, "5,100");
   const met = row.all().find((n) => n.className === "met");
-  assert.equal(met.textContent, "⚑ alert ≤ 1,000: server 900");
+  assert.equal(met.textContent, "alert ≤ 1,000: server 900");
   // With the server ask the row's figure: that figure is marked, and not said again.
   const q = page(viewOf({ last: one, alerts }));
   await q.flush();
@@ -648,7 +660,7 @@ await test("with the server ask not the row's figure, the ask that met an alert 
   q.$("mp-refresh").click();
   await q.flush();
   assert.ok(q.row(A).classList.contains("met-fig"));
-  assert.equal(q.row(A).all().find((n) => n.className === "met").textContent, "⚑ alert ≤ 1,000");
+  assert.equal(q.row(A).all().find((n) => n.className === "met").textContent, "alert ≤ 1,000");
 });
 
 await test("the World Market column: from a board; \"not read\" after a list; no data for a pin not on the board", async () => {

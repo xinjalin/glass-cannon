@@ -54,7 +54,9 @@ const SETTINGS_KEYS: &[&str] = &[
     "boss_skill_alerts",
     "boss_skill_timers",
     "boss_mechanics",
+    // (An older version's, taken in but not written: see `merged`.)
     "party_cooldowns_by_class",
+    "party_cooldowns_look",
     "black_market_auto",
     "history_keep",
     "inspect_lookups",
@@ -84,6 +86,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "cast_bar",
     "combat_text",
     "attack_direction",
+    "status_effects",
     "player_cast",
     "target",
     "alert_sound",
@@ -178,7 +181,18 @@ pub fn merged(settings: &Settings, setup: &SharedSetup, parts: &[String], class:
     if taken.is_empty() {
         return Err("none of the parts picked are in that file".into());
     }
+    // An older version's setup says only whether the party cooldowns are by class: that goes
+    // into your look here, as it isn't saved. In one that has a look, the look says.
+    if all.contains_key("party_cooldowns_by_class") && setup.settings.as_ref().is_some_and(|m| m.contains_key("party_cooldowns_look")) {
+        all.remove("party_cooldowns_by_class");
+    }
     let mut s: Settings = serde_json::from_value(Value::Object(all)).map_err(|_| "that setup's settings don't read".to_string())?;
+    s.adopt_party_cooldowns_by_class();
+    // The skills picked for the party cooldowns, by class as the bars are: its classes' over
+    // yours, your others stay.
+    let mut tracked = settings.party_cooldowns_look.tracked.clone();
+    tracked.append(&mut s.party_cooldowns_look.tracked);
+    s.party_cooldowns_look.tracked = tracked;
     if taken.iter().any(|p| p == "settings") && setup.settings.as_ref().is_some_and(|m| m.contains_key("bars")) {
         let maker = setup.source.as_ref().and_then(|v| v.get("class")).and_then(Value::as_u64).and_then(|c| u32::try_from(c).ok());
         s.bars = bars_merged(&settings.bars, std::mem::take(&mut s.bars), maker, class);
@@ -269,6 +283,31 @@ pub fn import_setup(handle: AppHandle, app: State<'_, Arc<AppState>>, json: Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guilds_crest_and_emblem_go_with_the_theme() {
+        let both = |s: &Settings| (s.launcher_look.crest, s.launcher_look.emblem);
+        let mut mine = Settings::default();
+        mine.launcher_look.scene = "horizon".into();
+        mine.launcher_look.presets.insert("horizon".into(), "tier1".into());
+        mine.launcher_look.crest = false;
+        let text = serde_json::to_string(&shared(&mine, serde_json::json!({}), &PARTS.map(String::from), None)).unwrap();
+        let back: SharedSetup = serde_json::from_str(&text).unwrap();
+        // Whoever takes it in has them as its maker does, not as they had them.
+        let mut theirs = Settings::default();
+        theirs.launcher_look.emblem = false;
+        let (s, _, _) = merged(&theirs, &back, &["theme".into()], None).unwrap();
+        assert_eq!((s.launcher_look.presets["horizon"].as_str(), both(&s)), ("tier1", (false, true)));
+        // Without the theme picked, theirs stay.
+        let (s, _, _) = merged(&theirs, &back, &["layout".into(), "settings".into()], None).unwrap();
+        assert_eq!(both(&s), (true, false));
+        // One from before there were any has both.
+        let mut old: SharedSetup = serde_json::from_str(&text).unwrap();
+        let look = old.theme.as_mut().unwrap()["launcher_look"].as_object_mut().unwrap();
+        assert!(look.remove("crest").is_some() && look.remove("emblem").is_some());
+        let (s, _, _) = merged(&theirs, &old, &["theme".into()], None).unwrap();
+        assert_eq!((s.launcher_look.scene.as_str(), both(&s)), ("horizon", (true, true)));
+    }
 
     #[test]
     fn a_setup_shares_its_parts_and_not_whats_yours() {
@@ -362,6 +401,133 @@ mod tests {
     }
 
     #[test]
+    fn a_widgets_own_glass_and_the_ledger_go_with_the_theme() {
+        let mut mine = Settings::default();
+        mine.appearance.set_glass("party", Some("clear")).unwrap();
+        mine.appearance.ledger_look = "sheet".into();
+        mine.appearance.ledger_columns.clear();
+        let text = serde_json::to_string(&shared(&mine, Value::Null, &["theme".into()], None)).unwrap();
+        let file: SharedSetup = serde_json::from_str(&text).unwrap();
+        let (s, _, _) = merged(&Settings::default(), &file, &["theme".into()], None).unwrap();
+        assert_eq!(s.appearance, mine.appearance);
+        assert_eq!(s.appearance.glass_of("party"), "clear");
+    }
+
+    #[test]
+    fn the_status_and_bar_colours_go_with_the_theme_and_an_older_setup_has_the_first() {
+        let parts = ["theme".to_string()];
+        let mut mine = Settings::default();
+        mine.appearance.ok_color = "#5aa9ff".into();
+        mine.appearance.warn_color = "#ff9f1c".into();
+        mine.appearance.bad_color = "#e667c8".into();
+        mine.appearance.hp_color = "#112233".into();
+        mine.appearance.mp_color = "#445566".into();
+        mine.appearance.line_strength = "strong".into();
+        mine.appearance.color_amount = "bold".into();
+        let text = serde_json::to_string(&shared(&mine, Value::Null, &parts, None)).unwrap();
+        let file: SharedSetup = serde_json::from_str(&text).unwrap();
+        assert_eq!(merged(&Settings::default(), &file, &parts, None).unwrap().0.appearance, mine.appearance);
+        // One made before there were any: its maker's look, so the theme's colours and not yours.
+        let old: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "appearance": { "theme": "mint", "accent_color": "#aabbcc" } } })).unwrap();
+        let mut its = Settings::default().appearance;
+        its.theme = "mint".into();
+        its.accent_color = "#aabbcc".into();
+        assert_eq!(merged(&mine, &old, &parts, None).unwrap().0.appearance, its);
+        // The party frames' fill is a widget's own setting, so it goes with those.
+        mine.party_look.fill = "hp".into();
+        let parts = ["settings".to_string()];
+        let file = shared(&mine, Value::Null, &parts, None);
+        assert_eq!(merged(&Settings::default(), &file, &parts, None).unwrap().0.party_look.fill, "hp");
+    }
+
+    #[test]
+    fn the_ornaments_go_with_the_theme_and_an_older_setup_has_the_first() {
+        let parts = ["theme".to_string()];
+        let mut mine = Settings::default();
+        mine.appearance.theme = "tier1".into();
+        for level in ["none", "trim", "regalia"] {
+            mine.appearance.ornaments = level.into();
+            let text = serde_json::to_string(&shared(&mine, Value::Null, &parts, None)).unwrap();
+            let file: SharedSetup = serde_json::from_str(&text).unwrap();
+            let its = merged(&Settings::default(), &file, &parts, None).unwrap().0.appearance;
+            assert_eq!((its.theme.as_str(), its.ornaments.as_str()), ("tier1", level));
+            assert_eq!(its, mine.appearance);
+        }
+        // One made before there were any, and one with a word there isn't (as read back once taken in).
+        mine.appearance.ornaments = "none".into();
+        for appearance in [serde_json::json!({ "theme": "tier1" }), serde_json::json!({ "theme": "tier1", "ornaments": "loud" })] {
+            let file: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "appearance": appearance } })).unwrap();
+            assert_eq!(merged(&mine, &file, &parts, None).unwrap().0.appearance.sanitized().ornaments, "regalia");
+        }
+    }
+
+    #[test]
+    fn a_setup_keeps_the_font_it_carries() {
+        // As v1.0.0 wrote one: its font, the former default or not, is its maker's.
+        let mut you = Settings::default();
+        you.font_moved = true;
+        for font in ["Calibri Light", "Consolas", "Launcher"] {
+            let file: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "appearance": { "theme": "mint", "font": font } } })).unwrap();
+            let (s, _, _) = merged(&you, &file, &["theme".into()], None).unwrap();
+            assert_eq!((s.appearance.font.as_str(), s.appearance.theme.as_str()), (font, "mint"));
+            // Read back as taking one in does: not moved again.
+            static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let dir = std::env::temp_dir().join(format!("gc-setup-font-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            std::fs::create_dir_all(&dir).unwrap();
+            s.save(&dir);
+            assert_eq!(Settings::load(&dir).appearance.font, font);
+            std::fs::remove_dir_all(dir).ok();
+        }
+        // Whether yours was looked at isn't shared, and a file can't say it for you.
+        let text = serde_json::to_string(&shared(&you, Value::Null, &PARTS.map(String::from), None)).unwrap();
+        assert!(!text.contains("font_moved") && text.contains(r#""font":"Launcher""#));
+        let forged: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "font_moved": false, "appearance": {} }, "settings": { "font_moved": false } })).unwrap();
+        assert!(merged(&you, &forged, &PARTS.map(String::from), None).unwrap().0.font_moved);
+    }
+
+    #[test]
+    fn a_setups_picked_skills_go_over_yours_by_class() {
+        let parts = ["settings".to_string()];
+        let mut maker = Settings::default();
+        maker.party_cooldowns_look.tracked = [("12".to_string(), vec![12_450_000])].into();
+        let mut you = Settings::default();
+        you.party_cooldowns_look.tracked = [("12".to_string(), vec![12_230_000]), ("17".to_string(), vec![17_390_000])].into();
+        let take = |maker: &Settings| {
+            let text = serde_json::to_string(&shared(maker, Value::Null, &parts, None)).unwrap();
+            merged(&you, &serde_json::from_str(&text).unwrap(), &parts, None).unwrap().0.party_cooldowns_look.tracked
+        };
+        assert_eq!(take(&maker), [("12".to_string(), vec![12_450_000]), ("17".to_string(), vec![17_390_000])].into());
+        // A setup with none leaves yours.
+        assert_eq!(take(&Settings::default()), you.party_cooldowns_look.tracked);
+    }
+
+    #[test]
+    fn the_party_cooldowns_look_is_shared_and_read_from_older_setups() {
+        use crate::widgets::PartyCooldownsLook;
+        let parts = ["settings".to_string()];
+        let mut mine = Settings::default();
+        mine.party_cooldowns_look = PartyCooldownsLook { layout: "grid".into(), group: "class".into(), most: 3, ..PartyCooldownsLook::default() };
+        let text = serde_json::to_string(&shared(&mine, Value::Null, &parts, None)).unwrap();
+        assert!(!text.contains("party_cooldowns_by_class"), "the old name isn't written any more");
+        let file: SharedSetup = serde_json::from_str(&text).unwrap();
+        assert_eq!(merged(&Settings::default(), &file, &parts, None).unwrap().0.party_cooldowns_look, mine.party_cooldowns_look);
+        // An older version's: only the grouping changes, either way; the rest stays yours.
+        for (by_class, group) in [(true, "class"), (false, "player")] {
+            let old: SharedSetup = serde_json::from_value(serde_json::json!({ "settings": { "party_cooldowns_by_class": by_class } })).unwrap();
+            let mut you = Settings::default();
+            you.party_cooldowns_look = PartyCooldownsLook { layout: "rows".into(), group: "class".into(), ..PartyCooldownsLook::default() };
+            let (s, _, _) = merged(&you, &old, &parts, None).unwrap();
+            assert_eq!((s.party_cooldowns_look.layout.as_str(), s.party_cooldowns_look.group.as_str()), ("rows", group));
+            // (And it's still so once saved: the old name's gone, the look has it.)
+            let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+            assert_eq!(again.party_cooldowns_look, s.party_cooldowns_look);
+        }
+        // One with both goes by its look.
+        let both: SharedSetup = serde_json::from_value(serde_json::json!({ "settings": { "party_cooldowns_by_class": true, "party_cooldowns_look": { "group": "player" } } })).unwrap();
+        assert_eq!(merged(&mine, &both, &parts, None).unwrap().0.party_cooldowns_look.group, "player");
+    }
+
+    #[test]
     fn a_shared_setup_carries_the_widgets_sounds_and_not_the_alerts() {
         // As docs/guide.md has it: the action bars', the Rage alert's, the market pins' and
         // the death popup's sounds go along; what the alerts and the boss casts play doesn't.
@@ -372,6 +538,8 @@ mod tests {
         b.sounds.ending_s = 5;
         maker.bars.insert("1".into(), [(1, b)].into());
         maker.vitals.rage_sound = "builtin:sound-02".into();
+        maker.status_effects.sound = "builtin:sound-09".into();
+        maker.status_effects.whose = "both".into();
         maker.market_pins_look.sound_choice = "builtin:sound-03".into();
         maker.death_popup.sound_choice = "builtin:sound-08".into();
         maker.sounds.insert("boss".into(), "builtin:sound-04".into());
@@ -384,6 +552,7 @@ mod tests {
         you.boss_skill_sounds.insert(1_803_250, "chime".into());
         let (s, _, _) = merged(&you, &file, &["settings".into()], Some(1)).unwrap();
         assert_eq!((s.bars["1"][&1].sounds.ready.as_str(), s.vitals.rage_sound.as_str()), ("builtin:sound-06", "builtin:sound-02"));
+        assert_eq!(s.status_effects, maker.status_effects);
         assert_eq!((s.bars["1"][&1].sounds.ending.as_str(), s.bars["1"][&1].sounds.ending_s), ("builtin:sound-07", 5));
         assert_eq!((s.market_pins_look.sound_choice.as_str(), s.death_popup.sound_choice.as_str()), ("builtin:sound-03", "builtin:sound-08"));
         assert_eq!((&s.sounds, &s.boss_skill_sounds), (&you.sounds, &you.boss_skill_sounds));

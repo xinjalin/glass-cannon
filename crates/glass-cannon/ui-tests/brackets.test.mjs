@@ -175,6 +175,8 @@ async function widget(html, scripts, answers) {
     onTick: (ms, fn) => w.ticks.push([ms, fn]), setInterval: (fn, ms) => w.ticks.push([ms, fn]), setTimeout: () => 0,
   });
   context.window = context;
+  // (A drawn sign, as theme.js makes it.)
+  vm.runInContext(read("theme.js").match(/\nwindow\.sign = [^]*?\n\};\n/)[0], context);
   for (const f of scripts) vm.runInContext(read(f), context, { filename: f });
   await flush();
   w.sent = (cmd) => w.calls.filter(([c]) => c === cmd).map(([, a]) => structuredClone(a));
@@ -245,14 +247,21 @@ await run({
     const w = await timers({ timer_settings: () => s, set_timer_favourites_only: (a) => void (s.favourites_only = a.on) });
     const only = () => w.$("regions").children.at(-1);
     const b = only();
-    assert.deepEqual([b.tag, b.classList.contains("w-switch"), b.classList.contains("fav-filter"), b.textContent], ["button", true, true, "★ only"]);
+    assert.deepEqual([b.tag, b.classList.contains("w-switch"), b.classList.contains("fav-filter"), b.textContent], ["button", true, true, "only"]);
     // (Pressed, not selected: it's no tab.)
     assert.deepEqual([b.getAttribute("aria-pressed"), b.getAttribute("aria-selected")], ["false", null]);
-    assert.equal(b.children.length, 0);
+    // Nothing in it but its word and the star before it, which is drawn.
+    assert.deepEqual(b.children.map((n) => n.className), ["w-i i-star"]);
     const all = w.$("list").children.length;
     assert.ok(all > 1);
-    // A star's title names it by the word that's on it.
-    const star = w.$("list").querySelectorAll(".star").find((x) => x.textContent === "☆");
+    // A star's title names it by the word that's on it. The stars, bells and pins are drawn,
+    // and each says whether it's on.
+    const signOf = (n) => [n.children.map((s) => s.className).join(), n.textContent, n.getAttribute("aria-pressed")];
+    const stars = w.$("list").querySelectorAll(".star");
+    assert.deepEqual(stars.filter((x) => x.classList.contains("on")).map(signOf), [["w-i i-star", "", "true"]]);
+    const star = stars.find((x) => !x.classList.contains("on"));
+    assert.deepEqual(signOf(star), ["w-i i-star-empty", "", "false"]);
+    assert.deepEqual(["bell", "pin-toggle"].map((c) => signOf(w.$("list").querySelector(`.${c}`))), [["w-i i-bell-off", "", "false"], ["w-i i-pin", "", "false"]]);
     assert.match(star.title, /“★ only”/);
     for (const [, tick] of w.ticks) tick();
     await flush();

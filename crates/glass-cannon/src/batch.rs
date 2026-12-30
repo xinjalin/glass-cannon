@@ -20,7 +20,7 @@ use tauri::State;
 use crate::AppState;
 
 /// The commands a batch can carry: the ones the overlay's widgets poll.
-pub const BATCHED: [&str; 16] = [
+pub const BATCHED: [&str; 17] = [
     "snapshot",
     "self_bars",
     "action_bar",
@@ -30,6 +30,7 @@ pub const BATCHED: [&str; 16] = [
     "cooldowns",
     "party_cooldowns",
     "party_frames",
+    "status_effects",
     "target",
     "farm_view",
     "pet_tracker",
@@ -78,6 +79,7 @@ fn answer(app: &State<'_, Arc<AppState>>, call: &Call) -> Result<Value, String> 
         "cooldowns" => value(crate::widgets::cooldowns(app())),
         "party_cooldowns" => value(crate::widgets::party_cooldowns(app())),
         "party_frames" => value(crate::widgets::party_frames(app())),
+        "status_effects" => value(crate::statuseffects::status_effects(app())),
         "target" => value(crate::widgets::target(app())),
         "farm_view" => value(crate::farm::farm_view(app())),
         // (The widget's share of it: the pet map, which lists every pet, asks by itself.)
@@ -92,7 +94,7 @@ fn answer(app: &State<'_, Arc<AppState>>, call: &Call) -> Result<Value, String> 
 
 /// Which commands a batch can carry.
 #[tauri::command]
-pub fn hud_batchable() -> [&'static str; 16] {
+pub fn hud_batchable() -> [&'static str; 17] {
     BATCHED
 }
 

@@ -8,16 +8,30 @@
   <link rel="stylesheet" href="panel.css">
   <link rel="stylesheet" href="barsettings.css">
   <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="combattext.css">
+  <link rel="stylesheet" href="combatstyles.css">
+  <link rel="stylesheet" href="combattextsettings.css">
   <script src="inshell.js"></script>
 </head>
 <!-- One combat text area's settings (combattextsettings.html?area=…), in a panel beside it
      while the overlay's arranged and in the launcher's Widgets page: how its numbers move,
-     what shows beside them, what's left out, and its colours (combattextsettings.js). The
-     area shows sample numbers while it's arranged, a busy spell of them every few seconds. -->
+     what they look like, what shows beside them, what's left out, and its colours
+     (combattextsettings.js). The area shows sample numbers while it's arranged, a busy spell
+     of them every few seconds; in the launcher, where the area isn't beside it, the same
+     samples run in a small stage at the top. -->
 <body data-panel="combat-text-settings">
   <main id="bs" class="gk-thin">
+    <div id="cs-stage" class="cs-stage" data-ground="dark" hidden>
+      <iframe id="cs-preview" title="Sample numbers with these settings" tabindex="-1"></iframe>
+      <span class="cs-grounds gk-seg" role="radiogroup" aria-label="Behind the samples">
+        <button type="button" role="radio" data-ground="dark" aria-checked="true" title="As over a dark place in the game">Dark</button>
+        <button type="button" role="radio" data-ground="grey" aria-checked="false" title="As over a grey one">Grey</button>
+        <button type="button" role="radio" data-ground="light" aria-checked="false" title="As over a bright one: snow, sky">Light</button>
+      </span>
+    </div>
     <nav class="bs-tabs gk-seg wide" role="tablist" aria-label="This widget's settings">
       <button type="button" role="tab" data-tab="motion" aria-selected="true">Motion</button>
+      <button type="button" role="tab" data-tab="style" aria-selected="false">Style</button>
       <button type="button" role="tab" data-tab="text" aria-selected="false">Text</button>
       <button type="button" role="tab" data-tab="filter" aria-selected="false">Filter</button>
     </nav>
@@ -25,14 +39,15 @@
     <section class="bs-tab" data-tab="motion">
       <div class="gk-part">
         <h3 class="gk-label">Path</h3>
-        <div class="bs-line gk-row"><span class="name" title="How a number moves through the area: along an arc, in a straight line, or not at all (a list: each number in the next row, fading where it stands)"><span>Moves</span></span>
+        <div class="bs-line gk-row"><span class="name" title="How a number moves through the area: along an arc, in a straight line, or not at all (a list: each number in the next row, fading where it stands; or one spot: the newest in the middle, the ones before it a step along)"><span>Moves</span></span>
           <span class="bs-choice gk-seg" data-choice="motion" role="radiogroup" aria-label="Moves">
             <button type="button" role="radio" data-v="arc" title="Along an arc">Arc</button>
             <button type="button" role="radio" data-v="straight" title="In a straight line">Straight</button>
             <button type="button" role="radio" data-v="static" title="Not at all: each number in the next row, fading where it stands">List</button>
+            <button type="button" role="radio" data-v="spot" title="The newest number in the middle of the widget, the ones before it stepping aside, smaller">One spot</button>
           </span>
         </div>
-        <div class="bs-line gk-row"><span class="name" title="Which way the numbers go (a list: which edge it grows from)"><span>Goes</span></span>
+        <div class="bs-line gk-row"><span class="name" title="Which way the numbers go (a list: which edge it grows from; one spot: which way the older ones step)"><span>Goes</span></span>
           <span class="bs-choice gk-seg" data-choice="direction" role="radiogroup" aria-label="Goes">
             <button type="button" role="radio" data-v="up">Up</button>
             <button type="button" role="radio" data-v="down">Down</button>
@@ -51,13 +66,39 @@
             <button type="button" role="radio" data-v="right" title="On the widget's right edge">Right</button>
           </span>
         </div>
-        <p class="gk-note">The numbers travel the widget's height. Make it taller for a longer way and more room in a busy fight, wider for a wider arc or a crit column.</p>
+        <p class="gk-note" id="cs-way">The numbers travel the widget's height. Make it taller for a longer way and more room in a busy fight, wider for a wider arc or a crit column.</p>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">One spot</h3>
+        <div class="bs-line gk-row" data-spot-only><span class="name" title="How many numbers are up at once: the newest, and the ones before it, each a step along, smaller and fainter"><span>Hits shown</span></span>
+          <span class="bs-choice gk-seg" data-choice="spot_hits" role="radiogroup" aria-label="Hits shown">
+            <button type="button" role="radio" data-v="1">1</button>
+            <button type="button" role="radio" data-v="2">2</button>
+            <button type="button" role="radio" data-v="3">3</button>
+            <button type="button" role="radio" data-v="4">4</button>
+            <button type="button" role="radio" data-v="5">5</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row" data-spot-only><span class="name" title="What a number does as it comes up"><span>Appears</span></span>
+          <span class="bs-choice gk-seg" data-choice="pop" role="radiogroup" aria-label="Appears">
+            <button type="button" role="radio" data-v="punch" title="From bigger, down to its size">Punch</button>
+            <button type="button" role="radio" data-v="rise" title="Up from below">Rise</button>
+            <button type="button" role="radio" data-v="drop" title="Down from above, landing">Drop</button>
+            <button type="button" role="radio" data-v="slam" title="From far bigger, hitting hard">Slam</button>
+            <button type="button" role="radio" data-v="slide" title="In from the left">Slide</button>
+            <button type="button" role="radio" data-v="flip" title="Opening like a flap">Flip</button>
+            <button type="button" role="radio" data-v="shake" title="Shaking from side to side">Shake</button>
+            <button type="button" role="radio" data-v="fade" title="Fading in">Fade</button>
+            <button type="button" role="radio" data-v="none" title="Just there, with nothing moving">At once</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row" data-spot-only data-not="taken healed heals"><span class="name" title="Your damage per second under the number, the same as on your row of the meter, for as long as a number is up"><span>DPS line</span><small>As on your row of the meter</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="dps" aria-label="DPS line"></button></div>
       </div>
       <div class="gk-part">
         <h3 class="gk-label">Pace</h3>
-        <div class="bs-line gk-row slide"><span class="name" title="How fast the numbers go (a list: how soon they fade)"><span>Speed</span></span><input type="range" min="50" max="200" step="10" data-key="speed" class="gk-slider" aria-label="Speed"><span class="bs-value gk-value" data-for="speed"></span></div>
-        <div class="bs-line gk-row" data-not-motion="static"><span class="name" title="On: numbers move at one speed whatever the widget's height, so every combat text area set to the same speed scrolls alike, and crits go no slower. Off: every number crosses its area in the same time, so a taller area's numbers go faster, and (with Cluster) crits a little slower"><span>Steady speed</span><small>The same at any height</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="steady" aria-label="Steady speed"></button></div>
-        <div class="bs-line gk-row" data-not-motion="static"><span class="name" title="What happens when more numbers come than there's room for, one behind the other. Column: they stay in one line, and the line scrolls faster until it has caught up. Cluster: they keep their speed and go side by side, wherever there's room. What finds no room in time is counted into the same skill's number, or left out. A list has a row for each either way"><span>When busy</span></span>
+        <div class="bs-line gk-row slide"><span class="name" title="How fast the numbers go (a list, or one spot: how soon they fade)"><span>Speed</span></span><input type="range" min="50" max="200" step="10" data-key="speed" class="gk-slider" aria-label="Speed"><span class="bs-value gk-value" data-for="speed"></span></div>
+        <div class="bs-line gk-row" data-not-motion="static spot"><span class="name" title="On: numbers move at one speed whatever the widget's height, so every combat text area set to the same speed scrolls alike, and crits go no slower. Off: every number crosses its area in the same time, so a taller area's numbers go faster, and (with Cluster) crits a little slower"><span>Steady speed</span><small>The same at any height</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="steady" aria-label="Steady speed"></button></div>
+        <div class="bs-line gk-row" data-not-motion="static spot"><span class="name" title="What happens when more numbers come than there's room for, one behind the other. Column: they stay in one line, and the line scrolls faster until it has caught up. Cluster: they keep their speed and go side by side, wherever there's room. What finds no room in time is counted into the same skill's number, or left out. A list has a row for each either way"><span>When busy</span></span>
           <span class="bs-choice gk-seg" data-choice="busy" role="radiogroup" aria-label="When busy">
             <button type="button" role="radio" data-v="column" title="One tidy line that scrolls faster, up to two and a half times, while there's a lot to show. With a crit column or large text, it shows more hits than a cluster. In a widget under about 160 px high it can't go that much faster, and leaves more out: make it taller, or pick Cluster">Column</button>
             <button type="button" role="radio" data-v="cluster" title="Side by side at the usual speed. With crits in line and text at its usual size, a little more fits when very many come at once">Cluster</button>
@@ -66,7 +107,7 @@
       </div>
       <div class="gk-part">
         <h3 class="gk-label">Critical hits</h3>
-        <div class="bs-line gk-row"><span class="name" title="In line with the other numbers, or in a column of their own beside them: the widget's left or right half for the crits, the other half for the rest"><span>Crits go</span></span>
+        <div class="bs-line gk-row" data-not-motion="spot"><span class="name" title="In line with the other numbers, or in a column of their own beside them: the widget's left or right half for the crits, the other half for the rest"><span>Crits go</span></span>
           <span class="bs-choice gk-seg" data-choice="crits" role="radiogroup" aria-label="Crits go">
             <button type="button" role="radio" data-v="inline" title="With the other numbers">In line</button>
             <button type="button" role="radio" data-v="left" title="In a column of their own at the left">Left</button>
@@ -74,7 +115,28 @@
           </span>
         </div>
         <div class="bs-line gk-row slide" data-split><span class="name" title="How far apart the crit column and the other numbers are moved, so one's numbers and their hit counts (×3) don't run under the other's"><span>Column gap</span></span><input type="range" min="0" max="400" step="10" data-key="crit_gap" data-unit=" px" class="gk-slider" aria-label="Column gap"><span class="bs-value gk-value" data-for="crit_gap"></span></div>
-        <div class="bs-line gk-row"><span class="name" title="A critical hit is bigger in any case. With this it also pops as it appears"><span>Crits pop</span><small>They're bigger in any case</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="crit_pop" aria-label="Crits pop"></button></div>
+        <div class="bs-line gk-row" data-pops><span class="name" title="A critical hit is bigger in any case. With this it also pops as it appears (in one spot: more is made of how it appears)"><span>Crits pop</span><small>They're bigger in any case</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="crit_pop" aria-label="Crits pop"></button></div>
+      </div>
+    </section>
+
+    <section class="bs-tab" data-tab="style" hidden>
+      <div class="gk-part">
+        <h3 class="gk-label">Number style</h3>
+        <span class="bs-choice gk-tiles cs-styles" data-choice="style" role="radiogroup" aria-label="Number style">
+            <button type="button" role="radio" data-v="plain" class="gk-tile" title="The overlay's own font with a soft dark edge, as it always was"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="plain"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Plain</span></button>
+            <button type="button" role="radio" data-v="outline" class="gk-tile" title="Heavy letters with a thick dark outline, lit from above"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="outline"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Outline</span></button>
+            <button type="button" role="radio" data-v="ember" class="gk-tile" title="The same letters glowing hot, from yellow down to red"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="ember"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Ember</span></button>
+            <button type="button" role="radio" data-v="heavy" class="gk-tile" title="The widest letters, from white down to the number's colour"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="heavy"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Heavy</span></button>
+            <button type="button" role="radio" data-v="slab" class="gk-tile" title="Tall flat letters with a hard shadow"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="slab"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Slab</span></button>
+            <button type="button" role="radio" data-v="serif" class="gk-tile" title="Slanted book letters, softly shaded"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="serif"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Serif</span></button>
+            <button type="button" role="radio" data-v="console" class="gk-tile" title="Even, plain letters with a thin outline and no glow"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="console"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Console</span></button>
+            <button type="button" role="radio" data-v="neon" class="gk-tile" title="Light letters in a coloured glow"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="neon"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Neon</span></button>
+        </span>
+        <p class="gk-note">A colour of your own (Text) goes over a style's.</p>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Beside a hit</h3>
+        <div class="bs-line gk-row"><span class="name" title="Small coloured words for what kind of hit it was: Crit, Double, Perfect, Back, Front, and Life steal for healing your hits drained. Hits counted together have a word only if each of them was that. Your summons' hits have the side they landed on, not yours"><span>Tags</span><small id="cs-tags-note">Crit, Double, Perfect, Back, Front</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="tags" aria-label="Tags"></button></div>
       </div>
     </section>
 
@@ -119,7 +181,7 @@
     </section>
 
     <div class="bs-actions">
-      <button type="button" id="cs-reset" class="gk-btn danger" title="Put this area back as it was at first, all three tabs">Reset this area</button>
+      <button type="button" id="cs-reset" class="gk-btn danger" title="Put this area back as it was at first, all four tabs">Reset this area</button>
     </div>
   </main>
   <script src="theme.js"></script>

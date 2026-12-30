@@ -163,7 +163,9 @@ const HOLD_FILE: &str = "a2tracker-hold.json";
 /// second in a row, the third, and the fourth and every later one (as agreed with
 /// A2-Tracker on 2026-12-29).
 const LADDER: [Duration; 4] = [Duration::from_secs(60), Duration::from_secs(120), Duration::from_secs(300), Duration::from_secs(600)];
-/// The wait v0.68.0 and earlier gave every refusal, whose [`HOLD_FILE`] says no step.
+/// The wait v0.68.0 and earlier gave every refusal, whose [`HOLD_FILE`] says no step. It was
+/// that version's own, asked for by nobody, and isn't kept: of one found, the first step's
+/// wait is, from when it was refused (see [`SavedHold::left`]).
 const REFUSED_BEFORE: Duration = Duration::from_secs(3600);
 /// How long a history that was busy (503) isn't asked again: the page asks once more after
 /// it (A2-Tracker asks for 30 to 60 s).
@@ -1768,14 +1770,18 @@ impl SavedHold {
     /// How long it still holds by the clock now; none once it has ended. A refusal never for
     /// longer than its own step's wait: more left than that is this PC's clock having been put
     /// back since. (A 429's can be any length, so it's taken as it stands.)
+    ///
+    /// A refusal with no step is v0.68.0's or an earlier version's, which waited an hour
+    /// after each. That hour doesn't carry over to this version: it holds as the first step
+    /// does, a minute from when it was refused, which is the hour's first minute. (The
+    /// refusal still counts in the row: see [`SavedHold::row`].)
     fn left(&self, now_ms: u64) -> Option<Duration> {
         let left = Duration::from_millis(self.until_ms.checked_sub(now_ms).filter(|ms| *ms > 0)?);
-        let most = match (self.kind.as_str(), self.step) {
-            ("wait", _) => Duration::from_secs(WAIT_EVER_S),
-            (_, Some(step)) => LADDER[usize::from(step.max(1)).min(LADDER.len()) - 1],
-            (_, None) => REFUSED_BEFORE,
-        };
-        Some(left.min(most))
+        match (self.kind.as_str(), self.step) {
+            ("wait", _) => Some(left.min(Duration::from_secs(WAIT_EVER_S))),
+            (_, Some(step)) => Some(left.min(LADDER[usize::from(step.max(1)).min(LADDER.len()) - 1])),
+            (_, None) => left.checked_sub(REFUSED_BEFORE - LADDER[0]).filter(|left| !left.is_zero()).map(|left| left.min(LADDER[0])),
+        }
     }
 
     /// The hold, if it hasn't ended (by the clock now).
@@ -3566,10 +3572,41 @@ mod tests {
         assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":9,"more":{{"x":[1]}}}}"#, ago(minutes))), 4);
         assert_eq!(next(format!(r#"{{"kind":"refused","until_ms":{},"step":"two"}}"#, ago(minutes))), 2);
         assert_eq!(next(format!(r#"{{"kind":"something later","until_ms":{},"step":3}}"#, ago(minutes))), 1);
-        // v0.68.0's still running: waited out as it was, the first step.
-        std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{}}}"#, now + 50 * minutes)).unwrap();
+        // v0.68.0's hour still running doesn't carry over: only its first minute holds, as the
+        // first step's wait from when it was refused.
+        let now = crate::hotkeys::now_ms();
+        std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{}}}"#, now + 60 * minutes - 20_000)).unwrap();
         let held = started(&fake).hold().unwrap();
-        assert!(step(&held) == Some(1) && (2900..=3000).contains(&held.wait_s.unwrap()), "{held:?}");
+        assert!(step(&held) == Some(1) && (30..=40).contains(&held.wait_s.unwrap()), "{held:?}");
+        // Past that minute (updated ten minutes after the old version was refused, say) nothing
+        // is held: the first click asks, and an answer takes the old file away.
+        for left in [59 * minutes, 50 * minutes, minutes, 1] {
+            std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{}}}"#, crate::hotkeys::now_ms() + left)).unwrap();
+            let fake = Arc::new(Fake::default());
+            let r = started(&fake);
+            assert!(r.hold().is_none(), "{left} ms of the hour left");
+            assert!(r.fetch(&url(1), list_from, &yes).is_ok());
+            assert_eq!(fake.calls(), 1);
+            assert!(!file.exists());
+        }
+        // Refused again straight after instead: the second in the row, two minutes, and the
+        // file is this version's from then on.
+        std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{}}}"#, crate::hotkeys::now_ms() + 50 * minutes)).unwrap();
+        let fake = Arc::new(Fake::default());
+        let r = started(&fake);
+        fake.then(no("0000-made-up"));
+        let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
+        assert_eq!((step(&e), e.wait_s), (Some(2), Some(120)));
+        let saved = SavedHold::read(&file).unwrap();
+        assert_eq!((saved.kind.as_str(), saved.step), ("refused", Some(2)));
+        assert!(saved.until_ms <= crate::hotkeys::now_ms() + 120_000);
+        // An old version still running beside this one, refused just now: its first minute
+        // holds here too, and no longer.
+        wait_over(&r);
+        std::fs::write(&file, format!(r#"{{"kind":"refused","until_ms":{}}}"#, crate::hotkeys::now_ms() + 60 * minutes)).unwrap();
+        let e = r.fetch(&url(1), list_from, &yes).unwrap_err();
+        assert!(e.kind == "refused" && (55..=60).contains(&e.wait_s.unwrap()), "{e:?}");
+        assert_eq!(fake.calls(), 1);
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -3693,10 +3730,10 @@ mod tests {
                 assert!(!file.exists());
             }
         }
-        // v0.68.0's: its hour at most. A 429's is as long as it says.
+        // v0.68.0's: the first step's minute at most. A 429's is as long as it says.
         let fake = Arc::new(Fake::default());
         let held = started(&fake, &format!(r#"{{"kind":"refused","until_ms":{}}}"#, now + year)).hold().unwrap();
-        assert_eq!((held.wait_s, step(&held)), (Some(3600), Some(1)));
+        assert_eq!((held.wait_s, step(&held)), (Some(60), Some(1)));
         let held = started(&fake, &format!(r#"{{"kind":"wait","until_ms":{}}}"#, now + year)).hold().unwrap();
         assert!(held.kind == "wait" && held.wait_s.unwrap() > 364 * 86_400);
         // The clock put on while it runs: this run goes by its own, and the file's having

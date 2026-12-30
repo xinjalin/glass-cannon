@@ -148,6 +148,8 @@ const DEFAULTS = {
   "combat-text-heals": { x: 0.68, y: 0.3, w: 200, h: 260 },
   party: { x: 0.015, y: 0.3, w: 260, h: 150 },
   cooldowns: { x: 0.6, y: 0.66, w: 300, h: 230 },
+  // Right of the cooldowns, under the pets: clear of the others.
+  "status-effects": { x: 0.815, y: 0.78, w: 240, h: 160 },
   // Under your character, above the game's own skill bar.
   "action-bar": { x: 0.36, y: 0.72, w: 0.28, h: 80 },
   // The other action bars, above the first.
@@ -196,6 +198,8 @@ const SIDE_WIDGETS = {
   party: { page: "party.html", label: "party frames", passive: true },
   // Always as tall as it shows: its list grows with the skills, its timeline is a bar.
   cooldowns: { page: "cooldowns.html", label: "cooldowns", passive: true, grows: true },
+  // Rows on a dark band of their own, no panel; set up beside it while arranging (⚙).
+  "status-effects": { page: "statuseffects.html", label: "status effects", passive: true, grows: true, bare: true, settings: "statuseffectssettings.html" },
   // The action bars: no box, as wide and tall as what they show, each set up from a panel
   // beside it while arranging (⚙).
   ...Object.fromEntries(
@@ -224,7 +228,7 @@ const WIDGET_SETTINGS = {
   "boss-timers": "settings.html?frame=boss-timers",
   cubes: "settings.html?frame=cubes",
   cooldowns: "settings.html?frame=cooldowns",
-  "party-cooldowns": "settings.html?frame=party-cooldowns",
+  "party-cooldowns": "partycooldownssettings.html",
   vitals: "settings.html?frame=vitals",
   "cast-bar": "settings.html?frame=cast-bar",
   target: "settings.html?frame=target",
@@ -232,6 +236,14 @@ const WIDGET_SETTINGS = {
   party: "partysettings.html",
 };
 const settingsOf = (id) => (SIDE_WIDGETS[id] && SIDE_WIDGETS[id].settings) || WIDGET_SETTINGS[id];
+// The glass of one widget, over its settings (the Glass row): the overall choice, or its own.
+// Not for a bare one, which has no panel to see through; and no frost for the three drawn in
+// this page, which never have a plate behind them.
+const hasGlass = (id) => !(SIDE_WIDGETS[id] && SIDE_WIDGETS[id].bare);
+const DRAWN_HERE = ["boss-warnings", "boss-timers", "cubes"];
+const GLASSES = [["overall", "Overall"], ["frosted", "Frosted"], ["tinted", "Tinted"], ["clear", "Clear"]];
+// Whether there's a panel to open beside it (⚙): its settings, or the Glass row alone.
+const hasPanel = (id) => !!settingsOf(id) || hasGlass(id);
 // Every widget's name while arranging (the menu, its tab, its settings), in the settings' order.
 const LABELS = [
   ["meter", "meter"],
@@ -250,6 +262,7 @@ const LABELS = [
   ["combat-text-heals", "combat text: healing done"],
   ["party", "party frames"],
   ["cooldowns", "cooldowns"],
+  ["status-effects", "status effects"],
   ["action-bar", "action bar 1"],
   ["action-bar-2", "action bar 2"],
   ["action-bar-3", "action bar 3"],
@@ -268,7 +281,7 @@ const LABELS = [
 // shows there, in a last group: menuGroups.)
 const MENU_GROUPS = [
   { id: "fight", name: "meter and fight", widgets: ["meter", "target", "stagger", "attack-direction", "death-popup"] },
-  { id: "character", name: "your character", widgets: ["player", "vitals", "cast-bar", "cooldowns"] },
+  { id: "character", name: "your character", widgets: ["player", "vitals", "cast-bar", "cooldowns", "status-effects"] },
   { id: "combat-text", name: "combat text", widgets: ["combat-text", "combat-text-taken", "combat-text-healed", "combat-text-heals"] },
   { id: "action-bars", name: "action bars", widgets: ["action-bar", "action-bar-2", "action-bar-3", "action-bar-4", "action-bar-5", "action-bar-6"] },
   { id: "party", name: "party", widgets: ["party", "party-cooldowns"] },
@@ -375,12 +388,12 @@ function reportRects() {
       return { x: (r.left + spot.x) * dpr, y: (r.top + spot.y) * dpr, width: spot.width * dpr, height: spot.height * dpr };
     })
     .filter(Boolean);
-  // The widgets with a panel get a frosted plate behind it (when frosted is chosen), but
-  // not while they're faded.
+  // The widgets with a panel get a frosted plate behind it (those whose glass is frosted),
+  // but not while they're faded.
   const html = document.documentElement.classList;
   const out = (el) => !editing && el.classList.contains("fades") && html.contains(el.dataset.widget === "meter" ? "meter-faded" : "faded");
   const panels = shown
-    .filter((el) => el.querySelector("iframe") && el.dataset.bare === undefined && !out(el))
+    .filter((el) => el.querySelector("iframe") && el.dataset.bare === undefined && el.dataset.glass === "frosted" && !out(el))
     .map(box);
   // Every widget on screen, bare ones too: the menu check leaves them out of the corner
   // it reads, so a widget there isn't taken for a menu's close X.
@@ -392,6 +405,30 @@ function reportRects() {
   if (key === rectsKey) return;
   rectsKey = key;
   invoke("hud_rects", { rects, panels, drawn, meter }).catch(() => {});
+}
+
+// The appearance this page has, and each widget's glass by it, on its section: for the plates
+// above, and for what hud.css draws of the three in this page. (The framed ones' own pages
+// go by it themselves: theme.js.)
+let worn = null;
+// Whether any widget's glass is another now.
+function applyGlass() {
+  if (!worn) return false;
+  let changed = false;
+  for (const el of document.querySelectorAll(".widget")) {
+    const glass = glassOf(worn, el.dataset.widget);
+    if (!glass || el.dataset.glass === glass) continue;
+    el.dataset.glass = glass;
+    changed = true;
+  }
+  return changed;
+}
+// (The meter sends it with each refresh too: only a change does anything.)
+function takeAppearance(a) {
+  applyAppearance(a);
+  worn = a;
+  if (applyGlass()) reportRects();
+  drawGlass();
 }
 
 async function loadLayout() {
@@ -654,7 +691,7 @@ function makeMenu() {
       const line = make("div", "menu-line");
       for (const [type, over] of [["pointerenter", id], ["pointerleave", null]]) line.addEventListener(type, () => pointAt(over));
       const name = Object.assign(button("menu-label"), { textContent: SHORT_LABELS[id] || label });
-      name.title = settingsOf(id) ? `The ${label}: pick it, and open its settings` : `The ${label}: pick it`;
+      name.title = hasPanel(id) ? `The ${label}: pick it, and open its settings` : `The ${label}: pick it`;
       name.addEventListener("click", (e) => meant(name, e) && pick(id));
       const on = button("menu-switch");
       on.setAttribute("role", "switch");
@@ -788,7 +825,7 @@ const PANEL_GONE_MS = 2000;
 // `fromList`: from a row of the menu, which then stays under the mouse.
 function openWidgetPanel(id, fromList = false) {
   const page = settingsOf(id);
-  if (!page || !editing) return;
+  if (!hasPanel(id) || !editing) return;
   // (Asked for before the launcher's look is there: its page would come without it.)
   if (look && !look.settled) return void look.ready.then(() => openWidgetPanel(id, fromList));
   clearTimeout(panelGone);
@@ -798,8 +835,16 @@ function openWidgetPanel(id, fromList = false) {
   if (!box.contains(document.activeElement)) panelFrom = document.activeElement;
   // Read afresh each time it opens: what it showed last may have changed since (another
   // character, a setup taken in), and a change made in it saves all it shows.
-  if (box.hidden || !frame.src.endsWith(page)) {
+  if (!page) {
+    // The Glass row and nothing under it. (The page there was goes as when it's closed.)
     leavePanelPage();
+    frame.hidden = true;
+    box.style.height = "auto";
+    showWidgetPanel();
+    letPageGo();
+  } else if (box.hidden || frame.hidden || !frame.src.endsWith(page)) {
+    leavePanelPage();
+    frame.hidden = false;
     frame.src = page;
     // At its most until the page says how tall it is, and not seen until then.
     box.style.height = "";
@@ -807,6 +852,7 @@ function openWidgetPanel(id, fromList = false) {
     clearTimeout(panelWait);
     panelWait = setTimeout(showWidgetPanel, PANEL_WAIT_MS);
   }
+  drawGlass();
   $("widget-panel-title").textContent = nameOf(id);
   if (touched !== id) touch(id);
   $("widget-panel-off").hidden = shown.has(id);
@@ -825,8 +871,47 @@ function closeWidgetPanel(fromList = false) {
   if (!fromList) menuHome();
   leavePanelPage();
   if (editing && hadKeys && panelFrom) panelFrom.focus({ preventScroll: true });
+  letPageGo();
+}
+function letPageGo() {
   clearTimeout(panelGone);
   panelGone = setTimeout(() => ($("widget-panel-frame").src = "about:blank"), PANEL_GONE_MS);
+}
+// The Glass row, between the panel's title and the widget's settings: made once, when it's
+// first there, and changed in place.
+let glassParts = null;
+function drawGlass() {
+  const row = $("widget-panel-glass");
+  const has = !!panelFor && !!worn && hasGlass(panelFor);
+  if (row.hidden !== !has) row.hidden = !has;
+  if (!has) return;
+  if (!glassParts) {
+    glassParts = GLASSES.map(([glass, word]) => {
+      const b = Object.assign(document.createElement("button"), { type: "button", textContent: word });
+      b.addEventListener("click", () => {
+        invoke("set_widget_glass", { name: panelFor, glass: glass === "overall" ? null : glass }).catch((e) => say(sentence(e), true));
+      });
+      return { glass, b };
+    });
+    $("widget-panel-glasses").replaceChildren(...glassParts.map((p) => p.b));
+  }
+  const its = (worn.glass && worn.glass[panelFor]) || "overall";
+  const here = DRAWN_HERE.includes(panelFor);
+  // (Frosted overall, one drawn here has a stronger tint: hud.css.)
+  const whole = here && worn.backdrop === "frosted" ? "a stronger tint" : worn.backdrop;
+  const titles = {
+    overall: `As the overlay's glass is${whole ? `, ${whole} now` : ""}: Settings, Appearance`,
+    frosted: "The game blurred behind it, under a tint",
+    tinted: "A see-through tint, no blur",
+    clear: "No ground at all",
+  };
+  for (const { glass, b } of glassParts) {
+    const pressed = String(glass === its);
+    if (b.getAttribute("aria-pressed") !== pressed) b.setAttribute("aria-pressed", pressed);
+    if (b.title !== titles[glass]) b.title = titles[glass];
+    const hide = here && glass === "frosted";
+    if (b.hidden !== hide) b.hidden = hide;
+  }
 }
 // `anew`: opened, or its widget let go somewhere else. Otherwise (its page is taller or shorter
 // now) it keeps its side and its top, and moves only as far up as it must to stay on the screen.
@@ -888,6 +973,8 @@ function menuAside(widget, panel) {
   Object.assign(menu.style, { left: `${at[0]}px`, top: `${m.top}px`, transform: "none" });
 }
 $("widget-panel-close").addEventListener("click", () => closeWidgetPanel());
+// Esc on its title or its Glass row, as in its page.
+$("widget-panel").addEventListener("keydown", (e) => e.key === "Escape" && closeWidgetPanel());
 $("widget-panel-head").addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || e.target.closest("button")) return;
   const box = $("widget-panel");
@@ -1073,7 +1160,7 @@ function setUp(el) {
   grip.className = "grip";
   el.append(grip);
   // Its settings beside it (an action bar's), from ⚙ while arranging.
-  if (settingsOf(el.dataset.widget)) {
+  if (hasPanel(el.dataset.widget)) {
     const gear = document.createElement("button");
     gear.type = "button";
     gear.className = "gear";
@@ -1202,7 +1289,7 @@ function pointAt(id) {
 // don't stay open beside it.
 function pick(id) {
   touch(id);
-  if (!settingsOf(id)) closeWidgetPanel(true);
+  if (!hasPanel(id)) closeWidgetPanel(true);
   else if (panelFor !== id) openWidgetPanel(id, true);
 }
 function nudge(dx, dy) {
@@ -1401,6 +1488,7 @@ function showWidgets(names) {
   // The one being dragged turned off: the drag's over.
   if (endDrag && touched && !touchedEl()) endDrag();
   applyFading();
+  applyGlass();
   drawMenu();
   place();
 }
@@ -1494,6 +1582,8 @@ window.addEventListener("message", (e) => {
     if (m.width) fittedWidth[m.widget] = Math.ceil(m.width);
     place();
   } else if (m.type === "gc-panel-height" && m.height) {
+    // (The last word of a page that's gone from under the Glass row.)
+    if ($("widget-panel-frame").hidden) return;
     // The panel as tall as what it shows, up to the most it may take.
     const box = $("widget-panel");
     const most = Math.min(640, innerHeight * 0.9);
@@ -1531,7 +1621,7 @@ window.addEventListener("message", (e) => {
     mechanics = m.mechanics || [];
     mechanicSound = !!m.sound;
     setSounds(m.sounds);
-    if (boss && boss.appearance) applyAppearance(boss.appearance);
+    if (boss && boss.appearance) takeAppearance(boss.appearance);
   }
 });
 
@@ -1561,6 +1651,15 @@ function fitLine(el, width) {
   if (el.scrollWidth > room && room > 0) {
     el.style.fontSize = `${Math.max(full / 3, (full * room) / el.scrollWidth)}px`;
   }
+}
+
+// (A font comes a moment after the first words written in it, and is another width than what
+// stood in for it: the name's fitted again then.)
+if (document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener("loadingdone", () => {
+    const box = $("warning");
+    if (!box.hidden) fitLine($("warning-name"), box.parentElement.clientWidth);
+  });
 }
 
 // What the alerts play (settings → sound; the meter's page sends it with each refresh):
@@ -1735,7 +1834,7 @@ function drawCubes(cubes, sound) {
       const li = document.createElement("li");
       li.className = `cube ${c.look}${c.opened ? " opened" : ""}${isNew.has(c.entity) ? " new" : ""}`;
       if (isNew.has(c.entity)) setTimeout(() => li.classList.remove("new"), CUBE_NEW_MS);
-      li.append(Object.assign(document.createElement("span"), { className: "mark", textContent: "◆" }));
+      li.append(sign("cube", "mark"));
       li.append(Object.assign(document.createElement("span"), { className: "what", textContent: `${c.look} hidden cube` }));
       li.append(Object.assign(document.createElement("span"), { className: "state", textContent: c.opened ? "taken" : "nearby" }));
       return li;
@@ -1756,9 +1855,9 @@ function frame() {
 
 (async () => {
   const a = await invoke("appearance").catch(() => null);
-  if (a) applyAppearance(a);
+  if (a) takeAppearance(a);
   tauri.event.listen("appearance", (e) => {
-    applyAppearance(e.payload);
+    takeAppearance(e.payload);
     // Hide empty notes may have changed: what can be clicked and plated with it.
     reportRects();
     // Larger text makes the arrange menu larger.
@@ -1810,9 +1909,9 @@ tauri.event.listen("setup-imported", async () => {
   showWidgets(await invoke("widgets_shown").catch(() => []));
   for (const f of document.querySelectorAll(".widget iframe")) f.src = f.src;
   // An open settings panel too, or a change in it would save what it had before.
-  if (!$("widget-panel").hidden) $("widget-panel-frame").src = $("widget-panel-frame").src;
+  if (!$("widget-panel").hidden && !$("widget-panel-frame").hidden) $("widget-panel-frame").src = $("widget-panel-frame").src;
   const a = await invoke("appearance").catch(() => null);
-  if (a) applyAppearance(a);
+  if (a) takeAppearance(a);
   place();
   keepMenuOnScreen();
 });

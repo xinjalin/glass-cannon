@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" class="widget kit">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon status effects settings</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="barsettings.css">
+  <link rel="stylesheet" href="pagekit.css">
+  <script src="inshell.js"></script>
+</head>
+<!-- The status effects' settings, in a panel beside them while the overlay's arranged and in
+     the launcher's Widgets page (statuseffectssettings.js): whose effects and which, the kinds
+     of them, and how the rows look. The widget shows made-up effects while it's arranged. -->
+<body data-panel="status-effects-settings">
+  <main id="bs" class="gk-thin">
+    <nav class="bs-tabs gk-seg wide" role="tablist" aria-label="This widget's settings">
+      <button type="button" role="tab" data-tab="effects" aria-selected="true">Effects</button>
+      <button type="button" role="tab" data-tab="kinds" aria-selected="false">Kinds</button>
+      <button type="button" role="tab" data-tab="look" aria-selected="false">Look</button>
+    </nav>
+
+    <section class="bs-tab" data-tab="effects">
+      <div class="gk-part">
+        <h3 class="gk-label">What shows</h3>
+        <div class="bs-line gk-row"><span class="name" title="Whose effects. One that was on a party member before they came into view may be missing until the game sends it again"><span>Whose</span></span>
+          <span class="bs-choice gk-seg" data-key="whose" role="radiogroup" aria-label="Whose">
+            <button type="button" role="radio" data-v="me" title="Those on you">You</button>
+            <button type="button" role="radio" data-v="both" title="Those on you and on your party">Both</button>
+            <button type="button" role="radio" data-v="party" title="Those on your party, without yours">Party</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row"><span class="name"><span>Show</span></span>
+          <span class="bs-choice gk-seg" data-key="show" role="radiogroup" aria-label="Show">
+            <button type="button" role="radio" data-v="harmful" title="Crowd control and every other harmful effect">Harmful</button>
+            <button type="button" role="radio" data-v="control" title="Only what holds you: stuns, roots, knock-downs, silences and fears">Control</button>
+            <button type="button" role="radio" data-v="all" title="Helpful effects too: your buffs, and those of food and places">All</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row slide"><span class="name" title="At most this many at once"><span>Most at once</span></span><input type="range" min="1" max="12" step="1" data-key="most" class="gk-slider" aria-label="Most at once"><span class="bs-value gk-value" data-for="most"></span></div>
+        <div class="bs-line gk-row slide"><span class="name" title="An effect that lasts less than this in all doesn't show"><span>Leave out under</span></span><input type="range" min="0" max="5000" step="100" data-key="min_ms" class="gk-slider" aria-label="Leave out under"><span class="bs-value gk-value" data-for="min_ms"></span></div>
+        <div class="bs-line gk-row" data-needs="endless"><span class="name" title="Effects on you with no set end, or one an hour or more away. Crowd control on you shows either way. A party member's never show: once they're out of view, the game may not say they're gone"><span>Effects with no end</span><small>Yours only, without a time</small></span><button type="button" class="bs-toggle gk-switch" data-key="endless" aria-label="Effects with no end"></button></div>
+      </div>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label">Sound</h3><span class="gk-note">Add sound files in Settings, Alerts</span></div>
+        <p id="se-sound-off" class="gk-said" hidden><span class="gk-state warn">Alert sound is off in Settings, Alerts: nothing sounds.</span></p>
+        <div class="bs-line gk-row" id="se-sound-line"><span class="name" title="Once as a crowd control lands on you: a stun, a root, a knock-down, a silence or a fear, also with only your party's effects showing"><span>Control lands on you</span></span><span class="bs-sound"><select id="se-sound" class="sound-select gk-select" aria-label="The sound when a crowd control lands on you"></select><button type="button" id="se-hear" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <p id="se-note" class="gk-said" role="status" hidden><span class="gk-state warn"></span></p>
+      </div>
+    </section>
+
+    <section class="bs-tab" data-tab="kinds" hidden>
+      <div class="gk-part">
+        <h3 class="gk-label">Crowd control</h3>
+        <div class="bs-line gk-row"><span class="name"><span>Stun</span></span><button type="button" class="bs-toggle gk-switch" data-kind="stun" aria-label="Stun"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Root</span><small>Held, bound or entangled</small></span><button type="button" class="bs-toggle gk-switch" data-kind="root" aria-label="Root"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Knocked</span><small>Down, back, into the air, pulled</small></span><button type="button" class="bs-toggle gk-switch" data-kind="knock" aria-label="Knocked"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Silence</span><small>Seals and blinds too</small></span><button type="button" class="bs-toggle gk-switch" data-kind="silence" aria-label="Silence"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Fear</span><small>Sleep, charm and petrify too</small></span><button type="button" class="bs-toggle gk-switch" data-kind="fear" aria-label="Fear"></button></div>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Everything else</h3>
+        <div class="bs-line gk-row" data-lesser><span class="name"><span>Damage over time</span><small>Poison, burn, bleed</small></span><button type="button" class="bs-toggle gk-switch" data-kind="dot" aria-label="Damage over time"></button></div>
+        <div class="bs-line gk-row" data-lesser><span class="name"><span>Slow</span></span><button type="button" class="bs-toggle gk-switch" data-kind="slow" aria-label="Slow"></button></div>
+        <div class="bs-line gk-row" data-lesser><span class="name"><span>Weakened</span><small>Attack, defence or healing down</small></span><button type="button" class="bs-toggle gk-switch" data-kind="weaken" aria-label="Weakened"></button></div>
+        <div class="bs-line gk-row" data-lesser><span class="name"><span>No flying</span></span><button type="button" class="bs-toggle gk-switch" data-kind="grounded" aria-label="No flying"></button></div>
+        <div class="bs-line gk-row" data-lesser><span class="name" title="Most of a boss's own effects are here: the game's data doesn't say what kind they are"><span>Other</span><small>Of no kind above, by their own name</small></span><button type="button" class="bs-toggle gk-switch" data-kind="other" aria-label="Other"></button></div>
+      </div>
+    </section>
+
+    <section class="bs-tab" data-tab="look" hidden>
+      <div class="gk-part">
+        <h3 class="gk-label">Rows</h3>
+        <div class="bs-line gk-row"><span class="name"><span>Rows</span></span>
+          <span class="bs-choice gk-seg" data-key="rows" role="radiogroup" aria-label="Rows">
+            <button type="button" role="radio" data-v="auto" title="Crowd control in large rows, the rest as chips">Auto</button>
+            <button type="button" role="radio" data-v="large" title="Every effect in a large row">Large</button>
+            <button type="button" role="radio" data-v="chips" title="Every effect as a chip: one short line">Chips</button>
+            <button type="button" role="radio" data-v="icons" title="Icons alone, with the time on them">Icons</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row" data-needs="names"><span class="name"><span>Effect names</span></span><button type="button" class="bs-toggle gk-switch" data-key="names" aria-label="Effect names"></button></div>
+        <div class="bs-line gk-row"><span class="name"><span>Time left</span><small>With tenths under 10 s</small></span><button type="button" class="bs-toggle gk-switch" data-key="time" aria-label="Time left"></button></div>
+        <div class="bs-line gk-row" data-needs="bar"><span class="name"><span>Time bar</span><small>A thin one, on large rows</small></span><button type="button" class="bs-toggle gk-switch" data-key="bar" aria-label="Time bar"></button></div>
+        <div class="bs-line gk-row" data-needs="member"><span class="name"><span>Whose it is</span><small>A party member's class and name</small></span><button type="button" class="bs-toggle gk-switch" data-key="member" aria-label="Whose it is"></button></div>
+      </div>
+      <div class="gk-part">
+        <h3 class="gk-label">Order and size</h3>
+        <div class="bs-line gk-row"><span class="name"><span>First</span></span>
+          <span class="bs-choice gk-seg" data-key="order" role="radiogroup" aria-label="First">
+            <button type="button" role="radio" data-v="serious" title="Crowd control first, then what ends soonest">Serious</button>
+            <button type="button" role="radio" data-v="soonest" title="What ends soonest first">Soonest</button>
+            <button type="button" role="radio" data-v="newest" title="What came last first">Newest</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row"><span class="name" title="Down: the first row at the widget's top. Up: at its bottom, with room kept over it for the most rows there can be"><span>Grows</span></span>
+          <span class="bs-choice gk-seg" data-key="grows" role="radiogroup" aria-label="Grows">
+            <button type="button" role="radio" data-v="down">Down</button>
+            <button type="button" role="radio" data-v="up">Up</button>
+          </span>
+        </div>
+        <div class="bs-line gk-row slide"><span class="name"><span>Size</span></span><input type="range" min="70" max="200" step="10" data-key="size" class="gk-slider" aria-label="Size"><span class="bs-value gk-value" data-for="size"></span></div>
+        <div class="bs-line gk-row slide"><span class="name"><span>Opacity</span></span><input type="range" min="20" max="100" step="5" data-key="opacity" class="gk-slider" aria-label="Opacity"><span class="bs-value gk-value" data-for="opacity"></span></div>
+      </div>
+    </section>
+
+    <div class="bs-actions">
+      <button type="button" id="se-reset" class="gk-btn danger" title="Put these settings back as they were at first, all three tabs">Reset this widget</button>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="panel.js"></script>
+  <script src="pagekit.js"></script>
+  <script src="statuseffectssettings.js"></script>
+</body>
+</html>

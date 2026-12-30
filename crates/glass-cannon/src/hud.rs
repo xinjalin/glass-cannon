@@ -45,8 +45,8 @@ impl HitRect {
 }
 
 /// Where the widgets are; the HUD reports it whenever its layout changes: those that take
-/// the mouse, every widget's panel (for its frosted plate), and every widget on screen
-/// (left out of the corner the menu check reads).
+/// the mouse, every frosted widget's panel (for its plate), every widget on screen (left out
+/// of the corner the menu check reads), and the meter, whatever its glass.
 #[tauri::command]
 pub fn hud_rects(app: State<'_, Arc<AppState>>, rects: Vec<HitRect>, panels: Option<Vec<HitRect>>, drawn: Option<Vec<HitRect>>, meter: Option<HitRect>) {
     *lock(&app.hud_rects) = rects;
@@ -483,14 +483,13 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                 if lobby_sent != Some(lobby) && handle.emit_to(HUD, "hud-keep-meter", lobby).is_ok() {
                     lobby_sent = Some(lobby);
                 }
-                let frosted = lock(&app.settings).appearance.backdrop == "frosted";
-                // Over a lobby's menu only the meter shows, and keeps its plate (without it, a
-                // frosted meter is only its light tint, and looks like another theme).
-                let wanted: Vec<HitRect> = match () {
-                    _ if !shown || !frosted => Vec::new(),
-                    _ if !map => lock(&app.hud_panels).clone(),
-                    _ if lobby => lock(&app.hud_meter).iter().copied().collect(),
-                    _ => Vec::new(),
+                // (The page says where every frosted widget's panel is: which are is each
+                // widget's own glass. Its box of the meter comes whatever the meter's is.)
+                let frosted_meter = lobby && lock(&app.settings).appearance.glass_of("meter") == "frosted";
+                let wanted: Vec<HitRect> = match plates_for(shown, map, lobby, frosted_meter) {
+                    PlatesFor::None => Vec::new(),
+                    PlatesFor::Panels => lock(&app.hud_panels).clone(),
+                    PlatesFor::Meter => lock(&app.hud_meter).iter().copied().collect(),
                 };
                 plates.update(&handle, &w, &wanted);
                 if shown {
@@ -631,6 +630,27 @@ fn pointer<R: Runtime>(handle: &AppHandle<R>, w: &tauri::WebviewWindow<R>) -> Op
     Some((cursor.x - f64::from(origin.x), cursor.y - f64::from(origin.y)))
 }
 
+/// What gets a frosted plate behind it.
+#[derive(Debug, PartialEq)]
+enum PlatesFor {
+    None,
+    /// Every frosted widget there is to see.
+    Panels,
+    Meter,
+}
+
+/// What gets a plate now: nothing while the overlay isn't shown or steps aside (`map`), but
+/// over a lobby's menu the meter, the only widget there, when its glass is frosted (without
+/// its plate, a frosted meter is only its light tint, and looks like another theme).
+fn plates_for(shown: bool, map: bool, lobby: bool, frosted_meter: bool) -> PlatesFor {
+    match () {
+        _ if !shown => PlatesFor::None,
+        _ if !map => PlatesFor::Panels,
+        _ if lobby && frosted_meter => PlatesFor::Meter,
+        _ => PlatesFor::None,
+    }
+}
+
 /// Whether the overlay lets the mouse through to the game: not while arranging; always
 /// with click-through on; over a menu or the map, everywhere but on the meter kept over a
 /// lobby (`on_meter`); otherwise wherever no widget that takes the mouse is.
@@ -663,6 +683,20 @@ mod tests {
         // Click-through lets everything through, there too; arranging, nothing.
         assert!(lets_through(false, true, true, true, || true) && lets_through(false, false, false, true, || true));
         assert!(!lets_through(true, true, false, true, || false));
+    }
+
+    #[test]
+    fn plates_go_behind_the_frosted_widgets_and_the_meter_alone_over_a_lobby() {
+        // In play: whatever the page says is frosted, the meter's own glass or not.
+        assert_eq!(plates_for(true, false, false, false), PlatesFor::Panels);
+        assert_eq!(plates_for(true, false, false, true), PlatesFor::Panels);
+        // A menu or the map: none, but for a frosted meter over a lobby's.
+        assert_eq!(plates_for(true, true, false, true), PlatesFor::None);
+        assert_eq!(plates_for(true, true, true, true), PlatesFor::Meter);
+        assert_eq!(plates_for(true, true, true, false), PlatesFor::None);
+        // The overlay not shown: none at all.
+        assert_eq!(plates_for(false, false, false, true), PlatesFor::None);
+        assert_eq!(plates_for(false, true, true, true), PlatesFor::None);
     }
 
     #[test]

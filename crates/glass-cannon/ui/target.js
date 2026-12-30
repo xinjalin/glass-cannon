@@ -78,6 +78,13 @@ function drawPlayer(p) {
   $("tf-cp").textContent = p.combat_power != null ? `CP ${fmt(p.combat_power)}` : "";
 }
 
+// A line of small labels, names, figures and signs (their looks: widgets.css), made again only
+// when it says something else.
+function put(id, ...parts) {
+  if (unchanged(id, parts)) return;
+  $(id).replaceChildren(...parts.map(([look, text]) => (look === "sign" ? sign(text) : el("span", look, text))));
+}
+
 async function refresh() {
   let t = null;
   try {
@@ -107,12 +114,12 @@ async function refresh() {
   const c = t.cast;
   $("tf-cast-box").hidden = !c;
   if (c) {
-    $("tf-cast-name").textContent = c.skill_name ? `casting ${c.skill_name}` : `casting (${(c.cast_ms / 1000).toFixed(1)} s)`;
+    put("tf-cast-name", ["w-label", "casting"], ["tf-cut", c.skill_name || `${(c.cast_ms / 1000).toFixed(1)} s`]);
     $("tf-cast-time").textContent = `${(c.remaining_ms / 1000).toFixed(1)} s`;
     $("tf-cast-fill").style.width = `${Math.max(0, Math.min(100, (1 - c.remaining_ms / c.cast_ms) * 100))}%`;
   }
   const att = $("tf-attacking");
-  att.textContent = t.attacking ? `→ ${t.attacking_you ? "you" : t.attacking}` : "";
+  put("tf-attacking", ...(t.attacking ? [["sign", "to"], ["tf-cut", t.attacking_you ? "you" : t.attacking]] : []));
   att.classList.toggle("you", !!t.attacking_you);
   att.title = "Who it's attacking";
   drawEnrage($("tf-enrage"), enrageNow);
@@ -120,7 +127,7 @@ async function refresh() {
   const b = t.best;
   $("tf-best-line").hidden = !b;
   if (b) {
-    $("tf-best").textContent = `best ${fmt(b.dps)} dps · fastest ${clock(b.kill_s)}`;
+    put("tf-best", ["w-label", "best"], ["w-n", fmt(b.dps)], ["w-label", "fastest"], ["w-n", clock(b.kill_s)]);
     $("tf-best").className = t.my_dps != null && t.my_dps > b.dps ? "beating" : "";
     $("tf-best").title = `Your best DPS against it, and its fastest kill (${b.kills} ${b.kills === 1 ? "kill" : "kills"})`;
   }
@@ -130,7 +137,7 @@ async function refresh() {
     const broken = s.state === 3;
     $("tf-stagger-fill").style.width = `${broken ? 100 : Math.max(0, Math.min(100, (s.left / s.size) * 100))}%`;
     $("tf-stagger-fill").className = broken ? "broken" : "";
-    $("tf-stagger-text").textContent = broken ? "staggered!" : `stagger ${fmt(s.left)} / ${fmt(s.size)}` + (s.locked ? " · locked" : "");
+    put("tf-stagger-text", ...(broken ? [["w-label", "staggered"]] : [["w-label", s.locked ? "stagger, locked" : "stagger"], ["w-n", `${fmt(s.left)} / ${fmt(s.size)}`]]));
   }
 }
 
