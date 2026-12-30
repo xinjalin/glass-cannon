@@ -1088,9 +1088,10 @@ row says of each skill).
   and how many in every look.
 - **Click a player** for their skills. Double-click a skill or the target to rename it. Each
   skill has its damage, share and hits, or the columns you choose under **An open row's skills**
-  (the meter's settings → **Columns**), in every row style: the same rates, and the **Average**,
-  **Biggest** and **Smallest hit**, up to 8, moved and taken off as the ledger's. Healing and
-  damage taken leave out the crits and the like, which they don't have.
+  (the meter's settings → **Columns**), in every row style: **Crit %**, **Back %**, **Front %**,
+  **Perfect %** and **Double %**, and the **Average**, **Biggest** and **Smallest hit**, up to 8,
+  moved and taken off as the ledger's. Healing and damage taken leave out the crits and the like,
+  which they don't have.
 - A fight ends on the boss's kill (**kill** beside its name), when the boss resets (**wipe**),
   when your party leaves combat, on a map change, or after 15 s of quiet (90 s while a boss
   in it still fights); **▷|** ends it now. A skull marks who died.
