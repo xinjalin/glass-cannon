@@ -36,7 +36,7 @@ async function framed(host, frame) {
   const root = { classList: { contains: (c) => c === "kit", add() {}, remove() {}, toggle() {} }, style: { setProperty() {} }, dataset: {}, offsetWidth: 1 };
   const win = Object.assign(frame.contentWindow, {
     console, parent: host.context, location: { pathname: "/history.html" }, Event: class { constructor(type) { this.type = type; } },
-    document: { documentElement: root, head: { append: (l) => sheets.push(l) }, body: null, activeElement: null, createElement: () => ({}), addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
+    document: { documentElement: root, head: { append: (l) => sheets.push(l) }, body: null, activeElement: null, createElement: () => ({ getAttribute(k) { return this[k] ?? null; }, setAttribute(k, v) { this[k] = v; } }), addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
     setInterval: () => 1, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}, dispatchEvent() {}, addEventListener() {},
   });
   host.context.getComputedStyle = () => ({ getPropertyValue: () => "" });
@@ -157,6 +157,47 @@ await run({
     assert.deepEqual([now(w.root), now(own())], [[null, null, null], [null, null, null]]);
     assert.deepEqual(w.doc.head.querySelectorAll("link").map((l) => [l.href, l.media, l.disabled]), [["themes/tier1-launcher.css", "not all", false]]);
     assert.deepEqual([inside().sheets, own().sheets], [[["themes/tier1-launcher.css", "all"]], [["themes/tier1-launcher.css", "not all"]]], "the launcher still has it on");
+  },
+
+  async "a side of Atreia dresses both too, and from one house to another each has the new one's sheet in use alone"() {
+    const looks = {
+      tier1: { scene: "horizon", presets: { horizon: "tier1" } },
+      elyos: { scene: "atreia", presets: { atreia: "elyos" }, emblem: false },
+      asmodian: { scene: "atreia", presets: { atreia: "asmodian" } },
+      daeva: { scene: "atreia", presets: { atreia: "daeva" } },
+    };
+    const p = await launcher({ up: true, look: looks.elyos });
+    await p.go("history");
+    await p.click("pop");
+    const w = await popout(p, "pop-history");
+    const own = await framed(w, w.frame());
+    // (A sheet changed for another or one for each house: what counts is the one that's in use.)
+    const worn = () => [
+      [w.root.dataset.house, w.doc.head.querySelectorAll("link").filter((l) => l.href.startsWith("themes/") && l.media === "all").map((l) => l.href)],
+      [own().dataset.house, own().sheets.filter(([, media]) => media === "all").map(([href]) => href)],
+    ];
+    for (const house of ["elyos", "asmodian", "daeva", "tier1", "daeva", "elyos", "daeva", "asmodian", "tier1", "asmodian", "elyos", "tier1"]) {
+      await p.emit("launcher-look", looks[house], "pop-history");
+      assert.deepEqual(worn(), [[house, [`themes/${house}-launcher.css`]], [house, [`themes/${house}-launcher.css`]]], house);
+      assert.equal(w.root.dataset.emblem ?? null, house === "elyos" ? "off" : null, house);
+    }
+    await p.emit("launcher-look", { scene: "eclipse" }, "pop-history");
+    assert.deepEqual(worn(), [[undefined, []], [undefined, []]]);
+  },
+
+  "the sheets of Atreia's three sides are sisters, and the dusk at Home's foot is not for a window of its own"() {
+    const rules = (house) => [...read(`themes/${house}-launcher.css`).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim().replaceAll(`"${house}"`, '"it"'), [...m[2].matchAll(/(?:^|;)\s*([\w-]+):/g)].map((d) => d[1])]);
+    const elyos = rules("elyos");
+    for (const house of ["asmodian", "daeva"]) assert.deepEqual(rules(house), elyos, house);
+    // (Each with its own sigil: the picture, and the small copies of it in the sheet.)
+    for (const [house, sigil] of [["elyos", "png"], ["asmodian", "png"], ["daeva", "svg"]]) {
+      const css = read(`themes/${house}-launcher.css`);
+      assert.deepEqual([...css.matchAll(/url\("(?!data:)([^"]+)"\)/g)].map((m) => m[1]), [`../art/atreia/sigil-${house}.${sigil}`]);
+      assert.ok(read(`art/atreia/sigil-${house}.${sigil}`).length > 1000, house);
+      assert.equal([...css.matchAll(/url\("data:image\/webp;base64,/g)].length, 4, house);
+    }
+    const foot = elyos.filter(([name]) => name.includes("#main") && name.endsWith("::after"));
+    assert.deepEqual(foot.map(([name]) => name), ['html[data-house="it"] #win:not(.popout) #main:has(#page-home:not(.away))::after']);
   },
 
   async "new colours reach its page while it can be seen, and as it's seen again"() {

@@ -160,6 +160,7 @@ fn join_rows<'a>(lists: impl Iterator<Item = &'a Vec<PlayerRow>>, duration_s: f6
             r.name.clone_from(&row.name);
         }
         r.is_self |= row.is_self;
+        r.in_party = (r.in_party || row.in_party) && !r.is_self;
         r.class_code = r.class_code.or(row.class_code);
         r.combat_power = r.combat_power.or(row.combat_power);
         r.server = r.server.or(row.server);
@@ -223,6 +224,7 @@ mod tests {
             id,
             name: name.into(),
             is_self: id == 1,
+            in_party: false,
             class_code: Some(18),
             class_name: None,
             damage,
@@ -310,6 +312,17 @@ mod tests {
         assert_eq!((me.skills.len(), me.skills[0].damage, me.skills[0].min), (1, 600, 25));
         assert_eq!(j.view.players[1].name, "Bob");
         assert!(join(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn whoever_was_in_your_party_in_one_fight_is_in_the_runs() {
+        let mate = |in_party| PlayerRow { in_party, ..row(2, "Tovrik", 300, 7) };
+        let stranger = row(3, "Ysolde", 200, 7);
+        // (Yours, from a fight where the game hadn't said who you are yet, isn't a member's.)
+        let early = PlayerRow { is_self: false, in_party: true, ..row(1, "#1", 100, 5) };
+        let (j, _) = join(vec![fight(10.0, vec![early, mate(false), stranger], 0), fight(10.0, vec![row(1, "Mirelle", 100, 5), mate(true)], 0)]).unwrap();
+        let said = |id: u64| j.view.players.iter().find(|p| p.id == id).map(|p| (p.is_self, p.in_party)).unwrap();
+        assert_eq!([1, 2, 3].map(said), [(true, false), (false, true), (false, false)]);
     }
 
     #[test]

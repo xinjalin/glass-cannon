@@ -98,15 +98,18 @@
   // the frame's box).
   const root = document.documentElement;
   const kit = root.classList.contains("kit");
-  // (And a guild's ornaments, while the launcher wears them: skin.js's data-house and its sheet.)
+  // (And a guild's or one of Atreia's ornaments, while the launcher wears them: skin.js's data-house and
+  // its sheet, another house's in the place of the last one's.)
   let dressing = null;
+  let dressed = null;
   const wear = (house) => {
-    if (house && !dressing) {
+    const first = !dressing;
+    if (house && first) {
       dressing = document.createElement("link");
       dressing.rel = "stylesheet";
-      dressing.href = `themes/${house}-launcher.css`;
-      document.head.append(dressing);
     }
+    if (house && dressed !== house) dressing.href = `themes/${(dressed = house)}-launcher.css`;
+    if (house && first) document.head.append(dressing);
     if (house) root.dataset.house = house;
     else delete root.dataset.house;
     // (By its media, as in skin.js, which says why.)

@@ -50,6 +50,11 @@ pub struct Tick {
     pub skill: Option<u32>,
 }
 
+/// An amount left: signed, as every amount is. Nothing is left of one below zero.
+fn left_at(p: &[u8], i: &mut usize) -> Option<u64> {
+    read_varint(p, i).map(|v| if i64::try_from(v).is_ok() { v } else { 0 })
+}
+
 pub fn parse_tick(p: &[u8]) -> Option<Tick> {
     let mut i = 0;
     let target = read_varint(p, &mut i)?;
@@ -58,7 +63,7 @@ pub fn parse_tick(p: &[u8]) -> Option<Tick> {
     read_varint(p, &mut i)?; // caster
     let instance = read_varint(p, &mut i)?;
     i += 4; // effect
-    let left = if flags & 1 != 0 { Some(read_varint(p, &mut i)?) } else { None };
+    let left = if flags & 1 != 0 { Some(left_at(p, &mut i)?) } else { None };
     let damage = if flags & 2 != 0 { Some(read_varint(p, &mut i)?) } else { None };
     if flags & 4 != 0 {
         i += 1 + 4 * usize::from(*p.get(i)?);
@@ -75,7 +80,7 @@ pub fn parse_shields(p: &[u8]) -> Option<(u64, Vec<(u64, u64)>)> {
     let mut out = Vec::new();
     for _ in 0..count {
         let instance = read_varint(p, &mut i)?;
-        out.push((instance, read_varint(p, &mut i)?));
+        out.push((instance, left_at(p, &mut i)?));
     }
     (i == p.len()).then_some((entity, out))
 }
@@ -176,6 +181,19 @@ mod tests {
     const BARRIER: u32 = 15_160_030;
     fn shield_skill(s: u32) -> bool {
         [1873, 1516].contains(&(s / 10_000))
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_shield_below_zero() {
+        // (Ticks with a first number below zero came on 2026-12-31, Steel Barrier's too.)
+        let below = |n: i64| (-n) as u64;
+        let mut s = Shields::default();
+        s.feed(OPCODE_EFFECT_TICK, &tick(9463, 14879, Some(400), None, CIRCLE));
+        s.feed(OPCODE_EFFECT_TICK, &tick(9463, 14880, Some(below(1875)), None, BARRIER));
+        assert_eq!(s.on(9463, &shield_skill), 400);
+        let list = [9463, 2, 14879, 400, 14880, below(5)].into_iter().flat_map(encode_varint).collect::<Vec<u8>>();
+        s.feed(OPCODE_SHIELDS, &list);
+        assert_eq!(s.on(9463, &shield_skill), 400);
     }
 
     #[test]

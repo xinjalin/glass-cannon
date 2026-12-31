@@ -1,0 +1,190 @@
+/* The launcher in the colours of neither faction of Atreia, or of both, over its own look: the
+   Daeva's, pearl and silver over the blue and rose of the sky between the two women. In use only
+   while the scene is Atreia with that preset (skin.js links it and puts data-house on <html>;
+   inshell.js does both for a page in a frame). The picture is the theme, here the whole of it,
+   and nothing here lies over it but a little dusk at Home's foot. Nothing here moves a word or
+   changes a size, and all of it is still: what moves is the scene's. The two factions' sheets are
+   this one's sisters, the same rules with their own values: a change to one is a change to all
+   three.
+
+   The sigil is our own drawing (art/atreia/sigil-daeva.svg), neither faction's: the world as a
+   ring, the tower between its halves and a wing of each, worn as a mask in the scene's metal.
+   Two of its places can be left out (Themes): data-crest="off" on <html> is Home's card without
+   it, data-emblem="off" the app's own gem beside its name. */
+
+html[data-house="daeva"] {
+  --at-glass: 18, 20, 38;
+  --at-light: rgba(196, 212, 255, 0.11);
+  --at-line: color-mix(in srgb, var(--acc) 34%, rgba(255, 255, 255, 0.06));
+  --at-sigil: url("../art/atreia/sigil-daeva.svg");
+  /* The same shape for its two small places, by the app's name (40 px) and in Home's card (48), as
+     the factions have theirs: made small with smoothing, its fine lines hold together. Made from
+     that drawing, without the margin round it, at the place's own size and at twice that. */
+  --at-sigil-name: image-set(url("data:image/webp;base64,UklGRsQDAABXRUJQVlA4TLcDAAAvJ8AJELXQjiTbtRVd/53OjyfnWlDzuAutYZ8nNxEhAQDAspHCs23btm3btm3b9tu2bdu2bX8moLtDMSMU2BkiaWPZvmnuBs8Nk2VCWjdVc5s11Vwz4bVHxm0IddevskgFXtkxdELpzA34VTW4cVw3EZSDP6vcJ7p3tRLvrHIizZUZLqpLManAK/ttO+4q8QtmQ1e+ZtAZBQxOYFcTKuVD9HW3u37YHc7Dzh0sW7VywElJ/FtV+Gir5bU/fJiqHX0u9R3TKPgw1NfAtleOCZQT3IT/kYveH+Tec4sln/YGKfpmIzHmmK90PHUtZO8oYw5z0DDTbJzMJGj5zssQ/k/6qDfByTrc/GnRoVCa/7hqxepwiIXWS+BE71GTFMYqRI1QLUEVcnHgeKPsuys4P+CRL6/oHg6z+QfOH9HsmXM1/JuzfsLk1fOtgoqiL4cKRQfxZ9OHqqJwLI7qmr9iLrJ0q2asVC09fsbwvOBt8Fn1SFgA5vNnd7hKOISERNQ/R/6q6CsOUYKs/siUrZmfzPT3VQuZE4ATf3jJW9fxkanyQ0HohNtXRz4rCp4kCFPBRqcWurJUQnLltVp9Og7ZDvia/c6FBjZePAuW1WotaR9tfuLIySRFpqYJzRSSUey3JPc/HDxmVbnhrRTxwUExU6GXBWtjv2noEN2qdunB3GFn2hs0sLlsBw8jfJBLhfedXP7KLKWnSG24a4aAjdb9r/d4Ms+RVlft8d8HDlVQItV9fWArxjBONZROAGzH3Z9Di0FnHLfoBJDZlCXa9eTf4Z565rgGPgG+P75R52c+tY/STmBVO5ouH++YOXcNVan2H/4dHn5jiXtWAlRLfLON25veVldXOIwexq1ysNVV0/77QqVqJ+LBQitESzJEeM81sz+xVfTDYq+QE5jmy1Z4WEMKWdWb0keVjBRrohrYtXv4+ea6FHYY91mFJNfnf6Sbdkx0/GP6oPFV1Ozrmshb478+B5wLvSLBNRVEm9bIN2qn5crVKTgBqJt3sbLkFVvhGDiBTivD13xNhDYrxXzUJ6ndbfdK20fVh5DCORx/K73sEmTIrHh1v+m2u/1cmBtXa/DQ/PUEYuKEkqKsWLtN1tni5K++do+EYOn+eqGWLEXH5RKQoPfJjH7d2qiewO7ue1XkjfkqBIejst/E6jH3JJxS7e4VbBVuFK890k+AFs6qvbv3jdSyTWK1Zk3/6UzWfetrZwhmqeDWOazM8DoXgxxPYJ/D1zQzPw846bRPYM5DKqXzmFg/3wsA") 1x, url("data:image/webp;base64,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") 2x);
+  --at-sigil-card: image-set(url("data:image/webp;base64,UklGRgAFAABXRUJQVlA4TPQEAAAvL8ALELXQsm07bhtx/pPeH6Icl0Zw0qBad2mAKrsCJ0ICAIBlI6WYzrZvPu2M4Wzbtm3bto23bdu2bfszAd0vJKaEu2lY+nGC3tLINl7Nu+xxL3NcGxF3TErwu1yOu81RNa7smDulrH1thE6y0YfuF+0ojbOH/nBcPdGu7/SgHgDyEenaiIQoxD757sS3Pa6YcEA1dvtsRNPkt9JEIchZe7rk/Ev6QNPNk50zdsrh2TwZoXAxuGNopHFlI8V7eUaVof8LL1g1QvLFVhGygp8UNUG6Bll58kPodNRGcmU5m6P+WTrZYS5bOGlpn3xiyFKdqOhq51LUEKrxoFloiVxLMsflJbFGweO//mb6hNzlROWEa5I8bRZmKB/g0dDPUfCel73oueSfV8RcXUz7OXpI87KNjr6XRtAdBTzRBrHYSvkcktLnHqqd/aBXWLjgEsBt8Z8HqJnlZTuWNtwD7F2E2DHXLR3vozmMV5ZmqRwAUj0MbN9Bz1AsL9vzUnF80UPIyHp70onT7htFVK5sTNDHlaD5AKjCdR3gS+eKwGUTOT98QhL9QxZoMOQ0L9t+14vWxmWtQwyG9lcWryYJHpk8cTvAKQbJsn8tjjIWo/5alsjvLwdQvGyjZ4ByEAKNL/qM6eeEJ94yq/e/jQwE3mPAkuGLBaZEvPLftTwRwgc0VRB4ktcnHAOk2qH+4OXYG3sGn0XhZg0NqDwFB5jtbAT9/f7n82LzKslbZ/bewRMM2vJmgFA9hKHq1SCmenMsv+n4+sbRKhTIaOw3p8GlWfqyOpMLO1jNuCx7/9S7K3iPfJVbY5Dji1DjhOlpFxGs2lF1H1z/mfUHzb/fg3fBarn5/VOjmg+KlVrG4MzGhi8Mef+LAu2cphegH3zNq18EkFntGCw/JKtpX/TI453rl59GmLD58dbFiBo2MhX3QXe3Na/IjRoIMMp+gnbJ3kj7AI2wJMqVoMUadm+WuB+ARZCacfLHO5NsXATFOubKAUanzL/6u/R0TkyGeqdVs8MxLAuqX0iwasfXv+UynktmXLWnWZuWcMu++v/rl9/2SaePCDlAU4Y2VdiM1Gknq+LvZpczXA+XWwK5emznAWaQiSraOr+W/38sh+UwPHmQrxD/f1sw+FhDeI+T4FG3D/SeoQsutTvF8dLfpaBzorKVaDLgEIvfbaMftKuzZICOmfATOUiNiZD9yx3cjbQP0IiWIhttUMxQksXP7a7ueNilga8ZNYtgzANUc9vxbBi/Wc34qzWNi6baGDOe0DuMTe1heSjgs79WBb94yHqP1TEPerEfFWlnZfSBs7UMxx0uubm+9Bhc2M0Tc06opH/xEHeF1tj96ycXm5/a3XXMtlBHxfrkzN77Qq+Dqmk3eoiaHq1fRfJVbhmr2Qc+hCybGQ/QZMF76N0RtRSDPUTBqNQHXIEOKIYcYPehY1Mw6Jx6XcsS0QOEnCzH1JKo2D9rdsvIk5u2EYHAulfK8pkoWx7xGyXSCTXIiG+KdEi39f3fL+8oje5zzCpeHi93VMTDKdVDmBx9+m3UpFMFfo3uecDHjLBUt108wLPTysOQa8S4bhHUD9AY/ZawimT03hT1nW6XMGi/8YBXfzspu5pzzNENjh1px6WEMLrZEbLDYoJ3y8M+wcFuaWT7x9vaWcfxtmbmcA+wb+srzq3JQwtyWyqp3NYIj9C9AQ==") 1x, url("data:image/webp;base64,UklGRuYMAABXRUJQVlA4WAoAAAAQAAAAXwAAXwAAQUxQSIgMAAAR8LZs23an2bZPf1nZNkI0iAkNBhNEg0S0oSSMwQgjDDMI22AfA4kNRftCiQ2GEqXkCEqKB5WIVRokxZIa7AuSoqUJR1+0L8dLii0Hmr4gMfRNiZISiURGJBIZBklkhH1nWz5kZB+j6YiICcAqV2uQ1wWBEclzlfMbIXlMYSejUHlMo912Que1D6Yv5DXB2DfXRPKXoHTh1GQ5JGdKVosoyZFCPTtuO1A5W9WSG43X+MqVo9C5ERSe3wxZJjkTWSZobANUjga478OLudvurfBXKgEUory6HSoXglG+evgmJFcHkjqDrinMjWD9U4CCYG2SKQOVnaAkxY7d90shuRBs6R2HAILq+RJIbjZOnS6DgsIlj4shSFYKYbIrmIxC5UCwOTxwFWpZz+8Q5FThv5xpgWi8zDSnS0Sy0Wgnj2z/pQs6O0FJonZ4EBqC8rF+6Fw9a8nTUFKSostPoLL7kDyy7dOhnMjWhsBYD7Sg0szuhcqNSMEdu8RzKMB5uh7DUFkIrpFHqt/8FZKVAGXRusmD0ChvbHlUDskNNLrouuyFRGhdDmcjWP+QfD3YkiyBZCGQbQnjzEeBknio9xYEgCh/Sgkgsv6BtS5fhIxZz7rbIVkEadkVNvciUP4EhaGEE+qZ1iiKOLXffwyNnCqBxnF61qYqZD89lyehfWm00WVXJPRrJ7Q/lETjxgne6oWW8mjk3n5oiFS2QVYS3R4VQImUzFnr8nOsu2dd/iKSxVkusSsS+PzjLHTVLsfEGl56UgXZbBqfW6iCQOPDX6BW0ujljc5CKI0jdOkxiqN0ubQZ4kfwI112RcInxyC+CjdX7Iw5gaFrKAok4oH3J0QEqHr8HPRKIkWz5HgCShVNW+vx/yidsy6boX0Iih7QY1d9dN+99RA/QJljYpEHrxQ7cWOi863QkMpjs4WQlaDRwTT5FjRa6dHaMN5imseyCNBadoUdkwz7EhSZmBM+lKozjnGC704rgQTrrg1Aw6eIvknX45AS9Ss9lwMoS3m8sEwyabxEd1kidLMNOoPIskDcOMErP4UdY8zOVDtEhZymxTooP1BooGddXhIx9CznSnCCvAwFhcwKe+gti4fGX4bKAIhgU8LEorvTe7bGjRN6e6YARZFdgTMTEPhX+JAuXX4AfEXP4x4pnbU/QxSKtGRqpF3mRO4kMghqNNRaY4wT6vsTIcfEInOdkKdqTGjyGHQWIuumraXLDlQtWtd+BHRxFBpmsgMqQ2CF6HQYAkCpwYkqhJ1lk93lu40TemtuDaQ01LBvYRMkCyg4dGm9dA1O0OWEkjUPpgRvWKa2QwDBNkvLrvpYPPl0BgBvzr9QnTDx8EuPo43GxMKzXSgLxXfVXPwRCiIriRKBxrt06XFMF01a61YBnV9hgC75MtSy8sUMpjlZAYGg/tN1aHrcF0hEon/+HHKMU3d8rrQm7piG52xCFLLVShXeoEeXHdjNJTZDF+AC05zaCcGy4of02FUffWm6ZJls+FeyHjWPzj29b24kbowxoamBwC5jnMDNi1Ai64szCQLxSgBaqtOetfZBKS6S3ShEP5/wpzIIMhRMZ2hou1MAwfL2xRdQPXv+8bvbTMzEGt9e2h01xgmeWigRJRg5CZ0pwvSNUzsAHKBLl8exOWUHgA4+4fdroLHiOF12RSKdt5BRNMxSCz5hV1FTzJhYw0z/joSJRRP2JWgUtLvlkGVQ6CaZPr8FGKJr7YMSHOT3EnKXeH0tFDILRjOEu8cgywCNBttg+n83MWPi4cOprRHHOIHRyxBUhu6dgkZGUXKFaTLVjqIJWo8HRMav4ya92Qoo+PguQ13vCFQmaLyQLsHVb2sdJxq4e6EmYZxQt1uGolCke369SCaIlCXpueR5eSbtuXZUUB9s5xJ3QWNlhYsZQu//1wc0zvyKisftO+uab003NZpYY2zpALaaRN3sUWisrFCXtta6/A6v0LX2GaAo5fE8NHxqnOMS34gEB4egVxKNqQ68PbH9+MKwE42ZeO2VURQFnVDPwzUiPqDxAl1Ll8M4yzSPA8foPSoT8fc20zwTDn79vh8oRFPryu6OPDpUaxzjhLvcTYUbnzGRVAc0fGt00rV0eRI/0Y5i7bRlDzT8HWWaX4eD3/f4gsKP3WsWZmprEjFjog3zvRUm3lTbl9Qi/qDxJl1al83r7jNdnKBdrBDJ4jUucTwavPZ6FtJ4t+jkZMwxxiTM5buRRCwW2W1boJCtxmm6tHaxMuCxYsDyEhSyeJkun7xQe6PNHwS39+DXvqBjXjjYz/2RWKwxOvcxFPyLUkrjLF16nMRrM4X3yJdE+1PYRc+yp3pyD5QvjZ7/6FPXAk482pgaCsRNLDQ+AqXEX0aFc3Tp8jTCAXKxHJJNhNbj74G7JgtBaBpNs8aEnJFkgzFO7eWptUrgW1ASi9VvBvAhXestVaOd/AUC/yK1pLV843YYkkXB3arN88+Gz87/+kKDE6/9aGETgMEaiA8pmybTN94J4gxdl5fQR34M7U8KUOrSWpt6UK60Lwh+bsHk0J2ZY+GGWDxwggEUFV+YKxUfEFQmaUn24DRda0s/IY/7EaUVUNhnLWnpGgBai6yg8enRqgfzH0brnJhTd5BNqA4c5jMQ+FWonuGSa3kGb9K6G4fJA36Wl7aN05Kkte5ACL413u0LPDqzzXGME9lrj5U5TuzJEWj4V6iaoGtdDuAQnxSPkC0+Cna8dPrqI9Kjz4mhQ9FSWenkEP4/FHSM2WlS/RJJ1FwbgUa2ChtG6FqXn6PNbrjiSwqfaX1/7IkPa8l73xx1NviSH4cC8cSziT/Hquobg73pDSJZQUEP0FqXl5Eo+5Y8sFLmis5J2mWWHGpQ8KvxzoC+PhDtev3ArXtRpym8l81QyKEIOpbouhwtwlfkcT+itADrPqQlrU0aAEor8THYs+5W39MN+39+1LQzEdq7cBYaORWF+gl6LidLe8mP/SwXDQzTo8uPUKgEfhV+bC2bPtT6zexMa/2uwD/cPmjJDVCA0n+Ri2x9jvwF4g/QcoYun0y/rzR8C/Sd2uaFuUc/dZuGeG2v7YTgL22Zp9u/lVzcCMkGPVzi1UtnkFXw9oa5+dPPButiseCn6SYIcl64JfHqwXUbvuO4miFfFJ3V60zzyH9PZKPl2I8b/nu1yjiJaOTne9tRvT5XIk8/JPmgGQeXqs5ZXoTKqo027VzrzEbw6+nq26fD8Xh4152xzYX7l+oguYEg8ifT5GBhVU2CdqFCJJu95ETN+D4oX0rCDxv2PWzaaYKvzI+Eaw/zAAS5FpRcIJd4vxlrkpY90P4UHPI/1VNN2WD4wpZvx/e80nTcez8QbmcHFHKvgKYbJPlV8Rv0HpWJZBEi+wPJiD+F8NyWeLL7H93f8lSorpVHoPFXikJhZ5LkRZXyeB7al2C7x39GZqohPkRj/HD1sB2dm589FAi1eieg8RcroORokqxs5xLj0P4qFtjpzGzypXFiquImvx860Z6odgaXTkLjLxcNlHZNjasb9GY3QvkqnmNHc7LEj0bCttT+Pvx0qD4Y7pkb2wmF1SgawP6aam+Jo2ug/BTc5cGXpwp8aNQsdleeTZlYLNQ+eucgoLA6sGf8oyqgk094uRB6BQDjbG+/jRVFI5T+NHDIa98Z3f2f+7cTUIJVIs44eaUFZ/mEI6XQkknwM1/t+hWSQQF751vN2/P9oeaLj0e+SbVqhdUqwEs/kcM4zzQnI4CWZQrD3H9iBAoQJSjrX2htu2RTg1/P3D36n2QMgtUrAEK99z5dO0CX3ltFgBaBxhBb+/4LLQpAy+yNvVuu8afrE+P9L05cL4fCqlYCSLwa3aTLyfa1AKDxPvcNDEIDRW2/JntqAh89PFa9PXDwq8UPAYXVLhqAQvwOPfLOyVotGj1s+fQsVPTi1PWO0La223f2bGsZvD831AAR/A1FCTSK+9K0JC+LxuvcN3wS8kJfDU73fZ7sb+wen//p1WJA8PdVQPX5BZJfoRBtbB05DA1gD6238G1qqncHACX4O4sCKo+O2oMoxB62XW+FVn1Tt96oKG35YBcAUYK/uygA1U9Bw/DAjWeh0dKIFbUgL4oGAEGQnbcaIACgRbRWgvwpAsE2HpmogUApQT4WlLsnJrZAkK8Fxal3bj+V1wqmz90ozGMAbn46KsjjgpHLVyB5TOGb0W+g8tr5iUHoPKbRd/9snutefCvPdbArz7Vwf15TaGYzVF4zjOa5EAOQPCbY7m3Lc5vmKvJcxVRJntsxWZDnIn8iryvErkDyGaDXYdUDVlA4IDgAAACwBACdASpgAGAAP83m8HM/uDMsoOgD8DmJaQAAB3ZVfL3GnvJvp06dOnTp03wAAP7pEAAAAAAAAA==") 2x);
+  /* (Pearl on the side of the plumes, dusk on the side of the blades.) */
+  --at-shine: linear-gradient(90deg, #fff, color-mix(in srgb, var(--acc) 88%, #fff) 48%, color-mix(in oklab, var(--acc) 48%, #6d80c4) 58%);
+  /* Before a label and the page you're on: half a plume, half a shard. And two corners of a panel:
+     blades at the right, plumes at the left. */
+  --at-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='20' viewBox='0 0 12 20'%3E%3Cpath d='M5.6 0C1.8 3 .2 7.5 .9 12L3.8 15.5 4.8 20H5.6z'/%3E%3Cpath d='M6.6 0L9.6 6.4 8.6 8.2 12 12.4 8.6 11.8 6.6 20z' opacity='.6'/%3E%3C/svg%3E");
+  --at-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg transform='matrix(-1 0 0 1 40 0)'%3E%3Cpath d='M6 0H40L19 2.8 16.5 7 13.5 3.4 7.5 3.4zM0 6V40L2.8 19 7 16.5 3.4 13.5 3.4 7.5z'/%3E%3Cpath d='M4.2 0L8.4 4.2 4.2 8.4 0 4.2z'/%3E%3C/g%3E%3C/svg%3E");
+  --at-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg transform='matrix(1 0 0-1 0 40)'%3E%3Cpath d='M6 2.6C15.5 1 32.2-.2 38 1.2C31.8 5.5 17 5.5 6 2.6z' opacity='0.6'/%3E%3Cpath d='M6 2.6C15.5 1 32.2-.2 38 1.2C28.4 2.4 17.6 3 6 2.6z'/%3E%3Cpath d='M2.6 6C5 15.7 4.2 32.4 1.2 38C-1.3 31.5 .5 16.8 2.6 6z' opacity='0.6'/%3E%3Cpath d='M2.6 6C5 15.7 4.2 32.4 1.2 38C2.4 28.4 3 17.6 2.6 6z'/%3E%3Cpath d='M8 7C12.2 7.1 19.6 7.4 22 8.6C18.8 11.8 12.4 10.7 8 7z' opacity='0.5'/%3E%3Cpath d='M8 7C12.2 7.1 19.6 7.4 22 8.6C17.7 9.3 12.9 8.9 8 7z'/%3E%3Cpath d='M7 8C10.2 11.9 10.9 19.2 8.6 22C6.5 19.4 6.9 12.8 7 8z' opacity='0.5'/%3E%3Cpath d='M7 8C10.2 11.9 10.9 19.2 8.6 22C9.3 17.7 8.9 12.9 7 8z'/%3E%3Cpath d='M4.2 0L8.4 4.2 4.2 8.4 0 4.2z'/%3E%3C/g%3E%3C/svg%3E");
+  /* Mother of pearl: a light upper half, an edge across the middle, and the dawn's rose along its foot. */
+  --at-metal: linear-gradient(180deg, #fff 0 1px, color-mix(in srgb, var(--acc) 40%, #fff) 1px, color-mix(in srgb, var(--acc) 80%, #fff) 48%, color-mix(in srgb, var(--acc) 92%, #b9c6f2) 52%, color-mix(in srgb, var(--acc) 45%, #ffc3d2));
+  --at-metal-ink: #171b2e;
+  /* The one button of the launcher is a plate: a rounded point at the left, as a plume's, and two
+     corners struck off at the right. */
+  --at-plate: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 2px 72%, 0 50%, 2px 28%);
+  /* States of its own: the launcher's own red is next to this one's rose. */
+  --ok: #93e8b0;
+  --warn: #ffcf85;
+  --bad: #ffa39c;
+}
+
+/* ---------------------------------------------------------------- the glass */
+
+/* Panels, scrims and the menu in the dusk of the picture. The panels are denser than the
+   launcher's own and the scrims lighter, for the wing to glow between them. */
+html[data-house="daeva"] #win { --glass: 0.76; --home: rgba(var(--at-glass), 0.78); --home-over: color-mix(in srgb, var(--acc) 16%, rgba(var(--at-glass), 0.86)); --bad-words: #ffb8b2; }
+html[data-house="daeva"] .g { background: linear-gradient(180deg, var(--at-light), transparent 84px), rgba(var(--at-glass), var(--glass)); }
+html[data-house="daeva"] #page-home .g { background: linear-gradient(180deg, var(--at-light), transparent 70px), var(--home); }
+html[data-house="daeva"] #page-home button.g:hover { background: linear-gradient(180deg, var(--at-light), transparent 70px), var(--home-over); }
+html[data-house="daeva"] #sheet { background: rgba(var(--at-glass), var(--glass)); }
+html[data-house="daeva"] :is(#entry-menu, dialog.g) { background: linear-gradient(180deg, var(--at-light), transparent 84px), rgba(var(--at-glass), 0.95); }
+/* (A page in a frame has states a step lighter, for its smaller words; a widget's settings
+   lighter still: as pagekit.css has them.) */
+html[data-house="daeva"].kit.in-shell { --glass: 0.78; --panel: linear-gradient(180deg, var(--at-light), transparent 84px), rgba(var(--at-glass), var(--glass)); --well: rgba(var(--at-glass), 0.42); --solid: color-mix(in srgb, var(--ground) 82%, #14141c); --ok: #9debb8; --warn: #ffd592; --bad: #ffb8b2; }
+html[data-house="daeva"].kit.in-shell:is(.widget, .framed) { --bad: #ffc2bd; }
+html[data-house="daeva"] #main::before {
+  background:
+    linear-gradient(180deg, rgba(var(--at-glass), 0.78), rgba(var(--at-glass), 0.3) 16%, rgba(var(--at-glass), 0.12) 30%),
+    linear-gradient(0deg, rgba(var(--at-glass), 0.8), rgba(var(--at-glass), 0.48) 42%, rgba(var(--at-glass), 0.12) 78%);
+}
+/* Home: the picture as it is, both women of it, but for its foot, which goes into the dusk
+   under the tiles. */
+html[data-house="daeva"] #win:not(.popout) #main:has(#page-home:not(.away))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, rgba(var(--at-glass), 0.72), rgba(var(--at-glass), 0.4) 13%, rgba(var(--at-glass), 0.1) 25%, transparent 33%);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- the window */
+
+/* The window's edge and the menu's in the metal; the menu's thin at both ends. */
+html[data-house="daeva"] #win::after { border-color: var(--at-line); }
+html[data-house="daeva"] #rail { background: linear-gradient(90deg, rgba(var(--at-glass), 0.95), rgba(var(--at-glass), 0.85)); border-right-color: transparent; border-image: linear-gradient(180deg, transparent 3%, color-mix(in srgb, var(--acc) 66%, transparent) 30%, color-mix(in srgb, var(--acc) 66%, transparent) 70%, transparent 97%) 1; }
+
+/* The sigil in place of the gem: larger than it, in the space round it. The name doesn't move. */
+html[data-house="daeva"]:not([data-emblem="off"]) .mark > .gem { width: 40px; height: 40px; margin: -4px -4px -4px -12px; background: var(--at-shine); mask: var(--at-sigil-name) center / 100% 100% no-repeat; }
+html[data-house="daeva"]:not([data-emblem="off"]) .shut .mark > .gem { margin: -4px -8px; }
+html[data-house="daeva"]:not([data-emblem="off"]) .mark > .gem > path { display: none; }
+
+/* The page you're on: the mark before it, and the metal fading over its ground. */
+html[data-house="daeva"] #menu button[aria-current="page"] { background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 34%, transparent), color-mix(in srgb, var(--acc) 13%, transparent) 40%, color-mix(in srgb, var(--acc) 3%, transparent)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--acc) 30%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--acc) 16%, transparent); }
+html[data-house="daeva"] #menu button[aria-current="page"]::before { content: ""; position: absolute; top: calc(50% - 7px); left: 2px; width: 8px; height: 14px; background: var(--acc); mask: var(--at-mark) center / 100% 100% no-repeat; }
+html[data-house="daeva"] #menu button[aria-current="page"] > svg { color: var(--acc); }
+
+/* ---------------------------------------------------------------- panels */
+
+/* Two corners, across from each other: one element, over the panel's own line. (Not in one that
+   scrolls by itself: its corners would go with what's in it. Nor in a widget's settings, whose
+   panels have no ground.) */
+html[data-house="daeva"] :is(.g, .gk-panel) { border-color: var(--at-line); }
+html[data-house="daeva"] .g:where(:not(dialog, #entry-menu)) { position: relative; }
+html[data-house="daeva"]:not(.widget, .framed) :is(.g:not(#entry-menu, .overlay-card), .gk-panel:not(.gk-thin))::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  background: linear-gradient(45deg, #fff, var(--acc) 40%, color-mix(in oklab, var(--acc) 52%, #6d80c4) 62%);
+  mask: var(--at-tr) 100% 0 / 30px 30px no-repeat, var(--at-bl) 0 100% / 30px 30px no-repeat;
+  pointer-events: none;
+}
+
+/* The mark before a section's label, out in the panel's own margin. */
+html[data-house="daeva"] :is(.tile > .k, .page h3.k, :is(h2, h3).gk-label, .box > legend)::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  margin: 0 4px 0 -11px;
+  background: var(--acc);
+  mask: var(--at-mark) center / 100% 100% no-repeat;
+  vertical-align: -2px;
+}
+/* (Days in a list, not sections: History's have none either.) */
+html[data-house="daeva"] .bt-rail .gk-label::before { content: none; }
+/* (These lay their words in a row, with a gap of 10.) */
+html[data-house="daeva"] :is(.page h3.wd-group, h3.ar-group-name)::before { flex: none; align-self: center; margin-right: -6px; }
+/* (Drawn at no size: the same names again, for a list beside theirs.) */
+html[data-house="daeva"] #level-list .ar-group-name::before { content: none; }
+/* (The list is a scroller: its own margin is let into it, for the marks.) */
+html[data-house="daeva"] #wd-list { margin-left: -12px; padding-left: 12px; }
+
+/* ---------------------------------------------------------------- buttons */
+
+html[data-house="daeva"] :is(button.primary, #update):not(:disabled, [aria-disabled="true"]) { background: var(--at-metal); color: var(--at-metal-ink); }
+/* (The cut would take the ring of the keys with it: with the ring on, it's a plain button.) */
+html[data-house="daeva"] #toggle:not(:focus-visible) { clip-path: var(--at-plate); }
+html[data-house="daeva"] .plain:not(:disabled, [aria-pressed="true"]) { border-color: color-mix(in srgb, var(--acc) 52%, transparent); }
+
+/* ---------------------------------------------------------------- the sigil on a page */
+
+/* Home: set into the status card, so that nothing lies on the picture: in the room it leaves bare
+   beside its signs, under the first line, which can be as long as the card is wide ("Overlay on,
+   not over the game now"), and over the buttons. (A little smaller than the factions': its spire
+   is as tall as its place.) */
+html[data-house="daeva"]:not([data-crest="off"]) #hero > .standing::before {
+  content: "";
+  position: absolute;
+  top: 27px;
+  right: 16px;
+  width: 48px;
+  height: 48px;
+  background: var(--at-shine);
+  mask: var(--at-sigil-card) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+/* (In a large window the card's signs would stand on one line, under it: they and a problem's
+   words wrap before it.) */
+html[data-house="daeva"]:not([data-crest="off"]) #hero > .standing > :is(.signs, #problem) { max-width: calc(100% - 62px); }
+
+/* And faint, low in the corner of what a page leaves bare: under Themes in a tall window, and
+   under History's side panel. Its element is that bare room and nothing else, and where the
+   whole of it has no room it isn't there: 100% is the room left beside the picture, and less than
+   nothing a thousand times over puts it far outside. (The other pages fill the window.) */
+html[data-house="daeva"] #page-themes::after {
+  content: "";
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: -12px;
+  background: var(--acc);
+  mask: var(--at-sigil) calc(100% - 6px) min(100% + 16px, (100% - 4px) * 1000) / 220px 220px no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+}
+html[data-house="daeva"] .hs-side { anchor-name: --hs-side; }
+html[data-house="daeva"] .hs-cols::after {
+  content: "";
+  position: absolute;
+  inset: calc(anchor(--hs-side bottom) + 12px) 0 0 anchor(--hs-side left);
+  background: var(--acc);
+  mask: var(--at-sigil) 50% min(100% + 6px, (100% - 4px) * 1000) / 200px 200px no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+}
+/* And in the Widgets page's empty half, while nothing's picked there. */
+html[data-house="daeva"] .wd-settings-pane:has(> #wd-hint:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  right: 23px;
+  bottom: 0px;
+  width: 220px;
+  height: 220px;
+  background: var(--acc);
+  mask: var(--at-sigil) center / contain no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+}

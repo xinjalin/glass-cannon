@@ -87,16 +87,28 @@ function cached(map, key, command, args) {
   return map.get(key);
 }
 
+// An amount in seven characters at most ("999.99T"). No one deals more than that, or less than
+// nothing: such a number is a fault somewhere, and shows as one that isn't known.
+const STEPS = [[999.995e9, 1e12, "T"], [999.995e6, 1e9, "B"], [999.95e3, 1e6, "M"]];
 function fmt(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (!(n >= 0 && n < 999.995e12)) return "–";
+  for (const [from, one, sign] of STEPS) if (n >= from) return (n / one).toFixed(2) + sign;
   if (n >= 1e4) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString("en-US");
 }
 
+// In a row's own columns, six ("123.4M"): what the narrowest of them has room for. (The last
+// figure is left off, not rounded: 999.99M would be 1000.0M.)
+const fmtCell = (n) => fmt(n).replace(/(\d{3}\.\d)\d/, "$1");
+
 // Per-second rates: small ones (a little healing) keep a decimal instead of showing 0.
 function fmtRate(n) {
-  return n > 0 && n < 10 ? n.toFixed(1) : fmt(n);
+  return n > 0 && n < 10 ? n.toFixed(1) : fmtCell(n);
 }
+
+// A count in five characters at most, and a part of a whole ("57%") in four, likewise.
+const fmtCount = (n) => (n >= 0 && n < 1e5 ? String(n) : fmt(n).replace(/\.\d+/, ""));
+const fmtPart = (x, places = 0, unit = "%") => (x >= 0 && x < 9.995 ? (x * 100).toFixed(places) + unit : "–");
 
 function clock(s) {
   const t = Math.floor(s);
@@ -160,20 +172,21 @@ const SKILL_FIGURES = ["damage", "share", "hits"];
 const ofHits = (key) => (s) => {
   // (A fight saved before outcomes were kept has hits, but not one outcome.)
   const { missed, ...o } = s.outcomes || {};
-  return s.hits > 0 && Object.values(o).some(Boolean) ? `${Math.round(((o[key] || 0) / s.hits) * 100)}%` : "–";
+  return s.hits > 0 && Object.values(o).some(Boolean) ? fmtPart((o[key] || 0) / s.hits) : "–";
 };
 const SKILL_COLUMNS = {
   damage: ["damage", (s) => fmt(s.damage), 5.3],
-  share: ["%", (s) => (s.share * 100).toFixed(1), 3.9],
-  hits: ["hits", (s) => String(s.hits), 3.4],
+  share: ["%", (s) => fmtPart(s.share, 1, ""), 3.9],
+  hits: ["hits", (s) => fmtCount(s.hits), 3.4],
   crit: ["crit", ofHits("crits"), 3.4, true],
   back: ["back", ofHits("back"), 3.4, true],
   front: ["front", ofHits("front"), 3.6, true],
   perfect: ["perf", ofHits("perfect"), 3.4, true],
   double: ["dbl", ofHits("double"), 3.4, true],
-  avg: ["avg", (s) => (s.hits > 0 ? fmt(s.damage / s.hits) : "–"), 4.4],
-  max: ["max", (s) => (s.max ? fmt(s.max) : "–"), 4.4],
-  min: ["min", (s) => (s.min ? fmt(s.min) : "–"), 4.4],
+  // (Six characters: a seventh would leave no gap to the column before.)
+  avg: ["avg", (s) => (s.hits > 0 ? fmtCell(s.damage / s.hits) : "–"), 4.4],
+  max: ["max", (s) => (s.max ? fmtCell(s.max) : "–"), 4.4],
+  min: ["min", (s) => (s.min ? fmtCell(s.min) : "–"), 4.4],
 };
 
 // The columns to draw. Healing and damage taken carry no crits or positions, so there the
@@ -199,8 +212,8 @@ function skillList(p) {
     r.append(
       skillLabel(s),
       el("span", "", fmt(s.damage)),
-      el("span", "", (s.share * 100).toFixed(1)),
-      el("span", "", String(s.hits)),
+      el("span", "", fmtPart(s.share, 1, "")),
+      el("span", "", fmtCount(s.hits)),
     );
     box.append(r);
   }
@@ -320,6 +333,69 @@ function classBadge(p) {
   return el("span", "class-icon blank");
 }
 
+// Name styles (settings → damage meter → name styles): a look of their own for the names of
+// you and your party, and a border round their class icons. Their rules are in namestyles.css
+// and their list in namestyles.js. A row they don't apply to has nothing of them at all.
+const STYLE_IDS = new Set(NAME_STYLES.map((s) => s.id));
+const FRAME_IDS = new Set(NAME_FRAMES.map((f) => f.id));
+const MOVING_IDS = new Set([...NAME_STYLES, ...NAME_FRAMES].filter((s) => s.kind === "animated").map((s) => s.id));
+const PLAIN = { style: "", frame: "" };
+const nameStyles = () => (lastView && lastView.appearance && lastView.appearance.name_styles) || null;
+
+// A player's name style and icon border ("" for none): their class's own where it has one,
+// else everyone's.
+function nameLook(p, inParty) {
+  const s = nameStyles();
+  if (!s || !s.on || !(p.is_self ? s.you : inParty && s.party)) return PLAIN;
+  const own = (s.by_class && s.by_class[p.class_code]) || PLAIN;
+  const [style, frame] = [own.style || s.style, own.frame || s.frame];
+  return { style: STYLE_IDS.has(style) ? style : "", frame: FRAME_IDS.has(frame) ? frame : "" };
+}
+
+// A class icon in its border. (One that isn't there yet has nothing to put a border round.)
+function framed(badge, frame) {
+  if (!frame || !badge.src) return badge;
+  const box = el("span", "cf");
+  box.dataset.frame = frame;
+  box.append(badge);
+  return box;
+}
+
+// Writes an attribute of a row's, or takes it off: the styles' rules go by its being there.
+function setData(e, key, value) {
+  if (value) e.dataset[key] = value;
+  else delete e.dataset[key];
+}
+
+// Whether any style chosen is one that moves.
+function namesMove() {
+  const s = nameStyles();
+  if (!s || !s.on || document.documentElement.classList.contains("row-still")) return false;
+  return [s, ...Object.values(s.by_class || {})].some((x) => MOVING_IDS.has(x.style) || MOVING_IDS.has(x.frame));
+}
+
+// A style that moves goes by the page's clock, not by when its row was put there: rows that
+// change places, or are made again (the party's are, at every redraw), go on where they were
+// instead of starting over each time.
+function keepMoving(list) {
+  if (!namesMove()) return;
+  for (const a of list.getAnimations({ subtree: true })) if (/^(ns|cf)-/.test(a.animationName) && a.startTime !== 0) a.startTime = 0;
+}
+
+// And none moves while nobody sees it: with the overlay hidden (its window still says it's
+// visible to the page, so the window is asked), or its widgets out of sight for the map or a
+// game menu (hud.css).
+async function restUnseen() {
+  const root = document.documentElement;
+  let unseen = false;
+  if (namesMove()) {
+    const frame = window.frameElement;
+    unseen = !!frame && getComputedStyle(frame).visibility === "hidden";
+    if (!unseen) unseen = (await tauri.window.getCurrentWindow().isVisible().catch(() => true)) === false;
+  }
+  if (root.classList.contains("names-unseen") !== unseen) root.classList.toggle("names-unseen", unseen);
+}
+
 // The rows for the chosen view (older saved fights have no healing or taken rows).
 function rowsOf(enc) {
   const view = rowView();
@@ -384,29 +460,47 @@ function drawRows(enc) {
   for (const id of fallenIn(enc)) died.set(id, (died.get(id) || 0) + 1);
   const top = rows.length ? rows[0].dps || 1 : 1;
   const ids = new Set();
+  let renewed = false; // a row put somewhere, or dressed otherwise
   rows.forEach((p, i) => {
     ids.add(p.id);
     const r = rowFor(p.id);
     update(r, "class", "row" + (p.is_self ? " self" : "") + (p.class_code ? ` c${p.class_code}` : ""), (v) => (r.row.className = v));
     update(r, "title", [p.class_name, `entity ${p.id}`].filter(Boolean).join(" · "), (v) => (r.row.title = v));
     update(r, "rank", String(i + 1), (v) => (r.rank.textContent = v));
+    const look = nameLook(p, p.in_party);
     const badge = classBadge(p);
-    update(r, "badge", badge.src || "", () => {
-      r.badge.replaceWith(badge);
-      r.badge = badge;
+    update(r, "badge", `${badge.src || ""}|${look.frame}`, () => {
+      const icon = framed(badge, look.frame);
+      r.badge.replaceWith(icon);
+      r.badge = icon;
+      renewed = true;
     });
     update(r, "name", p.name, (v) => (r.name.textContent = v));
-    update(r, "deaths", died.get(p.id) || 0, (n) => {
+    // (A styled name is drawn from its words as an attribute too.)
+    update(r, "name-n", look.style ? p.name : "", (v) => setData(r.name, "n", v));
+    update(r, "name-style", look.style, (v) => {
+      setData(r.name, "nameStyle", v);
+      renewed = true;
+    });
+    const deaths = died.get(p.id) || 0;
+    update(r, "deaths", look.style ? 0 : deaths, (n) => {
       if (n) r.name.dataset.deaths = n > 1 ? String(n) : "";
       else delete r.name.dataset.deaths;
     });
-    update(r, "cp", p.combat_power ? fmt(p.combat_power) : "", (v) => (r.cp.textContent = v));
+    // (A styled name draws with what the mark is drawn with: there it's beside the name.)
+    update(r, "name-deaths", look.style ? deaths : 0, (n) => {
+      if (r.mark) r.mark.remove();
+      r.mark = n ? el("span", "name-deaths", `☠${n > 1 ? n : ""}`) : null;
+      if (n > 1) r.mark.dataset.digits = String(n).length; // (its width: style.css)
+      if (r.mark) r.name.parentElement.insertBefore(r.mark, r.cp);
+    });
+    update(r, "cp", p.combat_power ? fmtCell(p.combat_power) : "", (v) => (r.cp.textContent = v));
     const lit = Math.max(1, Math.round((p.dps / top) * SEGMENTS));
     update(r, "lit", lit, (v) => r.segs.forEach((seg, s) => seg.classList.toggle("on", s < v)));
     // How far the row fills, with rows as bars.
     update(r, "pct", `${Math.min(100, (p.dps / top) * 100).toFixed(1)}%`, (v) => r.row.style.setProperty("--pct", v));
     update(r, "dps", fmtRate(p.dps), (v) => (r.dps.textContent = v));
-    update(r, "share", `${(p.share * 100).toFixed(0)}%`, (v) => (r.share.textContent = v));
+    update(r, "share", fmtPart(p.share), (v) => (r.share.textContent = v));
     // The skill list, when open: rebuilt only when something in it changed.
     const open = expanded.has(p.id);
     const skillsKey = open ? `${rowView()}|${skillColumns()}|${iconsLoaded}|${p.damage}|${p.hits}|${p.max_hit}|${JSON.stringify(p.skills)}` : "";
@@ -415,8 +509,12 @@ function drawRows(enc) {
       r.skills = open ? skillList(p) : null;
       if (r.skills) r.row.append(r.skills);
     });
-    if (list.children[i] !== r.row) list.insertBefore(r.row, list.children[i] || null);
+    if (list.children[i] !== r.row) {
+      list.insertBefore(r.row, list.children[i] || null);
+      renewed = true;
+    }
   });
+  if (renewed) keepMoving(list);
   for (const [id, r] of rowCache) {
     if (ids.has(id)) continue;
     r.row.remove();
@@ -550,6 +648,7 @@ function drawParty(party) {
     }
     drawPartyRows(list, members, top, sort);
   }
+  keepMoving(list);
 }
 
 function drawPartyRows(list, members, top, sort) {
@@ -562,7 +661,13 @@ function drawPartyRows(list, members, top, sort) {
     for (let s = 0; s < SEGMENTS; s++) meter.append(el("span", s < lit ? "seg on" : "seg"));
     row.style.setProperty("--pct", `${m.combat_power ? ((m.combat_power / top) * 100).toFixed(1) : 0}%`);
     const who = el("span", "who");
-    who.append(classBadge(m), el("span", "name", m.name));
+    const look = nameLook(m, true);
+    const name = el("span", "name", m.name);
+    if (look.style) {
+      name.dataset.n = m.name;
+      name.dataset.nameStyle = look.style;
+    }
+    who.append(framed(classBadge(m), look.frame), name);
     if (m.leader) {
       const lead = sign("star", "leader-mark");
       lead.title = "Leader";
@@ -575,8 +680,8 @@ function drawPartyRows(list, members, top, sort) {
       who.append(mark);
     }
     const arrow = (col) => (sort === `${col}_desc` ? "▾" : sort === `${col}_asc` ? "▴" : "");
-    const cp = statCell("dps", `cp${arrow("cp")}`, m.combat_power ? fmt(m.combat_power) : "–", "Combat power · click to sort by it (highest, lowest, then the roster's order)");
-    const gs = statCell("share", `gs${arrow("gs")}`, m.gear_score ? m.gear_score.toLocaleString("en-US") : "–", "Gear score · click to sort by it (highest, lowest, then the roster's order)");
+    const cp = statCell("dps", `cp${arrow("cp")}`, m.combat_power ? fmtCell(m.combat_power) : "–", "Combat power · click to sort by it (highest, lowest, then the roster's order)");
+    const gs = statCell("share", `gs${arrow("gs")}`, m.gear_score ? (m.gear_score < 1e5 ? m.gear_score.toLocaleString("en-US") : fmtCell(m.gear_score)) : "–", "Gear score · click to sort by it (highest, lowest, then the roster's order)");
     for (const [cell, col] of [[cp, "cp"], [gs, "gs"]]) {
       cell.classList.add("sortable");
       cell.addEventListener("click", (e) => {
@@ -1425,6 +1530,7 @@ async function refreshSoon() {
 // Polls at the rate chosen in the settings, read from each snapshot.
 async function poll() {
   await refreshSoon();
+  restUnseen();
   const ms = (lastView && lastView.refresh_ms) || DEFAULT_POLL_MS;
   setTimeout(poll, ms === REALTIME ? HEARTBEAT_MS : ms);
 }
@@ -1437,8 +1543,9 @@ tauri.event.listen("meter-changed", () => {
 // Applies the appearance. Going to or from one of the newer row styles, the fight's rows
 // are made again (what such a style wrote on them goes with them): true then. Between
 // blocks and bars nothing is remade, as ever; nor while a name is being typed.
-// Another look or other columns for the ledger, or for the open rows' skills, only need
-// the rows drawn again (the ledger tidies up after its last columns itself): true as well.
+// Another look or other columns for the ledger, or for the open rows' skills, and other name
+// styles, only need the rows drawn again (the ledger tidies up after its last columns itself):
+// true as well.
 let columnsShown = null;
 function restyle(appearance) {
   const root = document.documentElement;
@@ -1449,7 +1556,7 @@ function restyle(appearance) {
   // and has no rule of its own: its page stays as it was too.)
   const { look, columns } = ledgerOf(appearance);
   if (look === "table") delete root.dataset.ledger;
-  const shown = `${now === "ledger" ? `${look}|${columns}` : ""}/${(appearance && appearance.skill_columns) || SKILL_FIGURES}`;
+  const shown = `${now === "ledger" ? `${look}|${columns}` : ""}/${(appearance && appearance.skill_columns) || SKILL_FIGURES}/${JSON.stringify((appearance && appearance.name_styles) || null)}`;
   const other = columnsShown !== null && columnsShown !== shown;
   columnsShown = shown;
   if (editing) return false;
@@ -1478,6 +1585,9 @@ if ($("row-styles")) {
     fitHeight();
   });
 }
+
+// The name styles' too: what moves in them goes by the page's clock from the start.
+if ($("name-styles-sheet")) $("name-styles-sheet").addEventListener("load", () => keepMoving($("rows")));
 
 // The launcher's fonts (widgets.css) arrive a moment after the first words, in a stand-in
 // until then: the switches' place and the height go by how wide the words are.

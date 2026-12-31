@@ -105,7 +105,7 @@ pub fn launcher_state(app: State<'_, Arc<AppState>>) -> LauncherState {
         step_aside: *lock(&app.step_aside),
         hidden: app.hud_hidden.load(Ordering::SeqCst),
         hide_keys: settings.hotkeys.get("show_hide").to_string(),
-        widgets: settings.widgets.len(),
+        widgets: settings.shown_widgets().len(),
         fight,
         fights: history.len(),
     }

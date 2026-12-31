@@ -99,10 +99,11 @@ Requires Windows 10 or 11 with WebView2 (built into Windows 11).
 3. Run `glass-cannon.exe`. The program isn't code-signed, so SmartScreen may ask:
    **More info → Run anyway**.
 
-To update, extract a new release over the old one (or anywhere else). Your settings, layout
-and history aren't in the program's folder: they're in `%APPDATA%\io.github.xinjalin.glass-cannon`
-(paste that into Explorer's address bar), so every version finds them. To start afresh,
-delete that folder while the meter's closed.
+To update, close Glass Cannon and extract a new release over the old one (or anywhere else: then,
+if you have it start with Windows, press **Use this copy** in Settings → General once). Your
+settings, layout and history aren't in the program's folder: they're in
+`%APPDATA%\io.github.xinjalin.glass-cannon` (paste that into Explorer's address bar), so every
+version finds them. To start afresh, delete that folder while the meter's closed.
 
 **Ping reducers and VPNs** (ExitLag and the like) work: the meter follows the game's
 connection to wherever it goes, a relay on your PC included. If the launcher says Npcap
@@ -112,12 +113,14 @@ can't see your PC's own traffic, reinstall Npcap with "Support loopback traffic"
 
 Start Glass Cannon before or after the game. It begins capturing at once and waits for
 the game if it isn't running. Its window is the launcher: a menu on the left, and the page
-you pick beside it. Drag its edges to make it larger.
+you pick beside it. Drag its edges to make it larger. Start it again while it's running, and the
+launcher that's there comes up.
 
 | Action | How |
 | --- | --- |
 | Show the overlay | **Launch overlay** on the launcher's Home |
 | Open the settings | **Settings** in the launcher's menu |
+| Have it start when you sign in to Windows | **Start with Windows** in Settings → General |
 | Open a page in a window of its own | Right-click it in the launcher's menu, or **Open in its own window** at the launcher's top right |
 | Inspect someone in a new window | **Ctrl**+click their name or eye |
 | Turn a widget on or off, or set it up | **Widgets** in the launcher's menu |
@@ -149,7 +152,10 @@ Both hotkeys can be changed in Settings → Keybinds. The full guide is in
   never changes the source by itself, whatever a site answers; a setup you import can turn
   market prices on or off, never pick the source. Links are apart from this (**Links**, below).
 - **Storage**: settings, history, attempts, your trade log and the prices you typed in stay on your PC, in
-  `%APPDATA%\io.github.xinjalin.glass-cannon`. Nothing is uploaded.
+  `%APPDATA%\io.github.xinjalin.glass-cannon`. Nothing is uploaded. One setting is kept outside
+  that folder, in Windows itself, and only when you turn it on: **Start with Windows** (Settings →
+  General) adds one entry to your own list of startup apps, with this copy's path. Turning it off
+  takes it out. (Setups you export and fights you record are saved beside the program, when you ask.)
 
 ## Building
 
@@ -171,6 +177,7 @@ meters: use it at your own risk. Aion is a trademark of NCSOFT.
 ## License
 
 [MIT](LICENSE) © Xinjalin. The launcher's artwork (all rights reserved), the Tier 1 guild's
-crest (all rights the guild's), the built-in alert sounds, the fonts, game data and third-party
-software have their own terms: see
+crest (all rights the guild's), the two factions' sigils and the shugo companion's voice (both
+NCSOFT's), the companion's pictures (fan drawings of NCSOFT's characters), the built-in alert
+sounds, the fonts, game data and third-party software have their own terms: see
 [gamedata/README.md](gamedata/README.md) and [THIRD_PARTY.md](THIRD_PARTY.md).

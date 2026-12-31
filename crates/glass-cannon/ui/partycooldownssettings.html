@@ -84,13 +84,14 @@
         <label class="gk-search"><span class="gk-i i-search" aria-hidden="true"></span><input id="pc-search" type="search" placeholder="Search skills" autocomplete="off" spellcheck="false" aria-label="Search this class's skills by name"></label>
         <p class="gk-note" id="pc-none" hidden></p>
       </div>
-      <div class="gk-part" id="pc-active-part">
-        <h3 class="gk-label">Active</h3>
-        <div id="pc-active" class="pc-tiles"></div>
+      <div class="gk-part" id="pc-for-party-part">
+        <div class="gk-part-head"><h3 class="gk-label" id="pc-for-party-head">Party</h3><span class="gk-note">Skills that reach other party members</span></div>
+        <div id="pc-for-party" class="pc-tiles" role="group" aria-labelledby="pc-for-party-head"></div>
+        <p class="gk-note" id="pc-no-party" hidden></p>
       </div>
-      <div class="gk-part" id="pc-stigma-part">
-        <h3 class="gk-label">Stigma</h3>
-        <div id="pc-stigma" class="pc-tiles"></div>
+      <div class="gk-part" id="pc-personal-part">
+        <div class="gk-part-head"><h3 class="gk-label" id="pc-personal-head">Personal</h3><span class="gk-note" id="pc-personal-says"></span></div>
+        <div id="pc-personal" class="pc-tiles" role="group" aria-labelledby="pc-personal-head"></div>
       </div>
       <p class="gk-note">A dimmed skill with a dash hasn't been seen used by that player yet: they may not have it, so it's never called ready.</p>
     </section>

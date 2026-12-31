@@ -1,0 +1,105 @@
+/* The companion (mate.js). One small box, moved by its transform; in it a strip of pictures, moved
+   by its transform in steps behind a window one picture wide; over it the part that takes the
+   pointer, and its words. Beside it, now and then, the door it goes by and the food it throws.
+   Nothing here is animated but transform and opacity. */
+
+.mate {
+  /* Its words' ground and ink: a host can give its own. */
+  --mate-paper: #fff4dc;
+  --mate-ink: #2b1b0e;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+  user-select: none;
+  contain: layout style;
+  will-change: transform;
+  transition: opacity 0.2s ease;
+}
+.mate[hidden] { display: none; }
+/* In front of a control the pointer is on: seen through, and clicked through. */
+.mate.yields { opacity: 0.35; }
+/* Gone through its door, or off the side: there's nothing of it here just now. */
+.mate.out { visibility: hidden; }
+
+/* In a jump the box goes across and this goes up and down: the two together are its arc. */
+.mate-lift { position: absolute; inset: 0; }
+
+/* Far larger than its picture (mate.js: seven wide, three high), and nothing to see of it. Going
+   through the door it's the doorway: it cuts off what's past the far post. It slides against the
+   box, and what's in it slides back, so the post stays where it is and the shugo goes on. */
+.mate-mask, .mate-slide { position: absolute; }
+.mate.through .mate-mask { overflow: hidden; }
+
+/* Drawn facing right; facing left is this, mirrored. */
+.mate-turn { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.mate-turn.left { transform: scaleX(-1); }
+
+/* (There can be two or three, one over the other: a picture file each, or one fading into the next.) */
+.mate-strip { position: absolute; top: 0; left: 0; height: 100%; background-repeat: no-repeat; will-change: transform; }
+/* A strip is as wide as its pictures together: its whole width in as many steps as it has. */
+@keyframes mate-frames-a { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes mate-frames-b { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+/* And from its last picture to its first: the door closing, and going. */
+@keyframes mate-back-a { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes mate-back-b { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+
+/* Its body, down to the line it stands or sits on: its legs over an edge take no clicks. */
+.mate-hit { position: absolute; cursor: grab; touch-action: none; }
+.mate.held .mate-hit { cursor: grabbing; }
+
+.mate-bubble {
+  position: absolute;
+  bottom: calc(100% - var(--mate-head, 0px) + 6px);
+  left: 50%;
+  width: max-content;
+  max-width: 190px;
+  padding: 6px 11px 7px;
+  border: 1px solid rgba(43, 27, 14, 0.35);
+  border-radius: 10px;
+  background: var(--mate-paper);
+  color: var(--mate-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-shadow: none;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.16s ease;
+}
+.mate-bubble.on { opacity: 1; }
+.mate-bubble::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 4px);
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border: inherit;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.mate-bubble[data-lean="start"] { left: 20%; transform: none; }
+.mate-bubble[data-lean="start"]::after { left: 14px; }
+.mate-bubble[data-lean="end"] { left: auto; right: 20%; transform: none; }
+.mate-bubble[data-lean="end"]::after { left: auto; right: 14px; }
+.mate-bubble:is([data-side="left"], [data-side="right"]) { top: 14%; bottom: auto; transform: none; }
+.mate-bubble[data-side="right"] { left: 82%; right: auto; }
+.mate-bubble[data-side="left"] { left: auto; right: 82%; }
+.mate-bubble:is([data-side="left"], [data-side="right"])::after { display: none; }
+
+/* The door, behind it. */
+.mate-door { position: absolute; top: 0; left: 0; z-index: 2; pointer-events: none; contain: layout style; }
+.mate-door[hidden] { display: none; }
+
+/* A pellet of food in the air: across, and in it up and down. */
+.mate-crumb { position: absolute; top: -3px; left: -3px; z-index: 4; pointer-events: none; }
+.mate-crumb i { display: block; width: 6px; height: 6px; border-radius: 50%; background: #d8954a; box-shadow: inset -1px -1px 0 #8a5120; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mate, .mate-bubble { transition: none; }
+}

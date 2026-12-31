@@ -246,16 +246,18 @@ await run({
       const html = read(f);
       for (const has of [...scriptsOf(html), ...sheetsOf(html)]) assert.ok(!LAUNCHERS.test(has), `${f} has ${has}`);
       // The launcher's two fonts whole are not for these: each widget's page unpacks a copy of its
-      // own, which took some 230 MB more. Cut down (fonts/widgets), they're widgets.css's alone.
+      // own, which took some 230 MB more. Cut down (fonts/widgets), they're widgets.css's alone;
+      // but the name styles' one weight, which is the meter's.
       for (const s of sheetsOf(html)) {
         const said = bare(read(s));
         assert.ok(!/fonts\/(sora|jetbrains-mono)\//.test(said), `${f}: a whole font of the launcher's, by ${s}`);
         // (In quotes of either kind, or in none; "#grad-hp" is a part of the page itself.)
         const froms = [...said.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'()\s]+))\s*\)/gi)].map((m) => m[1] ?? m[2] ?? m[3]).filter((u) => !/^(data:|#)/.test(u));
-        assert.deepEqual(froms, s === "widgets.css" ? CUT.map((n) => `fonts/widgets/${n}.woff2`) : [], `${f}: what ${s} fetches`);
+        assert.deepEqual(froms, s === "widgets.css" ? CUT.map((n) => `fonts/widgets/${n}.woff2`) : f === "index.html" && s === "style.css" ? ["fonts/widgets/glass-cannon-names.woff2"] : [], `${f}: what ${s} fetches`);
       }
-      // The widgets' look, last, so that it wins; in the meter the row styles win over it.
-      const [mine, last] = [sheetsOf(html), f === "index.html" ? ["widgets.css", "rowstyles.css"] : ["widgets.css"]];
+      // The widgets' look, last, so that it wins; in the meter the row styles win over it, and a
+      // name's own style over those.
+      const [mine, last] = [sheetsOf(html), f === "index.html" ? ["widgets.css", "rowstyles.css", "namestyles.css"] : ["widgets.css"]];
       assert.deepEqual(mine.slice(-last.length), last, `${f}: ${mine}`);
     }
     // And no page of the launcher's has it: theirs is pagekit.css.

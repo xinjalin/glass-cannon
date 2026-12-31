@@ -6,6 +6,7 @@
   <title>Glass Cannon</title>
   <link rel="stylesheet" href="shell.css">
   <link rel="stylesheet" href="shellpages.css">
+  <link rel="stylesheet" href="mate.css">
 </head>
 <body>
   <!-- The launcher, the app's one window (beside the overlay and the black market's small
@@ -165,25 +166,26 @@
             <div id="th-scenes" role="radiogroup" aria-label="Scene">
               <h3 class="k">Artwork</h3>
               <div id="th-artwork" class="th-row"></div>
-              <div class="th-pair">
-                <div class="th-grow"><h3 class="k">Colour</h3><div id="th-colour" class="th-row"></div></div>
-                <div><h3 class="k">Plain</h3><div id="th-plain" class="th-row"></div></div>
-              </div>
               <h3 class="k">Generated</h3>
               <div id="th-generated" class="th-row"></div>
+              <div class="th-pair">
+                <div class="th-grow"><h3 class="k">Themed</h3><div id="th-themed" class="th-row"></div></div>
+                <div><h3 class="k">Plain</h3><div id="th-plain" class="th-row"></div></div>
+              </div>
             </div>
           </div>
           <div class="th-under">
             <div id="th-palette" class="g pane" hidden>
               <div id="th-preset-row"><h3 id="th-presets-name" class="k">Preset</h3><div id="th-presets" class="th-row" role="radiogroup" aria-labelledby="th-presets-name"></div></div>
-              <div class="pane-head"><h3 class="k">Colours</h3><button id="th-reset" type="button" class="plain compact">Reset colours</button></div>
+              <div id="th-colours-head" class="pane-head"><h3 class="k">Colours</h3><button id="th-reset" type="button" class="plain compact">Reset colours</button></div>
               <div id="th-pickers" class="th-pickers" role="group" aria-label="Colours"></div>
               <p id="th-held" class="hint" hidden>Your Base is drawn darker than you picked it: white text has to read on it.</p>
-              <!-- A guild's preset only: what of its ornaments can be left out. -->
+              <!-- A guild's look or one of Atreia's only: what of its ornaments can be left out. (The
+                   words are the guild's until themes.js knows whose it is.) -->
               <div id="th-house" role="group" aria-labelledby="th-house-name" hidden>
                 <h3 id="th-house-name" class="k">Tier 1 look</h3>
-                <label class="th-switch" title="The guild's crest over Home's scene. Off: the scene alone"><span>Crest on Home</span><button id="th-crest" type="button" class="switch" role="switch" aria-checked="true"><span class="switch-knob"></span></button></label>
-                <label class="th-switch" title="The guild's emblem beside GLASS CANNON, top left. Off: the app's own diamond"><span>Emblem by the name</span><button id="th-emblem" type="button" class="switch" role="switch" aria-checked="true"><span class="switch-knob"></span></button></label>
+                <label class="th-switch" title="The guild's crest over Home's scene. Off: the scene alone"><span id="th-crest-name">Crest on Home</span><button id="th-crest" type="button" class="switch" role="switch" aria-checked="true"><span class="switch-knob"></span></button></label>
+                <label class="th-switch" title="The guild's emblem beside GLASS CANNON, top left. Off: the app's own diamond"><span id="th-emblem-name">Emblem by the name</span><button id="th-emblem" type="button" class="switch" role="switch" aria-checked="true"><span class="switch-knob"></span></button></label>
               </div>
             </div>
             <div id="th-draw" class="g pane">
@@ -218,6 +220,11 @@
       </div>
     </main>
 
+    <!-- Where the companion walks, while it lives here (mate.js; shell.js puts it in): over the
+         pages and the menu, under what opens over them. Decoration: nothing of it is said, or
+         reached by the Tab key; what its menu has is in the settings too. -->
+    <div id="companion" aria-hidden="true"></div>
+
     <!-- The window's edges and corners, to resize it by (shell.js). The corners last: they
          lie over the ends of the edges. -->
     <div id="edges" aria-hidden="true">
@@ -225,7 +232,8 @@
       <span data-edge="NorthWest"></span><span data-edge="NorthEast"></span><span data-edge="SouthWest"></span><span data-edge="SouthEast"></span>
     </div>
 
-    <!-- An entry of the menu's own few choices, by the right button or the Menu key (shell.js). -->
+    <!-- An entry of the menu's own few choices, by the right button or the Menu key, or the
+         companion's, by the right button (shell.js). -->
     <div id="entry-menu" class="g" role="menu" hidden></div>
 
     <!-- Closing while the overlay is on asks first (shell.js). -->
@@ -245,6 +253,9 @@
   <script src="looks.js"></script>
   <script src="skin.js"></script>
   <script src="carry.js"></script>
+  <script src="matesheets.js"></script>
+  <script src="mate.js"></script>
+  <script src="matevoices.js"></script>
   <script src="shell.js"></script>
   <script src="themes.js"></script>
   <script src="widgetspage.js"></script>

@@ -89,19 +89,38 @@ that's opened on something from elsewhere drops them (`noSteps`), for back to go
 
 A launcher look is a scene, a preset and what you've changed of it (`looks.js`; saved by
 `src/launcherlook.rs`, which has the same first values: a new field goes into both, and through
-`sanitized`). `skin.js` puts its colours on the page. A guild's preset has ornaments as well, in a
-sheet of its own, `ui/themes/<house>-launcher.css`, with its pictures in `ui/art/<house>`. Tier 1's
-is the only one; `HOUSES` in `looks.js` lists them. While its preset is on, `skin.js` puts
-`data-house` on `<html>`, links the sheet the first time and puts it out of use in any other look
-(by the link's `media`: one `disabled` while it's still loading would never come back), so
-nobody else loads it or its pictures (but for the small emblem on the preset's own tile in Themes,
-which is in `shellpages.css`). `inshell.js` does the same for a page in a frame, from the launcher
-or the page's own window. `data-crest="off"` and `data-emblem="off"` say what the player left out
-(`crest` and `emblem` in the look); they're on the window alone, as no page in a frame has either.
-The sheet moves no word and changes no size, and takes the look's own `--acc`, `--acc2` and
-`--ground`. `shellpages.test.mjs` holds every rule in it to `html[data-house="tier1"]`, lets nothing in
-it be animated, and wants each picture in `ui/art/tier1` used by a sheet in `ui/themes` or by
-`shellpages.css`.
+`sanitized`). `skin.js` puts its colours on the page. A guild's preset, or a side's, has
+ornaments as well, in a sheet of its own, `ui/themes/<house>-launcher.css`. There are four, and
+`HOUSES` in `looks.js` lists them: `tier1`, a preset of Horizon with a tile of its own in Themes
+(its pictures are in `ui/art/tier1`), and `elyos`, `asmodian` and `daeva`, the three presets of the
+scene Atreia (their sigils are in `ui/art/atreia`). In the scene's own list (`ATREIA`, `scene.js`)
+`daeva` stands first, as a first pick gives the first preset, and Themes has its **Side** row in that
+order; every other list has it last. While such a preset is on, `skin.js` puts `data-house`
+on `<html>`, links the sheet the first time, changes the link's address when it's another house's
+turn, and puts it out of use in any other look (by the link's `media`: one `disabled` while it's
+still loading would never come back), so nobody else loads it or its pictures (but for the small
+emblem on Tier 1's tile in Themes, which is in `shellpages.css`). `inshell.js` does the same for a
+page in a frame, from the launcher or the page's own window. `data-crest="off"` and
+`data-emblem="off"` say what the player left out (`crest` and `emblem` in the look); they're on the
+window alone, as no page in a frame has either. The sheet moves no word and changes no size, and
+takes the look's own `--acc`, `--acc2` and `--ground`. `shellpages.test.mjs` holds every rule in it
+to its own `html[data-house="…"]`, lets nothing in it be animated, and wants each picture in
+`ui/art/tier1` used by a sheet in `ui/themes` or by `shellpages.css`. Atreia's three sheets have
+the same rules in the same order, each with its own values: change them together (`popout.test.mjs`
+compares them).
+
+Atreia's picture moves: it's an artwork whose texture is a clip (`clip` in `PICTURES`, `scene.js`;
+`ui/art/atreia/atreia.webm`), so Clean, Dither, Motion and the previews go for it as for a still
+one. The still (`atreia.jpg`) is drawn first, and stays with **Motion** on **Still**, with Windows'
+animations off, without the graphics card, when the browser doesn't call the clip power-efficient to
+decode (its `smooth` isn't asked after: that follows how earlier playback went on the PC, not what the
+card can do), and on any error. The app serves a file whole, never a part of it, so the
+clip can loop, pause and go on, but nothing can jump about in it. It rests with the scene, and also
+while the overlay is over the game and the launcher hasn't the focus: `skin.js` asks
+`launcher_state` for that once a second, only while the clip is worn and the window is in sight
+without the focus. How the picture is framed for each side (Daeva's the whole of it, a faction's
+closer), and whether it's mirrored (`mirror`), is in the preset's `view`. The clip is never for the
+overlay: no widget's page or sheet may name it.
 
 The arrange menu and a widget's settings beside it (`hud.html`, `hud.js`) are in the launcher's
 look too, but the overlay holds nothing of the launcher while you play: `dressUp` in `hud.js`
@@ -142,14 +161,22 @@ widgets' own. A page in the launcher's look has none of these: `theme.js` leaves
 
 A theme of the overlay's can have ornaments as well, in a sheet of its own,
 `ui/themes/<theme>.css` (the launcher's, `<house>-launcher.css`, is another matter: see above).
-Tier 1's is the only one. While that theme is worn, `theme.js` links the sheet last on each
+Tier 1, Elyos, Asmodian and Daeva have one (`ORNAMENTS` in `theme.js`), and `ORNAMENT_WORDS` in `settings.js` has
+the setting's words for each. While such a theme is worn, `theme.js` links its sheet last on each
 widget's page and on `hud.html`, after `widgets.css` and `rowstyles.css`, and says which level the
 player picked in `data-ornaments` on the root (`trim` or `regalia`; `ornaments` in the
 appearance, `regalia` at first). With **None** or another theme both are taken away again, live, so
 nobody else loads the sheet or its pictures; a page in the launcher's look never has either. Every
 rule in the sheet hangs on `data-ornaments`, changes no widget's size, and takes the colours from
 the variables a picked one comes in (`--mark`, `--fig`, `--w`, `--acc`), so the ornaments follow the
-player's.
+player's. `elyos.css`, `asmodian.css` and `daeva.css` differ in their first part alone, what each side's are
+made of; the rest is word for word the same (`ornamentsheet.test.mjs`), so an edit there goes into all three. Nothing
+in them stands over a widget's edge: they draw within the panel, and nothing on `[data-widget]::before` or
+`::after` (the same test sees to it), so no widget has to be told what's beside it.
+
+Make a colour fuller or deeper by `oklab(from … l a b)`, not by the hue of an `oklch(from …)`: Chrome says
+a near grey (less than 0.02 of chroma) has no hue, and draws it pink. Elyos and Daeva do so in `theme.css`
+(`--fill-deep`), for a silver or grey a player picks; Daeva's own fill is nearly one.
 
 The meter drawn
 in Settings → Appearance (`.st-hud` in `settings.css`) repeats the meter's sums; `widgetslook.test.mjs`
@@ -244,6 +271,71 @@ any folder.
 ```bash
 for t in crates/glass-cannon/ui-tests/*.test.mjs; do node "$t" || break; done
 ```
+
+## Starting with Windows, and one copy at a time
+
+`glass-cannon.exe --startup` is a normal start but for the launcher, which comes up minimised on the
+taskbar: put in place while it's hidden, then shown minimised at once (`shell::Comes`), never shown
+first and minimised after, or it would flash and take the focus. For the same reason no window is
+made asking for the focus on such a start (`main.rs`).
+
+**Start with Windows** (`src/startup.rs`) writes that line, the exe's path always in quotes, to the
+value `Glass Cannon` of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. The switch is Windows',
+not ours: it's read there for every `settings_status` and never kept in the settings, so neither a
+shared setup nor an update carries it. It's written only at the player's click, and taken out by the
+switch, by **Remove** (whichever copy it names) and by a reset of every setting (only if it names
+this copy); never at a start, not even to put a path right. Whether Windows was told to leave the entry out (`StartupApproved`) is only read. The other
+copy's exe isn't looked for on the disk: the settings page asks every two seconds, and that disk may
+be asleep or on the network.
+
+**Its tests never touch the real key.** What reads and writes takes the keys' places as an argument
+(`Places`), and each test has a scratch key of its own, `HKCU\Software\Glass Cannon Tests\<pid>-<n>`,
+deleted after it. What an entry says, and which state that makes, are plain functions, tested without
+a registry. The registry is one for the whole Windows account, whatever `APPDATA` a copy was given:
+so don't press the switch or **Remove** in a test copy, or it's your own entry that goes. (A reset
+there takes it only when the test copy is the very exe the entry names.)
+
+**One copy at a time** (`src/onecopy.rs`). The first copy holds a mutex that Windows keeps by name;
+one started later finds it held, sets an event the first is waiting on (its launcher comes up), and
+ends, before it has read a file, captured anything or made a window. It waits up to 3 seconds first,
+in case the first was just closing, and then takes over. One started with `--startup` ends without
+bringing anything up. The names go by the settings folder, so a copy with an `APPDATA` of its own is a
+program of its own, and `--replay`, `--walk-pages`, `--hidden` and `--process` are exempt: they
+neither hold the mutex nor look for it. Both names are made for the player's whole account, so a copy
+started as administrator and a normal one find each other. If Windows won't give the mutex, the app
+starts all the same. An older version left running (one with this in it) is the one that comes up, so close
+the installed app before starting a build of your own.
+
+## The companion
+
+The shugo is one engine, `ui/mate.js` (with `mate.css`), and two pages that have it: the launcher
+(`bringMate` in `shell.js`) and the overlay (`bringMate` in `hud.js`). The engine knows nothing of
+either. `Mate.create(host)` is given what the page knows: the ledges it can stand on, what to keep
+off (or only pass in front of), the pictures, the door and the voices, its settings, and on the
+launcher the scene's mood, where the open water is and what to do when food is thrown. Back come
+calls such as `set`, `layoutChanged`, `away`, `ask` (do this now, for tests) and `drawn`, the boxes it
+and its door are drawn in, all the way of a jump included; the element's own box isn't where it's to
+be seen. The comment over `create` in `mate.js` is the whole list. Only transform and opacity are
+ever animated, one timer decides what's next, and out of sight nothing runs (`mate.test.mjs`). The
+page of a hidden overlay still says it's visible, so there the app tells it (`hud-shown`,
+`hud_showing` in `hud.rs`).
+
+- **What it stands on.** On the overlay the page says which widgets have an edge (`mateLedges` and
+  `mateKeepsOff` in `hud.js`): `matehud.test.mjs` wants every widget in one of its groups, so a new
+  one has to be put in one.
+- **The scene.** `MOODS` in `shell.js` says which scenes have stars to look at and which is the pond.
+  Where it may throw food is held to where the scene lets food fall (`openWater` in `scene.js`):
+  change one, and `mateshell.test.mjs` says the other needs it too.
+- **Its pictures** are five files in `ui/art/shugo`: a sheet for each character, a second for each with
+  the rows for running and jumping, and the door both use, some 25 MB together. Only `matesheets.js`
+  names them, with each one's rows, frames and speed; a test wants the folder to hold those files and
+  no others. A file is fetched when something in it is first wanted, and until it's there the older
+  rows stand in.
+- **Its voices** are the clips in `ui/sounds/shugo`, listed with their words in `matevoices.js`. The
+  page plays them (`nyerkAloud`), by the companion's volume and the alert sound, and gives back what's
+  playing, so that the engine can stop it as the next begins. `ui/sounds/nyerk-*.wav` are what it falls
+  back on without that list.
+- **Its settings** are in `src/companion.rs`, and are never part of a shared setup.
 
 ## The arcana planner
 
@@ -421,7 +513,8 @@ rebuild; the window shows it from then on. It uses the colours of Glass Cannon's
 
 The app replays a recording with `glass-cannon.exe --replay <session> --speed 10` (the
 overlay then covers the launcher's screen); `--hidden` starts it without the launcher, for
-scripted checks.
+scripted checks. Both run beside a copy that's already there (see
+[Starting with Windows, and one copy at a time](#starting-with-windows-and-one-copy-at-a-time)).
 What's known about the protocol is in [docs/protocol.md](protocol.md). Captures go to
 `captures/` and can hold login tokens: don't share them.
 

@@ -64,6 +64,7 @@ function stands(now) {
   if (up.showing) {
     startAsking();
     askRelease();
+    askCompanion();
   } else stopAsking();
 }
 
@@ -73,6 +74,7 @@ let scale = window.devicePixelRatio;
 function sized() {
   scale = window.devicePixelRatio;
   Skin.resize();
+  mateLooks();
 }
 window.addEventListener("resize", sized);
 
@@ -251,6 +253,7 @@ function turned(now) {
     // (Minimised with the question up: the app has dropped it, and asks again next time.)
     if ($("closing").open) $("closing").close();
   }
+  mateTurned(came);
 }
 
 const visit = (name) => invoke("visit_page", { page: name }).catch(() => {});
@@ -356,7 +359,9 @@ function takeBack({ page: name, keys }) {
 // What an entry of the menu has more than a click: a small menu of its own, by the right
 // button or the Menu key.
 const entryMenu = $("entry-menu");
+// Gives the keys back to whose menu it is.
 let entryOf = null;
+let entryClosed = null;
 function openEntryMenu(b, e) {
   const name = b.dataset.page;
   const choices = name === "inspect"
@@ -364,11 +369,21 @@ function openEntryMenu(b, e) {
     : out.includes(name)
       ? [["Bring its window forward", () => visit(name)], ["Put it back in the launcher", () => invoke("put_page_back", { page: name }).catch(sayStrip)]]
       : [["Open in its own window", () => popOut(name)]];
-  entryMenu.replaceChildren(...choices.map(([text, act]) => {
+  // At the pointer where that's on the entry (a key's has no such place).
+  const at = b.getBoundingClientRect();
+  const on = e.clientX > at.left && e.clientX < at.right && e.clientY >= at.top && e.clientY <= at.bottom;
+  showMenu(nameOf(name), choices, on ? [e.clientX, e.clientY] : [at.left + 34, at.bottom], () => b.focus());
+}
+// `choices`: [its words, what it does, whether it's on (one that's switched)].
+// (`closed`: said as it closes, whichever way.)
+function showMenu(label, choices, [x, y], back, closed = null) {
+  closeEntryMenu();
+  entryMenu.replaceChildren(...choices.map(([text, act, on]) => {
     const one = document.createElement("button");
     one.type = "button";
     one.tabIndex = -1;
-    one.setAttribute("role", "menuitem");
+    one.setAttribute("role", on === undefined ? "menuitem" : "menuitemcheckbox");
+    if (on !== undefined) one.setAttribute("aria-checked", String(on));
     one.textContent = text;
     one.addEventListener("click", () => {
       closeEntryMenu(true);
@@ -376,13 +391,11 @@ function openEntryMenu(b, e) {
     });
     return one;
   }));
-  entryMenu.setAttribute("aria-label", nameOf(name));
+  entryMenu.setAttribute("aria-label", label);
   entryMenu.hidden = false;
-  entryOf = b;
-  // At the pointer where that's on the entry (a key's has no such place), and in the window.
-  const at = b.getBoundingClientRect();
-  const on = e.clientX > at.left && e.clientX < at.right && e.clientY >= at.top && e.clientY <= at.bottom;
-  const [x, y] = on ? [e.clientX, e.clientY] : [at.left + 34, at.bottom];
+  entryOf = back;
+  entryClosed = closed;
+  // (In the window.)
   entryMenu.style.left = `${Math.max(6, Math.min(x, window.innerWidth - entryMenu.offsetWidth - 6))}px`;
   entryMenu.style.top = `${Math.max(6, Math.min(y, window.innerHeight - entryMenu.offsetHeight - 6))}px`;
   entryMenu.children[0].focus();
@@ -390,9 +403,12 @@ function openEntryMenu(b, e) {
 // `back`: the keys go back to the entry.
 function closeEntryMenu(back = false) {
   if (entryMenu.hidden) return;
+  const giveBack = entryOf;
+  const closed = entryClosed;
   entryMenu.hidden = true;
-  if (back && entryOf) entryOf.focus();
-  entryOf = null;
+  entryOf = entryClosed = null;
+  if (closed) closed();
+  if (back && giveBack) giveBack();
 }
 entryMenu.addEventListener("keydown", (e) => {
   const all = [...entryMenu.children];
@@ -413,6 +429,7 @@ window.addEventListener("blur", () => closeEntryMenu());
 // The menu, whole or folded to its icons; saved for next time.
 const RAIL_WIDTHS = [224, 68];
 function fold(shut) {
+  if ($("win").classList.contains("shut") !== shut) mateLooks();
   $("win").classList.toggle("shut", shut);
   const what = shut ? "Expand menu" : "Collapse menu";
   $("collapse").title = what;
@@ -466,6 +483,7 @@ window.GCShell = {
     const f = placeOf(w);
     if (!f) return;
     f.frame.classList.remove("loading");
+    mateIn(f);
     if (f.part) {
       if (wrong) this.wrong(w, wrong);
       return;
@@ -581,8 +599,10 @@ const LEVELS = ["is-ok", "is-warn", "is-bad"];
 let state = null;
 let timer = null;
 
+// An amount, as the meter writes one (fmt in app.js).
 function fmt(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (!(n >= 0 && n < 999.995e12)) return "–";
+  for (const [from, one, sign] of [[999.995e9, 1e12, "T"], [999.995e6, 1e9, "B"], [999.95e3, 1e6, "M"]]) if (n >= from) return (n / one).toFixed(2) + sign;
   if (n >= 1e4) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString("en-US");
 }
@@ -766,6 +786,223 @@ $("feed").addEventListener("click", () => {
   drawFeed();
 });
 
+// ---------------------------------------------------------------- the companion
+
+// The small shugo that walks about here (mate.js, which does all of that), while the launcher is
+// where it lives (Settings, appearance; src/companion.rs). It's made as the window shows with it
+// at home here, and taken away as it moves out; hidden or minimised, nothing of it runs. A page in
+// a window of its own doesn't have it.
+let companion = null;
+let mate = null;
+let companionTold = false;
+let companionAsked = false;
+function takeCompanion(now) {
+  companion = now;
+  if (!now || now.home !== "launcher") {
+    if (mate) mate.destroy();
+    mate = null;
+  } else if (mate) mate.set(mateSettings());
+  else bringMate();
+}
+// Once, as the window first shows: after that the app says it of itself ("companion-setup").
+function askCompanion() {
+  if (companionAsked) return;
+  companionAsked = true;
+  // (Told meanwhile, the answer is the older of the two.)
+  invoke("companion_setup").then((now) => companionTold || takeCompanion(now)).catch(() => {});
+}
+const mateSettings = () => Object.fromEntries(["who", "home", "size", "sound", "quiet", "roams", "speaks"].map((k) => [k, companion[k]]));
+const setCompanion = (change) => invoke("set_companion", { change }).catch(sayStrip);
+
+// It comes once there's a page to stand on: one in a frame has no panels till it has loaded.
+function bringMate() {
+  if (mate || !companion || companion.home !== "launcher" || !up.showing || !page) return;
+  if (frames.has(page) && frames.get(page).frame.classList.contains("loading")) return;
+  mate = Mate.create({
+    root: $("companion"),
+    place: "launcher",
+    sheets: MATE_SHEETS,
+    door: MATE_DOOR,
+    // (Without the table it has the older sounds, and words of its own.)
+    voices: typeof MATE_VOICES === "undefined" ? undefined : MATE_VOICES,
+    settings: { ...mateSettings(), rate: "full" },
+    start: companion.at_launcher,
+    ledges: mateLedges,
+    keepOff: mateKeepsOff,
+    mood: () => MOODS[Skin.now().look.scene] || null,
+    feeds: fishToFeed,
+    water: openWaterBox,
+    onFeed: feedAt,
+    play: nyerkAloud,
+    onPut: (at) => setCompanion({ atLauncher: at }),
+    onMenu: openMateMenu,
+  });
+  for (const f of [...frames.values(), ...parts]) mateIn(f);
+  // (The page's panels may still be on their way to their places.)
+  mateLooks();
+}
+// Something has moved, or is about to: it looks where its ground is.
+function mateLooks() {
+  if (mate) mate.layoutChanged();
+}
+// How the window stands now, and whether it's on another page.
+function mateTurned(came) {
+  bringMate();
+  if (!mate) return;
+  mate.away(!up.showing);
+  if (came) mateLooks();
+}
+// A page in a frame has loaded. The pointer's moves in it, a field gone into and a panel scrolled
+// aren't heard out here: from there on it's told of them.
+const mateHears = new WeakSet();
+function mateIn(f) {
+  bringMate();
+  const doc = f.frame.contentDocument;
+  if (!mate || !doc || mateHears.has(doc) || f.frame.classList.contains("loading")) return;
+  mateHears.add(doc);
+  doc.addEventListener("pointermove", (e) => {
+    if (!mate) return;
+    const at = f.frame.getBoundingClientRect();
+    mate.pointer(at.left + e.clientX, at.top + e.clientY, Mate.onControl(e.target));
+  }, { passive: true });
+  doc.addEventListener("focusin", mateLooks);
+  doc.addEventListener("scroll", mateLooks, { capture: true, passive: true });
+  mateLooks();
+}
+$("pages").addEventListener("scroll", mateLooks, { capture: true, passive: true });
+
+// A panel's name, the same each time it's looked at and the next time the app runs: the way to it
+// from the nearest thing round it that has an id.
+function panelName(el) {
+  const way = [];
+  let at = el;
+  for (; !at.id && at.parentElement; at = at.parentElement) way.unshift([...at.parentElement.children].indexOf(at));
+  return [page, at.id, ...way].filter((part) => part !== "").join("/").slice(0, 200);
+}
+// Whether a panel's top edge is to be seen: not scrolled out of what it's in.
+function edgeSeen(el, top) {
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const r = at.getBoundingClientRect();
+    if (top < r.top - 1 || top > r.bottom) return false;
+  }
+  return true;
+}
+// The page you're on: what's in it, by a selector for the launcher's own pages and one for those in
+// frames, each with its box in this window.
+function onPage(ownOnes, framedOnes) {
+  const f = frames.get(page);
+  const from = f ? f.frame.contentDocument : $(`page-${page}`);
+  if (!from) return [];
+  const { left, top } = f ? f.frame.getBoundingClientRect() : { left: 0, top: 0 };
+  const all = [];
+  for (const el of from.querySelectorAll(f ? framedOnes : ownOnes)) {
+    if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) all.push({ el, seen: () => edgeSeen(el, r.top), box: { left: r.left + left, right: r.right + left, top: r.top + top, bottom: r.bottom + top } });
+  }
+  return all;
+}
+// What it can stand on: the panels of the page you're on (the class every panel here has, and
+// the one every panel of the framed pages has), the overlay's card in the menu, and the window's
+// bottom.
+function mateLedges() {
+  const edge = (id, { left, right, top }) => ({ id, left, right, top });
+  return [
+    ...onPage(".g", ".gk-panel").filter((p) => p.seen()).map((p) => edge(panelName(p.el), p.box)),
+    edge("menu/card", $("rail").querySelector(".overlay-card").getBoundingClientRect()),
+    { id: "floor", floor: true, left: 0, right: window.innerWidth, top: window.innerHeight },
+  ];
+}
+// What it doesn't stop in front of by itself: the window's controls and the rest of the strip, the
+// menu, and what a page has to press and to choose its parts by.
+function mateKeepsOff() {
+  const rail = [...document.querySelectorAll("#strip button, #menu button, #card-toggle, #collapse")].map((b) => b.getBoundingClientRect());
+  const page = onPage(".tile, .primary, .plain", ".gk-btn, .gk-tabs, .gk-search").map((p) => p.box);
+  return [...rail, ...page].filter((r) => r.right > r.left);
+}
+
+// What the scene behind it is to it, by the scene's id: stars to gaze at, or a pond with fish to
+// feed. The others are nothing to it. (The koi of an artwork are a picture: they can't be fed.)
+const MOODS = { eclipse: "space", dawn: "space", drift: "space", maelstrom: "space", halo: "space", pond: "pond" };
+// Whether there are fish to feed, as the scene says, and water to be seen: on any other page than
+// Home the panels lie over it.
+function fishToFeed() {
+  const { engine } = Skin.now();
+  return page === "home" && !!engine && engine.feeds();
+}
+// Where it can throw to: what Home leaves free of the water, in the window's pixels, or null. No
+// further out than the scene lets food fall, which is the middle of its pond (scene.js, openWater):
+// past that, the flakes would come down somewhere else than what was thrown.
+function openWaterBox() {
+  if (page !== "home") return null;
+  const { left, top, width, height } = $("scene").getBoundingClientRect();
+  const { x0, y0, x1, y1 } = openPart();
+  const [midX, midY, pond] = [left + width / 2, top + height / 2, Math.max(width / 1.5, height)];
+  const water = {
+    left: Math.max(left + x0 * width, midX - 0.55 * pond),
+    top: Math.max(top + y0 * height, midY - 0.3 * pond),
+    right: Math.min(left + x1 * width, midX + 0.55 * pond),
+    bottom: Math.min(top + y1 * height, midY + 0.3 * pond),
+  };
+  return water.right > water.left && water.bottom > water.top ? water : null;
+}
+// It has let go of the food, which comes down at that point: the scene's own flakes on a small part
+// round it, in shares of its canvas, and in the open water, not behind a panel. At once: they take
+// about as long to fall as what it threw. (The scene strews a pinch over a stretch longer than this:
+// on a much smaller part the flakes would lie in a few heaps.)
+const PINCH = { width: 160, height: 104 };
+function feedAt({ x, y }) {
+  const { engine } = Skin.now();
+  const all = $("scene").getBoundingClientRect();
+  if (!engine || !(all.width > 0 && all.height > 0)) return;
+  const water = openWaterBox() || all;
+  // Its two ends, one way: the point in the middle, but where that's too near an end of the water.
+  const ends = (at, long, least, most, from, whole) => {
+    const start = Math.max(least, Math.min(at - long / 2, most - long));
+    return [start, Math.min(start + long, most)].map((v) => (v - from) / whole);
+  };
+  const [x0, x1] = ends(x, PINCH.width, water.left, water.right, all.left, all.width);
+  const [y0, y1] = ends(y, PINCH.height, water.top, water.bottom, all.top, all.height);
+  engine.feed({ x0, y0, x1, y1 });
+  drawFeed();
+}
+
+// Heard, with its sound on: as loud as the main volume and its own make it (Settings, alerts). Its
+// own switch is the one that silences it: the alert sound's is for the alerts, and a player who has
+// those off can still want to hear it. What's playing goes back to it: it stops that as the next
+// begins.
+async function nyerkAloud(file) {
+  const now = await invoke("sounds").catch(() => null);
+  if (!now) return undefined;
+  const volume = (now.volume / 100) * (volumeOf(now, "companion") / 100);
+  if (!(volume > 0)) return undefined;
+  const sound = new Audio(file);
+  sound.volume = Math.min(1, volume);
+  sound.play().catch(() => {});
+  return sound;
+}
+
+// Its few choices, by the right button; the settings have them too. It stands still while they're
+// open. Told to stay it stays where it is now, which is where it is next time as well.
+function openMateMenu({ x, y }) {
+  if (!mate || !companion) return;
+  const had = document.activeElement;
+  const { quiet, who } = companion;
+  const choices = [
+    ["Stay here", () => setCompanion(quiet || !mate ? { quiet: !quiet } : { quiet: true, atLauncher: mate.place() }), quiet],
+    ["Other shugo", () => setCompanion({ who: who === "scholar" ? "merchant" : "scholar" })],
+    ["Move to the overlay", () => setCompanion({ home: "overlay" })],
+    ["Send away", () => setCompanion({ home: "off" })],
+  ];
+  // (The keys go back to where they were: in a page, on a button, or nowhere.)
+  showMenu("Shugo companion", choices, [x, y], () => {
+    if (frames.has(page)) giveFocus();
+    else if (had && had !== document.body && had.isConnected) had.focus();
+    else if (document.activeElement) document.activeElement.blur();
+  }, () => mate && mate.hold(false));
+  mate.hold(true);
+}
+
 // ---------------------------------------------------------------- closing
 
 // The x, Alt+F4 and the taskbar's Close all go by way of the app, which asks before ending
@@ -809,6 +1046,10 @@ document.addEventListener("DOMContentLoaded", () => {
     listen("update-release", (e) => {
       releaseTold = true;
       takeRelease(e.payload);
+    }),
+    listen("companion-setup", (e) => {
+      companionTold = true;
+      takeCompanion(e.payload);
     }),
   ])
     .then(() => invoke("shell_state"))

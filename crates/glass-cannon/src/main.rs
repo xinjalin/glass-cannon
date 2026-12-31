@@ -11,8 +11,11 @@
 //!   --replay <session folder>   play back a recorded capture
 //!   --speed <n>                 replay speed multiplier (default 1)
 //!   --process <name>            game executable name to look for (default AION2)
+//!   --startup                   start with the launcher minimised (what Windows starts at sign-in)
 //!   --hidden                    start without showing the launcher (for scripted checks)
 //!   --walk-pages                open every page of the launcher in turn (scripts/start-check.ps1)
+//!
+//! Started again while it runs, it brings up the launcher that's there and ends (onecopy.rs).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -55,6 +58,7 @@ mod launcherlook;
 mod battles;
 mod legions;
 mod connection;
+mod onecopy;
 mod ownprices;
 mod pages;
 mod perflog;
@@ -69,12 +73,15 @@ mod runs;
 mod settings;
 mod shell;
 mod sounds;
+mod startup;
 mod setup;
 mod store;
 mod style;
 mod targetframe;
 mod castbar;
+mod characternotice;
 mod combattext;
+mod companion;
 mod attackdirection;
 mod statuseffects;
 mod vitals;
@@ -283,6 +290,9 @@ pub struct AppState {
     market_pins: Mutex<marketpins::Memory>,
     /// The world events the timer pins were last told of, and whether the meter heard the game.
     invasions_told: Mutex<(Vec<invasions::WorldEventView>, bool)>,
+    /// Since when the game has been heard without the meter knowing which character is yours
+    /// (the character notice); None while it knows, or hears nothing.
+    character_unknown: Mutex<Option<Instant>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -341,8 +351,8 @@ struct View {
     /// first: the boss warnings show them before the casts.
     boss_mechanics: Vec<meter_core::mechanics::Alert>,
     alert_sound: bool,
-    /// What the alerts play (settings → sound): their volume, each alert's and boss
-    /// cast's sound, and the files to have ready.
+    /// What the alerts play (settings → alerts): the main volume and each widget's own, each
+    /// alert's and boss cast's sound, and the files to have ready.
     sounds: sounds::SoundSetup,
     /// Hidden cubes in view.
     cubes: Vec<meter_core::cubes::CubeView>,
@@ -1032,20 +1042,29 @@ struct Args {
     replay: Option<PathBuf>,
     speed: f64,
     process: String,
+    /// Windows started it, as you signed in: the launcher comes up minimised.
+    startup: bool,
     hidden: bool,
     walk: bool,
+    /// Started for a check: beside the copy that's running, if one is (see onecopy.rs).
+    beside: bool,
 }
 
-fn parse_args() -> Args {
+/// The options it was started with. (One it doesn't know is let be: an entry in Windows'
+/// startup list may start an older copy than the one that wrote it.)
+fn parse_args(given: impl IntoIterator<Item = String>) -> Args {
     let mut args = Args {
         replay: None,
         speed: 1.0,
         process: "AION2".into(),
+        startup: false,
         hidden: false,
         walk: false,
+        beside: false,
     };
-    let mut it = std::env::args().skip(1);
+    let mut it = given.into_iter();
     while let Some(a) = it.next() {
+        args.beside |= ["--replay", "--walk-pages", "--hidden", "--process"].contains(&a.as_str());
         match a.as_str() {
             "--replay" => args.replay = it.next().map(PathBuf::from),
             "--speed" => {
@@ -1056,12 +1075,24 @@ fn parse_args() -> Args {
                     .max(0.01)
             }
             "--process" => args.process = it.next().unwrap_or(args.process),
+            startup::FLAG => args.startup = true,
             "--hidden" => args.hidden = true,
             "--walk-pages" => args.walk = true,
             _ => {}
         }
     }
     args
+}
+
+impl Args {
+    /// How the launcher comes up.
+    fn comes(&self) -> shell::Comes {
+        match (self.hidden, self.startup) {
+            (true, _) => shell::Comes::Not,
+            (_, true) => shell::Comes::Minimised,
+            _ => shell::Comes::InFront,
+        }
+    }
 }
 
 /// Starts capturing (or replaying), once. Safe to call again.
@@ -1188,11 +1219,19 @@ fn config_dir() -> PathBuf {
 
 fn main() {
     perflog::started();
-    let mut args = parse_args();
+    let mut args = parse_args(std::env::args().skip(1));
     // (Whether or not the walk may run.)
     let quiet = args.walk || args.replay.is_some();
     let exe_dir = exe_dir();
     let config_dir = config_dir();
+    // Before anything is read, captured or shown: the one that's running does all of that.
+    let call = match args.beside {
+        true => None,
+        false => match onecopy::start(&config_dir, !args.startup) {
+            onecopy::Start::Go(call) => call,
+            onecopy::Start::Leave => return,
+        },
+    };
     // Before anything is written there: only on an empty folder (see walk.rs).
     args.walk &= walk::may_run(&config_dir);
     let data = GameData::load(
@@ -1301,11 +1340,21 @@ fn main() {
         updates: update::Updates::new(&config_dir_for_pvp, updates, quiet),
         market_pins: Mutex::new(marketpins::Memory::default()),
         invasions_told: Mutex::new((Vec::new(), false)),
+        character_unknown: Mutex::new(None),
     });
     // The price sources on or off as saved (the one picked, with the switch on), before any
     // window can ask.
     state.prices.turn(&lock(&state.settings));
 
+    // Started with Windows it takes the keys from nothing: each window's browser part would ask
+    // for them as it's made, before the window is ever shown. (Brought up later, they come to it
+    // as they always do.)
+    let mut context: tauri::Context = tauri::generate_context!();
+    if state.args.startup {
+        for window in &mut context.config_mut().app.windows {
+            window.focus = false;
+        }
+    }
     tauri::Builder::default()
         .manage(Arc::clone(&state))
         .invoke_handler(tauri::generate_handler![
@@ -1332,6 +1381,7 @@ fn main() {
             settings::set_record,
             settings::set_appearance,
             settings::set_widget_glass,
+            settings::set_name_styles,
             settings::pick_colour,
             analysis::open_analysis,
             analysis::follow_fight,
@@ -1343,6 +1393,8 @@ fn main() {
             settings::reset_appearance,
             settings::list_fonts,
             settings::create_shortcuts,
+            startup::set_start_with_windows,
+            startup::open_windows_startup_settings,
             settings::open_history,
             settings::toggle_settings,
             settings::open_settings,
@@ -1427,6 +1479,7 @@ fn main() {
             sounds::sound_bytes,
             sounds::set_sound_choice,
             sounds::set_sound_volume,
+            sounds::set_widget_volume,
             sounds::set_widget_sound,
             sounds::set_boss_skill_sound,
             settings::open_boss_casts,
@@ -1524,6 +1577,8 @@ fn main() {
             statuseffects::status_effects_setup,
             statuseffects::set_status_effects,
             statuseffects::reset_status_effects,
+            companion::companion_setup,
+            companion::set_companion,
             targetframe::target_setup,
             targetframe::set_target_setup,
             targetframe::reset_target_setup,
@@ -1554,12 +1609,14 @@ fn main() {
             launcherlook::launcher_look,
             launcherlook::set_launcher_look,
             hud::hud_rects,
+            hud::hud_showing,
             hud::hud_edit,
             hud::set_overlay,
             hud::hud_layout,
             hud::set_hud_layout,
             cleanse::learned_cleanses,
             cleanse::forget_learned_cleanses,
+            characternotice::character_notice,
             deathpopup::death_popup,
             deathpopup::death_popup_look,
             deathpopup::set_death_popup_look,
@@ -1589,7 +1646,7 @@ fn main() {
             restyle_windows(app.handle(), &appearance);
             // Capturing starts straight away, with the launcher.
             start_engine(&state);
-            shell::start(app.handle(), &state, !state.args.hidden)?;
+            shell::start(app.handle(), &state, state.args.comes())?;
             // The overlay never takes the focus from the game (but while being arranged).
             if let Some(h) = app.get_webview_window(hud::HUD) {
                 let _ = h.set_focusable(false);
@@ -1600,6 +1657,11 @@ fn main() {
             notify_changes(app.handle().clone(), Arc::clone(&state));
             keep_records(app.handle().clone(), Arc::clone(&state));
             save_placements(Arc::clone(&state));
+            // Another copy was started: this one's launcher is what the player was after.
+            if let Some(call) = call {
+                let handle = app.handle().clone();
+                call.listen(move || shell::called_up(&handle));
+            }
             if state.args.walk {
                 walk::start(app.handle().clone(), Arc::clone(&state));
             }
@@ -1648,7 +1710,7 @@ fn main() {
                 popout::heard(window.app_handle(), window.label(), event);
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("running Glass Cannon");
 }
 
@@ -1742,6 +1804,43 @@ fn write_startup_log(config_dir: &Path, data: &GameData) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_options_say_how_it_comes_up_and_whether_its_the_only_copy() {
+        use shell::Comes;
+        let started = |with: &str| parse_args(with.split_whitespace().map(String::from));
+        let of = |with: &str| (started(with).comes(), started(with).beside);
+        assert_eq!(of(""), (Comes::InFront, false));
+        // As the entry in Windows' startup list has it: a normal start but for the launcher.
+        assert_eq!(startup::FLAG, "--startup");
+        assert_eq!(of("--startup"), (Comes::Minimised, false));
+        let a = started("--startup");
+        assert_eq!((a.replay, a.speed, a.process.as_str(), a.walk), (None, 1.0, "AION2", false));
+        // For a check: beside the copy that's running. Hidden is hidden, however started.
+        assert_eq!(of("--hidden"), (Comes::Not, true));
+        assert_eq!(of("--startup --hidden"), (Comes::Not, true));
+        for check in ["--walk-pages", "--process TEST", "--replay folder --speed 10"] {
+            assert_eq!(of(check), (Comes::InFront, true), "{check}");
+        }
+        // One it doesn't know, and one that only looks like another's name.
+        assert_eq!(of("--later-version --hide replay"), (Comes::InFront, false));
+    }
+
+    /// Read out of the source: the look for another copy comes before a file is read or written,
+    /// the game's data is loaded or a window is made; and nothing in it waits but a copy that's
+    /// about to end.
+    #[test]
+    fn another_copy_is_looked_for_before_anything_is_begun() {
+        let own = include_str!("main.rs").replace("\r\n", "\n");
+        let main = own.split("\nfn main() {").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let at = |what: &str| main.find(what).unwrap_or_else(|| panic!("{what}"));
+        let look = at("onecopy::start(");
+        for after in ["walk::may_run(", "GameData::load(", "write_startup_log(", "::load(&config_dir)", "tauri::Builder", "start_engine("] {
+            assert!(look < at(after), "{after}");
+        }
+        // It's heard once the launcher is there to come up.
+        assert!(at("shell::start(") < at("call.listen("));
+    }
 
     #[test]
     fn a_boss_cast_warns_when_long_or_marking_the_ground_unless_marked() {

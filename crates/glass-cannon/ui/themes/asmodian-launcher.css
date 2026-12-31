@@ -1,0 +1,184 @@
+/* The launcher in the colours of a faction of Atreia, over its own look: the Asmodian side,
+   violet enamel, dark steel and sparks of magenta. In use only while the scene is Atreia with
+   that preset (skin.js links it and puts data-house on <html>; inshell.js does both for a page
+   in a frame). The picture is the theme, and nothing here lies over it but a little dusk at
+   Home's foot. Nothing here moves a word or changes a size, and all of it is still: what moves
+   is the scene's. The other faction's sheet and the Daeva's are this one's sisters, the same rules
+   with their own values: a change to one is a change to all three.
+
+   The sigil, the crossed spears, is the game's own emblem for this faction, worn as a mask in the
+   scene's metal. Two of its places can be left out (Themes): data-crest="off" on <html> is
+   Home's card without it, data-emblem="off" the app's own gem beside its name. */
+
+html[data-house="asmodian"] {
+  --at-glass: 13, 7, 27;
+  --at-light: rgba(196, 170, 255, 0.1);
+  --at-line: color-mix(in srgb, var(--acc) 34%, rgba(255, 255, 255, 0.06));
+  --at-sigil: url("../art/atreia/sigil-asmodian.png");
+  /* The same shape for its two small places, by the app's name (40 px) and in Home's card (50): a
+     large mask is made small without smoothing, and its fine lines come out as loose specks. Made
+     from that picture, without the margin round it, at the place's own size and at twice that. */
+  --at-sigil-name: image-set(url("data:image/webp;base64,UklGRqwEAABXRUJQVlA4TKAEAAAvJ8AJEHVAjGQrbKP+m14nkcElHLExERIAACwbqZzuebb1mo2zbdu2/bZt27aNs23rdUYUuG2j3HZMHT4icBNaUZAiE++CIHM0taDrGUJ1FhNxAvks6LjsXYtsE4KnRAxzp4I1IXI79q6wshRyBoItKz233mZv6IymCxqxA1LB5ygF3A26epon21abt43eHfB6qvBkACZo/AqmwIJ+Z/sdrNaC5LBH7JUqE+GbF4j37uwkGjTr0i/unXTDetxHvCA4pDqHm362TnnG2HVp8F2BYWWHP8acRP6Tc6fAkDY/GN5VUNbbSxVVghMX1F0HVrpuWJdbTw/BclyHchOiUREKTo+zLNecc8RbRYKss6wgtLnq1qnUN6RzboY6sHzX6i3gK5TQVZ/VOcnEaQ3q/cSzQ5Vv7gmA2ASo8d4fK38lgqyqA6Nt1CeXlUYa8F4iNh2R8myShfovyUEA54Icd94l0xzBNxuiYNAgs8px/93WKZqif96ypc6Zv8/6nWBFn9hhf9ijG3LNoNeVlRSxyCCL0GtSuQ1WWIvDzH0XPZQujTZnDCx7HWVNnys1iUKddMgb7ti4yOJ9MmrKdtIXFKpWYDOt/p0zxwcdh4S8ZW7Kp04agzk9nup9wa2+JgBTPCpYFDX757zXIuV646iL+tkRUbLCSr/ssBaRPFNUpZ7b7YFtgt3yUJMp4guCg/8Yw4Q2M8Deroh0zy2W1L4UNAIf8jStdsANKbKAvbeKLeCCEOo2ZGPRP5Omt8c00N31FpMAUa15GqgMnfeCLWmFgDnTxreSv/ETczS1jWl3lbpAy53Q4sgFqQeQRaj1iRYzygo1GgC2/KFvv8Pxw6J5tRqM0Cev22uWznjF2FmzbCAqdSj3D9DJ49efGjJ5xS5/9etTZy2xUlcccdWeD1f67hrXbsozW3B/d8dxh0xBEmnmLMgzFUNaqI2e++CAaCQOXMhj8bggIdbBZhFKliIdAZSYWV54+DJcd04OFqZlEEoc6fMWRBFlGseUuSpwyydnpGDQ5mG9DfbbK4geCkUOmITSZAuBTuaLwFnVuv5sZ9h6+1zRYNRnN+Sh0WVDSd6hJZzxMGGsRdoZH/WYB/beJh3yxDHtpmxX6yE2HmnO+BRRnBU0TiHnUDcKWPRXpVI1mpV8DZc/ZhQ55rwjLjjtvX86kSDj6QlLhzPWi2Hhs2/sBQHb6Mdr3ftG6gj+zDZhqjgkvDSoZY/KxQRgTI8X7nup3IgvztqKNk9cQYuBKu8JBZJ8AIOGtRhiyZOb/eoZ3eDMnoKIcFy7jyQ0BNqnTKP7xq3X74UkQtYuGHNeGPyF9CjfnF5WVESiy8K3WqJqJtbIxeNpHT0/AIdQwBOGLEv1A14yviBi/lSYCXBakwRW5PlxyVo3TACEsyVYrmrjh0H6HS921qnkzFDpIhL5hiKjsfJBPXzcQZPqJMrN0MjiPowlcefMQAaZu/0VOAiFDNdYiCnYAXeiLoWy9XaTlWpNpw50x0XQgMFZjtGTuU+E3Ij4smLzrI539Gg3WIKMzLjjiYolbJSwz/jgxBdRBIuksNZLkOYWpIk+85LX+TXsAQ==") 1x, url("data:image/webp;base64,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") 2x);
+  --at-sigil-card: image-set(url("data:image/webp;base64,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") 1x, url("data:image/webp;base64,UklGRigTAABXRUJQVlA4WAoAAAAQAAAAYwAAYwAAQUxQSMMSAAARDAVt20gOf9jbPRAiYgKs2UNL1IhIR+gSTta77tx1h8ptflqf//+QJHlP73d8v1GRO+sdW2ucbdu2bdu2bRsPbdtWr+3dvqiJ6sjvg6quyszriJgA/8v//0/6/z8Nuly53RjLIWs4ZMpkcnPIVEJHkoQakRKKhsldYqKxpOGIOVTCMHQU3rHhiBUL76KEoXdMFCV2Vxx3DMOSJAylpPAuSRgzDJPYHY2N643r+Ye+PbjziIgJYNhydZyiJ/Mk0RouN4opNPmE2P+z4KVrjCZjBmJrgeos55LmnxGi27D+58QpO5tfttQCI4dwMhkHoIiCQoTqfJ0q6Z3bSUbFoo9kBxGagZoeCSED1OQd7VWSzmBDYTkETLGZ4hYv3gcZMZfqYqQnXVDFunPmTXTQAIwM4lbvWe90nnbJC9cTEbGf6JQxLfVgwty3eeyceC6H9vVtwSweTqLBAye1NDpQppMYY/Ygk/3z9qWGma/XLs3jNiPVHmQm75+RAyxlCKo/Ou/vAJxM/pHqDF1NkoxLHx7UtsUQqvBEcVeyn6QxAB9EO6MUSe7f/jYqxAsi6dfQWYzR/dlxQ/rlpaGgObkLF92E7CMpPRCHS/uxdEMIg1u2tboJ9MskqdJx/4tz3uad+zaq3x4+Hq1fbaUzHXHNXXxd/owxSmbKzkuKv1xQMZVKOUN1hs7QjKt4ozj6t7A1A4yd9bX1h+s22omRXO1sfFnYEbj4I+TBZ0NMLgEbVgJw5iydIoA42im9ZAtAsFBbUpNa2t+VPPncij14B0zbydWC42eB+Xlg9ao0yuKRKSGIF0b/pWtQF0oe1En/qb+cZNCl8vyqy//axkErEWM1E20YCI4JbKYzncx+SYPoIWJN/R5lH/Xm27dLlvdSibFfE0YUgPgytlTtXclkHpLpFqAOjgIfakiWZeYiMClpCX2n0vV90RNJVf1P5xtI82tqknEc2L/9ppbvT8qCEmW8ACbDQNxD9EvTEpXhTbLBmuM1FNPwbi/JkvQr4SjJCANfgm9QLyRZXKaj74CxIASmrSSlOpeMaU904KEilQ9o9d7YUm0VyZL8U2rAYz8Bn35/B7w40w6YTMVRYOAPcETbaVpAMEKIKoOVm3CSf1mv34q7PSEbEZMknSEgV/10AbttK8A0ShckU8WBQNs4EkD/jnXrj1QzFeBwY1pjr+3kauzCZ/T4sSrVNFQZU4kIM1LMbQc3tzurxthtWgIWdErHMtWAY6gDPIEL/nna3Qmmt93p1e/4x9t/9t73dg2Jga9iYEtEr0592F7fnOu+fvUGIMJXnPaftsa15V0HFnQkncvUD447IaHyqqWDidEtP/CZL59dl/yntgLuqhOdOwddm2rHR/WOcsbhm8b+Lsa//viXXrbTEXes05dX6kzHAuIxhSQ612jWBYfzDwhVvEoiprmeAPCx/3OksYjS5ZynX/um4NnDZbJReWXP1st+DmAjh2moRkSWsV317fpfvYKGPpISrnL4PeIDXsvEZHKph+LO/TuNPRW2GltDz7tI20IAwzcLi6uPdHWcC19fEvzvJJJkVo6JmXenZmtcXx2FPYBBIQjA3zcn9qyMydJlcPTozw86pdOGqrtU3aHX1HZpL4/r8q35wd7j5g0gTIzJ1CwedTUtoq2LjidZlDFJYt8FUJZmD9ZXl3PPAoOk0bJ2ERfhkn6fpVhOW9bW9d97shjeDlHAQfaUsv7u/A8qVhmT6dgupqSRl8tLF9yLDAGnI0J+OlVkav+y8erps+u38eUcMVpEHB/r/IW2TArV6u+34NudQv14nua44XprE8Bxk5j2Md7VjT5denXm1zDUCOZklqrz5SezM3bvAIjQsAC+OxZB1KS3+aKIDnurMgqofpzaZy8d7vx7AIxR8xRlHM9pda/sY7BV0dSKveH3+Pai9UYIHLl7x+6TbnH7B15/HTtybgmIfR1f+d0P3XGEMnUE6hrrGy93zceQF+D+995z1zpTjzPrjF2XW9JW6+u71tKUZ9C3+ynLVBy4Yh/reSCsPrE11naxoeHigz5yVQK2vPiz/1xeHl9Z9daTghHpO/chavpXL9vEWBJ9mzu+oc6aVtBdrfju2awpKZMn082WjJ5B7zWH+2RaTm7S6MkjJcamEVdu1Q14LViP+BgRcfDhevsv/Keq2prUL24FYsIN/1Cccy6APqaRJFkja7Q193szHwJNdLO/WilPHwhRqU2xZD7bSSy7j+ZmlFLWVE7JiVRfv5MGECutCd2xyBpZlolJpQKYTFZW2vr8BjIBTQ7/KlQh1LjaSiQzxkiSSJEG8VX4yocvphTSsSGmyTFbyBaeL3T6yZitWMhzlzJsx+72HV8VOEjK0BH7VpZJv815267UlY+EYNV06zjiquCoU7KIZFmWybJS3yISGDrXYjuhS3mYT1lmm5bZgZPV00RGJfeIFDpFOanF19vjEFvmR9UkazQyIypKewW1bWv57oSsbkqd4KqK2j/2W3VERLbw3bmO6Zf7Lzdu1iZTZy2ZLJnJRBfEgb5qQSYpy5wvGR+nyWevT0X2P0Qe9Iav9NC3efNq1QuISV10IzJiHkKiMcRVOIeArWBXU/tyLBDqe1AYWHuHsLZsXE622szEjCdw4HCNpetJl2MysM4A2ZGYfl3c2B+4c/dg2NXUM38AUbUBPrnkxozUeURixnnE8fiGiOO7AoCjuH0X8P3pqjxiU7I1ZDWVQ8Xb0aM5REarOdOW73U+gIgUnIgAEPiu2O1OiEQ9nVQWlShjHxzjG+CcCy7UuLpp7en8Z7evbK5PtpvOplNypu6sEHHMaCzHiFUoxyy2f10Vs9x7zVFwwDk4F5xz7lvBV7zGRnURJlPVR8EP5nchBABwzHoCNeW+K4MrM7eUDEOdLTM9I0eIhBjVK5aMCrOSUTg6/FdTlyu3O1i9DS6+i7fPkUAYoxOTu40PILbJBQAIjsGrHZYMZebF4sqLOgM5G5Ntsl2IOCbImnzWq9Wbh+cXw1uXdZai/tr3EPjO2efWuP6+zaATTB5ZKkQcAIRQsdhwNldLrvaZ15+eVFHdRbORCgQ4JuhI5slmkoKvlyeHLlvJqlSWfoAqVCHEgcvbcZ22n8QuAJOnc65C8EMBcL5fmK+jtjtU82jtn5D7cp2BKP+bcWJ03FXT9353PZRsXzBrThpaE3EBHKqirQP176sSdK5JCzgXIvYuGgewnknFs0pqetHEVjQcfdxkJrsqvpHybr9/vvp1bSglWd9USnIbAOxFN7lox/WPo0l61CBHHAkVfHNvwOf35Rjbwmlpis4+sxd/vrqfzewQcTHJmPMw/ISv9RosirXKn5F2psfne7y5KyDa+vY2kl6AUc1rCFUAH8ORrvZbk2JAZ9Oy0GqCr7YR5a4AuE9kGn6PjZV8MhvztzdD3a0Ppp8lAJHAynvWEdrHtEzJjwBwju+raCeNXBG5jlj5XZO9cGy2s0jfdmMAHycjkiRnzOKHIgEgdndI+5Nkopq/PgBIxPm3if0zZDFsPfrb34019/bCX/Nd1xB1hkOH/UeNbBpxHueJRIID8ZX7BWQ4ADQ48oahJY4ff7QnabrqaleBZePA06nIWSdw0K+/7ZGPdOInd6e9xRoKZ/YX7njZWyuyC/zxndfL4aVPh4iZicjxDst59gDHemWBN4ERRoxawA+3wnNLm/trdQUpFwdrWDKYDc98U00uUcMl3ZmkLJP1yts3VtKeb/c7PR3zQ6GF/pGuzlsX9DJ1HoyUpiopWabCoI5Muc7QeQqU3kXg6Lf02M2SNuwyKiYjkfnatI05nXR9VazPbszF12YsWZ4kVhsuIZKzbEruo/NkzK2+16GjYJDJvsePvHuw9YSZaubIlGcxykyXZqGLjsL54qXfl9D2pqj3ps2jZYrxiCTnmk0U6ifJdry315yiM7Q/9cY3hoOv3D6vZCotPrKaFEZ6y1F9fZN+aLyvavJ+jWNgNju/OSklNVMisyVbyn+g2K35nlA5VXQfZDAAhEOP1hYMVVVpaLCYylOzNZRRnO12knFx27ux17Sw2ETFHtvxYmLG9OMF2kEbldrr/bdKJWZsGIR48NPvBCnZ1tIWd0eHMVdr0BEzGx1NVF/luRmIe8PHfSn5XqMlmZJzzCeM3bfNZQWV/oDXFa4lDPsjxphGoTMXnPc244DYjz7pdTeYKSmvyWEdmCjMq7lanvfnWMfJJutRYpkZqYaLN5hss/f0nKtsmPzjbCpDlIkM3QCwviu+Cnyr7oyYqaZ3Iozg8zfL/0zvRX0TV216gyVP0RpWsihfaQ7Vk2/U6Wy/xTBk0gc+YWvjz+mpVxDfcq5iLRQMjLif88BXAOtR7AyMnZo4Z7SmUrCOzNaGey2psrnA4XU9bRv2x8gawc6tliexOCDwfSFeTH5sn230+c/G1bgYdiPsCYZQYsog1wgl5xUFeq0kEyle98PvNADp9AH8xSEVgKrihyqWx/6yJlZujZtVwTFCVxr528r9Uzksbewo5SldoaqkdNJoNA0NX3gxMYD7q6fdUQghBMSPBF5MRbTReOTx7IHgmL45+xHL5bFKm360yXpKaRxwH8mZtBLl/vH2L9u0t2k/wIUQ4Kqqcs65KhJiZWI1a1ss+h8lhIqFD4BYvxQvSyp20ZHMoo5LWqYrslR4doFbkfTPmByEylWA46eXRiKmLwKvBhOCY3pZJMRGBS+PzLZd6brS2uz0jC49WQcgFpuMAWDw6pq0Ajj8FF3ovHXLPzz7bGW+J2RdAweE4Hi5CY7p4nu1/+LneTyeKCcdgEbympqoWO52P/YZzF2Nhf7gwKBnZKhqX1W5EAmsbgGDJSu7B0LlKle54JyrPMGBYcqMQWjw+vpy84Lrits9cvqMZwnAUgUZM+ohhBAcf73Ex6YdAEJAFUIIQADAWtDC1AFMK59+3Ohxuxv6VyuVl5+Bj9mDTsq/CAEIjoeLmAuAC85VVVWFUDnn/0bnPEVE/yFUpayhxdvSZj/3OZF4/KTUYJtVTGcgIISKhddYCcTwQwHgXfRwIdR9I539hzSCSGsym7X2TWDGV5RVQMXjVj8EOBdYfgdx2emqvtje4384Exvxe5vrzjvKM4j+S2hIkkxEShTqdEdJb7OSQg39UAV2PwvMrQjxIqAls+IpLgssr8y10HcZYzQovs0s38BB30SN/lagrNlFW4Jz8fItsBBFHM9zBs50D7aWuYfeAMNmCxERk2jAjJL0xt+8znXwcFejQvl3XA/Xj+6IOMfsMyDcuACx4lB/C3ZabtV1Tr4AgnUtp7VHif2XJNa5PjPb/hQHj0L5RFlWp3tw3bYtEOejw8C0u+MZ32jfqw0WmixFSb9PLELtDc0t3dX+p2R6Gui59wHxqV6z+e/034p0l0bCaYeY8dZP/i7E8OnRCDbKd5yVBR2mOj81Dz4DFnytvRUkDYexzDYvgHhkwJXGAoNaa4VhPMxWJjIDjjEPMNJelfpqvOxLBWWdcq+amfH60LoKTJ+uJTak7O4H60LsP+pxajX0wJXXQpPPyVhIeWWOi3uPXC4pLZMKDyvK6chKEbE0//3IHhdTd5u1NCBJ++rf+a98u9VvJ5mlv7JriibOE+nt1OisHl5/RMaTRNqgw2GadpGG0WjvdAwvl0WDxIYj0W9AbFvEz49IRDJVLxkdFynpZr3Z+ve5AwAlKUroFJ1IpZuLJDGZuUIOHOzG8TqNOQj2rWFNxIEPzQOviRiTqXOESEtNvLw38Dff+PrnYOXCIz11OC4s6xkjmeo/usfi4HG0U+owklfUuMYff+RzPnJDQw2++sjkaznUBizknzmVXw2sSBk5lrPrpylUNz3pQ3d/zg+qDpx+gskgg30XVf3sFs2+BkxRj16q8h5Non7MauQcuZHvZpEnQMMO0qACrN998OsvqPoMmUNINvyzTruXJEQaqsHt5qj6D71uac2aTqbLsUKyFWb3z5GWKZAjAXa/p+qZpGAvajYfr48cjakKKpAER9PPEGXvddjyyt83k26iKmfRIDOaLWrCA0+v25D2oybvqKdDyvymNFtHoWo6hUtpkXEqyM+3b+aTRL8YydF/Gu8h7YuXLj+KCBaUoLStmksGovufTk2ayDNE416S6deTg790wSain+Se/74xITgfKFPFNBUHtJZ94aY8Y0XvfZLYL6lJfuYHh/cT3Oxbh5NKh0ymG5Hs80S3VDPdtRYtM5nR/zTgye+nD9nxwqNJpVNHzZcfy0NLXZtWe4pl+ZpIxwa3eXJjd8RJ60g7C9Z/66qPt1tqSwa0oQ6C7pNb7cfuhLAzIrn7n6AUxaAEhmmk3SFJr9KnwbM/LpdMGQrmUyTpU+2n7+AbzWQ8tp1Hkvbxf67rF/PpTzfJbA1DnNPXB0hm/88kqTNqkGRGa7lGs4WQtQ1A1zjUVNZ+ZfAAVlA4ID4AAACwBQCdASpkAGQAP83m8HM/uDMsoKgD8DmJaW7hc+AAY2upvcReWAa6m9xF5YBrqb3EXlgGngAA/v2AAAAAAA==") 2x);
+  --at-shine: linear-gradient(180deg, color-mix(in srgb, var(--acc) 48%, #fff), var(--acc) 78%);
+  /* Before a label and the page you're on: a barbed shard. And two corners of a panel. */
+  --at-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='20' viewBox='0 0 12 20'%3E%3Cpath d='M6 0L2.6 7 3.6 8.5 0 12.5 3.6 11.8 6 20z'/%3E%3Cpath d='M6 0L9.4 7 8.4 8.5 12 12.5 8.4 11.8 6 20z' opacity='.55'/%3E%3C/svg%3E");
+  --at-tr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg transform='matrix(-1 0 0 1 40 0)'%3E%3Cpath d='M0 0H40L17 3.2 15 8 11.5 3.6H7L3.6 7V11.5L8 15 3.2 17 0 40z'/%3E%3C/g%3E%3C/svg%3E");
+  --at-bl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cg transform='matrix(1 0 0 -1 0 40)'%3E%3Cpath d='M0 0H40L17 3.2 15 8 11.5 3.6H7L3.6 7V11.5L8 15 3.2 17 0 40z'/%3E%3C/g%3E%3C/svg%3E");
+  /* Enamel: the metal's hue gone deep, with a steel edge along its top. Its words are white. */
+  --at-metal: linear-gradient(180deg, #d9cdfb 0 1px, color-mix(in srgb, var(--acc) 52%, #4a12c4) 1px, color-mix(in srgb, var(--acc) 38%, #3d10a8) 50%, color-mix(in srgb, var(--acc) 26%, #350d96) 50%, color-mix(in srgb, var(--acc) 40%, #4511b4));
+  --at-metal-ink: #fff;
+  /* The one button of the launcher is a plate: two corners struck off. */
+  --at-plate: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  /* States of its own: the launcher's own red is next to this side's magenta. */
+  --ok: #86e3b4;
+  --warn: #ffd07a;
+  --bad: #ff9c8a;
+}
+
+/* ---------------------------------------------------------------- the glass */
+
+/* Panels, scrims and the menu in the dusk of the picture. The panels are denser than the
+   launcher's own and the scrims lighter, for the wing to glow between them. */
+html[data-house="asmodian"] #win { --glass: 0.76; --home: rgba(var(--at-glass), 0.78); --home-over: color-mix(in srgb, var(--acc) 16%, rgba(var(--at-glass), 0.86)); --bad-words: #ffb0a0; }
+html[data-house="asmodian"] .g { background: linear-gradient(180deg, var(--at-light), transparent 84px), rgba(var(--at-glass), var(--glass)); }
+html[data-house="asmodian"] #page-home .g { background: linear-gradient(180deg, var(--at-light), transparent 70px), var(--home); }
+html[data-house="asmodian"] #page-home button.g:hover { background: linear-gradient(180deg, var(--at-light), transparent 70px), var(--home-over); }
+html[data-house="asmodian"] #sheet { background: rgba(var(--at-glass), var(--glass)); }
+html[data-house="asmodian"] :is(#entry-menu, dialog.g) { background: linear-gradient(180deg, var(--at-light), transparent 84px), rgba(var(--at-glass), 0.95); }
+/* (A page in a frame has states a step lighter, for its smaller words; a widget's settings
+   lighter still: as pagekit.css has them.) */
+html[data-house="asmodian"].kit.in-shell { --glass: 0.78; --panel: linear-gradient(180deg, var(--at-light), transparent 84px), rgba(var(--at-glass), var(--glass)); --well: rgba(var(--at-glass), 0.42); --solid: color-mix(in srgb, var(--ground) 82%, #14141c); --ok: #8ee8ba; --warn: #ffd58a; --bad: #ffb0a0; }
+html[data-house="asmodian"].kit.in-shell:is(.widget, .framed) { --bad: #ffbcae; }
+html[data-house="asmodian"] #main::before {
+  background:
+    linear-gradient(180deg, rgba(var(--at-glass), 0.78), rgba(var(--at-glass), 0.3) 16%, rgba(var(--at-glass), 0.12) 30%),
+    linear-gradient(0deg, rgba(var(--at-glass), 0.8), rgba(var(--at-glass), 0.48) 42%, rgba(var(--at-glass), 0.12) 78%);
+}
+/* Home: the picture as it is, both women of it, but for its foot, which goes into the dusk
+   under the tiles. */
+html[data-house="asmodian"] #win:not(.popout) #main:has(#page-home:not(.away))::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(0deg, rgba(var(--at-glass), 0.72), rgba(var(--at-glass), 0.4) 13%, rgba(var(--at-glass), 0.1) 25%, transparent 33%);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- the window */
+
+/* The window's edge and the menu's in the metal; the menu's thin at both ends. */
+html[data-house="asmodian"] #win::after { border-color: var(--at-line); }
+html[data-house="asmodian"] #rail { background: linear-gradient(90deg, rgba(var(--at-glass), 0.95), rgba(var(--at-glass), 0.85)); border-right-color: transparent; border-image: linear-gradient(180deg, transparent 3%, color-mix(in srgb, var(--acc) 66%, transparent) 30%, color-mix(in srgb, var(--acc) 66%, transparent) 70%, transparent 97%) 1; }
+
+/* The sigil in place of the gem: larger than it, in the space round it. The name doesn't move. */
+html[data-house="asmodian"]:not([data-emblem="off"]) .mark > .gem { width: 40px; height: 40px; margin: -4px -4px -4px -12px; background: var(--at-shine); mask: var(--at-sigil-name) center / 100% 100% no-repeat; }
+html[data-house="asmodian"]:not([data-emblem="off"]) .shut .mark > .gem { margin: -4px -8px; }
+html[data-house="asmodian"]:not([data-emblem="off"]) .mark > .gem > path { display: none; }
+
+/* The page you're on: the mark before it, and the metal fading over its ground. */
+html[data-house="asmodian"] #menu button[aria-current="page"] { background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 34%, transparent), color-mix(in srgb, var(--acc) 13%, transparent) 40%, color-mix(in srgb, var(--acc) 3%, transparent)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--acc) 30%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--acc) 16%, transparent); }
+html[data-house="asmodian"] #menu button[aria-current="page"]::before { content: ""; position: absolute; top: calc(50% - 7px); left: 2px; width: 8px; height: 14px; background: var(--acc); mask: var(--at-mark) center / 100% 100% no-repeat; }
+html[data-house="asmodian"] #menu button[aria-current="page"] > svg { color: var(--acc); }
+
+/* ---------------------------------------------------------------- panels */
+
+/* Two corners, across from each other: one element, over the panel's own line. (Not in one that
+   scrolls by itself: its corners would go with what's in it. Nor in a widget's settings, whose
+   panels have no ground.) */
+html[data-house="asmodian"] :is(.g, .gk-panel) { border-color: var(--at-line); }
+html[data-house="asmodian"] .g:where(:not(dialog, #entry-menu)) { position: relative; }
+html[data-house="asmodian"]:not(.widget, .framed) :is(.g:not(#entry-menu, .overlay-card), .gk-panel:not(.gk-thin))::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  background: linear-gradient(45deg, color-mix(in srgb, var(--acc) 62%, #fff), var(--acc) 40% 60%, color-mix(in srgb, var(--acc) 62%, #fff));
+  mask: var(--at-tr) 100% 0 / 30px 30px no-repeat, var(--at-bl) 0 100% / 30px 30px no-repeat;
+  pointer-events: none;
+}
+
+/* The mark before a section's label, out in the panel's own margin. */
+html[data-house="asmodian"] :is(.tile > .k, .page h3.k, :is(h2, h3).gk-label, .box > legend)::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  margin: 0 4px 0 -11px;
+  background: var(--acc);
+  mask: var(--at-mark) center / 100% 100% no-repeat;
+  vertical-align: -2px;
+}
+/* (Days in a list, not sections: History's have none either.) */
+html[data-house="asmodian"] .bt-rail .gk-label::before { content: none; }
+/* (These lay their words in a row, with a gap of 10.) */
+html[data-house="asmodian"] :is(.page h3.wd-group, h3.ar-group-name)::before { flex: none; align-self: center; margin-right: -6px; }
+/* (Drawn at no size: the same names again, for a list beside theirs.) */
+html[data-house="asmodian"] #level-list .ar-group-name::before { content: none; }
+/* (The list is a scroller: its own margin is let into it, for the marks.) */
+html[data-house="asmodian"] #wd-list { margin-left: -12px; padding-left: 12px; }
+
+/* ---------------------------------------------------------------- buttons */
+
+html[data-house="asmodian"] :is(button.primary, #update):not(:disabled, [aria-disabled="true"]) { background: var(--at-metal); color: var(--at-metal-ink); }
+/* (The cut would take the ring of the keys with it: with the ring on, it's a plain button.) */
+html[data-house="asmodian"] #toggle:not(:focus-visible) { clip-path: var(--at-plate); }
+html[data-house="asmodian"] .plain:not(:disabled, [aria-pressed="true"]) { border-color: color-mix(in srgb, var(--acc) 52%, transparent); }
+
+/* ---------------------------------------------------------------- the sigil on a page */
+
+/* Home: set into the status card, so that nothing lies on the picture: in the room it leaves bare
+   beside its signs, under the first line, which can be as long as the card is wide ("Overlay on,
+   not over the game now"), and over the buttons. */
+html[data-house="asmodian"]:not([data-crest="off"]) #hero > .standing::before {
+  content: "";
+  position: absolute;
+  top: 28px;
+  right: 15px;
+  width: 50px;
+  height: 50px;
+  background: var(--at-shine);
+  mask: var(--at-sigil-card) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+/* (In a large window the card's signs would stand on one line, under it: they and a problem's
+   words wrap before it.) */
+html[data-house="asmodian"]:not([data-crest="off"]) #hero > .standing > :is(.signs, #problem) { max-width: calc(100% - 62px); }
+
+/* And faint, low in the corner of what a page leaves bare: under Themes in a tall window, and
+   under History's side panel. Its element is that bare room and nothing else, and where the
+   whole of it has no room it isn't there: 100% is the room left beside the picture, and less than
+   nothing a thousand times over puts it far outside. (The other pages fill the window.) */
+html[data-house="asmodian"] #page-themes::after {
+  content: "";
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: -12px;
+  background: var(--acc);
+  mask: var(--at-sigil) calc(100% + 26px) min(100% + 34px, (100% - 4px) * 1000) / 270px 270px no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+}
+html[data-house="asmodian"] .hs-side { anchor-name: --hs-side; }
+html[data-house="asmodian"] .hs-cols::after {
+  content: "";
+  position: absolute;
+  inset: calc(anchor(--hs-side bottom) + 12px) 0 0 anchor(--hs-side left);
+  background: var(--acc);
+  mask: var(--at-sigil) 50% min(100% + 26px, (100% - 4px) * 1000) / 250px 250px no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+}
+/* And in the Widgets page's empty half, while nothing's picked there. */
+html[data-house="asmodian"] .wd-settings-pane:has(> #wd-hint:not([hidden]))::before {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: -16px;
+  width: 270px;
+  height: 270px;
+  background: var(--acc);
+  mask: var(--at-sigil) center / contain no-repeat;
+  opacity: 0.16;
+  pointer-events: none;
+}

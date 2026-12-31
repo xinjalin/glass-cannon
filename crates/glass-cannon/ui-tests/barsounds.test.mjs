@@ -277,6 +277,10 @@ test("how long before: whole seconds as the app keeps them, and never in the bar
   // With a data-key it would be saved with the style, and its value drawn from there in px.
   assert.doesNotMatch(slider, /data-key/);
   assert.doesNotMatch(html.match(/<span class="bs-value gk-value" id="bs-ending-value"[^>]*>/)[0], /data-for/);
+  // Nor is the bar's volume the style's, or any part of the bar's setup: it's the app's own.
+  const volume = html.match(/<div class="bs-line gk-row slide" data-volume-line>.*<\/div>/)[0];
+  assert.doesNotMatch(volume, /data-(?:key|for|sound|hear)\b/);
+  assert.match(volume, /<input type="range" min="0" max="100" step="5" /);
   // Moved, it's saved as a number with the bar's sounds, and nothing else changes.
   const node = { value: "2", addEventListener: (name, fn) => (node[name] = fn) };
   const view = { setup: { tracks: "buffs", style: { ...STYLE }, sounds: { ...SOUNDS } } };

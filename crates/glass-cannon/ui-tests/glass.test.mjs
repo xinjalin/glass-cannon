@@ -225,6 +225,26 @@ await run({
     assert.deepEqual(none.plated(), []);
   },
 
+  async "the character notice has a plate only while its page has something to say"() {
+    const p = await overlay({ on: ["meter", "character-notice"] });
+    const says = (empty) => p.message({ type: "gc-empty", widget: "character-notice", empty });
+    // (Whatever the empty notes are set to: this is no note.)
+    assert.ok(!p.root.classList.contains("quiet-notes"));
+    assert.deepEqual([p.plated(), p.rects().at(-1).drawn.length], [["meter"], 1], "not before it has said anything");
+    await says(true);
+    assert.deepEqual(p.plated(), ["meter"]);
+    await says(false);
+    assert.deepEqual([p.plated(), p.rects().at(-1).drawn.length], [["meter", "character-notice"], 2]);
+    // It never takes the mouse, shown or not.
+    assert.equal(p.rects().at(-1).rects.length, 1, "the meter's alone");
+    await says(true);
+    assert.deepEqual([p.plated(), p.rects().at(-1).rects.length], [["meter"], 1]);
+    // On clear glass none, as any other.
+    await p.tell("appearance", (p.appearance = look({ glass: { "character-notice": "clear" } })));
+    await says(false);
+    assert.deepEqual(p.plated(), ["meter"]);
+  },
+
   async "a change of one widget's glass sends new boxes, and the same again none"() {
     const p = await overlay({ on: ["meter", "party"] });
     assert.deepEqual(p.plated(), ["meter", "party"]);

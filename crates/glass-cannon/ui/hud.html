@@ -6,6 +6,7 @@
   <title>Glass Cannon overlay</title>
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="hud.css">
+  <link rel="stylesheet" href="mate.css">
   <link rel="stylesheet" href="widgets.css">
 </head>
 <body>
@@ -51,6 +52,11 @@
       <ol id="cubes"></ol>
     </section>
   </div>
+
+  <!-- Where the companion walks, while it lives here (mate.js; hud.js puts it in): over the
+       widgets, whose top edges it stands on. It's no widget itself, and only decoration: nothing
+       of it is said. -->
+  <div id="companion" aria-hidden="true"></div>
 
   <!-- While arranging: a menu you can drag by its title, to show or hide each widget, pick
        the grid widgets snap to and the guides, reset the layout, or finish. The widgets are in groups that
@@ -109,6 +115,9 @@
 
   <script src="theme.js"></script>
   <script src="lineups.js"></script>
+  <script src="matesheets.js"></script>
+  <script src="matevoices.js"></script>
+  <script src="mate.js"></script>
   <script src="hud.js"></script>
   <script src="perf.js"></script>
 </body>

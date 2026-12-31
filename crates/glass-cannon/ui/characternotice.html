@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="widget">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Glass Cannon character notice</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="characternotice.css">
+  <link rel="stylesheet" href="widgets.css">
+</head>
+<!-- The character notice (characternotice.js): one box, there only while the app is reading the
+     game and doesn't know which character is yours, saying what to do about it. The rest of the
+     time there's nothing here at all. As tall as its words, however narrow it's made. -->
+<body data-panel="character-notice" data-fit>
+  <main id="panel" class="cn" hidden>
+    <span class="cn-sign w-i i-warning" aria-hidden="true"></span>
+    <div class="cn-words">
+      <p class="cn-head">Glass Cannon doesn't know your character yet</p>
+      <p class="cn-advice">Take a Kibelisk, or go to the character screen and enter the game again.</p>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="panel.js"></script>
+  <script src="characternotice.js"></script>
+</body>
+</html>

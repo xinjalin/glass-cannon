@@ -167,9 +167,15 @@ pub struct Settings {
     /// What the meter's rows show.
     #[serde(default)]
     pub meter_view: MeterView,
-    /// The overlay's widgets that show (see [`crate::widgets::WIDGETS`]).
+    /// The overlay's widgets that show (see [`crate::widgets::WIDGETS`]), but for the system
+    /// widgets: with those too, [`Settings::shown_widgets`].
     #[serde(default = "default_widgets")]
     pub widgets: Vec<String>,
+    /// The system widgets turned off ([`crate::widgets::SYSTEM_WIDGETS`]). They're on for
+    /// everyone until then, so that one a later version adds shows for whoever had settings
+    /// before it; and they aren't in `widgets`, so a shared setup neither has nor changes them.
+    #[serde(default)]
+    pub system_widgets_off: std::collections::BTreeSet<String>,
     /// Older settings files: the side windows left open, which are widgets now.
     #[serde(default, skip_serializing)]
     panels: Option<Vec<String>>,
@@ -224,9 +230,15 @@ pub struct Settings {
     /// one of your sound files; one not here plays its chime.
     #[serde(default)]
     pub sounds: BTreeMap<String, String>,
-    /// How loud the alerts are, in percent.
+    /// The main volume: how loud everything that sounds is, in percent.
     #[serde(default = "default_volume")]
     pub sound_volume: u16,
+    /// How loud each widget's sounds are, and the companion's (`sounds::volume_ids`), in percent
+    /// of the main volume: 0 plays nothing, and one not here is at 100 (see
+    /// [`Settings::volume_of`]). Yours: not in a shared setup. A value that can't be read is
+    /// left out, not the whole file.
+    #[serde(default, deserialize_with = "volumes_read")]
+    pub sound_volumes: BTreeMap<String, u16>,
     /// The widgets whose own sounds are turned off (`sounds::SOUND_WIDGETS`), with the
     /// alert sound itself on.
     #[serde(default)]
@@ -406,6 +418,10 @@ pub struct Settings {
     /// The status effects widget: whose effects, which, and how it looks.
     #[serde(default)]
     pub status_effects: crate::statuseffects::StatusSetup,
+    /// The shugo companion: where it lives, who it is, how it behaves, where you put it down.
+    /// Yours: not in a shared setup.
+    #[serde(default, deserialize_with = "crate::companion::companion_read")]
+    pub companion: crate::companion::CompanionSetup,
     /// The player bars widget shows your cast under your HP and MP.
     #[serde(default = "default_true")]
     pub player_cast: bool,
@@ -582,6 +598,13 @@ fn price_source_read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D
     let said = serde_json::Value::deserialize(d)?;
     Ok(said.as_str().filter(|id| crate::prices::is_source(id)).unwrap_or(crate::prices::NOBODY).to_string())
 }
+/// The widgets' volumes as the settings file has them, without what isn't a whole number from
+/// 0 up (a negative one, a fraction, a word); [`Settings::load`] puts the rest in range.
+fn volumes_read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, u16>, D::Error> {
+    let said = serde_json::Value::deserialize(d)?;
+    let volume = |v: &serde_json::Value| v.as_u64().map(|n| u16::try_from(n).unwrap_or(u16::MAX));
+    Ok(said.as_object().into_iter().flatten().filter_map(|(w, v)| Some((w.clone(), volume(v)?))).collect())
+}
 fn default_farm_per() -> String {
     crate::farm::PER[0].into()
 }
@@ -617,6 +640,53 @@ impl Settings {
         }
     }
 
+    /// Every widget that shows: those picked, then the system widgets not turned off.
+    pub fn shown_widgets(&self) -> Vec<String> {
+        let system = crate::widgets::SYSTEM_WIDGETS.iter().filter(|w| !self.system_widgets_off.contains(**w));
+        self.widgets.iter().cloned().chain(system.map(|w| w.to_string())).collect()
+    }
+
+    /// Shows a widget, or takes it away when it shows.
+    pub fn toggle_widget(&mut self, widget: &str) -> Result<(), String> {
+        if !crate::widgets::WIDGETS.contains(&widget) {
+            return Err(format!("no widget called {widget}"));
+        }
+        if crate::widgets::SYSTEM_WIDGETS.contains(&widget) {
+            if !self.system_widgets_off.remove(widget) {
+                self.system_widgets_off.insert(widget.into());
+            }
+            return Ok(());
+        }
+        let show = !self.widgets.iter().any(|w| w == widget);
+        self.widgets.retain(|w| w != widget);
+        if show {
+            self.widgets.push(widget.into());
+        }
+        Ok(())
+    }
+
+    /// How loud a widget's sounds are, in percent of the main volume (0: muted).
+    pub fn volume_of(&self, widget: &str) -> u16 {
+        self.sound_volumes.get(widget).copied().unwrap_or(*crate::sounds::WIDGET_VOLUMES.end())
+    }
+
+    /// Sets it: any number, put in range and on the nearest step. At 100 the widget has no
+    /// entry, as at first.
+    pub fn set_volume(&mut self, widget: &str, volume: i64) -> Result<(), String> {
+        use crate::sounds::{volume_ids, VOLUME_STEP, WIDGET_VOLUMES};
+        if !volume_ids().any(|w| w == widget) {
+            return Err(format!("{widget} has no sounds"));
+        }
+        let within = volume.clamp(i64::from(*WIDGET_VOLUMES.start()), i64::from(*WIDGET_VOLUMES.end())) as u16;
+        let volume = (within + VOLUME_STEP / 2) / VOLUME_STEP * VOLUME_STEP;
+        if volume == *WIDGET_VOLUMES.end() {
+            self.sound_volumes.remove(widget);
+        } else {
+            self.sound_volumes.insert(widget.into(), volume);
+        }
+        Ok(())
+    }
+
     /// Puts how an older version grouped the party cooldowns, when that's been read, into
     /// their look.
     pub(crate) fn adopt_party_cooldowns_by_class(&mut self) {
@@ -644,7 +714,11 @@ pub const REFRESH_RATES: [u32; 5] = [REALTIME, 200, 500, 1000, 2000];
 pub const REALTIME: u32 = 100;
 pub const DEFAULT_REFRESH_MS: u32 = 500;
 
-pub const THEMES: [&str; 13] = ["night", "rose", "lavender", "mint", "sky", "amber", "mono", "seafoam", "seafoam-light", "scarlet", "teal", "indigo", "tier1"];
+/// The built-in themes, in the settings' order. The last four have ornaments of their own
+/// ([`ORNAMENTS`]): a guild's, Atreia's two factions', and those of neither side.
+pub const THEMES: [&str; 16] = [
+    "night", "rose", "lavender", "mint", "sky", "amber", "mono", "seafoam", "seafoam-light", "scarlet", "teal", "indigo", "tier1", "elyos", "asmodian", "daeva",
+];
 pub const HIGHLIGHTS: [&str; 3] = ["self", "all", "off"];
 pub const BACKDROPS: [&str; 3] = ["frosted", "tinted", "clear"];
 /// How the meter's rows show each player's share: a strip of blocks beside the numbers
@@ -652,6 +726,25 @@ pub const BACKDROPS: [&str; 3] = ["frosted", "tinted", "clear"];
 /// ("fill", shown as "bars"), or one of the newer looks, each a set of rules of its own in
 /// `ui/rowstyles.css` with a few lines in `ui/rowstyles.js`.
 pub const ROW_STYLES: [&str; 13] = ["blocks", "fill", "cards", "hairline", "tower", "podium", "rival", "tiles", "ladder", "stigma", "pulse", "ledger", "terminal"];
+/// The looks a name can have on the meter: none, then the catalogue's in its order (it's in
+/// `ui/namestyles.js`, their rules in `ui/namestyles.css`; `namestyles.test.mjs` keeps the
+/// three the same).
+pub const NAME_STYLES: [&str; 47] = [
+    "none", "royal-gold", "moon-silver", "rose-gold", "old-bronze", "tempered-steel",
+    "cut-ruby", "deep-sapphire", "step-emerald", "raw-amethyst", "jewel-glint",
+    "late-dusk", "polar-aurora", "turning-sky", "moonlit-shimmer", "dawn-glory", "night-eclipse", "crescent-star", "star-chain", "resting-comet",
+    "sun-and-sea", "honey-violet", "crimson-cut", "tide-line",
+    "hearth-flame", "banked-coals", "rising-embers", "frost-shards", "tide-crest", "storm-bolt", "gale-curl",
+    "peach-blossom", "spring-sprig", "harebell-sway", "barred-plume", "breathing-wing", "dusk-fireflies",
+    "indigo-brush", "poster-drop", "candy-twist", "arcade-heart",
+    "neon-settle", "violet-breath", "orbit-sparks", "ward-rune",
+    "tier-one", "tier-one-regalia",
+];
+/// The borders a class's icon can have there, likewise.
+pub const NAME_FRAMES: [&str; 18] = [
+    "none", "thin-gold", "double-silver", "notched-bronze", "crowned-rim", "jewelled-diamond", "winged-crest", "star-set-rim",
+    "ember-rim", "frost-rim", "leaf-wreath", "thorn-ring", "tier-one-crest", "breath-ring", "corner-sparks", "racing-light", "opening-wings", "sun-halo",
+];
 /// The ledger row style's own looks: today's table (the first, and what an unknown name
 /// falls back to), a spreadsheet, bars behind the figures, or two lines a player.
 pub const LEDGER_LOOKS: [&str; 4] = ["table", "sheet", "bars", "lines"];
@@ -710,6 +803,9 @@ pub struct Appearance {
     /// One of [`ROW_STYLES`].
     #[serde(default = "default_row_style")]
     pub row_style: String,
+    /// The looks names have on the meter, apart from the rest of the overlay.
+    #[serde(default)]
+    pub name_styles: NameStyles,
     /// The ledger row style's look: one of [`LEDGER_LOOKS`].
     #[serde(default = "default_ledger_look")]
     pub ledger_look: String,
@@ -785,8 +881,9 @@ pub struct Appearance {
     /// How much of the widgets takes the player's colours: one of [`COLOR_AMOUNTS`].
     #[serde(default = "default_color_amount")]
     pub color_amount: String,
-    /// How much of the guild's crest the Tier 1 theme wears: one of [`ORNAMENTS`]. (Kept, and
-    /// of no effect, in any other theme.)
+    /// How much a theme with ornaments wears of them (Tier 1 its guild's crest, Elyos and
+    /// Asmodian their faction's sigil, Daeva one of its own): one of [`ORNAMENTS`]. (Kept, and of no effect, in any
+    /// other theme.)
     #[serde(default = "default_ornaments")]
     pub ornaments: String,
 }
@@ -794,7 +891,7 @@ pub struct Appearance {
 pub const LINE_STRENGTHS: [&str; 3] = ["faint", "normal", "strong"];
 /// Figures and lines in the text's colour, the theme's colours on their parts, or more of them.
 pub const COLOR_AMOUNTS: [&str; 3] = ["quiet", "themed", "bold"];
-/// The theme's colours alone, a few details of the crest, or the full dress.
+/// The theme's colours alone, a few details of the crest or the sigil, or the full dress.
 pub const ORNAMENTS: [&str; 3] = ["none", "trim", "regalia"];
 
 fn default_line_strength() -> String {
@@ -830,6 +927,121 @@ fn valid_palette(p: BTreeMap<String, String>) -> BTreeMap<String, String> {
         .filter(|(k, v)| k.parse::<u32>().is_ok_and(|c| CLASS_CODES.contains(&c)) && is_hex_color(v))
         .map(|(k, v)| (k, v.to_ascii_lowercase()))
         .collect()
+}
+
+/// How players' names look on the meter: a lettering and a border round the class icon, for
+/// you, your party or both, and each class its own if you like. Off, names are as the rest
+/// of the overlay.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct NameStyles {
+    pub on: bool,
+    /// Your own row.
+    pub you: bool,
+    /// Your party members' rows (see [`meter_core::meter::PlayerRow::in_party`]).
+    pub party: bool,
+    /// One of [`NAME_STYLES`], for everyone it goes to.
+    pub style: String,
+    /// One of [`NAME_FRAMES`], likewise.
+    pub frame: String,
+    /// A class's own (by class code, "11" to "19", as [`Appearance::class_palette`]).
+    pub by_class: BTreeMap<String, ClassNameStyle>,
+}
+
+/// A class's own look for its names: each "" (as everyone's) or one there is ("none" too:
+/// this class has none, whatever everyone's is).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClassNameStyle {
+    pub style: String,
+    pub frame: String,
+}
+
+/// One change to the name styles; anything left as `None` stays as it is. The last three go
+/// together: a class, and its own style, border or both.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameStylesChange {
+    pub on: Option<bool>,
+    pub you: Option<bool>,
+    pub party: Option<bool>,
+    pub style: Option<String>,
+    pub frame: Option<String>,
+    pub class_code: Option<String>,
+    pub class_style: Option<String>,
+    pub class_frame: Option<String>,
+}
+
+impl Default for NameStyles {
+    fn default() -> Self {
+        // (The first is "none": a switch turned on has something to show for it.)
+        Self { on: false, you: true, party: true, style: NAME_STYLES[1].into(), frame: NAME_FRAMES[0].into(), by_class: BTreeMap::new() }
+    }
+}
+
+impl NameStyles {
+    /// Applies a change, or refuses it whole: with a style, a border or a class there isn't,
+    /// nothing changes.
+    pub fn update(&mut self, c: NameStylesChange) -> Result<(), String> {
+        let style = |s: &str| NAME_STYLES.contains(&s).then_some(()).ok_or_else(|| format!("no name style called {s}"));
+        let frame = |f: &str| NAME_FRAMES.contains(&f).then_some(()).ok_or_else(|| format!("no icon border called {f}"));
+        c.style.as_deref().map_or(Ok(()), style)?;
+        c.frame.as_deref().map_or(Ok(()), frame)?;
+        c.class_style.as_deref().filter(|s| !s.is_empty()).map_or(Ok(()), style)?;
+        c.class_frame.as_deref().filter(|f| !f.is_empty()).map_or(Ok(()), frame)?;
+        let class = c.class_code.map(|k| class_key(&k).ok_or_else(|| format!("no class with the code {k}"))).transpose()?;
+        if class.is_none() && (c.class_style.is_some() || c.class_frame.is_some()) {
+            return Err("a class's own look needs the class".into());
+        }
+        self.on = c.on.unwrap_or(self.on);
+        self.you = c.you.unwrap_or(self.you);
+        self.party = c.party.unwrap_or(self.party);
+        if let Some(s) = c.style {
+            self.style = s;
+        }
+        if let Some(f) = c.frame {
+            self.frame = f;
+        }
+        if let Some(class) = class {
+            let mut own = self.by_class.remove(&class).unwrap_or_default();
+            own.style = c.class_style.unwrap_or(own.style);
+            own.frame = c.class_frame.unwrap_or(own.frame);
+            // As everyone in both: no entry, as at first.
+            if own != ClassNameStyle::default() {
+                self.by_class.insert(class, own);
+            }
+        }
+        Ok(())
+    }
+
+    /// Repairs values from a hand-edited file, or one from a version with other styles.
+    fn sanitized(mut self) -> Self {
+        let fixed = Self::default();
+        if !NAME_STYLES.contains(&self.style.as_str()) {
+            self.style = fixed.style;
+        }
+        if !NAME_FRAMES.contains(&self.frame.as_str()) {
+            self.frame = fixed.frame;
+        }
+        self.by_class = std::mem::take(&mut self.by_class)
+            .into_iter()
+            .filter_map(|(class, mut own)| {
+                if !NAME_STYLES.contains(&own.style.as_str()) {
+                    own.style.clear();
+                }
+                if !NAME_FRAMES.contains(&own.frame.as_str()) {
+                    own.frame.clear();
+                }
+                Some((class_key(&class)?, own)).filter(|(_, own)| *own != ClassNameStyle::default())
+            })
+            .collect();
+        self
+    }
+}
+
+/// A class's code as settings are keyed by it ("11" to "19"), if it's a class.
+fn class_key(code: &str) -> Option<String> {
+    code.trim().parse::<u32>().ok().filter(|c| CLASS_CODES.contains(c)).map(|c| c.to_string())
 }
 
 /// A colour picked by hand: `#` and six hex digits.
@@ -904,6 +1116,7 @@ impl Default for Appearance {
             info_bar: false,
             quiet_notes: false,
             row_style: default_row_style(),
+            name_styles: NameStyles::default(),
             ledger_look: default_ledger_look(),
             ledger_columns: default_ledger_columns(),
             skill_columns: default_skill_columns(),
@@ -1134,6 +1347,7 @@ impl Appearance {
         if !ROW_STYLES.contains(&self.row_style.as_str()) {
             self.row_style = fixed.row_style;
         }
+        self.name_styles = std::mem::take(&mut self.name_styles).sanitized();
         if !LEDGER_LOOKS.contains(&self.ledger_look.as_str()) {
             self.ledger_look = fixed.ledger_look;
         }
@@ -1200,6 +1414,7 @@ impl Settings {
         s.combat_text = crate::combattext::sanitized(std::mem::take(&mut s.combat_text));
         s.attack_direction = std::mem::take(&mut s.attack_direction).sanitized();
         s.status_effects = std::mem::take(&mut s.status_effects).sanitized();
+        s.companion = std::mem::take(&mut s.companion).sanitized();
         s.target = std::mem::take(&mut s.target).sanitized();
         s.action_bar_look = std::mem::take(&mut s.action_bar_look).sanitized();
         s.pins_look = std::mem::take(&mut s.pins_look).sanitized();
@@ -1229,7 +1444,13 @@ impl Settings {
                 s.widgets.push(name);
             }
         }
-        s.widgets.retain(|w| crate::widgets::WIDGETS.contains(&w.as_str()));
+        // (A system widget is on or off by a list of its own.)
+        let system = |w: &String| crate::widgets::SYSTEM_WIDGETS.contains(&w.as_str());
+        s.widgets.retain(|w| crate::widgets::WIDGETS.contains(&w.as_str()) && !system(w));
+        s.system_widgets_off.retain(system);
+        // Only what sounds has a volume; at 100 it's as one not set.
+        let loudest = *crate::sounds::WIDGET_VOLUMES.end();
+        s.sound_volumes.retain(|w, v| *v < loudest && crate::sounds::volume_ids().any(|x| x == *w));
         if !crate::farm::WINDOWS_MIN.contains(&s.farm_window_min) {
             s.farm_window_min = 0;
         }
@@ -2569,6 +2790,71 @@ mod tests {
     }
 
     #[test]
+    fn a_widgets_volume_in_a_file_costs_no_other_setting() {
+        let dir = temp_dir("volumes");
+        let load = |json: &str| {
+            fs::write(dir.join("settings.json"), json).unwrap();
+            let s = Settings::load(&dir);
+            // Whatever was there, the rest of the file was read.
+            assert_eq!(s.hide_after_s, 30, "{json}");
+            assert!(!dir.join("settings.json.bad").exists(), "{json}");
+            s
+        };
+        // A file from before there were any, and one with nothing readable there: all at 100.
+        for json in [r#"{ "hide_after_s": 30 }"#, r#"{ "sound_volumes": [40], "hide_after_s": 30 }"#, r#"{ "sound_volumes": null, "hide_after_s": 30 }"#, r#"{ "sound_volumes": "loud", "hide_after_s": 30 }"#] {
+            assert!(load(json).sound_volumes.is_empty());
+        }
+        // What can't be read is left out, what isn't a widget that sounds too; one too loud
+        // is at 100, which has no entry.
+        let s = load(
+            r#"{ "sound_volumes": {
+                "vitals": 40, "cubes": 0, "timers": -20, "boss-warnings": 12.5, "action-bar": 100, "action-bar-2": 70000, "action-bar-3": 1e300,
+                "action-bar-4": 99999999999999999999999, "combat-text": "50", "death-popup": null, "market-pins": [5], "status-effects": { "a": 1 },
+                "stagger": 50, "nonsense": 50
+            }, "hide_after_s": 30 }"#,
+        );
+        assert_eq!(s.sound_volumes, [("cubes".to_string(), 0), ("vitals".to_string(), 40)].into());
+        // Saved and read again, the same.
+        s.save(&dir);
+        assert_eq!(Settings::load(&dir).sound_volumes, s.sound_volumes);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_system_widget_shows_until_its_turned_off() {
+        const NOTICE: &str = crate::characternotice::WIDGET;
+        let dir = temp_dir("system-widgets");
+        let shows = |s: &Settings| s.shown_widgets().iter().any(|w| w == NOTICE);
+        // New here, and with settings from before there was one, whatever they showed.
+        assert_eq!(Settings::load(&dir).shown_widgets(), ["meter", "boss-warnings", "boss-timers", "cubes", NOTICE]);
+        fs::write(dir.join("settings.json"), r#"{ "widgets": ["target"] }"#).unwrap();
+        let mut s = Settings::load(&dir);
+        assert_eq!(s.shown_widgets(), ["target", NOTICE]);
+        // Turned off, it stays so; the others are as they were.
+        s.toggle_widget(NOTICE).unwrap();
+        s.save(&dir);
+        let mut s = Settings::load(&dir);
+        assert_eq!(s.shown_widgets(), ["target"]);
+        // Any other widget goes on and off as ever, and neither touches the other's.
+        s.toggle_widget("vitals").unwrap();
+        assert_eq!(s.shown_widgets(), ["target", "vitals"]);
+        s.toggle_widget(NOTICE).unwrap();
+        s.toggle_widget("target").unwrap();
+        s.save(&dir);
+        assert_eq!(Settings::load(&dir).shown_widgets(), ["vitals", NOTICE]);
+        assert!(s.toggle_widget("nonsense").is_err());
+        // A list that names it (a file edited by hand, or a shared one) has no say in it, and
+        // no other widget can be turned off by the system widgets' list.
+        fs::write(dir.join("settings.json"), format!(r#"{{ "widgets": ["meter", "{NOTICE}"], "system_widgets_off": ["{NOTICE}", "meter"] }}"#)).unwrap();
+        let s = Settings::load(&dir);
+        assert!(!shows(&s));
+        assert_eq!((s.widgets.len(), s.system_widgets_off.len(), s.shown_widgets().len()), (1, 1, 1));
+        // Every system widget is one of the overlay's.
+        assert!(crate::widgets::SYSTEM_WIDGETS.iter().all(|w| crate::widgets::WIDGETS.contains(w)));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn the_launchers_settings_load_whatever_is_in_the_file() {
         let dir = temp_dir("launcher");
         // From before the launcher had any: its first look, home, and closing asks.
@@ -3002,12 +3288,12 @@ mod tests {
         fs::write(dir.join("settings.json"), r#"{"party_cooldowns_look":{"layout":"rows","most":3}}"#).unwrap();
         let mut s = Settings::load(&dir);
         assert_eq!((s.party_cooldowns_look.layout.as_str(), s.party_cooldowns_look.most, s.party_cooldowns_look.tracked.len()), ("rows", 3, 0));
-        s.party_cooldowns_look.tracked.insert("12".into(), vec![12_450_000, 12_230_000]);
+        s.party_cooldowns_look.tracked.insert("12".into(), vec![12_320_000, 12_260_000]);
         s.save(&dir);
         assert_eq!(Settings::load(&dir).party_cooldowns_look, s.party_cooldowns_look);
         // Put right by hand: what can't be one goes, as it's read.
-        fs::write(dir.join("settings.json"), r#"{"party_cooldowns_look":{"tracked":{"12":[12450040,17390000],"77":[1]}}}"#).unwrap();
-        assert_eq!(Settings::load(&dir).party_cooldowns_look.tracked, [("12".to_string(), vec![12_450_000])].into());
+        fs::write(dir.join("settings.json"), r#"{"party_cooldowns_look":{"tracked":{"12":[12320040,17390000],"77":[1]}}}"#).unwrap();
+        assert_eq!(Settings::load(&dir).party_cooldowns_look.tracked, [("12".to_string(), vec![12_320_000])].into());
         fs::remove_dir_all(dir).ok();
     }
 
@@ -3044,6 +3330,98 @@ mod tests {
         // "Reset appearance" gives this, an appearance as at first.
         assert_eq!(Appearance::default().font, "Launcher");
         fs::remove_dir_all(dir).ok();
+    }
+
+
+    #[test]
+    fn the_name_styles_are_off_till_turned_on_and_change_one_thing_at_a_time() {
+        // A file from before them: off, and set up for when they're turned on.
+        let old: Appearance = serde_json::from_str("{}").unwrap();
+        let n = &old.name_styles;
+        assert_eq!((n.on, n.you, n.party, n.style.as_str(), n.frame.as_str(), n.by_class.len()), (false, true, true, "royal-gold", "none", 0));
+        assert_eq!(old.name_styles, Appearance::default().name_styles);
+        // Each change alone, as a page sends it, and what it leaves.
+        let mut a = Appearance::default();
+        let send = |a: &mut Appearance, json: serde_json::Value| a.name_styles.update(serde_json::from_value(json).unwrap());
+        let mut then = NameStyles::default();
+        send(&mut a, serde_json::json!({ "on": true })).unwrap();
+        then.on = true;
+        assert_eq!(a.name_styles, then);
+        send(&mut a, serde_json::json!({ "you": false })).unwrap();
+        then.you = false;
+        assert_eq!(a.name_styles, then);
+        send(&mut a, serde_json::json!({ "party": false })).unwrap();
+        then.party = false;
+        assert_eq!(a.name_styles, then);
+        for style in NAME_STYLES {
+            send(&mut a, serde_json::json!({ "style": style })).unwrap();
+            then.style = style.into();
+            assert_eq!(a.name_styles, then);
+        }
+        for frame in NAME_FRAMES {
+            send(&mut a, serde_json::json!({ "frame": frame })).unwrap();
+            then.frame = frame.into();
+            assert_eq!(a.name_styles, then);
+        }
+        // A class's own: either alone, or both; as everyone again in both, it has none.
+        let own = |a: &Appearance, class: &str| a.name_styles.by_class.get(class).map(|o| (o.style.clone(), o.frame.clone()));
+        let is = |style: &str, frame: &str| Some((style.to_string(), frame.to_string()));
+        send(&mut a, serde_json::json!({ "classCode": "18", "classStyle": "none" })).unwrap();
+        assert_eq!(own(&a, "18"), is("none", ""));
+        send(&mut a, serde_json::json!({ "classCode": "18", "classFrame": "thorn-ring" })).unwrap();
+        send(&mut a, serde_json::json!({ "classCode": "12", "classStyle": "tide-line", "classFrame": "none" })).unwrap();
+        assert_eq!((own(&a, "18"), own(&a, "12")), (is("none", "thorn-ring"), is("tide-line", "none")));
+        send(&mut a, serde_json::json!({ "classCode": "18", "classStyle": "" })).unwrap();
+        assert_eq!(own(&a, "18"), is("", "thorn-ring"));
+        send(&mut a, serde_json::json!({ "classCode": "18", "classFrame": "" })).unwrap();
+        assert_eq!((own(&a, "18"), a.name_styles.by_class.len()), (None, 1));
+        // A style, a border or a class there isn't, or a class's look without the class: refused,
+        // with whatever came along.
+        let before = a.clone();
+        for bad in [
+            serde_json::json!({ "style": "wavy", "on": false }),
+            serde_json::json!({ "style": "" }),
+            serde_json::json!({ "style": "thin-gold" }),
+            serde_json::json!({ "frame": "royal-gold" }),
+            serde_json::json!({ "frame": "", "you": true }),
+            serde_json::json!({ "classCode": "20", "classStyle": "tide-line" }),
+            serde_json::json!({ "classCode": "Chanter", "classStyle": "tide-line" }),
+            serde_json::json!({ "classCode": "18", "classStyle": "wavy" }),
+            serde_json::json!({ "classCode": "18", "classStyle": "tide-line", "classFrame": "wavy" }),
+            serde_json::json!({ "classStyle": "tide-line" }),
+            serde_json::json!({ "classFrame": "", "on": false }),
+        ] {
+            assert!(send(&mut a, bad.clone()).is_err(), "{bad}");
+            assert_eq!(a, before, "{bad}");
+        }
+        // The rest of the appearance changes without touching them.
+        a.update(AppearanceChange { row_style: Some("cards".into()), ..Default::default() });
+        assert_eq!(a.name_styles, before.name_styles);
+    }
+
+    #[test]
+    fn the_name_styles_are_kept_and_put_right_when_read() {
+        let dir = temp_dir("name-styles");
+        let mut s = Settings::default();
+        let words = |w: &str| Some(w.to_string());
+        let change = NameStylesChange { on: Some(true), style: words("none"), frame: words("ember-rim"), class_code: words("19"), class_style: words("neon-settle"), ..Default::default() };
+        s.appearance.name_styles.update(change).unwrap();
+        s.save(&dir);
+        assert_eq!(Settings::load(&dir).appearance, s.appearance);
+        fs::remove_dir_all(dir).ok();
+        // Edited by hand, or from a version with others: what there isn't goes, the rest stays.
+        let edited: Appearance = serde_json::from_str(
+            r#"{"name_styles":{"on":true,"party":false,"style":"wavy","frame":"wavy","by_class":{
+                "11":{"style":"tide-line","frame":"wavy"},"12":{"style":"wavy","frame":"none"},"13":{"frame":"sun-halo"},
+                "14":{"style":"wavy","frame":"wavy"},"15":{},"20":{"style":"tide-line"},"Cleric":{"style":"tide-line"}}}}"#,
+        )
+        .unwrap();
+        let fixed = edited.sanitized();
+        let n = &fixed.name_styles;
+        assert_eq!((n.on, n.you, n.party, n.style.as_str(), n.frame.as_str()), (true, true, false, "royal-gold", "none"));
+        let own: Vec<(&str, &str, &str)> = n.by_class.iter().map(|(c, o)| (c.as_str(), o.style.as_str(), o.frame.as_str())).collect();
+        assert_eq!(own, [("11", "tide-line", ""), ("12", "", "none"), ("13", "", "sun-halo")]);
+        assert_eq!(fixed.clone().sanitized(), fixed);
     }
 
     #[test]
@@ -3595,10 +3973,10 @@ mod tests {
     }
 
     #[test]
-    fn the_tier_1_ornaments_are_kept_as_picked() {
+    fn a_themes_ornaments_are_kept_as_picked() {
         assert_eq!(Appearance::default().ornaments, "regalia");
-        // A save from before there were any, in the theme or another.
-        for theme in ["tier1", "teal"] {
+        // A save from before there were any, in a theme that has them or another.
+        for theme in ["tier1", "elyos", "asmodian", "daeva", "teal"] {
             let old = serde_json::json!({ "theme": theme, "line_strength": "strong", "color_amount": "bold" });
             let a = serde_json::from_value::<Appearance>(old).unwrap().sanitized();
             assert_eq!((a.theme.as_str(), a.ornaments.as_str(), a.line_strength.as_str()), (theme, "regalia", "strong"));
@@ -3614,8 +3992,13 @@ mod tests {
             assert_eq!(saved["ornaments"], level);
             assert_eq!(serde_json::from_value::<Appearance>(saved).unwrap().sanitized(), a);
         }
-        // Another change, another theme too, leaves the pick.
+        // One pick for all the themes that have them: it goes from one to the next.
         a.update(AppearanceChange { ornaments: Some("trim".into()), ..AppearanceChange::default() });
+        for theme in ["tier1", "elyos", "asmodian", "daeva"] {
+            a.update(AppearanceChange { theme: Some(theme.into()), ..AppearanceChange::default() });
+            assert_eq!((a.theme.as_str(), a.ornaments.as_str()), (theme, "trim"));
+        }
+        // Another change, another theme too, leaves the pick.
         a.update(AppearanceChange { theme: Some("teal".into()), line_strength: Some("faint".into()), ..AppearanceChange::default() });
         assert_eq!((a.theme.as_str(), a.ornaments.as_str()), ("teal", "trim"));
         // In a file edited by hand it goes back to the first.
@@ -3624,7 +4007,8 @@ mod tests {
 
     #[test]
     fn every_theme_is_kept_as_picked() {
-        assert!(THEMES.contains(&"tier1"));
+        // Those with ornaments come last, a guild's and then Atreia's: the factions', and neither's.
+        assert!(THEMES.ends_with(&["tier1", "elyos", "asmodian", "daeva"]));
         for theme in THEMES {
             let mut a = Appearance::default();
             a.update(AppearanceChange { theme: Some(theme.into()), ..AppearanceChange::default() });
@@ -3632,6 +4016,10 @@ mod tests {
             // And read back from the settings file.
             assert_eq!(a.clone().sanitized(), a);
         }
+        // One only a later version has is the first here, and costs nothing else that was picked.
+        let later = serde_json::json!({ "theme": "balaur", "ornaments": "trim", "line_strength": "strong", "opacity": 40 });
+        let a = serde_json::from_value::<Appearance>(later).unwrap().sanitized();
+        assert_eq!(a, Appearance { ornaments: "trim".into(), line_strength: "strong".into(), opacity: 40, ..Appearance::default() });
     }
 
     #[test]

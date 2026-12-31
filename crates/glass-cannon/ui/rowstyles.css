@@ -1985,6 +1985,8 @@
 /* Combat power is a column: a player whose is not known keeps the place, empty. */
 [data-row-style="ledger"].show-cp .cp { display: var(--lg-cp); }
 [data-row-style="ledger"] .cp { width: 3.55em; margin-left: auto; }
+/* (None is drawn over the next column, as in style.css.) */
+[data-row-style="ledger"] :is(.cp, .seg) { clip-path: inset(-2em -0.35em); }
 [data-row-style="ledger"] .cp::after { content: none; }
 
 /* The cells: a rate's room ("100%") or, for a number ("1.23M"), a little more. */
@@ -2143,6 +2145,8 @@
   font-variant-numeric: tabular-nums;
 }
 [data-row-style="ledger"][data-ledger="sheet"][data-highlight] #rows .row[data-figures] :is(.cp, .dps, .share) { padding-right: var(--lg-pad); }
+/* (There's no gap between these, but a figure has its own room at the right.) */
+[data-row-style="ledger"][data-ledger="sheet"] .row[data-figures]:not(.party-row) :is(.cp, .dps, .share) { clip-path: inset(-2em 0 -1em -1em); }
 /* (A cell has no padding: it couldn't be of no width.) */
 [data-row-style="ledger"][data-ledger="sheet"] .row[data-figures] .seg::before { margin-right: var(--lg-pad); }
 [data-row-style="ledger"][data-ledger="sheet"] .row[data-figures] .cp { width: 4.45em; }
@@ -2218,6 +2222,8 @@
   width: auto;
   margin: 0;
   clip-path: none;
+  overflow: clip;
+  overflow-clip-margin: 0.6em;
   padding: 0;
   line-height: 1.55;
   text-align: left;

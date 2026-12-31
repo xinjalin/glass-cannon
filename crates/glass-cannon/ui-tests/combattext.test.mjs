@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 
 const ui = new URL("../ui/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, ui), "utf8").replace(/\r\n/g, "\n");
-const SOURCE = read("combattext.js");
+const SOURCE = `${read("combatpixel.js")}\n${read("combattext.js")}`;
 const panelJs = read("panel.js");
 const fmtSource = panelJs.match(/\nfunction fmt\([^)]*\) \{\n[\s\S]*?\n\}\n/);
 assert.ok(fmtSource, "panel.js has no fmt");
@@ -51,7 +51,7 @@ function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed =
       offsetLeft: BLEED,
       // (Beside className, which stays what it was made with.)
       marks: new Set(),
-      classList: { toggle(c, on) { if (on) n.marks.add(c); else n.marks.delete(c); } },
+      classList: { add(c) { n.marks.add(c); }, toggle(c, on) { if (on) n.marks.add(c); else n.marks.delete(c); } },
       append(...k) { for (const x of k) { x.remove(); x.parent = n; n.kids.push(x); } },
       prepend(...k) { n.append(...k); },
       remove() { if (n.parent === box) n.goneAt = now; if (n.parent) n.parent.kids = n.parent.kids.filter((x) => x !== n); n.parent = null; },
@@ -82,8 +82,15 @@ function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed =
   }
   const box = node("main");
   const listeners = {};
-  const document = { hidden: false };
+  // (The pixel style's drawings: what's put on them is combatpixel.test.mjs's.)
+  const ink = { createImageData: (w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }) };
+  for (const k of ["putImageData", "drawImage", "scale", "rotate", "translate", "save", "restore", "beginPath", "moveTo", "lineTo", "quadraticCurveTo", "fill"]) ink[k] = () => {};
+  ink.createLinearGradient = ink.createRadialGradient = () => ({ addColorStop() {} });
+  const document = { hidden: false, createElement: (tag) => Object.assign(node(tag), { getContext: () => ink }) };
+  const getComputedStyle = () => ({ getPropertyValue: () => "#ffffff" });
   const ticks = [];
+  // What the page has the overlay play, and when.
+  const posted = [];
   const random = Object.create(Math);
   random.random = dice(seed);
   const page = {
@@ -91,7 +98,8 @@ function open(settings = {}, { late = 0, height = HEIGHT, area = "dealt", seed =
     AREA: area,
     AREA_LABELS: { dealt: "damage dealt" },
     document,
-    window: { addEventListener: (name, fn) => { listeners[name] = fn; }, location: { search } },
+    getComputedStyle,
+    window: { addEventListener: (name, fn) => { listeners[name] = fn; }, location: { search }, parent: { postMessage: (message, to) => posted.push({ message, to, at: now }) } },
     Math: random,
     el: node,
     setText: (n, text) => { n.textContent = text; },
@@ -119,7 +127,7 @@ setup = { ...setup, ...${JSON.stringify({ busy: mode, ...settings })} };
 applySetup();
 const plain = start;
 start = (c, l, now, lane) => { started.push({ l, key: l.key, at: now, waited: now - l.at, lane, tall: heightOf(l), wide: l.wide, column: c === columns.crit ? "crit" : "main", rate: c.rate, crowded: c.crowded != null }); return plain(c, l, now, lane); };
-return { take, columns, first, setup: () => setup, spot: () => spotted };`,
+return { take, columns, first, setup: () => setup, spot: () => spotted, bigRule };`,
   )(...Object.values(page), started);
   // The clock on to `t`, what's due on the way done in its turn.
   function to(t) {
@@ -133,7 +141,7 @@ return { take, columns, first, setup: () => setup, spot: () => spotted };`,
     now = Math.max(now, t);
   }
   return {
-    ...ct, box, document, animations, started, to,
+    ...ct, box, document, animations, started, posted, to,
     on: (ms) => to(now + ms),
     now: () => now,
     send: (events, more = {}) => listeners["combat-text"]({ payload: { last: events.at(-1).seq, events, ...more } }),
@@ -142,6 +150,8 @@ return { take, columns, first, setup: () => setup, spot: () => spotted };`,
     // The settings panel's change, and arranging the overlay or done with it.
     set: (change) => listeners["combat-text-setup"]({ payload: { area, ...change } }),
     arrange: (on) => listeners.message({ data: { type: "gc-editing", on } }),
+    // The settings page's play button beside a big hits' rule.
+    sampleBig: (rule) => listeners.message({ data: { type: "gc-sample-big", rule } }),
     // The widget's box another height (or told of one that's as it was).
     resize: (h) => { box.clientHeight = h; listeners.resize(); },
     waiting: () => ct.columns.main.waiting.length + ct.columns.crit.waiting.length,
@@ -157,6 +167,10 @@ function dice(seed) {
     return s / 4294967296;
   };
 }
+// A big hits' rule, and one of an amount for each of the kinds.
+const rule = (from, kinds, leave = "same") => ({ kinds: [].concat(kinds), from, leave });
+const KINDS = ["normal", "crit", "perfect", "double"];
+const each = (from, leave) => KINDS.map((kind) => rule(from, kind, leave));
 const hit = (skill, over = {}) => ({ amount: 40_000, skill, crit: false, tick: false, miss: null, hits: 1, name: "Test Jab", who: null, icon_key: null, ...over });
 
 // So many hits a second for a while, at moments of their own; each of another skill
@@ -1177,8 +1191,10 @@ test("one column unless you choose: the page's own settings, before the app's co
 
 test("the settings panel: each of the area's settings there, by its own name, and the choices", () => {
   const html = read("combattextsettings.html");
-  const names = [...html.matchAll(/ data-(?:choice|toggle|key|colour)="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(names.sort(), Object.keys(open().first).sort());
+  const names = [...html.matchAll(/ data-(?:choice|toggle|key|colour|sound)="([^"]+)"/g)].map((m) => m[1]);
+  // (Each name once. The big hits' rules are the list's.)
+  assert.deepEqual([...new Set(names)].sort(), Object.keys(open().first).sort());
+  assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), [], "no setting has two");
   // A line with its choice, and what each of its buttons sets.
   const lineOf = (name) => html.match(new RegExp(`<div class="bs-line gk-row"[^>]*>(?:(?!</div>)[\\s\\S])*data-choice="${name}"(?:(?!</div>)[\\s\\S])*</div>`))[0];
   const busy = lineOf("busy");
@@ -1188,6 +1204,21 @@ test("the settings panel: each of the area's settings there, by its own name, an
   // The same two as the app takes.
   const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
   assert.match(rust, /pub const BUSY: \[&str; 2\] = \["column", "cluster"\];/);
+  // One spot's own go still without it, and what a style has to itself is only there with it.
+  for (const name of ["spot_hits", "pop", "leave"]) assert.match(lineOf(name), /^<div class="bs-line gk-row" data-spot-only>/, name);
+  // A big hits' rule: for the kinds the app takes, and to go as the rest do or in any of its ways,
+  // in its order.
+  const inOrder = (name) => [...rust.match(new RegExp(`pub const ${name}: \\[&str; \\d+\\] = \\[([^\\]]*)\\]`))[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const [leaves] = html.match(/<select id="cs-big-leave"[\s\S]*?<\/select>/);
+  assert.deepEqual([...leaves.matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]), inOrder("BIG_LEAVES"));
+  assert.deepEqual([[...html.matchAll(/ data-kind="([^"]+)"/g)].map((m) => m[1]), inOrder("BIG_KINDS")], [KINDS, KINDS]);
+  const lines = html.match(/<div class="bs-line gk-row slide" data-style-only="pixel" hidden>.*/)[0];
+  assert.match(lineOf("line_look"), /^<div class="bs-line gk-row" data-style-only="pixel" hidden>/);
+  // The slider goes as far as the app does, and the panel keeps an amount within what it takes.
+  const [, least, most] = rust.match(/pub const LINES: RangeInclusive<u16> = (\d+)\.\.=(\d+);/);
+  assert.ok(lines.includes(`min="${least}" max="${most}"`) && lines.includes('data-key="lines"'));
+  const [, stays] = rust.match(/pub const STAY_MOST: u32 = ([\d_]+);/);
+  assert.ok(read("combattextsettings.js").includes(`const STAY_MOST = ${stays};`));
 });
 
 // ---- the sample numbers while the overlay's arranged
@@ -1204,6 +1235,17 @@ const ROUND = 8500;
 const part = (l, name) => l.line.kids.find((k) => k.className === name);
 const textOf = (l) => part(l, "ct-num").textContent;
 const tagsOf = (l) => (part(l, "ct-tags")?.kids || []).map((k) => k.textContent);
+
+// The app's hits, all at one moment, each with its number; and the choices played for one of
+// them alone.
+let sent = 0;
+const real = (page, ...hits) => page.send(hits.map((e) => ({ ...e, seq: ++sent, area: "dealt" })));
+const played = (page) => page.posted.map((p) => p.message.choice);
+function heard(settings, over = {}) {
+  const page = open(settings);
+  real(page, hit(1, over));
+  return played(page);
+}
 
 test("arranging: the busy spell shows a column and a cluster apart, as play does", () => {
   for (const seed of [1, 2, 3, 4, 5]) {
@@ -1375,6 +1417,59 @@ test("arranging: every setting of the area shows in the samples", () => {
       assert.match(line({}).textContent, /^DPS 1,2\d\d,\d{3}$/);
       assert.ok(!line({ dps: false }) && !line({ motion: "arc" }));
     },
+    lines: () => {
+      const streaks = (more) => arranged({ style: "pixel", ...more }, ROUND).started.filter((s) => part(s.l, "ct-num").kids.some((k) => k.className === "ct-lines")).length;
+      assert.ok(streaks({ lines: 60 }) > 0 && streaks({ motion: "straight", lines: 5 }) > 0);
+      assert.deepEqual([streaks({ lines: 0 }), streaks({ style: "slab" })], [0, 0]);
+    },
+    line_look: () => {
+      const look = (line_look) => new Set(arranged({ style: "pixel", line_look }, ROUND).started.flatMap((s) => part(s.l, "ct-num").kids.filter((k) => k.className === "ct-lines").map((k) => k.dataset.look)));
+      for (const name of ["fine", "blocky", "smooth"]) assert.deepEqual([...look(name)], [name]);
+    },
+    leave: () => {
+      const ways = ["fade", "up", "down", "left", "right", "arc-left", "arc-right", "shrink"].map((leave) => JSON.stringify(arranged({ motion: "spot", leave }, 40).animations[0].frames.slice(-3)));
+      assert.equal(new Set(ways).size, ways.length, "each its own");
+    },
+    // A big hit of each rule is among them now and then, the last rule's at once, and goes its way.
+    big: () => {
+      const big = [rule(90_000, "perfect", "left"), rule(500_000, ["crit", "double"], "up"), rule(700_000, "normal", "arc-right")];
+      const page = arranged({ motion: "spot", big }, 0);
+      const seen = new Map();
+      for (let i = 0; i < 180; i++) {
+        page.on(50);
+        for (const l of page.spot().live.filter((o) => o.big)) seen.set(l, l.big);
+      }
+      assert.deepEqual([...new Set([...seen.values()].map((r) => r.from))].sort(), [500_000, 700_000, 90_000]);
+      assert.equal([...seen.values()][0].from, 700_000);
+      assert.ok([...arranged({ motion: "spot" }, 9000).spot().live].every((l) => !l.big), "none without a rule");
+      // A rule more, less or another: they begin again. The same ones once more change nothing.
+      for (const [to, anew] of [[[], true], [big.slice(1), true], [[...big.slice(1), rule(90_000, "perfect", "up")], true], [structuredClone(big), false]]) {
+        const now = arranged({ motion: "spot", big }, 1300);
+        const before = now.box.kids.filter((k) => k.className === "ct-line");
+        now.set({ big: to });
+        assert.equal(before.some((k) => now.box.kids.includes(k)), !anew, JSON.stringify(to));
+      }
+    },
+    stay_s: () => {
+      const longest = (stay_s) => Math.max(...arranged({ motion: "spot", big: [rule(1, "crit")], stay_s }, 3000).animations.map((a) => a.options.duration));
+      assert.deepEqual([longest(4), longest(12)], [4150, 12_150]);
+    },
+    // A sound isn't for the samples: the kind's own hit has it, in play, and no other kind's.
+    ...Object.fromEntries(Object.entries({ crit: { crit: true }, perfect: { perfect: true }, double: { double: true }, back: { back: true } }).map(([kind, over], _, all) => [`sound_${kind}`, () => {
+      const settings = { [`sound_${kind}`]: "builtin:sound-03" };
+      assert.deepEqual(heard(settings, over), ["builtin:sound-03"]);
+      assert.deepEqual(heard(settings, {}), []);
+      for (const [other, its] of all) if (other !== kind) assert.deepEqual(heard(settings, its), [], other);
+      assert.deepEqual(arranged(settings, ROUND).posted, []);
+    }])),
+    ...Object.fromEntries(Object.entries({ normal: {}, crit: { crit: true }, perfect: { perfect: true }, double: { double: true } }).map(([kind, over], _, all) => [`sound_big_${kind}`, () => {
+      const settings = { [`sound_big_${kind}`]: "builtin:sound-04", big: each(30_000) };
+      assert.deepEqual(heard(settings, over), ["builtin:sound-04"]);
+      assert.deepEqual(heard(settings, { ...over, amount: 29_999 }), [], "not big");
+      assert.deepEqual(heard({ ...settings, big: each(30_000).filter((r) => r.kinds[0] !== kind) }, over), [], "no rule for it");
+      for (const [other, its] of all) if (other !== kind) assert.deepEqual(heard(settings, its), [], other);
+      assert.deepEqual(arranged({ ...settings, big: each(1) }, ROUND).posted, []);
+    }])),
     busy: () => {}, // The test before this one.
     // Nothing of the numbers' own: they're the box's style, for the samples as for the rest.
     opacity: () => {}, colour: () => {}, crit_colour: () => {},
@@ -1393,7 +1488,7 @@ test("arranging: every setting of the area shows in the samples", () => {
 
 test("arranging: a change shows at once, with nothing left of the way it was before", () => {
   const styles = [];
-  for (const [change, still] of [[{ busy: "cluster" }], [{ motion: "straight" }], [{ direction: "down" }], [{ side: "left" }], [{ align: "left" }], [{ crits: "right" }], [{ size: 200 }], [{ speed: 50 }], [{ steady: false }], [{ name: true }], [{ icon: false }], [{ merge: false }], [{ minimum: 5000 }], [{ style: "slab" }], [{ tags: true }], [{ opacity: 50 }, true], [{ colour: "#112233" }, true], [{ crit_colour: "#112233" }, true]]) {
+  for (const [change, still] of [[{ busy: "cluster" }], [{ motion: "straight" }], [{ direction: "down" }], [{ side: "left" }], [{ align: "left" }], [{ crits: "right" }], [{ size: 200 }], [{ speed: 50 }], [{ steady: false }], [{ name: true }], [{ icon: false }], [{ merge: false }], [{ minimum: 5000 }], [{ style: "slab" }], [{ style: "pixel" }], [{ tags: true }], [{ opacity: 50 }, true], [{ colour: "#112233" }, true], [{ crit_colour: "#112233" }, true]]) {
     // In the middle of the busy spell, and of the slow one.
     for (const ms of [900, 5000]) {
       const page = open({ busy: "column" });
@@ -1522,6 +1617,239 @@ test("arranging: no real numbers meanwhile, and nothing of either goes on into t
   tick.fn();
   assert.equal(page.live() + page.timers(), 0);
 }, BOTH);
+
+// ---- which hits are big ones
+
+test("big hits: a rule fits that lists any kind the hit is and whose amount it comes to; the highest amount counts, then the first", () => {
+  const { bigRule } = open();
+  const of = (big, over, amount = 60_000) => bigRule({ big }, hit(1, { amount, ...over }));
+  const crit = { crit: true };
+  const both = { crit: true, perfect: true };
+  // At least the amount, of the kind.
+  const [a] = [rule(60_000, "crit")];
+  assert.equal(of([a], crit), a);
+  assert.equal(of([a], crit, 59_999), null);
+  for (const over of [{}, { perfect: true }, { double: true }, { back: true }]) assert.equal(of([a], over), null, JSON.stringify(over));
+  // Any one of the kinds is enough, on either side.
+  const some = rule(1, ["crit", "double"]);
+  for (const over of [crit, { double: true }, both, { ...both, double: true }]) assert.equal(of([some], over), some);
+  assert.equal(of([some], { perfect: true }), null);
+  // Normal is a hit that's none of the three; whichever side it was from.
+  const normal = rule(1, "normal");
+  assert.deepEqual([of([normal], {}), of([normal], { back: true, tick: true }), of([normal], crit), of([normal], both)], [normal, normal, null, null]);
+  // The highest amount of those that fit, wherever it is in the list, and not one it's under.
+  const [low, mid, high] = [rule(10_000, "crit", "up"), rule(50_000, "perfect", "down"), rule(90_000, "crit", "left")];
+  for (const list of [[low, mid, high], [high, mid, low], [mid, high, low]]) {
+    assert.deepEqual([of(list, both), of(list, crit), of(list, both, 90_000), of(list, both, 20_000), of(list, both, 9_999)], [mid, low, high, low, null]);
+  }
+  // As high: the earlier.
+  const [one, two] = [rule(50_000, "perfect", "up"), rule(50_000, ["crit", "perfect"], "down")];
+  assert.deepEqual([of([one, two], both), of([two, one], both), of([one, two], crit)], [one, two, two]);
+  // Never a miss; and none without a list, as before there was one.
+  assert.equal(of([rule(1, KINDS)], { ...both, miss: "evaded" }), null);
+  assert.deepEqual([bigRule({}, hit(1)), bigRule({ big: null }, hit(1)), of([], both)], [null, null, null]);
+  for (const motion of ["spot", "arc"]) {
+    const page = open({ motion, big: null, sound_big_normal: "N" });
+    real(page, hit(1));
+    page.on(2000);
+    assert.deepEqual(played(page), []);
+  }
+  // Every heal is a normal one.
+  for (const area of ["healed", "heals"]) {
+    const heal = open({}, { area });
+    assert.equal(heal.bigRule({ big: [a, normal] }, hit(1, { ...both, amount: 90_000 })), normal, area);
+  }
+  // The settings page has none of this itself.
+  assert.doesNotMatch(read("combattextsettings.js"), /function bigRule|bigRule =/);
+});
+
+test("big hits: the settings page has one of any rule played, whatever the others are, and it goes that rule's way", () => {
+  const big = [rule(30_000, KINDS, "left"), rule(150_000, ["crit", "perfect"], "up"), rule(30_000, "crit", "right"), rule(100_000_000, "double", "fade")];
+  // (Between two samples, in the slow part of them.)
+  const page = arranged({ motion: "spot", big, minimum: 1000, short: false }, 3000, { search: "?area=dealt&bleed=120&preview=1" });
+  const kinds = big.map(() => new Set());
+  for (let i = 0; i < 24; i++) {
+    const before = new Set(page.spot().live);
+    page.sampleBig(i % 4);
+    page.on(60);
+    const [l] = page.spot().live.filter((o) => o.big && !before.has(o) && !o.leaving && o.key.startsWith("big"));
+    assert.deepEqual(l.big, big[i % 4]);
+    assert.ok(l.amount >= l.big.from && l.amount <= l.big.from * 1.15 + 1, `${l.amount}`);
+    kinds[i % 4].add(KINDS.slice(1).find((k) => l[k]) || "normal");
+    page.on(400);
+  }
+  assert.deepEqual(kinds.map((k) => [...k].sort()), big.map((r) => [...r.kinds].sort()), "each of its kinds in turn");
+  assert.deepEqual(page.posted, [], "and no sound");
+  // No such rule, not arranging, or not in one spot: nothing.
+  const up = page.spot().big.length;
+  for (const no of [4, -1, undefined, "x"]) page.sampleBig(no);
+  assert.equal(page.spot().big.length, up);
+  const still = open({ motion: "spot", big });
+  still.sampleBig(0);
+  const arc = arranged({ motion: "arc", big, merge: false }, 3000);
+  const waiting = arc.waiting() + arc.live();
+  arc.sampleBig(0);
+  assert.deepEqual([still.timers(), arc.waiting() + arc.live()], [0, waiting]);
+});
+
+// ---- the sounds of the hits
+
+const OF_KINDS = { sound_perfect: "p", sound_double: "d", sound_crit: "c", sound_back: "b" };
+const OF_BIG = { sound_big_normal: "N", sound_big_crit: "C", sound_big_perfect: "P", sound_big_double: "D" };
+const ALL_KINDS = { crit: true, perfect: true, double: true, back: true };
+
+test("sounds: none at first, whatever comes and however", () => {
+  const first = open().first;
+  const names = Object.keys(first).filter((k) => k.startsWith("sound_"));
+  assert.deepEqual(names.sort(), [...Object.keys(OF_KINDS), ...Object.keys(OF_BIG)].sort());
+  assert.ok(names.every((k) => first[k] === "none"));
+  for (const motion of ["arc", "straight", "static", "spot"]) {
+    const page = open({ motion, big: each(1) });
+    for (const over of [{}, { crit: true }, { perfect: true }, { double: true }, { back: true }, ALL_KINDS]) {
+      real(page, hit(1, over));
+      page.on(300);
+    }
+    assert.deepEqual(page.posted, [], motion);
+  }
+});
+
+test("sounds: one a hit, the big hit's first, then perfect, double, critical, back attack", () => {
+  // Asked of the overlay as the status effects' is.
+  const page = open({ sound_crit: "chime" });
+  real(page, hit(1, { crit: true }));
+  assert.deepEqual(page.posted, [{ message: { type: "gc-sound", choice: "chime", chime: "gained" }, to: "*", at: 1000 }]);
+  // With each one in turn not set, the next.
+  const settings = { ...OF_KINDS, ...OF_BIG, big: [rule(30_000, "crit")] };
+  for (const [name, choice] of [["sound_big_crit", "C"], ["sound_perfect", "p"], ["sound_double", "d"], ["sound_crit", "c"], ["sound_back", "b"]]) {
+    assert.deepEqual(heard(settings, ALL_KINDS), [choice], name);
+    settings[name] = "none";
+  }
+  assert.deepEqual(heard(settings, ALL_KINDS), []);
+  // Which kind of big hit: the kind its rule is for, and that's the highest amount's of those it
+  // comes to.
+  const amounts = { ...OF_KINDS, ...OF_BIG, big: [rule(90_000, "crit"), rule(50_000, "perfect"), rule(30_000, "double")] };
+  const both = { crit: true, perfect: true };
+  assert.deepEqual(heard(amounts, { ...both, amount: 60_000 }), ["P"]);
+  assert.deepEqual(heard(amounts, { ...both, double: true, amount: 95_000 }), ["C"]);
+  assert.deepEqual(heard(amounts, { ...both, double: true, amount: 40_000 }), ["D"]);
+  assert.deepEqual(heard(amounts, { crit: true, amount: 60_000 }), ["c"], "not big for a critical hit");
+  // (Its own not set: not another rule's kind, though it's of that kind too.)
+  assert.deepEqual(heard({ ...amounts, sound_big_crit: "none" }, { ...both, amount: 95_000 }), ["p"]);
+  // One rule for more kinds: the first of those it is that has a sound.
+  const one = { ...OF_KINDS, ...OF_BIG, big: [rule(30_000, ["normal", "crit", "perfect"])] };
+  assert.deepEqual([heard(one, both), heard({ ...one, sound_big_crit: "none" }, both), heard(one, {}), heard(one, { double: true })], [["C"], ["P"], ["N"], ["d"]]);
+  // A side it was hit from is no kind of big hit.
+  assert.deepEqual(heard({ ...OF_KINDS, ...OF_BIG, big: [rule(30_000, "normal")] }, { back: true }), ["N"]);
+  assert.deepEqual(heard({ ...OF_KINDS, ...OF_BIG }, { front: true }), []);
+});
+
+test("sounds: a big hit has its own however the numbers move, and whether or not its own is seen", () => {
+  for (const motion of ["arc", "straight", "static", "spot"]) {
+    const page = open({ motion, ...OF_KINDS, ...OF_BIG, big: [rule(30_000, "crit")] });
+    real(page, hit(1, { crit: true }));
+    assert.deepEqual(played(page), ["C"], motion);
+    // Counted into the one that's up; and by itself: a small one in a big number is no big hit.
+    page.on(210);
+    real(page, hit(1, { crit: true }));
+    page.on(210);
+    real(page, hit(1, { crit: true, amount: 20_000 }));
+    assert.deepEqual(played(page), ["C", "C", "c"], `${motion}: counted together`);
+    const lines = motion === "spot" ? page.spot().live.length : page.live() + page.waiting();
+    assert.equal(lines, 1, `${motion}: one number`);
+    // One among more than there's room for.
+    const busy = open({ motion, merge: false, ...OF_BIG, big: [rule(30_000, "perfect")] });
+    real(busy, hit(0, { perfect: true, amount: 30_000 }), ...Array.from({ length: 60 }, (_, i) => hit(i + 1, { crit: true, amount: 90_000 })));
+    assert.deepEqual(played(busy), ["P"], `${motion}: busy`);
+  }
+}, BOTH);
+
+test("sounds: none for a hit the area leaves out, nor for a miss", () => {
+  const settings = { ...OF_KINDS, ...OF_BIG, big: [rule(1, ["normal", "crit"])] };
+  for (const motion of ["arc", "spot"]) {
+    const of = (more, over) => heard({ motion, ...settings, ...more }, over);
+    assert.deepEqual(of({ minimum: 50_000 }, { crit: true, amount: 49_999 }), []);
+    assert.deepEqual(of({ minimum: 50_000 }, { crit: true, amount: 50_000 }), ["C"]);
+    assert.deepEqual(of({ ticks: false }, { crit: true, tick: true }), []);
+    assert.deepEqual(of({ ticks: true }, { crit: true, tick: true }), ["C"]);
+    for (const misses of [true, false]) assert.deepEqual(of({ misses }, { ...ALL_KINDS, miss: "evaded" }), []);
+  }
+  // Nor another area's, nor one it has had already.
+  const page = open(settings);
+  page.send([{ ...hit(1), seq: 5_000_000, area: "taken" }]);
+  assert.deepEqual(page.posted, []);
+  for (let i = 0; i < 2; i++) {
+    page.send([{ ...hit(1), seq: 5_000_001, area: "dealt" }]);
+    page.on(500);
+  }
+  assert.deepEqual(played(page), ["N"]);
+});
+
+test("sounds: none for the samples, nor for what came while arranging or hidden", () => {
+  const settings = { ...OF_KINDS, ...OF_BIG, big: each(1) };
+  for (const motion of ["arc", "spot"]) {
+    // Arranged, with real hits meanwhile.
+    const page = open({ motion, ...settings });
+    page.arrange(true);
+    for (let i = 0; i < 50; i++) {
+      real(page, hit(i, ALL_KINDS));
+      page.on(ROUND / 50);
+    }
+    page.arrange(false);
+    page.on(1000);
+    assert.deepEqual(page.posted, [], motion);
+    // Hidden.
+    page.document.hidden = true;
+    real(page, hit(1));
+    page.document.hidden = false;
+    page.on(1000);
+    assert.deepEqual(page.posted, [], motion);
+    // And after it, as ever.
+    real(page, hit(1));
+    assert.deepEqual(played(page), ["N"], motion);
+    // The settings' stage.
+    const stage = open({ motion, ...settings }, { search: "?preview" });
+    stage.arrange(true);
+    for (let i = 0; i < 20; i++) {
+      real(stage, hit(i));
+      stage.on(ROUND / 20);
+    }
+    assert.ok(stage.animations.length);
+    assert.deepEqual(stage.posted, [], `${motion}: the stage`);
+  }
+});
+
+test("sounds: the same one again only 200 ms after it last started; another at any time", () => {
+  const page = open({ sound_crit: "c", sound_perfect: "c", sound_back: "b" });
+  const from = page.now();
+  // (199 ms from the last that started, not from the last hit that would have had it.)
+  for (const [ms, over] of [[0, { crit: true }], [0, { crit: true }], [50, { back: true }], [100, { crit: true }], [199, { perfect: true }], [200, { crit: true }], [240, { back: true }], [250, { back: true }], [399, { crit: true }], [400, { perfect: true }]]) {
+    page.to(from + ms);
+    real(page, hit(1, over));
+  }
+  assert.deepEqual(page.posted.map((p) => [p.at - from, p.message.choice]), [[0, "c"], [50, "b"], [200, "c"], [250, "b"], [400, "c"]]);
+  // However many come: five a second, with no timer of its own.
+  const busy = open({ motion: "spot", sound_crit: "c" });
+  for (let i = 0; i < 300; i++) {
+    real(busy, hit(i % 9, { crit: true }));
+    busy.on(10);
+  }
+  assert.equal(busy.posted.length, 15);
+  busy.on(20_000);
+  assert.equal(busy.timers(), 0);
+});
+
+test("sounds: another choice is heard from the next hit on, and takes no number away", () => {
+  const page = open({ big: [rule(30_000, "crit")] });
+  real(page, hit(1, { crit: true }));
+  assert.deepEqual([page.live(), page.posted.length], [1, 0]);
+  page.set({ sound_big_crit: "C" });
+  assert.equal(page.live(), 1, "still up");
+  real(page, hit(2, { crit: true }));
+  page.set({ sound_big_crit: "none" });
+  page.on(500);
+  real(page, hit(3, { crit: true }));
+  assert.deepEqual(played(page), ["C"]);
+});
 
 // ---- one spot
 
@@ -1826,6 +2154,8 @@ test("a number has the room it takes in its style's face, icon and tags and all"
     serif: [113.7, 104, 140.4, 125.8, 134],
     console: [111, 99.3, 134.1, 118.9, 130],
     neon: [97.4, 89, 120.1, 106.9, 119],
+    // (Drawn, on whole cells: it's known to the px.)
+    pixel: [220, 188, 192, 252, 220],
   };
   const beside = Number(SOURCE.match(/const BESIDE = ([\d.]+);/)[1]);
   assert.deepEqual(Object.keys(TAKES), [...SOURCE.match(/const FIGURES = \{([^}]*)\}/)[1].matchAll(/(\w+):/g)].map((m) => m[1]), "every style's measured");
@@ -1858,7 +2188,7 @@ test("one spot: what stands still about the number keeps clear of it, or in line
 test("the styles' sheet: a rule for each, nothing in it moves, nothing's fetched", () => {
   const css = read("combatstyles.css").replace(/\/\*[\s\S]*?\*\//g, "");
   const html = read("combattextsettings.html");
-  const styles = [...html.match(/data-choice="style"[\s\S]*?<\/section>/)[0].matchAll(/ role="radio" data-v="([^"]+)"/g)].map((m) => m[1]);
+  const styles = [...html.match(/data-choice="style"[\s\S]*?<\/section>/)[0].matchAll(/ role="radio" data-v="([^"]+)" class="gk-tile"/g)].map((m) => m[1]);
   assert.equal(styles[0], open().first.style);
   const figures = SOURCE.match(/const FIGURES = \{([^}]*)\}/)[1];
   for (const s of styles.slice(1)) {
@@ -1887,10 +2217,10 @@ test("in the settings' stage: the samples and nothing else, and nothing asked fo
   nothingLeft(page);
 });
 
-test("the ways to move, the number styles and the ways to appear are the ones the app takes, in its order", () => {
+test("the ways to move, the number styles and the ways to appear and to leave are the ones the app takes, in its order", () => {
   const html = read("combattextsettings.html");
   const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
-  for (const [name, choice] of [["MOTIONS", "motion"], ["STYLES", "style"], ["POPS", "pop"]]) {
+  for (const [name, choice] of [["MOTIONS", "motion"], ["STYLES", "style"], ["POPS", "pop"], ["LINE_LOOKS", "line_look"], ["LEAVES", "leave"]]) {
     const has = rust.match(new RegExp(`pub const ${name}: \\[&str; \\d+\\] = \\[([^\\]]*)\\]`));
     assert.ok(has, `combattext.rs has no ${name}`);
     const box = html.match(new RegExp(`data-choice="${choice}"[\\s\\S]*?</(?:div|section)>`))[0];

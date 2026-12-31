@@ -421,6 +421,10 @@ body[data-panel="farm"] #panel { padding: 0.35em 0.55em; }
 :where(.frame) { --class: var(--accent); }
 /* Tier 1's gold is too near the yellow of a member under half HP: the deeper crystal there. */
 :where([data-theme="tier1"] .frame) { --class: #2f7fe0; }
+/* So is the Elyos' pale gold: a deeper water of their numbers'. */
+:where([data-theme="elyos"] .frame) { --class: #37a3b8; }
+/* And the Daevas' rose is too near the red of a call on one: the dusk's blue. */
+:where([data-theme="daeva"] .frame) { --class: #7f92d6; }
 /* Or one colour for all, as set up (party.js): over the class's. */
 .frames[data-fill="hp"] .frame { --class: var(--hp); }
 .frames[data-fill="accent"] .frame { --class: var(--accent); }

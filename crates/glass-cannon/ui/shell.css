@@ -118,6 +118,12 @@ svg {
 #win.match { background: radial-gradient(120% 90% at 72% 0%, color-mix(in srgb, var(--glow, var(--acc)) 20%, var(--ground)), transparent 62%), var(--ground); }
 #win.match #scene { display: none; }
 #rail, #main { position: relative; z-index: 1; }
+/* The companion's own layer (mate.js), over all of the window: above the pages and the menu, and
+   below the window's edges (which come after it), its menu and the question about closing. Only
+   the companion itself takes the pointer. (Clipped: on the window's bottom its picture goes a
+   little below it, and a page in a frame that brings something into view would scroll the whole
+   launcher by that.) */
+#companion { position: absolute; inset: 0; z-index: 2; overflow: clip; pointer-events: none; }
 /* What the window is resized by. (Tauri has a strip of its own over the outermost 4 pixels;
    these make it wide enough to hit, the corners above all.) They lie in the space there is
    round everything, so they cover no button: 8 pixels over the strip's, 10 under the
@@ -233,10 +239,14 @@ button.g:hover { background: rgba(38, 39, 50, 0.62); }
 .shut #menu button:is(.out, [data-windows])::after { position: absolute; top: 2px; right: 3px; margin: 0; }
 .shut #menu button.out::after { width: 9px; height: 8px; }
 .shut #menu button[data-windows]::after { min-width: 0; padding: 0 2px; font-size: 9px; line-height: 10px; background: rgba(6, 7, 12, 0.84); }
-/* An entry's own few choices (the right button, the Menu key). */
+/* An entry's own few choices (the right button, the Menu key), and the companion's. */
 #entry-menu { position: absolute; z-index: 4; display: flex; flex-direction: column; min-width: 210px; padding: 4px; background: rgba(10, 11, 20, 0.92); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5); }
 #entry-menu button { min-height: 32px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
 #entry-menu button:focus { background: rgba(255, 255, 255, 0.14); outline-offset: -2px; }
+/* One that's on or off: a tick at its end while it's on. */
+#entry-menu [role="menuitemcheckbox"] { display: flex; align-items: center; gap: 12px; }
+#entry-menu [role="menuitemcheckbox"]::after { content: ""; width: 5px; height: 10px; margin: -3px 3px 0 auto; border: solid var(--acc2); border-width: 0 2px 2px 0; transform: rotate(45deg); opacity: 0; }
+#entry-menu [role="menuitemcheckbox"][aria-checked="true"]::after { opacity: 1; }
 
 .overlay-card { display: flex; flex: none; align-items: center; gap: 8px; margin-top: 6px; padding: 4px 4px 4px 12px; }
 .shut .overlay-card { width: 44px; padding: 0; }

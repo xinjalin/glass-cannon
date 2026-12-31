@@ -3,7 +3,7 @@
 //   GCScene.list()                    the scenes, by family (kind: artwork, colour, generated),
 //                                     each with its accents, or with its presets: their
 //                                     colours, what each is called at its picker (labels)
-//                                     and their accents
+//                                     and their accents; clip: true for one that's a clip
 //   GCScene.accents(options)          the two colours of a scene (accents(), below) without an
 //                                     engine: a page in a window of its own draws none
 //   GCScene.create(canvas, options)   an engine that draws one of them on that canvas:
@@ -29,11 +29,12 @@
 //
 // Everything is drawn by the graphics card (WebGL2). A colour scene or a generated one is one
 // shader. An artwork is its picture (3840 x 2160, kept on the card while it's the scene),
-// fitted to the window once for each size and that kept too, with its light on top. The pond
-// is a shader for the water, one mesh for all its fish, laid along each one's spine, another
-// for the long fins some have, and squares for what floats and for the ripples the fish
-// leave: no picture and no 2D canvas. (One path drawn on a 2D canvas of 3840 x 2160 took
-// Chrome about 13 ms now and then.)
+// fitted to the window once for each size and that kept too, with its light on top. One of them,
+// Atreia, is a clip: its still is its picture as any other's is, and each new frame of the clip
+// is fitted over that (roll(), below). The pond is a shader for the water, one mesh for all its
+// fish, laid along each one's spine, another for the long fins some have, and squares for what
+// floats and for the ripples the fish leave: no picture and no 2D canvas. (One path drawn on a
+// 2D canvas of 3840 x 2160 took Chrome about 13 ms now and then.)
 // Clean draws at the screen's own pixels. Dither draws one pixel for each cell, then a second
 // shader takes that to four levels a channel with a 4x4 pattern and fills the cells in, so
 // no pixels are read back by script, and a cell is always a whole number of the screen's
@@ -41,8 +42,9 @@
 //
 // At most 30 frames a second. Between two frames a timer waits, and only then is a frame of
 // the screen asked for: asking for each and leaving most alone costs, even with nothing
-// drawn. Still draws once for each change and has no loop. While it rests, a change is drawn
-// once as well (a launcher that only lost the focus is still seen).
+// drawn. A clip has 30 of its own, and is drawn as they come. Still draws once for each change
+// and has no loop. While it rests, a change is drawn once as well (a launcher that only lost the
+// focus is still seen).
 //
 // stats(): fps, drawMsAvg, drawMsMax over about 3 seconds; frames since statsReset();
 // running: the loop is on; webgl: the graphics card draws it. The draw time is the script's
@@ -96,6 +98,36 @@
     { id: "jade", name: "Jade", colours: ["#bcf4e4", "#6ddebe", "#0f846e", "#043d37", "#021714"] },
     { id: "orchid", name: "Orchid", colours: ["#8529b0", "#511676", "#210935", "#0e0318", "#05020c"] },
     { id: "ash", name: "Ash", pattern: "haze", labels: ["Glow", "Accent", "Cloud", "Shade", "Base"], colours: ["#f6eee7", "#d23a22", "#655452", "#412c29", "#0f0b0b"] },
+  ];
+
+  // Atreia's two factions, and which of them the launcher stands with: neither (Daeva, the game's word
+  // for the winged of both, and the first), or one. The colours (what's on labels, metal, light, depth,
+  // ground) are the launcher's; the picture is one for all three and has its own. `view` is how it's
+  // seen for each: `focus` and `across` as in PICTURES, `zoom` how much larger than it need be to fill
+  // the window, and `plain`. `mirror` turns it left to right, so that the Elyos too stands clear of the
+  // menu, her wing open to the right; focus and across are places in the picture as it's seen. (That
+  // one word is all there is to it. Without it she'd want a closer view: across 0, focus 0.3, zoom 1.8.)
+  const ATREIA = [
+    // The whole picture, no larger than it need be, as it's painted: both women. At the launcher's
+    // smallest its left edge is on the window's, for the menu lies over that end as it is; in a window
+    // taller than it's wide, the space between the two of them stays about its middle (at across 0 the
+    // Asmodian was cut off there); in one wider than the picture, some of its foot goes, which is mist,
+    // before any of its sky.
+    {
+      id: "daeva", name: "Daeva", labels: ["Labels", "Metal", "Sky", "Depth", "Ground"],
+      colours: ["#bcd3ff", "#e6e4ef", "#7e8fd0", "#262b4c", "#0f1120"],
+      view: { focus: 0.42, across: 0.46, zoom: 1, plain: ["#e6dcf0", "#a9a6da", "#55599a", "#22264a", "#0f1120"] },
+    },
+    {
+      id: "elyos", name: "Elyos", labels: ["Labels", "Metal", "Sky", "Depth", "Ground"],
+      colours: ["#9deef0", "#eedba8", "#5fa9c4", "#114354", "#061c26"],
+      view: { focus: 0.47, across: 1, zoom: 1.12, mirror: true, plain: ["#bfe6f2", "#7fb2cf", "#2c5f7a", "#0d2f3e", "#05161e"] },
+    },
+    {
+      id: "asmodian", name: "Asmodian", labels: ["Labels", "Metal", "Enamel", "Depth", "Ground"],
+      colours: ["#ffb8ee", "#b08cff", "#6f42dc", "#26134f", "#0b0616"],
+      view: { focus: 0.47, across: 1, zoom: 1.12, plain: ["#d9b4ee", "#8a63cf", "#3f2478", "#1a0d36", "#0b0616"] },
+    },
   ];
 
   // The cherry branch over Slate blossom's water, off the owner's picture: its flowers and buds (in from
@@ -637,7 +669,12 @@
   // glints on the picture's own stars and bright beads, at the places in `at`. The focus is the
   // height the picture's about, and `across`, where there's one, the place across it: what's
   // kept as near the middle as it can be where a window trims the picture's sides (0: all of its
-  // left). Only the focus, the accents and the plain colours have to be there.
+  // left). `top`, where there's one, is as far down as its upper edge may be cut: a window much
+  // flatter than the picture (the Themes page's small ones are) shows what's under that, the heads,
+  // and not the middle. Only the focus, the accents and the plain colours have to be there.
+  // One with presets has those from them (pictureOf). One with a `clip` has that for its light: the
+  // file, and what the browser is asked before it's played (decodes); `still` is its picture in one
+  // file, and what's seen until the clip runs and wherever it doesn't.
   const PICTURES = {
     eclipse: {
       focus: 0.48,
@@ -754,6 +791,12 @@
       motes: { x0: 0.25, y0: 0.06, x1: 0.42, y1: 0.92, count: 9, vx: 0.002, vy: 0.0024, size: 2.1, alpha: 1.7, rgb: [255, 190, 0] },
       plain: ["#c3aed0", "#5f4788", "#2a1960", "#150d34", "#080514"],
     },
+    // (VP9 in ten bits: in eight the clouds were in steps. The still is nearly the clip's first frame.)
+    atreia: {
+      still: "art/atreia/atreia.jpg",
+      top: 0.2,
+      clip: { file: "art/atreia/atreia.webm", type: 'video/webm; codecs="vp09.02.50.10"', width: 2560, height: 1440, bitrate: 1350000, framerate: 30 },
+    },
   };
 
   // The generated scenes: fixed colours, one shader each and no presets. plain is the
@@ -813,6 +856,7 @@
     { id: "peacock", name: "Peacock", kind: "artwork" },
     { id: "tiger", name: "Tiger", kind: "artwork" },
     { id: "wisteria", name: "Wisteria", kind: "artwork" },
+    { id: "atreia", name: "Atreia", kind: "artwork", presets: ATREIA },
     { id: "horizon", name: "Horizon", kind: "colour", presets: HORIZON },
     { id: "current", name: "Current", kind: "colour", presets: CURRENT },
     { id: "pond", name: "Pond", kind: "colour", presets: POND, labels: POND_LABELS },
@@ -825,8 +869,9 @@
     scale: Object.keys(CELL),
     motion: Object.keys(SPEED),
   };
-  // A picture's files: it's cut into four strips, one below the other (pictureOnCard).
-  const ART = Object.fromEntries(Object.keys(PICTURES).map((id) => [id, [0, 1, 2, 3].map((n) => `art/${id}-${n}.jpg`)]));
+  // A picture's files: it's cut into four strips, one below the other (pictureOnCard), or it's one
+  // still.
+  const ART = Object.fromEntries(Object.entries(PICTURES).map(([id, { still }]) => [id, still ? [still] : [0, 1, 2, 3].map((n) => `art/${id}-${n}.jpg`)]));
   // The scene "overlay": its ground, the light on it, and the two accents (acc is the light's).
   const OVERLAY = { base: "#101317", acc: "#c397d8", acc2: "#fcb2b4" };
   const DEFAULTS = { scene: "horizon", preset: "rose", style: "dither", scale: "fine", motion: "full", colours: {}, overlay: OVERLAY, art: ART };
@@ -869,6 +914,14 @@
     const scene = SCENES.find((s) => s.id === opts.scene);
     if (!scene || !scene.presets) return null;
     return scene.presets.find((p) => p.id === opts.preset) || scene.presets[0];
+  }
+
+  // The artwork as it's seen: with what its preset says of it, where it has some. Undefined for a
+  // scene without a picture.
+  function pictureOf(opts) {
+    const pic = PICTURES[opts.scene];
+    const p = pic && presetOf(opts);
+    return p ? { ...pic, ...p.view } : pic;
   }
 
   // What's drawn: the key in FIELDS, for a scene that has one shader. It's the scene's own
@@ -932,12 +985,13 @@
   }
 
   // The picture's place: it fills w by h, with the height it's about in the middle, and the
-  // place across it, as far as the picture goes.
-  function cover(w, h, picW, picH, focus, across = 0.5) {
-    const s = Math.max(w / picW, h / picH);
+  // place across it, as far as the picture goes. zoom: how much larger than it need be for that.
+  // top: the most of its height that's cut off above.
+  function cover(w, h, picW, picH, focus, across = 0.5, zoom = 1, top = 1) {
+    const s = Math.max(w / picW, h / picH) * zoom;
     const aw = picW * s;
     const ah = picH * s;
-    return { x: Math.min(0, Math.max(w - aw, w / 2 - across * aw)), y: Math.min(0, Math.max(h - ah, h / 2 - focus * ah)), w: aw, h: ah };
+    return { x: Math.min(0, Math.max(w - aw, w / 2 - across * aw)), y: Math.min(0, Math.max(h - ah, h / 2 - focus * ah, -top * ah)), w: aw, h: ah };
   }
 
   const DISC = 0;
@@ -1043,7 +1097,7 @@
   // The plain gradient, as [place from the top, colour].
   function plainStops(opts) {
     if (GENERATED[opts.scene]) return GENERATED[opts.scene].plain.map((stop) => [...stop]);
-    const pic = PICTURES[opts.scene];
+    const pic = pictureOf(opts);
     const pattern = patternOf(opts);
     if (PLAIN[pattern]) return PLAIN[pattern](paletteOf(opts));
     if (!pic && pattern !== "horizon") return [[0, NIGHT], [1, NIGHT]];
@@ -3431,7 +3485,8 @@ void main() {
   };
 
   // The picture at the size it's shown in (once for each size): a cubic filter, widened
-  // where the picture is made smaller, so neither way leaves blocks or shimmer.
+  // where the picture is made smaller, so neither way leaves blocks or shimmer. (A box with a
+  // width below 0 goes from its right edge to the left: the picture turned round.)
   const FIT_SHADER = `${HEAD}
 uniform sampler2D uPicture;
 uniform vec2 uSize;
@@ -3449,7 +3504,7 @@ void main() {
   vec2 full = vec2(textureSize(uPicture, 0));
   vec2 p = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
   vec2 s = (p - uBox.xy) / uBox.zw * full;
-  float wide = max(1.0, full.x / uBox.z);
+  float wide = max(1.0, full.x / abs(uBox.z));
   ivec2 from = ivec2(ceil(s - 2.0 * wide - 0.5));
   ivec2 to = ivec2(floor(s + 2.0 * wide - 0.5));
   ivec2 last = ivec2(full) - 1;
@@ -3464,6 +3519,24 @@ void main() {
     }
   }
   ink = vec4(clamp(sum / all, 0.0, 1.0), 1.0);
+}`;
+
+  // A clip's frame in the same place, 30 times a second, so it's to cost little: as many looks each
+  // way as there are of its pixels to one that's drawn, each between four of them.
+  const FILM_SHADER = `${HEAD}
+uniform sampler2D uPicture;
+uniform vec2 uSize;
+uniform vec4 uBox;
+out vec4 ink;
+
+void main() {
+  vec2 p = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) - 0.5;
+  int n = int(ceil(max(1.0, float(textureSize(uPicture, 0).x) / abs(uBox.z)) - 0.01));
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < n; y++) {
+    for (int x = 0; x < n; x++) sum += texture(uPicture, (p + (vec2(x, y) + 0.5) / float(n) - uBox.xy) / uBox.zw).rgb;
+  }
+  ink = vec4(sum / float(n * n), 1.0);
 }`;
 
   // The fitted picture with its rows moved, where it has water or sways, and the light that
@@ -4818,6 +4891,10 @@ const vec2 MAPLE[8] = vec2[8](vec2(-0.05, 1.15), vec2(0.65, 1.13), vec2(-0.75, 0
 
   // The artworks' programs, for painter: start and program.
   const ARTWORKS = [["fit", WHOLE, FIT_SHADER], ["picture", WHOLE, PICTURE_SHADER], ["sprites", SPRITE_VERTEX, SPRITE_SHADER]];
+  const FILM = ["film", WHOLE, FILM_SHADER];
+  // Over how many of its frames a clip comes up over the still, which isn't its first frame to the
+  // pixel.
+  const FADE = 12;
 
   // Cells: each of the small drawing's pixels to four levels a channel, as ditherLevel does,
   // and as big as a cell on the screen. The first cell is at the top left.
@@ -4850,6 +4927,7 @@ void main() {
     let fitted = null;
     let fittedFor = "";
     let fittedFrom = null;
+    let fittedAt = 0;
     let cloud = null;
     let asked = null;
     let warmed = false;
@@ -4925,20 +5003,43 @@ void main() {
       fittedFrom = null;
     }
 
-    function fit(image, box, size) {
-      const key = `${size.w}x${size.h}`;
-      if (fitted && fittedFor === key && fittedFrom === image) return;
-      forget();
-      const p = program("fit", WHOLE, FIT_SHADER);
-      fitted = target(size.w, size.h);
+    // The picture where it's to lie (x, y, width and height), once for each size, place and picture;
+    // and the clip's newest frame over it (art.film: its texture and which of its frames that is).
+    function fit(art, box, size) {
+      const { image, film } = art;
+      const n = film ? film.n : 0;
+      const key = box.join();
+      const kept = fitted && fitted.w === size.w && fitted.h === size.h && fittedFrom === image;
+      // The clip's frame that's in it already; -1: none of it can be kept.
+      const had = kept && fittedFor === key && fittedAt <= n ? fittedAt : -1;
+      if (had === n) return;
+      if (!kept) {
+        forget();
+        fitted = target(size.w, size.h);
+        fittedFrom = image;
+      }
       fittedFor = key;
-      fittedFrom = image;
-      gl.bindTexture(gl.TEXTURE_2D, image);
+      fittedAt = n;
+      const lay = (p, tex) => {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        whole(p);
+        gl.uniform2f(p.at.uSize, size.w, size.h);
+        gl.uniform4f(p.at.uBox, ...box);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fitted.frame);
       gl.viewport(0, 0, size.w, size.h);
-      whole(p);
-      gl.uniform2f(p.at.uSize, size.w, size.h);
-      gl.uniform4f(p.at.uBox, box.x, box.y, box.w, box.h);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (had < 0 && n < FADE) lay(program("fit", WHOLE, FIT_SHADER), image);
+      if (!n) return;
+      // It has come up as far as `was`; so much more of it brings it to where this frame has it.
+      const was = Math.min(FADE, Math.max(0, had));
+      if (n < FADE) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+        gl.blendColor(0, 0, 0, (n - was) / (FADE - was));
+      }
+      lay(program(...FILM), film.tex);
+      gl.disable(gl.BLEND);
     }
 
     function drawField(pattern, palette, size, t, smooth) {
@@ -5222,7 +5323,7 @@ void main() {
           asked = { query, entry: null };
           gl.beginQuery(clock.TIME_ELAPSED_EXT, query);
         }
-        const pic = PICTURES[opts.scene];
+        const pic = pictureOf(opts);
         const ready = pic && art;
         const pattern = patternOf(opts);
         if (!ready) forget();
@@ -5234,8 +5335,8 @@ void main() {
         // Ten bits a channel: in eight, a dark colour is rounded enough to light twice the
         // cells it should.
         if (dither && !small) small = target(size.w, size.h, gl.RGB10_A2);
-        const box = ready ? cover(size.w, size.h, art.w, art.h, pic.focus, pic.across) : null;
-        if (ready) fit(art.image, box, size);
+        const box = ready ? cover(size.w, size.h, art.w, art.h, pic.focus, pic.across, pic.zoom, pic.top) : null;
+        if (ready) fit(art, pic.mirror ? [box.x + box.w, box.y, -box.w, box.h] : [box.x, box.y, box.w, box.h], size);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, dither ? small.frame : null);
         gl.viewport(0, 0, size.w, size.h);
@@ -5270,7 +5371,8 @@ void main() {
       // An artwork's are made while its picture loads. (A browser that can't say how far it is
       // has to be waited for, as for the other scenes.)
       ready(opts) {
-        const own = opts.scene === "pond" ? pondsOf(presetOf(opts)) : PICTURES[opts.scene] ? ARTWORKS : null;
+        const pic = PICTURES[opts.scene];
+        const own = opts.scene === "pond" ? pondsOf(presetOf(opts)) : pic ? [...ARTWORKS, ...(pic.clip ? [FILM] : [])] : null;
         if (!own || !parallel) return true;
         const all = [...own, ...(styleOf(opts) === "dither" ? [["cells", WHOLE, CELL_SHADER]] : [])];
         // (A lost card never finishes: what's drawn then finds out.)
@@ -5359,6 +5461,25 @@ void main() {
     }
   }
 
+  // --- a clip ------------------------------------------------------------------------------------
+
+  // How fast a clip plays. (At the 0.4 the other scenes have in Subtle, 30 of its frames a second are
+  // twelve, and it goes in steps.)
+  const RATE = { full: 1, subtle: 0.6 };
+
+  // Whether the browser says it plays a clip by the graphics card. On the processor this one took most
+  // of a core. One that can't say is one that doesn't. (What it says of `smooth` isn't asked after:
+  // that's its own record of how such clips went before on this PC. Once a busy PC had dropped some
+  // frames, the clip was off for good, for only playing it well mends the record.)
+  async function decodes({ type, width, height, bitrate, framerate }) {
+    try {
+      const said = await navigator.mediaCapabilities.decodingInfo({ type: "file", video: { contentType: type, width, height, bitrate, framerate } });
+      return said.supported && said.powerEfficient;
+    } catch {
+      return false;
+    }
+  }
+
   // --- the engine -----------------------------------------------------------------------------
 
   function create(canvas, options) {
@@ -5375,6 +5496,9 @@ void main() {
     let artFrom = "";
     let artNote = "";
     let artAsked = 0;
+    // The clip of an artwork that has one (roll(), below), and why it isn't played.
+    let film = null;
+    let filmNote = "";
     let paint = null;
     let programs = null;
     let plain = null;
@@ -5495,6 +5619,7 @@ void main() {
       const more = early || (!!paint && others.some((p) => !paint.ready({ ...opts, style: p.style })));
       soon = more && !moving() && !resting ? setTimeout(refresh, 40) : 0;
       if (paint && !early) {
+        takeFrame();
         try {
           tell = paint.frame(asShown(), size, clock, art);
           screen.transferFromImageBitmap(sheet.transferToImageBitmap());
@@ -5545,7 +5670,119 @@ void main() {
     function moving() {
       if (!paint || !size || resting || soft || !SPEED[opts.motion]) return false;
       const field = FIELDS[patternOf(opts)];
+      if (PICTURES[opts.scene] && PICTURES[opts.scene].clip) return !!film && film.going && film.n > 0;
       return field ? !field.still : opts.scene === "pond" || !!art;
+    }
+
+    // The clip. It's a <video> that's never put in the page, made only once its scene is worn, its
+    // still is up and the browser has said that it can; its frames go to a texture of their own, so
+    // the still is there to go back to. It's what the loop goes by while it plays: each new frame of
+    // it is drawn as it comes (two clocks of 30 a second missed up to a quarter of them). It plays
+    // only while the scene would move, and otherwise waits where it is; in Still, or with another
+    // scene, it's let go. (It's never sought in: the app's own files come whole, and a time set there
+    // is 0.) Whatever goes wrong with it, the still stays.
+    function roll() {
+      if (film && !SPEED[opts.motion]) dropFilm();
+      const clip = art && PICTURES[opts.scene].clip;
+      if (!clip || filmNote || !paint || !size || resting || soft || !SPEED[opts.motion]) {
+        holdFilm();
+        return;
+      }
+      if (!film) {
+        film = { video: null, tex: null, n: 0, going: false, fresh: false, next: 0, at: -1 };
+        const mine = film;
+        decodes(clip).then((can) => {
+          if (film !== mine) return;
+          if (!can) failFilm("its still is shown: the graphics card doesn't play its clip");
+          else {
+            mine.video = videoFrom(clip.file, (why) => film === mine && failFilm(why));
+            refresh();
+          }
+        });
+      }
+      if (!film.video) return;
+      film.video.playbackRate = RATE[opts.motion];
+      if (film.going) return;
+      const mine = film;
+      film.going = true;
+      // (Paused again before it got going, it says so too: that's no fault.)
+      film.video.play().catch((e) => film === mine && e.name !== "AbortError" && failFilm(`its still is shown: the clip didn't play (${e.message})`));
+      listen(film);
+    }
+
+    function videoFrom(file, fail) {
+      const video = document.createElement("video");
+      Object.assign(video, { muted: true, loop: true, playsInline: true, preload: "auto" });
+      video.addEventListener("error", () => fail("its still is shown: the clip didn't load"));
+      video.src = file;
+      return video;
+    }
+
+    // Draws the clip's next frame when it comes. (Without a word from the browser the loop looks.)
+    function listen(mine) {
+      if (!mine.video.requestVideoFrameCallback) return;
+      mine.next = mine.video.requestVideoFrameCallback(() => {
+        if (film !== mine || !mine.going) return;
+        mine.fresh = true;
+        listen(mine);
+        // (Dither just picked, and its shader still being made: refresh() is waiting for that.)
+        if (paint.ready(opts)) draw();
+      });
+    }
+
+    // The clip's new frame, if there's one, onto the graphics card.
+    function takeFrame() {
+      if (!film || !film.going) return;
+      const { video } = film;
+      if (!video.requestVideoFrameCallback) film.fresh = video.readyState > 1 && video.currentTime !== film.at;
+      const { videoWidth: w, videoHeight: h } = video;
+      if (!film.fresh || !w || !h) return;
+      film.fresh = false;
+      film.at = video.currentTime;
+      try {
+        if (!film.tex) {
+          film.tex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, film.tex);
+          gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+          for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, gl.CLAMP_TO_EDGE);
+          for (const way of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, way, gl.LINEAR);
+        }
+        gl.bindTexture(gl.TEXTURE_2D, film.tex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, video);
+        film.n += 1;
+        art.film = film;
+      } catch (e) {
+        failFilm(`its still is shown: the clip can't be drawn (${e.message})`);
+      }
+    }
+
+    function holdFilm() {
+      if (!film || !film.going) return;
+      film.going = false;
+      const { video, next } = film;
+      if (video.requestVideoFrameCallback) video.cancelVideoFrameCallback(next);
+      video.pause();
+    }
+
+    function dropFilm() {
+      if (!film) return;
+      holdFilm();
+      const { video, tex } = film;
+      film = null;
+      if (art) art.film = null;
+      if (tex) gl.deleteTexture(tex);
+      if (!video) return;
+      // (Without its file it lets go of what plays it at once, not when it's collected.)
+      video.removeAttribute("src");
+      video.load();
+    }
+
+    // The still from here on, till the scene is picked anew.
+    function failFilm(why) {
+      console.warn("scene:", why);
+      filmNote = why;
+      dropFilm();
+      refresh();
     }
 
     // After any change: one frame at once, then the loop if there's to be one. In the middle
@@ -5567,6 +5804,7 @@ void main() {
         pace.stop();
         return;
       }
+      roll();
       const hold = soft && same && !resting && took > SLOW_MS ? drewAt + HOLD_MS - performance.now() : 0;
       if (size && hold > 0) {
         clearTimeout(soon);
@@ -5574,7 +5812,8 @@ void main() {
       } else if (size && (!same || !pace.running() || !moving())) {
         draw();
       }
-      if (moving()) {
+      // (A clip whose frames say when they come draws by itself.)
+      if (film ? film.going && !film.video.requestVideoFrameCallback : moving()) {
         if (!pace.running()) last = 0;
         pace.start();
       } else {
@@ -5584,6 +5823,8 @@ void main() {
 
     // Lets go of the picture there is and of one on its way.
     function dropArt() {
+      dropFilm();
+      filmNote = "";
       if (art) gl.deleteTexture(art.image);
       art = null;
       artFrom = "";
@@ -5654,6 +5895,7 @@ void main() {
           return;
         }
         pace.stop();
+        holdFilm();
         clearTimeout(soon);
         soon = 0;
       },
@@ -5674,7 +5916,7 @@ void main() {
       },
       stats() {
         if (paint) paint.answer();
-        return { ...cost.read(), running: pace.running(), webgl: !!paint, soft, note: note || artNote };
+        return { ...cost.read(), running: pace.running() || (!!film && film.going), webgl: !!paint, soft, note: note || artNote || filmNote };
       },
       statsReset: () => cost.reset(),
       destroy() {
@@ -5698,10 +5940,12 @@ void main() {
   }
 
   // The scenes, as copies. pattern: what a preset is drawn as (Ash is Haze).
+  // clip: this one is a clip that plays, and costs about twice what a still picture does.
   const list = () => SCENES.map(({ id, name, kind, presets, labels }) => (presets ? {
     id,
     name,
     kind,
+    ...(PICTURES[id] && PICTURES[id].clip ? { clip: true } : {}),
     presets: presets.map((p) => ({
       id: p.id,
       name: p.name,
@@ -5721,7 +5965,7 @@ void main() {
     module.exports = {
       ...GCScene,
       parts: {
-        settle, presetOf, patternOf, paletteOf, accentsOf, lift, plainStops, ditherLevel, sizesFor, pacer,
+        settle, presetOf, pictureOf, patternOf, paletteOf, accentsOf, lift, plainStops, ditherLevel, sizesFor, pacer,
         cover, sprites, lightAt, currentTurns, hazeDiscs, emberShapes, koiPond,
         FIELDS, GENERATED, PICTURES, POND, PONDS, DEFAULTS, BAYER, SPRITE, MOST_SPRITES, FPS,
       },

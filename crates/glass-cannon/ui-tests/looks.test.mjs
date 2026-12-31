@@ -66,10 +66,11 @@ check("what's right in a look is kept, and what isn't goes", () => {
 });
 check("a look saved with an artwork has it, and its style", () => {
   const all = scenes.filter((s) => s.kind === "artwork").map((s) => s.id);
-  assert.deepEqual(all, ["eclipse", "bloom", "glimmer", "koimaple", "lantern", "cranes", "deer", "koilotus", "peacock", "tiger", "wisteria"]);
+  assert.deepEqual(all, ["eclipse", "bloom", "glimmer", "koimaple", "lantern", "cranes", "deer", "koilotus", "peacock", "tiger", "wisteria", "atreia"]);
   for (const id of all) {
     const l = looks.settle({ scene: id, styles: { artwork: "dither", colour: "clean", pond: "clean" }, scale: "medium", motion: "subtle" }, scenes);
-    assert.deepEqual(looks.engineOptions(l, scenes, false), { scene: id, style: "dither", scale: "medium", motion: "subtle" });
+    const first = id === "atreia" ? { preset: "daeva", colours: { daeva: Array(5).fill(null) } } : {};
+    assert.deepEqual(looks.engineOptions(l, scenes, false), { scene: id, style: "dither", scale: "medium", motion: "subtle", ...first });
     assert.equal(looks.saving(l, l, scenes).scene, id);
   }
 });
@@ -86,6 +87,10 @@ check("a look saved with an artwork that's parked comes up as Flare, the first, 
 });
 check("of the scenes without a palette, the light ones alone have the stronger shades behind the text: five of the artworks, for their white flowers and birds", () => {
   assert.deepEqual(scenes.filter((s) => !s.presets && looks.bright(at(s.id), scenes)).map((s) => s.id), ["cranes", "deer", "koilotus", "tiger", "wisteria", "flare", "prism", "maelstrom"]);
+});
+check("Atreia goes by that list too, whichever side it has and whatever its colours are", () => {
+  for (const preset of ["daeva", "elyos", "asmodian"]) for (const colours of [{}, { [preset]: Array(5).fill("#010101") }]) assert.equal(looks.bright(at("atreia", preset, { colours }), scenes), true, preset);
+  assert.equal(looks.bright(at("horizon", "rose"), scenes), false, "a colour scene by its palette, as before");
 });
 check("a pond saved with its first colours still has them, though another preset comes first now", () => {
   const pond = scenes.find((s) => s.id === "pond");
@@ -158,9 +163,10 @@ check("the pond starts Clean, in a look from before it had a style too, and then
   assert.deepEqual(other.styles, { artwork: "clean", colour: "clean", pond: "dither" });
   assert.equal(style(looks.changed(other, { scene: "pond" }, scenes)), "dither");
 });
-check("a guild's preset alone has a house, and its crest and emblem are on until you leave them out", () => {
-  assert.equal(looks.house(at("horizon", "tier1"), scenes), "tier1");
-  for (const s of scenes) for (const p of s.presets || [{}]) if (p.id !== "tier1") assert.equal(looks.house(at(s.id, p.id), scenes), null, `${s.id} ${p.id}`);
+check("a guild's preset and each of Atreia's alone have a house, and its crest and emblem are on until you leave them out", () => {
+  const houses = scenes.flatMap((s) => (s.presets || [{}]).map((p) => [s.id, p.id, looks.house(at(s.id, p.id), scenes)])).filter(([, , house]) => house);
+  assert.deepEqual(houses, [["atreia", "daeva", "daeva"], ["atreia", "elyos", "elyos"], ["atreia", "asmodian", "asmodian"], ["horizon", "tier1", "tier1"]]);
+  assert.equal(looks.house(at("atreia"), scenes), "daeva", "never picked: its first");
   // Picked last in Horizon, with another scene on, or the overlay's colours: none.
   for (const scene of ["flare", looks.MATCH]) assert.equal(looks.house(looks.changed(at("horizon", "tier1"), { scene }, scenes), scenes), null);
   // (A look from before there were any has both; what isn't a yes or no is one as at first.)
@@ -172,6 +178,25 @@ check("a guild's preset alone has a house, and its crest and emblem are on until
   assert.deepEqual([back.scene, back.crest, back.emblem], ["flare", false, true]);
   assert.deepEqual(looks.engineOptions(l, scenes, false), looks.engineOptions(at("horizon", "tier1"), scenes, false));
   assert.equal(looks.changed(back, { crest: true }, scenes).crest, true);
+});
+check("the preset a scene had before the one with a tile of its own is kept with the look, while that one's on", () => {
+  assert.deepEqual(looks.APART, { tier1: "horizon" });
+  const again = (l, kept = null) => looks.settle(JSON.parse(JSON.stringify(looks.saving(kept, l, scenes))), scenes);
+  const before = (l) => (looks.presetBefore(l, horizon) || {}).id;
+  const l = looks.changed(at("horizon", "solar"), { preset: "tier1" }, scenes);
+  assert.deepEqual(l.presets, { horizon: "tier1", "horizon-before": "solar" });
+  // In another day's launcher, by way of another scene, and with Tier 1 picked once more.
+  assert.equal(before(again(l)), "solar");
+  assert.equal(before(again(looks.changed(l, { scene: "flare" }, scenes))), "solar");
+  assert.equal(before(looks.changed(l, { preset: "tier1" }, scenes)), "solar");
+  // It goes with it, in the file too.
+  const back = looks.changed(l, { preset: "solar" }, scenes);
+  assert.deepEqual([back.presets, again(back, l).presets], [{ horizon: "solar" }, { horizon: "solar" }]);
+  // None said, or none there is: nothing. (And colours of its own with no preset said at all.)
+  for (const presets of [{ horizon: "tier1" }, { horizon: "tier1", "horizon-before": "gone" }, { horizon: "tier1", "horizon-before": "tier1" }]) assert.equal(before(looks.settle({ scene: "horizon", presets }, scenes)), undefined);
+  assert.deepEqual(looks.settle({ scene: "horizon", colours: { tier1: [null, "#30a0ff"] } }, scenes).presets, { horizon: "tier1" });
+  // No matter of another scene's.
+  assert.deepEqual(looks.changed(at("atreia", "elyos"), { preset: "asmodian" }, scenes).presets, { atreia: "asmodian" });
 });
 check("a PC that asks for no motion gets none, whatever's chosen", () => {
   assert.equal(looks.engineOptions(at("horizon", "rose", { motion: "full" }), scenes, true).motion, "still");
@@ -276,6 +301,22 @@ check("the launcher in Tier 1's colours has both its hues, till the player picks
   // Any other theme's light is its fill.
   const night = of({ theme: "night" });
   assert.deepEqual([night.acc2, night.glow], ["#c397d8", night.acc]);
+});
+
+check("Atreia's three overlay themes are the design's, and in the launcher each has both its hues and reads", () => {
+  const css = read("theme.css");
+  const plain = { ...saved, background_color: "theme", accent_color: "theme", fill_color: "theme" };
+  const want = { elyos: ["#eedba8", "#86e6ea", "#061b24", "#3a8aa6"], asmodian: ["#6f42dc", "#ffa0e6", "#0b0616", "#6f42dc"], daeva: ["#d6def5", "#b3cfff", "#0d1122", "#5f6fb4"] };
+  for (const [name, [acc, acc2, base, glow]] of Object.entries(want)) {
+    const v = (k) => css.match(new RegExp(`\\[data-theme="${name}"\\] \\{([^}]*)\\}`))[1].match(new RegExp(`--${k}: (#[0-9a-f]{6});`))[1];
+    const c = looks.colours(at(looks.MATCH), scenes, null, { ...plain, theme: name });
+    assert.deepEqual(c, { acc, acc2, base, ink: v("ink"), glow }, name);
+    for (const text of [v("text"), v("accent"), v("accent-2")]) assert.ok(looks.contrast(text, base) >= 7, `${name} ${text} ${looks.contrast(text, base)}`);
+    assert.ok(looks.contrast(c.ink, c.acc) >= 4.5 && looks.contrast(c.acc, base) >= 3, name);
+    // (A fill of the player's own has nothing of the theme's with it.)
+    const own = looks.colours(at(looks.MATCH), scenes, null, { ...plain, theme: name, fill_color: "#33cc88" });
+    assert.deepEqual([own.acc, own.glow, own.ink], ["#33cc88", "#33cc88", theme.inkOn("#33cc88")]);
+  }
 });
 
 // Every scene there is, by the engine's own accents. The least a page's glass leaves behind

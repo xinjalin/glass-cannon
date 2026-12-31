@@ -89,6 +89,7 @@ struct ThreadInfo {
 #[link(name = "user32")]
 extern "system" {
     fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    fn ShowWindow(hwnd: isize, how: i32) -> i32;
     fn GetForegroundWindow() -> isize;
     fn IsZoomed(hwnd: isize) -> i32;
     fn WindowFromPoint(at: Point) -> isize;
@@ -113,6 +114,21 @@ pub fn show_quietly<R: Runtime>(window: &WebviewWindow<R>) {
         unsafe { SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE) };
     }
     let _ = window.set_focusable(true);
+}
+
+/// Shows a window that hasn't been shown yet as a minimised one: its button is on the taskbar,
+/// it's never seen itself, and what's in front stays there. The window library has no word for
+/// that (its minimise and its show each bring the focus along), so Windows is asked in one go;
+/// the library is told after, and finds it's so already: minimised first, or its show would
+/// take that off the window.
+pub fn show_minimised<R: Runtime>(window: &WebviewWindow<R>) {
+    const SW_SHOWMINNOACTIVE: i32 = 7;
+    if let Ok(hwnd) = window.hwnd() {
+        // SAFETY: a plain change to our own window.
+        unsafe { ShowWindow(hwnd.0 as isize, SW_SHOWMINNOACTIVE) };
+    }
+    let _ = window.minimize();
+    let _ = window.show();
 }
 
 /// The window is the one in front.
@@ -232,6 +248,10 @@ fn border_rgb(theme: &str) -> u32 {
         "teal" => 0x598392,
         "indigo" => 0x4a5591,
         "tier1" => 0x8f7230,
+        // Pale gold, violet enamel, and the silver of dusk between the two.
+        "elyos" => 0x8f8356,
+        "asmodian" => 0x6a56a8,
+        "daeva" => 0x6f7690,
         hex if hex.len() == 7 && hex.starts_with('#') => match u32::from_str_radix(&hex[1..], 16) {
             // A picked colour, made readable as the pages make it, a little darker (as the
             // built-in themes' frames are than their accents).
@@ -367,9 +387,14 @@ mod tests {
         assert_eq!(border_rgb("rose"), 0xc98a86);
         assert_eq!(border_rgb("night"), 0x2c2f37);
         assert_eq!(border_rgb("tier1"), 0x8f7230);
+        assert_eq!(border_rgb("elyos"), 0x8f8356);
+        assert_eq!(border_rgb("asmodian"), 0x6a56a8);
+        assert_eq!(border_rgb("daeva"), 0x6f7690);
         // Every theme has a frame of its own: rose's is also what an unknown name gets.
         for theme in crate::store::THEMES.iter().filter(|t| **t != "rose") {
             assert_ne!(border_rgb(theme), border_rgb("rose"), "{theme}");
         }
+        let frames: std::collections::BTreeSet<u32> = crate::store::THEMES.iter().map(|t| border_rgb(t)).collect();
+        assert_eq!(frames.len(), crate::store::THEMES.len());
     }
 }

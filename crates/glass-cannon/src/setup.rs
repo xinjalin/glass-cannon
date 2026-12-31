@@ -6,7 +6,9 @@
 //! What's yours alone never goes in a file: the pets you track (by character), hotkeys,
 //! recording, the dummy's label, how the launcher and the app start and stop, and the
 //! market window's world, favourites, pins and price alerts, whose prices it shows (a file
-//! mustn't have the app ask another site than the one you picked), and your Arcana plans.
+//! mustn't have the app ask another site than the one you picked), your Arcana plans, how
+//! loud each widget sounds beside the others, the system widgets you turned off, and the shugo
+//! companion.
 //! Nor do the files kept by character (tickets, checklist, your trades at the broker) or the
 //! prices you typed in: they aren't settings.
 //!
@@ -287,26 +289,29 @@ mod tests {
     #[test]
     fn a_guilds_crest_and_emblem_go_with_the_theme() {
         let both = |s: &Settings| (s.launcher_look.crest, s.launcher_look.emblem);
-        let mut mine = Settings::default();
-        mine.launcher_look.scene = "horizon".into();
-        mine.launcher_look.presets.insert("horizon".into(), "tier1".into());
-        mine.launcher_look.crest = false;
-        let text = serde_json::to_string(&shared(&mine, serde_json::json!({}), &PARTS.map(String::from), None)).unwrap();
-        let back: SharedSetup = serde_json::from_str(&text).unwrap();
-        // Whoever takes it in has them as its maker does, not as they had them.
-        let mut theirs = Settings::default();
-        theirs.launcher_look.emblem = false;
-        let (s, _, _) = merged(&theirs, &back, &["theme".into()], None).unwrap();
-        assert_eq!((s.launcher_look.presets["horizon"].as_str(), both(&s)), ("tier1", (false, true)));
-        // Without the theme picked, theirs stay.
-        let (s, _, _) = merged(&theirs, &back, &["layout".into(), "settings".into()], None).unwrap();
-        assert_eq!(both(&s), (true, false));
-        // One from before there were any has both.
-        let mut old: SharedSetup = serde_json::from_str(&text).unwrap();
-        let look = old.theme.as_mut().unwrap()["launcher_look"].as_object_mut().unwrap();
-        assert!(look.remove("crest").is_some() && look.remove("emblem").is_some());
-        let (s, _, _) = merged(&theirs, &old, &["theme".into()], None).unwrap();
-        assert_eq!((s.launcher_look.scene.as_str(), both(&s)), ("horizon", (true, true)));
+        // Atreia's sigils too: they have the same two switches.
+        for (scene, preset) in [("horizon", "tier1"), ("atreia", "elyos"), ("atreia", "asmodian"), ("atreia", "daeva")] {
+            let mut mine = Settings::default();
+            mine.launcher_look.scene = scene.into();
+            mine.launcher_look.presets.insert(scene.into(), preset.into());
+            mine.launcher_look.crest = false;
+            let text = serde_json::to_string(&shared(&mine, serde_json::json!({}), &PARTS.map(String::from), None)).unwrap();
+            let back: SharedSetup = serde_json::from_str(&text).unwrap();
+            // Whoever takes it in has them as its maker does, not as they had them.
+            let mut theirs = Settings::default();
+            theirs.launcher_look.emblem = false;
+            let (s, _, _) = merged(&theirs, &back, &["theme".into()], None).unwrap();
+            assert_eq!((s.launcher_look.scene.as_str(), s.launcher_look.presets[scene].as_str(), both(&s)), (scene, preset, (false, true)));
+            // Without the theme picked, theirs stay.
+            let (s, _, _) = merged(&theirs, &back, &["layout".into(), "settings".into()], None).unwrap();
+            assert_eq!(both(&s), (true, false));
+            // One from before there were any has both.
+            let mut old: SharedSetup = serde_json::from_str(&text).unwrap();
+            let look = old.theme.as_mut().unwrap()["launcher_look"].as_object_mut().unwrap();
+            assert!(look.remove("crest").is_some() && look.remove("emblem").is_some());
+            let (s, _, _) = merged(&theirs, &old, &["theme".into()], None).unwrap();
+            assert_eq!((s.launcher_look.scene.as_str(), both(&s)), (scene, (true, true)));
+        }
     }
 
     #[test]
@@ -441,23 +446,44 @@ mod tests {
     }
 
     #[test]
-    fn the_ornaments_go_with_the_theme_and_an_older_setup_has_the_first() {
+    fn the_name_styles_go_with_the_theme_and_an_older_setup_has_them_off() {
+        use crate::store::{NameStyles, NameStylesChange};
         let parts = ["theme".to_string()];
         let mut mine = Settings::default();
-        mine.appearance.theme = "tier1".into();
-        for level in ["none", "trim", "regalia"] {
-            mine.appearance.ornaments = level.into();
-            let text = serde_json::to_string(&shared(&mine, Value::Null, &parts, None)).unwrap();
-            let file: SharedSetup = serde_json::from_str(&text).unwrap();
-            let its = merged(&Settings::default(), &file, &parts, None).unwrap().0.appearance;
-            assert_eq!((its.theme.as_str(), its.ornaments.as_str()), ("tier1", level));
-            assert_eq!(its, mine.appearance);
-        }
-        // One made before there were any, and one with a word there isn't (as read back once taken in).
-        mine.appearance.ornaments = "none".into();
-        for appearance in [serde_json::json!({ "theme": "tier1" }), serde_json::json!({ "theme": "tier1", "ornaments": "loud" })] {
-            let file: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "appearance": appearance } })).unwrap();
-            assert_eq!(merged(&mine, &file, &parts, None).unwrap().0.appearance.sanitized().ornaments, "regalia");
+        let words = |w: &str| Some(w.to_string());
+        let change = NameStylesChange { on: Some(true), party: Some(false), style: words("hearth-flame"), class_code: words("18"), class_frame: words("sun-halo"), ..Default::default() };
+        mine.appearance.name_styles.update(change).unwrap();
+        let text = serde_json::to_string(&shared(&mine, Value::Null, &parts, None)).unwrap();
+        let file: SharedSetup = serde_json::from_str(&text).unwrap();
+        assert_eq!(merged(&Settings::default(), &file, &parts, None).unwrap().0.appearance, mine.appearance);
+        // One made before there were any: off, as its maker had it. Without the theme, yours stay.
+        let old: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "appearance": { "theme": "mint" } } })).unwrap();
+        assert_eq!(merged(&mine, &old, &parts, None).unwrap().0.appearance.name_styles, NameStyles::default());
+        let parts = ["settings".to_string()];
+        let others = shared(&Settings::default(), Value::Null, &parts, None);
+        assert_eq!(merged(&mine, &others, &parts, None).unwrap().0.appearance, mine.appearance);
+    }
+
+    #[test]
+    fn the_ornaments_go_with_the_theme_and_an_older_setup_has_the_first() {
+        let parts = ["theme".to_string()];
+        for theme in ["tier1", "elyos", "asmodian", "daeva"] {
+            let mut mine = Settings::default();
+            mine.appearance.theme = theme.into();
+            for level in ["none", "trim", "regalia"] {
+                mine.appearance.ornaments = level.into();
+                let text = serde_json::to_string(&shared(&mine, Value::Null, &parts, None)).unwrap();
+                let file: SharedSetup = serde_json::from_str(&text).unwrap();
+                let its = merged(&Settings::default(), &file, &parts, None).unwrap().0.appearance;
+                assert_eq!((its.theme.as_str(), its.ornaments.as_str()), (theme, level));
+                assert_eq!(its, mine.appearance);
+            }
+            // One made before there were any, and one with a word there isn't (as read back once taken in).
+            mine.appearance.ornaments = "none".into();
+            for appearance in [serde_json::json!({ "theme": theme }), serde_json::json!({ "theme": theme, "ornaments": "loud" })] {
+                let file: SharedSetup = serde_json::from_value(serde_json::json!({ "theme": { "appearance": appearance } })).unwrap();
+                assert_eq!(merged(&mine, &file, &parts, None).unwrap().0.appearance.sanitized().ornaments, "regalia");
+            }
         }
     }
 
@@ -529,8 +555,9 @@ mod tests {
 
     #[test]
     fn a_shared_setup_carries_the_widgets_sounds_and_not_the_alerts() {
-        // As docs/guide.md has it: the action bars', the Rage alert's, the market pins' and
-        // the death popup's sounds go along; what the alerts and the boss casts play doesn't.
+        // As docs/guide.md has it: the action bars', the Rage alert's, the combat text's, the
+        // market pins' and the death popup's sounds go along; what the alerts and the boss
+        // casts play doesn't.
         let mut maker = Settings::default();
         let mut b = bar(&[], 40, false);
         b.sounds.ready = "builtin:sound-06".into();
@@ -540,22 +567,69 @@ mod tests {
         maker.vitals.rage_sound = "builtin:sound-02".into();
         maker.status_effects.sound = "builtin:sound-09".into();
         maker.status_effects.whose = "both".into();
+        let mut text = crate::combattext::AreaSetup::of("dealt");
+        (text.sound_crit, text.sound_big_perfect) = ("builtin:sound-11".into(), "builtin:sound-12".into());
+        maker.combat_text.insert("dealt".into(), text);
         maker.market_pins_look.sound_choice = "builtin:sound-03".into();
         maker.death_popup.sound_choice = "builtin:sound-08".into();
         maker.sounds.insert("boss".into(), "builtin:sound-04".into());
         maker.boss_skill_sounds.insert(1_803_010, "builtin:sound-04".into());
+        // Nor does how loud each widget is (a mix of your own); the main volume does.
+        maker.sound_volume = 50;
+        maker.set_volume("vitals", 20).unwrap();
         let text = serde_json::to_string(&shared(&maker, Value::Null, &PARTS.map(String::from), Some(1))).unwrap();
-        assert!(!text.contains("builtin:sound-04"));
-        let file: SharedSetup = serde_json::from_str(&text).unwrap();
+        assert!(!text.contains("builtin:sound-04") && !text.contains("sound_volumes"));
+        let mut file: SharedSetup = serde_json::from_str(&text).unwrap();
+        // (Nor is it taken in from a file that says so.)
+        file.settings.as_mut().unwrap().insert("sound_volumes".into(), serde_json::json!({ "vitals": 20 }));
         let mut you = Settings::default();
+        you.set_volume("cubes", 35).unwrap();
         you.sounds.insert("boss".into(), "builtin:sound-10".into());
         you.boss_skill_sounds.insert(1_803_250, "chime".into());
         let (s, _, _) = merged(&you, &file, &["settings".into()], Some(1)).unwrap();
         assert_eq!((s.bars["1"][&1].sounds.ready.as_str(), s.vitals.rage_sound.as_str()), ("builtin:sound-06", "builtin:sound-02"));
         assert_eq!(s.status_effects, maker.status_effects);
+        assert_eq!(s.combat_text, maker.combat_text);
         assert_eq!((s.bars["1"][&1].sounds.ending.as_str(), s.bars["1"][&1].sounds.ending_s), ("builtin:sound-07", 5));
         assert_eq!((s.market_pins_look.sound_choice.as_str(), s.death_popup.sound_choice.as_str()), ("builtin:sound-03", "builtin:sound-08"));
         assert_eq!((&s.sounds, &s.boss_skill_sounds), (&you.sounds, &you.boss_skill_sounds));
+        assert_eq!((s.sound_volume, &s.sound_volumes), (50, &you.sound_volumes));
+    }
+
+    #[test]
+    fn a_shared_layout_leaves_the_system_widgets_as_you_have_them() {
+        let notice = crate::characternotice::WIDGET;
+        let shows = |s: &Settings| s.shown_widgets().iter().any(|w| w == notice);
+        let (on, mut off) = (Settings::default(), Settings::default());
+        off.toggle_widget(notice).unwrap();
+        for (maker, you) in [(&on, &off), (&off, &on)] {
+            let text = serde_json::to_string(&shared(maker, serde_json::json!({}), &PARTS.map(String::from), None)).unwrap();
+            assert!(!text.contains(notice) && !text.contains("system_widgets_off"));
+            let file: SharedSetup = serde_json::from_str(&text).unwrap();
+            let (s, _, _) = merged(you, &file, &PARTS.map(String::from), None).unwrap();
+            assert_eq!(shows(&s), shows(you));
+        }
+    }
+
+    #[test]
+    fn a_shared_setup_neither_has_the_companion_nor_changes_yours() {
+        use crate::companion::{CompanionSetup, Place, VOLUME};
+        let mut maker = Settings::default();
+        maker.companion = CompanionSetup { home: "overlay".into(), at_overlay: Some(Place { ledge: "meter".into(), along: 0.5 }), ..Default::default() };
+        maker.set_volume(VOLUME, 20).unwrap();
+        let text = serde_json::to_string(&shared(&maker, serde_json::json!({}), &PARTS.map(String::from), None)).unwrap();
+        assert!(!text.contains("companion"), "{text}");
+        // Nor from a file that someone has put one into by hand, in whichever part.
+        let mut forged: SharedSetup = serde_json::from_str(&text).unwrap();
+        for part in [&mut forged.layout, &mut forged.theme, &mut forged.settings] {
+            part.as_mut().unwrap().insert("companion".into(), serde_json::to_value(&maker.companion).unwrap());
+        }
+        let mut you = Settings::default();
+        you.companion = CompanionSetup { home: "launcher".into(), who: "merchant".into(), ..Default::default() };
+        you.set_volume(VOLUME, 70).unwrap();
+        let (s, _, taken) = merged(&you, &forged, &PARTS.map(String::from), None).unwrap();
+        assert_eq!(taken, PARTS);
+        assert_eq!((&s.companion, s.volume_of(VOLUME)), (&you.companion, 70));
     }
 
     #[test]

@@ -101,6 +101,9 @@ const LOOKBACK_MAX_EVENTS: usize = 50_000;
 const PLAYER_SKILL_MIN: u32 = 10_000_000;
 /// Skills summoned creatures (and some mobs) use: 8 digits like a class skill, but not one.
 const CREATURE_SKILLS: std::ops::Range<u32> = 16_990_000..17_000_000;
+/// Spirit Communion, an Elementalist's heal on themselves and their spirit: never damage,
+/// whether or not the spirit's owner is known.
+const SPIRIT_COMMUNION: std::ops::Range<u32> = 16_770_000..16_780_000;
 /// How long a self-heal waits for the HP update that shows what it restored. In our
 /// captures that update follows it in the same millisecond; anything later is something
 /// else (regeneration, a tick).
@@ -466,6 +469,11 @@ pub struct PlayerRow {
     pub id: u64,
     pub name: String,
     pub is_self: bool,
+    /// One of your party, group or Force (never you: that's `is_self`), now or when they did
+    /// something in this fight: so a fight's rows stay as they were after the party breaks
+    /// up. Kept with a saved fight; one saved before this was read has nobody in it.
+    #[serde(default)]
+    pub in_party: bool,
     /// First two digits of the player's skill IDs, which identify the class.
     pub class_code: Option<u32>,
     /// e.g. "Chanter".
@@ -1000,6 +1008,8 @@ pub struct PartyView {
     #[serde(flatten)]
     pub member: PartyMember,
     pub is_self: bool,
+    /// Everyone here but you, said as a fight's rows say it (see [`PlayerRow::in_party`]).
+    pub in_party: bool,
     /// From the skills we've seen them use (unknown until they fight).
     pub class_code: Option<u32>,
 }
@@ -1708,6 +1718,12 @@ impl Meter {
     /// The game's loading screen is up (see [`crate::loading`]).
     pub fn loading_screen(&self, now_us: u64) -> bool {
         self.loading.up(now_us)
+    }
+
+    /// A character is in the world, and not still at the character screen (see
+    /// [`crate::loading`]): true too when it isn't known which one is yours.
+    pub fn in_world(&self) -> bool {
+        self.loading.in_world()
     }
 
     /// How many hidden cube keys you have, when known (see [`crate::cubes::Cubes::keys`]).
@@ -2537,7 +2553,7 @@ impl Meter {
         // summons (a spirit's echo on its owner, Spirit Communion) aren't damage.
         let by = self.registry.credited(attacker);
         let on = self.registry.credited(ev.target);
-        if by == on {
+        if by == on || SPIRIT_COMMUNION.contains(&ev.skill) {
             return;
         }
         // A player's skill on another player may be a heal (a Cleric's on an ally): it is if
@@ -3221,9 +3237,11 @@ impl Meter {
             .iter()
             .map(|m| {
                 let entity = self.registry.entity_named(&m.name);
+                let is_self = me == Some(m.name.as_str());
                 PartyView {
                     member: m.clone(),
-                    is_self: me == Some(m.name.as_str()),
+                    is_self,
+                    in_party: !is_self,
                     class_code: m.roster_class.or_else(|| entity.and_then(|id| self.classes.get(&id).copied())),
                 }
             })
@@ -3581,9 +3599,14 @@ impl Meter {
         match self.scope {
             _ if me.is_none() => true,
             Scope::Mine => me == Some(id),
-            Scope::Party => self.registry.in_party(id) || e.party.contains(&id),
+            Scope::Party => self.of_party(e, id),
             Scope::Everyone => true,
         }
+    }
+
+    /// You, or a player in your party now, or in it when they did something in this fight.
+    fn of_party(&self, e: &Encounter, id: u64) -> bool {
+        self.registry.in_party(id) || e.party.contains(&id)
     }
 
     /// The damage of each player who counts on the fight's counted targets, and the fight's
@@ -3668,7 +3691,7 @@ impl Meter {
         // everyone dealing damage here, and anyone healing them.
         let everyone = self.scope == Scope::Everyone || me.is_none();
         let in_fight = |id: u64| everyone || per_player.contains_key(&id) || self.registry.is_self(id);
-        let (healing, total_healing) = self.flow_rows(
+        let (mut healing, total_healing) = self.flow_rows(
             e.heals
                 .iter()
                 .filter(|h| shown(h.attacker) && (in_fight(h.attacker) || in_fight(h.target))),
@@ -3693,6 +3716,10 @@ impl Meter {
                     .find(|h| h.target == row.id && h.skill == s.skill)
                     .and_then(|h| self.registry.mob_type(h.attacker));
             }
+        }
+        // In every scope, whoever else is there: which rows are your party's.
+        for row in players.iter_mut().chain(&mut healing).chain(&mut taken) {
+            row.in_party = !row.is_self && self.of_party(e, row.id);
         }
 
         Some(EncounterView {
@@ -4131,6 +4158,8 @@ impl Meter {
             id,
             name: self.registry.label(id),
             is_self: self.registry.is_self(id),
+            // (The fight's to say, once its rows are there: see `view_capped`.)
+            in_party: false,
             class_code,
             class_name: class_code.and_then(classes::class_name).map(str::to_string),
             damage: p.damage,
@@ -4499,8 +4528,8 @@ mod tests {
         heal.extend(encode_varint(DUMMY));
         heal.extend(encode_varint(42));
         heal.extend(0u32.to_le_bytes());
-        heal.extend(encode_varint(783));
         heal.extend(encode_varint(1));
+        heal.extend(encode_varint(783));
         heal.extend(18_730_002u32.to_le_bytes());
         m.feed(2 * S, OPCODE_DOT, &heal);
         let e = m.snapshot().encounter.unwrap();
@@ -4822,15 +4851,15 @@ mod tests {
     }
 
     /// A heal-over-time tick (0x3805, flags 0x0b): target, flags, healer, instance, u32,
-    /// amount, the 0x01 varint, skill.
+    /// what's left, amount, skill.
     fn heal(target: u64, healer: u64, skill: u32, amount: u64) -> Vec<u8> {
         let mut p = encode_varint(target);
         p.push(0x0b);
         p.extend(encode_varint(healer));
         p.extend(encode_varint(2093));
         p.extend(0u32.to_le_bytes());
-        p.extend(encode_varint(amount));
         p.extend(encode_varint(0));
+        p.extend(encode_varint(amount));
         p.extend(skill.to_le_bytes());
         p
     }
@@ -5099,8 +5128,8 @@ mod tests {
         heal.extend(encode_varint(ME));
         heal.extend(encode_varint(42));
         heal.extend(0u32.to_le_bytes());
-        heal.extend(encode_varint(783));
         heal.extend(encode_varint(1));
+        heal.extend(encode_varint(783));
         heal.extend(18_730_002u32.to_le_bytes());
         m.feed(4 * S, OPCODE_DOT, &heal);
         let new = m.combat_text().since(seen, usize::MAX);
@@ -6059,7 +6088,47 @@ mod tests {
         assert!(m.registry().party().is_empty());
         let e = m.snapshot().encounter.unwrap();
         assert_eq!((e.players.len(), e.total_damage), (2, 8000), "Testy still shows");
+        assert_eq!(e.players.iter().map(|p| (p.is_self, p.in_party)).collect::<Vec<_>>(), [(true, false), (false, true)], "as your party's");
         assert_eq!(m.shown_party_size(), 2);
+    }
+
+    #[test]
+    fn every_views_rows_say_who_is_in_your_party() {
+        const MOB: u64 = 31865;
+        const MATE: u64 = 15772;
+        const STRANGER: u64 = 777;
+        let mut m = meter_as_me();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(MATE, "Testy"));
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(STRANGER, "Stranger"));
+        for id in [ME, MATE, STRANGER] {
+            m.feed(S, OPCODE_DAMAGE, &hit(MOB, id, 12_010_340, 1000));
+            m.feed(2 * S, OPCODE_DAMAGE, &hit(id, MOB, 100_018, 500));
+            m.feed(3 * S, OPCODE_DOT, &heal(ME, id, 18_120_120, 200));
+        }
+        // Whether each of the three is said to be, in damage, healing and damage taken.
+        let said = |m: &Meter| {
+            let e = m.snapshot().encounter.unwrap();
+            [&e.players, &e.healing, &e.taken].map(|rows| [ME, MATE, STRANGER].map(|id| rows.iter().find(|p| p.id == id).unwrap().in_party))
+        };
+        // On your own, nobody; with a party, its members, in a fight already under way too:
+        // never you, nor a stranger.
+        assert_eq!(said(&m), [[false; 3]; 3]);
+        assert!(m.snapshot().party.is_empty());
+        m.feed(4 * S, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
+        assert_eq!(said(&m), [[false, true, false]; 3]);
+        let party: Vec<(bool, bool)> = m.snapshot().party.iter().map(|p| (p.is_self, p.in_party)).collect();
+        assert_eq!(party, [(false, true), (true, false)]);
+        // Your own fight's rows are yours alone.
+        m.set_scope(Scope::Mine);
+        assert!(m.snapshot().encounter.unwrap().players.iter().all(|p| p.is_self && !p.in_party));
+        // Kept with a saved fight; one saved before it was read still opens, with nobody in it.
+        m.set_scope(Scope::Party);
+        let rows = m.snapshot().encounter.unwrap().players;
+        let mut json = serde_json::to_value(rows.iter().find(|p| p.id == MATE).unwrap()).unwrap();
+        assert_eq!(json["in_party"], true);
+        json.as_object_mut().unwrap().remove("in_party");
+        assert!(!serde_json::from_value::<PlayerRow>(json).unwrap().in_party);
     }
 
     #[test]
@@ -6347,8 +6416,8 @@ mod tests {
     #[test]
     fn a_spirits_hits_before_its_echo_are_its_owners() {
         // A spirit whose spawn names no owner we can read: its basic attacks (6-digit
-        // skills, like a mob's) wait under its own ID, and so does its owner's Spirit
-        // Communion on it, until its first echo names the owner. (Before, a typed spirit
+        // skills, like a mob's) wait under its own ID until its first echo names the owner,
+        // and its owner's Spirit Communion on it is no damage. (Before, a typed spirit
         // with no owner was a mob: 114,480 of Ancient Spirits' basic attacks were dropped in
         // our recordings, from spawns whose owner the parser missed.) A spirit with no spawn
         // at all has no type, so its hits before its echo are still left out (below).
@@ -6360,7 +6429,7 @@ mod tests {
         m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 100_028, 6_000));
         m.feed(S + 1, OPCODE_DAMAGE, &hit(SPIRIT, OWNER, 16_770_001, 559));
         let e = m.snapshot().encounter.unwrap();
-        assert_eq!((e.players.len(), e.target_count, e.total_damage), (2, 2, 6_000 + 559));
+        assert_eq!((e.players.len(), e.target_count, e.total_damage), (1, 1, 6_000));
         m.feed(2 * S, OPCODE_DAMAGE, &hit(OWNER, SPIRIT, 16_990_002, 20));
         m.feed(3 * S, OPCODE_DAMAGE, &hit(DUMMY, SPIRIT, 100_028, 7_000));
         let e = m.snapshot().encounter.unwrap();
@@ -6383,6 +6452,31 @@ mod tests {
         m.feed(7 * S, OPCODE_DAMAGE, &hit(DUMMY, UNSEEN, 100_028, 4_000));
         let e = m.snapshot().encounter.unwrap();
         assert_eq!((e.players.len(), e.players[0].damage, e.total_damage), (1, 17_000, 17_000));
+    }
+
+    #[test]
+    fn a_heal_below_zero_is_nobodys_biggest_hit() {
+        // 2026-12-31, open world: an Elementalist's heal on a spirit whose owner wasn't known
+        // came as -32. It was their biggest hit (18446744073710M), and the spirit the fight's
+        // main target. A stranger's heal on you came as -1,313: in the PvP session's sums.
+        const OWNER: u64 = 5503;
+        const SPIRIT: u64 = 52005;
+        let below = |n: i64| (-n) as u64;
+        let mut m = meter_as_me();
+        m.set_scope(Scope::Everyone);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(OWNER, "Testy"));
+        m.feed(0, crate::entities::OPCODE_MOB_SPAWN, &summon_spawn(SPIRIT, 2_920_115, None));
+        m.feed(S, OPCODE_DAMAGE, &hit(DUMMY, OWNER, 16_050_250, 6_000));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(SPIRIT, OWNER, 16_770_001, below(32)));
+        m.feed(3 * S, OPCODE_DAMAGE, &hit(ME, OWNER, 17_800_001, below(1313)));
+        m.feed(3 * S, OPCODE_DOT, &heal(ME, OWNER, 17_090_230, below(375)));
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!(e.players.len(), 1);
+        assert_eq!((e.players[0].damage, e.players[0].max_hit, e.players[0].hits), (6_000, 6_000, 1));
+        assert_eq!((e.target_id, e.target_count, e.total_damage), (Some(DUMMY), 1, 6_000));
+        assert_eq!((e.healing.len(), e.total_healing), (0, 0));
+        assert!(m.combat_text().since(0, usize::MAX).is_empty());
+        assert!(m.pvp.current().is_none(), "not a fight between the two of you either");
     }
 
     #[test]

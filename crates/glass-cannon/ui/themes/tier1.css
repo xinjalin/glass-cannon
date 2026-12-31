@@ -141,7 +141,7 @@
 /* On a panel, two at each corner, thinning along its edges; its rounded corner cuts them. None on
    clear glass, as it has no hairline there either. (What carries a state down its edge, a warning,
    a death, a cube, an effect, is left alone: that edge is to be seen first.) */
-:root.widget[data-ornaments="trim"]:not([data-backdrop="clear"]) body:is(:not([data-panel]), [data-panel="target"], [data-panel="cooldowns"], [data-panel="party-cooldowns"], [data-panel="party"], [data-panel="timers"], [data-panel="pets"], [data-panel="farm"], [data-panel="market-pins"], [data-panel="player"]) > #panel {
+:root.widget[data-ornaments="trim"]:not([data-backdrop="clear"]) body:is(:not([data-panel]), [data-panel="target"], [data-panel="cooldowns"], [data-panel="party-cooldowns"], [data-panel="party"], [data-panel="timers"], [data-panel="pets"], [data-panel="farm"], [data-panel="market-pins"], [data-panel="player"], [data-panel="character-notice"]) > #panel {
   background-image: var(--t1-tl), var(--t1-tl), var(--t1-tr), var(--t1-tr), var(--t1-bl), var(--t1-bl), var(--t1-br), var(--t1-br);
   background-size: var(--t1-long) var(--t1-thick), var(--t1-thick) var(--t1-long);
   background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;

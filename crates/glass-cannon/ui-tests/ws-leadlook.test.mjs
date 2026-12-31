@@ -7,7 +7,7 @@
 // What it holds them to: no word in square brackets, in no state; a name on all that's
 // pressed; what has no effect as things are is still and says why; one of a choice picked,
 // always; a change sent whole; a slider saved once; the bar's icons dragged, taken off and
-// added; removing a bar asks once more; nothing asked but what's read, and nothing while the
+// added; a volume of the bar's own, by its number; removing a bar asks once more; nothing asked but what's read, and nothing while the
 // page can't be seen; and a list read again doesn't take a press away.
 
 import vm from "node:vm";
@@ -45,9 +45,9 @@ const BAR = (more = {}, style = {}) => ({ bar: 1, class: 18, bars: [1, 2], exist
 const SOUNDS = { on: true, volume: 100, built_in: [{ id: "builtin:one", name: "bell, made up" }], files: [{ name: "Made-up Horn.wav" }] };
 const PARTY = { layout: "grid", columns: 0, size: 100, fill: "class", hp_text: "percent", names: true, effects: "both", sort: "roster", hp_warn: true, trail: false, target_mark: true, cleanse_mark: "known", cleanse_flash: false, incoming: true };
 
-// `inside`: in the launcher's Widgets page. `hidden`: not to be seen.
-async function open(page, answers, { inside = false, hidden = false } = {}) {
-  const doc = { on: {}, hidden, activeElement: null };
+// `inside`: in the launcher's Widgets page. `hidden`: not to be seen. `number`: which bar.
+async function open(page, answers, { inside = false, hidden = false, number = 1 } = {}) {
+  const doc = { on: {}, hidden, activeElement: null, hasFocus: () => true };
   const html = read(`${page}.html`);
   const root = parse(html, doc, PageNode);
   root.className = `${html.match(/<html[^>]* class="([^"]*)"/)[1]}${inside ? " in-shell" : ""}`;
@@ -64,13 +64,13 @@ async function open(page, answers, { inside = false, hidden = false } = {}) {
     removeEventListener() {},
   });
   // A <select>'s and a slider's value is its own, not its attribute's.
-  const p = { doc, $: doc.getElementById, calls: [], told: [], polls: [], answers };
+  const p = { doc, $: doc.getElementById, calls: [], told: [], polls: [], loud: [], answers };
   let now = 1e6, made = 0;
   let timers = [];
   const heard = {};
   const context = {
     console, document: doc, queueMicrotask, structuredClone, URLSearchParams, localStorage: { getItem: () => null, setItem() {} },
-    location: { search: "?bar=1", pathname: `/${page}.html` },
+    location: { search: `?bar=${number}`, pathname: `/${page}.html` },
     Date: class extends Date { static now() { return now; } },
     setInterval: (fn) => p.polls.push(fn), clearInterval() {},
     setTimeout: (fn, ms = 0) => (timers.push({ id: (made += 1), at: now + ms, fn }), made),
@@ -80,6 +80,13 @@ async function open(page, answers, { inside = false, hidden = false } = {}) {
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     getComputedStyle: () => ({ getPropertyValue: () => "", marginBottom: "0", paddingBottom: "0" }),
     addEventListener() {}, postMessage: (m) => p.told.push(structuredClone(m)),
+    // How loud each sound played: a file's (the chimes ramp instead).
+    AudioContext: class {
+      currentTime = 0;
+      createGain() { return { gain: { set value(v) { p.loud.push(Math.round(v * 1000) / 1000); } }, connect: (to) => to }; }
+      createBufferSource() { return { connect: (to) => to, start() {} }; }
+      decodeAudioData() { return Promise.resolve({}); }
+    },
     __TAURI__: {
       core: {
         invoke: async (cmd, args) => {
@@ -254,6 +261,69 @@ await run({
     assert.equal(last(p).setup.sounds.ending, "Made-up Horn.wav");
     assert.equal(sound.title, "Made-up Horn.wav", "a long one is cut in its list");
     assert.ok(!p.$("bs-ending-s").disabled, "with a sound, how long before counts");
+  },
+
+  async "its own volume: by the bar's number, saved apart from the bar, and heard here"() {
+    let sounds = { ...SOUNDS, volume: 50, volumes: { "action-bar": 20, "action-bar-3": 40 } };
+    const p = await bar(BAR(), { sounds: () => sounds, sound_bytes: [1, 2, 3], set_widget_volume: ({ widget, volume }) => void (sounds = { ...sounds, volumes: { ...sounds.volumes, [widget]: volume } }) }, { number: 3 });
+    await p.tab("prefs");
+    const line = p.q("[data-volume-line]");
+    const [slider, said] = [line.querySelector("input"), line.querySelector(".bs-value")];
+    assert.deepEqual([slider.dataset.volume, said.dataset.volumeFor], ["action-bar-3", "action-bar-3"]);
+    assert.deepEqual([slider.value, said.textContent, slider.disabled], ["40", "40%", false]);
+    // Over the sounds it's for, under the switch they all have.
+    const rows = line.parentElement.children.filter((n) => n.classList.contains("bs-line"));
+    assert.ok(rows[0].contains(p.$("bs-sounds-on")) && rows[1] === line);
+    const hear = p.q('[data-hear="ended"]');
+    await p.click(hear);
+    assert.deepEqual(p.loud, [0.16], "0.8 as a file plays, half of it by the main volume, 40% of that");
+    // Moved: heard at once, saved once it rests, and nothing of the bar's own is.
+    slider.focus();
+    for (const v of [60, 80]) await p.slide(slider, v);
+    assert.equal(said.textContent, "80%");
+    await p.click(hear);
+    assert.equal(p.loud.at(-1), 0.32);
+    assert.deepEqual(p.asked("set_widget_volume"), []);
+    // (What's read meanwhile is from before.)
+    await p.poll();
+    assert.deepEqual([slider.value, said.textContent], ["80", "80%"]);
+    await p.click(hear);
+    assert.equal(p.loud.at(-1), 0.32);
+    await p.wait(200);
+    assert.deepEqual(p.asked("set_widget_volume"), [{ widget: "action-bar-3", volume: 80 }]);
+    assert.deepEqual(p.asked("set_action_bar_setup"), []);
+    // Muted: nothing's played, and it says so rather than that it couldn't.
+    slider.value = "0";
+    slider.fire("input");
+    slider.fire("change");
+    await flush();
+    assert.deepEqual([said.textContent, p.asked("set_widget_volume").at(-1).volume], ["Muted", 0]);
+    const played = p.loud.length;
+    await p.click(hear);
+    assert.equal(p.loud.length, played);
+    assert.equal(p.text("bs-note"), "This bar's sounds are muted: their volume is at 0.");
+    // Changed elsewhere: at once, but not under the hand, where it catches up once it's let go.
+    sounds = { ...sounds, volumes: { "action-bar-3": 65 } };
+    await p.tell("sounds-changed", null);
+    assert.equal(slider.value, "0");
+    slider.blur();
+    await p.poll();
+    assert.deepEqual([slider.value, said.textContent], ["65", "65%"]);
+    assert.ok(p.$("bs-note").hidden, "muted no more, and no more said of it");
+    sounds = { ...sounds, volumes: {} };
+    await p.tell("sounds-changed", null);
+    assert.deepEqual([slider.value, said.textContent], ["100", "100%"]);
+    // Not while the page can't be seen.
+    const asked = p.asked("sounds").length;
+    p.doc.hidden = true;
+    await p.tell("sounds-changed", null);
+    assert.equal(p.asked("sounds").length, asked);
+    // The bar's sounds off: still, as the rows under it. An app that says nothing of it: 100.
+    const off = await bar(BAR({ sounds: { ...SETUP.sounds, off: true } }));
+    const still = off.q("[data-volume-line]");
+    assert.deepEqual([still.title, still.querySelector("input").disabled, still.querySelector("input").value], ["No effect: this bar's sounds are off", true, "100"]);
+    assert.equal(off.q("[data-volume]").dataset.volume, "action-bar");
+    assert.equal((await bar(BAR(), { sounds: () => Promise.reject("made-up refusal") })).q("[data-volume-for]").textContent, "100%");
   },
 
   async "the bar's icons: dragged, taken off, added, with gaps and rows"() {

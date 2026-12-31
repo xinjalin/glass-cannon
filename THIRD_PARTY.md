@@ -161,6 +161,15 @@ instead).
 | sound 21 | `sound-21.ogg` | universfield | `universfield-new-notification-047-494238.mp3` |
 | sound 22 | `sound-22.ogg` | universfield | `universfield-new-notification-062-494544.mp3` |
 
+## The companion's voice (`crates/glass-cannon/ui/sounds/shugo`, built into the program)
+
+The 36 clips the shugo companion speaks with (`scholar-*.ogg` and `merchant-*.ogg`: nyerks, laughs
+and lines) are NCSOFT's recordings, **no licence**: Shugos' voices from the client of the first
+Aion, the global game's English ones. Each was only cut to its length, brought to one quiet
+loudness and encoded again. The words beside them in `crates/glass-cannon/ui/matevoices.js` are
+what is said in them. None of it is covered by Glass Cannon's MIT licence; it's included at the
+maintainer's own risk and will be removed on request.
+
 ## The official character index (asked while running, never bundled)
 
 The launcher's Inspect page shows a character as NCSOFT's own character index
@@ -422,6 +431,10 @@ above: `widgets/glass-cannon-sans.woff2` (from Sora) and `widgets/glass-cannon-m
   figures was written again);
 - the fonts are named "Glass Cannon Sans" and "Glass Cannon Mono".
 
+A third, `widgets/glass-cannon-names.woff2`, is for the meter's name styles. It's cut down from
+Sora in the same way, but to one weight (800) and without the arrows and signs, and is named
+"Glass Cannon Names".
+
 They stay under the SIL Open Font License 1.1, with the copyright notices and the licence's
 address kept inside the files; the licence texts are the two `OFL.txt` files beside the
 originals. The Reserved Font Names those declare are "Source" (Adobe) and "UniHieroglyphica"
@@ -435,10 +448,35 @@ Deer, Koi lotus, Peacock, Tiger and Wisteria; each is kept as four strips) and t
 of them in its Themes page are all the maintainer's own work, all rights reserved. They are not
 covered by Glass Cannon's MIT licence.
 
+The same goes for the moving picture of the Atreia theme in `crates/glass-cannon/ui/art/atreia`:
+the clip (`atreia.webm`), its still (`atreia.jpg`) and the small copies of it for the Themes page
+(`tile.jpg`, `tile-daeva.jpg`, `tile-elyos.jpg` and `tile-asmodian.jpg`) are the maintainer's own
+work, all rights reserved, and not covered by Glass Cannon's MIT licence.
+
+Two of the three sigils in that folder are not the maintainer's: `sigil-elyos.png` (the winged sword)
+and `sigil-asmodian.png` (the crossed spears) are the emblems of the game's two factions, NCSOFT's
+artwork, **no licence**. They are included at the maintainer's own risk and will be removed on
+request, and they are not covered by Glass Cannon's MIT licence either. The same goes for the small
+copies of them inside `crates/glass-cannon/ui/themes/elyos-launcher.css` and
+`asmodian-launcher.css`. The third, `sigil-daeva.svg` (a ring of one light wing and one dark, with a
+tower between them), and its small copies inside `daeva-launcher.css` are the maintainer's own
+drawing: it's no emblem of the game's, and nothing of the other two is in it. The theme's feathers,
+frames, corners and plates are drawings of our own.
+
 The pictures in `crates/glass-cannon/ui/art/tier1` are not the maintainer's: they are the crest of
 the Tier 1 guild, and the winged emblem made from it, included for the theme that has the guild's
-name. The same goes for the crest's sign drawn in `crates/glass-cannon/ui/themes/tier1.css`. All
+name. The same goes for the crest's sign drawn in `crates/glass-cannon/ui/themes/tier1.css`, and
+for the winged crystal and the crest border drawn after it in
+`crates/glass-cannon/ui/namestyles.css` (the Tier 1 name styles and class icon border). All
 rights in the crest stay with the guild. It is not covered by Glass Cannon's MIT licence either.
+
+The five pictures in `crates/glass-cannon/ui/art/shugo` (the companion's two sheets, `scholar.png`
+and `merchant.png`; the two of them running and jumping, `travel-scholar.png` and
+`travel-merchant.png`; and the door both use, `door.png`) are all
+the maintainer's own drawings, made by code, of two Shugo characters from Aion 2. No picture of
+NCSOFT's is in them, but the characters and their designs are NCSOFT's, so these are fan
+drawings: they are not covered by Glass Cannon's MIT licence, and they will be removed on
+request.
 
 ## Npcap (installed separately)
 

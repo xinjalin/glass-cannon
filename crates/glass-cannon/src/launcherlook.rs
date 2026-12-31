@@ -51,14 +51,16 @@ impl Default for Styles {
 #[serde(default)]
 pub struct LauncherLook {
     pub scene: String,
-    /// The preset picked last in each scene that has some.
+    /// The preset picked last in each scene that has some. (And, as "horizon-before", the one a
+    /// scene had before one with a tile of its own in Themes: ui/looks.js.)
     pub presets: BTreeMap<String, String>,
     pub styles: Styles,
     /// The size of Dither's cells, and how much the scene moves.
     pub scale: String,
     pub motion: String,
-    /// A guild's preset has ornaments: its crest on Home, and its emblem by the app's name.
-    /// Each is on until you leave it out, and kept whatever scene is on.
+    /// A guild's preset has ornaments: its crest on Home, and its emblem by the app's name. So
+    /// do Atreia's three, each its sigil in both places. Each is on until you leave it out, and kept
+    /// whatever scene is on.
     pub crest: bool,
     pub emblem: bool,
     /// The colours you've changed, by preset: one for each of its palette, None where it's
@@ -228,12 +230,15 @@ mod tests {
         let before = read(json!({ "launcher_look": { "scene": "horizon", "presets": { "horizon": "tier1" }, "motion": "still" } }));
         assert_eq!((before.crest, before.emblem), (true, true));
         assert_eq!((before.presets["horizon"].as_str(), before.motion.as_str()), ("tier1", "still"));
-        for (crest, emblem) in [(true, true), (false, true), (true, false), (false, false)] {
-            let l = read(json!({ "launcher_look": { "scene": "horizon", "presets": { "horizon": "tier1" }, "crest": crest, "emblem": emblem } }));
-            assert_eq!((l.crest, l.emblem), (crest, emblem));
-            // Written and read again, and with another scene on.
-            let again = read(json!({ "launcher_look": LauncherLook { scene: "flare".into(), ..l } }));
-            assert_eq!((again.scene.as_str(), again.crest, again.emblem), ("flare", crest, emblem));
+        // Atreia's sigils have the same two.
+        for (scene, preset) in [("horizon", "tier1"), ("atreia", "elyos"), ("atreia", "asmodian"), ("atreia", "daeva")] {
+            for (crest, emblem) in [(true, true), (false, true), (true, false), (false, false)] {
+                let l = read(json!({ "launcher_look": { "scene": scene, "presets": { scene: preset }, "crest": crest, "emblem": emblem } }));
+                assert_eq!((l.scene.as_str(), l.presets[scene].as_str(), l.crest, l.emblem), (scene, preset, crest, emblem));
+                // Written and read again, and with another scene on: the preset too.
+                let again = read(json!({ "launcher_look": LauncherLook { scene: "flare".into(), ..l } }));
+                assert_eq!((again.scene.as_str(), again.presets[scene].as_str(), again.crest, again.emblem), ("flare", preset, crest, emblem));
+            }
         }
         // Only one of them said: the other's on.
         let one = read(json!({ "launcher_look": { "emblem": false } }));

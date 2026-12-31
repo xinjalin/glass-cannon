@@ -15,9 +15,22 @@
 //!
 //! A 1v1's next round puts you back the same way in 0.75 s (two of them): taken as no
 //! loading screen to wait out, so the overlay is back as you arrive.
+//!
+//! It also says whether you're in the world at all ([`Loading::in_world`]). At the character
+//! screen the game is heard too, but only its clock, its pings and the login itself
+//! ([`OPCODE_LOGIN`]): in none of the 9 logins recorded in October and December 2026 did
+//! anything of the world come before the messages that say which character is yours. With the
+//! app started in the middle of the game it comes within a second or so (33 s in one
+//! recording, standing alone).
 
 use crate::dungeon::OPCODE_MAP_ENTERED;
+use crate::entities::{OPCODE_MOB_SPAWN, OPCODE_PLAYER_SPAWN};
+use crate::hp::OPCODE_HP;
+use crate::protocol::OPCODE_DAMAGE;
 
+/// You're logged in to a server (not read: only that it came): at the game's start, before
+/// the character screen, and on each new server after an [`OPCODE_SERVER_MOVE`].
+pub const OPCODE_LOGIN: u16 = 0x3615;
 /// You're being moved to another game server: u16, then the server's address as text and
 /// its port (not read: only that it came). The connection ends 0.1 s later.
 pub const OPCODE_SERVER_MOVE: u16 = 0x3616;
@@ -47,10 +60,18 @@ enum Stage {
 #[derive(Debug, Default, Clone)]
 pub struct Loading {
     stage: Stage,
+    /// Something of the world has come since the last login (or the start).
+    in_world: bool,
 }
 
 impl Loading {
     pub fn feed(&mut self, ts_us: u64, opcode: u16) {
+        match opcode {
+            OPCODE_LOGIN => self.in_world = false,
+            // Someone or something near you, or what happens to it.
+            OPCODE_MOB_SPAWN | OPCODE_PLAYER_SPAWN | OPCODE_HP | OPCODE_DAMAGE => self.in_world = true,
+            _ => {}
+        }
         match (opcode, self.stage) {
             // (The map's own message after a server move is the same load going on.)
             (OPCODE_SERVER_MOVE | OPCODE_MAP_PREPARE, Stage::Loading(since)) if ts_us.saturating_sub(since) < LOAD_MAX_US => {}
@@ -61,6 +82,11 @@ impl Loading {
             }
             _ => {}
         }
+    }
+
+    /// A character is in the world, and not still at the character screen.
+    pub fn in_world(&self) -> bool {
+        self.in_world
     }
 
     /// The loading screen is up.
@@ -97,6 +123,28 @@ mod tests {
         assert!(l.up(103 * S));
         l.feed(106 * S + 600_000, OPCODE_MAP_ENTERED);
         assert!(l.up(108 * S) && !l.up(108 * S + 100_000));
+    }
+
+    #[test]
+    fn at_the_character_screen_youre_not_in_the_world() {
+        // As recorded on 2026-12-18: the login, then the clock and the pings for 37 s.
+        let (clock, ping) = (0x3600, 0x3603);
+        let mut l = Loading::default();
+        for (at, opcode) in [(0, 0x2420), (1, OPCODE_LOGIN), (2, clock), (10, ping), (37, clock)] {
+            l.feed(at * S, opcode);
+            assert!(!l.in_world(), "{opcode:#x}");
+        }
+        // In: whichever comes first, and it stays so in the quiet, and through a load.
+        for opcode in [OPCODE_MOB_SPAWN, OPCODE_PLAYER_SPAWN, OPCODE_HP, OPCODE_DAMAGE] {
+            let mut l = l.clone();
+            for (at, opcode) in [(38, opcode), (39, OPCODE_MAP_PREPARE), (46, OPCODE_MAP_ENTERED), (300, clock)] {
+                l.feed(at * S, opcode);
+                assert!(l.in_world(), "{opcode:#x}");
+            }
+            // The game started again: its character screen once more.
+            l.feed(400 * S, OPCODE_LOGIN);
+            assert!(!l.in_world());
+        }
     }
 
     #[test]

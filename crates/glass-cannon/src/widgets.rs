@@ -14,7 +14,7 @@ use crate::store::TIMER_REGIONS;
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
-pub const WIDGETS: [&str; 30] = [
+pub const WIDGETS: [&str; 31] = [
     "meter",
     "boss-warnings",
     "boss-timers",
@@ -45,22 +45,20 @@ pub const WIDGETS: [&str; 30] = [
     "farm",
     "death-popup",
     "market-pins",
+    "character-notice",
 ];
+
+/// Those that are the app's own word to you, not a widget you pick: on for everyone, new or
+/// not, until turned off (see `Settings::system_widgets_off`).
+pub const SYSTEM_WIDGETS: [&str; 1] = [crate::characternotice::WIDGET];
 
 /// Shows a widget, or takes it away; saved for next time.
 #[tauri::command]
 pub fn toggle_widget(handle: AppHandle, app: State<'_, Arc<AppState>>, name: String) -> Result<(), String> {
-    if !WIDGETS.contains(&name.as_str()) {
-        return Err(format!("no widget called {name}"));
-    }
     let mut s = lock(&app.settings);
-    let show = !s.widgets.contains(&name);
-    s.widgets.retain(|w| w != &name);
-    if show {
-        s.widgets.push(name);
-    }
+    s.toggle_widget(&name)?;
     s.save(&app.config_dir);
-    let list = s.widgets.clone();
+    let list = s.shown_widgets();
     drop(s);
     // (To all: the launcher's Widgets page shows them too, and hears only what's said to it.)
     handle.emit("hud-widgets", list).map_err(|e| e.to_string())
@@ -69,7 +67,7 @@ pub fn toggle_widget(handle: AppHandle, app: State<'_, Arc<AppState>>, name: Str
 /// The widgets that show.
 #[tauri::command]
 pub fn widgets_shown(app: State<'_, Arc<AppState>>) -> Vec<String> {
-    lock(&app.settings).widgets.clone()
+    lock(&app.settings).shown_widgets()
 }
 
 /// The widgets that fade outside combat.
@@ -736,11 +734,69 @@ pub const PARTY_CD_PICKS: usize = 12;
 /// The shortest cooldown (by the data) a skill can be picked with: under it there's none
 /// worth watching, and with none it could only ever say "ready".
 const PARTY_CD_PICK_MS: u32 = 10_000;
-/// Skills with a cooldown in the data whose casts never say one, so nothing could ever be
-/// shown of them: a member's would stay "not seen used" and your own "ready". Dimensional
-/// Control goes off by itself as a Spirit uses its skill (30 s in the data; none of its 2,079
-/// casts in our recordings had a cooldown or charges).
-const PARTY_CD_NEVER_SAID: [u32; 1] = [16_330_000];
+
+/// The skills that can be picked: those that reach other party members, and a class's own
+/// blocks and immunities. Any other's is no business of the party's.
+///
+/// These three lists are read off the game's data (`skill-details.json`, `effects.json`) by the
+/// rule in the tests below, which hold them to it: new data that says otherwise fails there.
+/// They're written out here as the settings are read before the data is, and a pick saved by an
+/// older version that can't be one now goes as they are.
+///
+/// Whose description says "party member(s)": the effect lands on them.
+const PARTY_CD_PARTY: [u32; 15] = [
+    12_250_000, // Comrade in Arms
+    12_320_000, // Nezekan's Shield
+    13_150_000, // Frenzied Accord
+    15_380_000, // Lumiel's Authority
+    17_090_000, // Light of Regeneration
+    17_120_000, // Radiant Recovery
+    17_160_000, // Benevolence
+    17_290_000, // Absolution
+    17_390_000, // Summon Resurrection
+    17_420_000, // Yustiel's Power
+    18_120_000, // Recuperation
+    18_170_000, // Healing Touch
+    18_240_000, // Impeding Authority
+    18_250_000, // Power of the Storm
+    18_440_000, // Barrier Spell
+];
+/// Those that reach the party only with one of their specialties, as its description says.
+const PARTY_CD_BY_SPECIALTY: [u32; 3] = [
+    11_340_000, // Lifestealing Blade
+    12_350_000, // Warding Strike
+    17_400_000, // Earth Punishment
+];
+/// A guaranteed block, parry or evasion, immunity to damage, or to status effects, for the
+/// caster alone; and only those whose casts have been seen, in our recordings, to come with
+/// their cooldown or charges, so that another player's can be followed. The rest are named in
+/// the tests: no use of them has been seen in view, so nothing's known of them either way, and
+/// one recorded use settles it.
+const PARTY_CD_PERSONAL: [u32; 15] = [
+    11_110_000, // Focused Block
+    11_260_000, // Defiance
+    11_380_000, // Tenaciousness
+    12_110_000, // Shield of Protection
+    12_260_000, // Defiance
+    13_080_000, // Evasion Stance
+    13_260_000, // Defiance
+    14_260_000, // Defiance
+    15_240_000, // Defiance
+    16_200_000, // Defiance
+    17_240_000, // Defiance
+    17_270_000, // Salvation
+    18_140_000, // Focused Defense
+    18_200_000, // Defiance
+    19_350_000, // Focused Block
+];
+/// The one of [`PARTY_CD_PERSONAL`] that reaches another party member too with one of its
+/// specialties. It's still the caster's own block or immunity first, so it's listed there.
+const PARTY_CD_PERSONAL_BY_SPECIALTY: u32 = 17_270_000; // Salvation
+
+/// Whether a skill (its base ID) can be picked for the party cooldowns.
+fn can_be_picked(skill: u32) -> bool {
+    PARTY_CD_PARTY.contains(&skill) || PARTY_CD_BY_SPECIALTY.contains(&skill) || PARTY_CD_PERSONAL.contains(&skill)
+}
 
 /// How the party cooldowns widget looks, and what it shows (settings beside it on the
 /// overlay).
@@ -760,7 +816,8 @@ pub struct PartyCooldownsLook {
     pub class_colours: bool,
     /// One of [`PARTY_CD_SHOWS`].
     pub show: String,
-    /// Only the skills that affect the party.
+    /// Only the skills that affect the party: of picked ones, all but the personal
+    /// ([`PARTY_CD_PERSONAL`]).
     pub party_only: bool,
     /// The longest so many of each member ([`PARTY_CD_MOST`]).
     pub most: u16,
@@ -768,8 +825,9 @@ pub struct PartyCooldownsLook {
     pub you: String,
     /// The time left on the icons.
     pub times: bool,
-    /// The skills picked for each class (its code as text), in order: base IDs. A class with
-    /// none here has them chosen by themselves (see [`worth_watching`]).
+    /// The skills picked for each class (its code as text), in order, the personal ones last:
+    /// base IDs. A class with none here has them chosen by themselves (see
+    /// [`worth_watching`]).
     pub tracked: std::collections::BTreeMap<String, Vec<u32>>,
 }
 
@@ -793,17 +851,19 @@ impl Default for PartyCooldownsLook {
 }
 
 /// The skills picked for each class as they can be: a class there is, its own skills (each
-/// button's base ID, once) that can be picked, at most [`PARTY_CD_PICKS`]. A class left with none has no picks.
+/// button's base ID, once) that can be picked, at most [`PARTY_CD_PICKS`] of both kinds
+/// together, the personal ones after the party's. A class left with none has no picks.
 fn picks_clean(picked: std::collections::BTreeMap<String, Vec<u32>>) -> std::collections::BTreeMap<String, Vec<u32>> {
     let mut out = std::collections::BTreeMap::new();
     for (class, skills) in picked {
         let Some(code) = class.trim().parse::<u32>().ok().filter(|c| meter_core::classes::class_name(*c).is_some()) else { continue };
         let mut kept: Vec<u32> = Vec::new();
-        for s in skills.into_iter().map(meter_core::cooldowns::base).filter(|s| s / 1_000_000 == code && !PARTY_CD_NEVER_SAID.contains(s)) {
+        for s in skills.into_iter().map(meter_core::cooldowns::base).filter(|s| s / 1_000_000 == code && can_be_picked(*s)) {
             if !kept.contains(&s) && kept.len() < PARTY_CD_PICKS {
                 kept.push(s);
             }
         }
+        kept.sort_by_key(|s| PARTY_CD_PERSONAL.contains(s));
         if !kept.is_empty() {
             out.insert(code.to_string(), kept);
         }
@@ -885,6 +945,9 @@ pub struct PartySkill {
     pub duration_ms: u32,
     /// It affects the party (its description says so).
     pub party: bool,
+    /// Picked, and a block or immunity of their own ([`PARTY_CD_PERSONAL`]). (One chosen by
+    /// itself isn't told apart.)
+    pub personal: bool,
     /// Picked for their class, and they haven't been seen using it: they may not have it, or
     /// it may be cooling, so it isn't said to be ready (`remaining_ms` is 0 all the same).
     pub unseen: bool,
@@ -949,7 +1012,7 @@ fn cooldowns_of(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], rea
                 }
                 let (remaining_ms, duration_ms) = used.unwrap_or((0, f.cooldown_ms.map_or(0, |(first, _)| first)));
                 let unseen = used.is_none() && !have;
-                skills.push(PartySkill { skill: pick, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, party: f.party, unseen, place: Some(place as u32) });
+                skills.push(PartySkill { skill: pick, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, party: f.party, personal: PARTY_CD_PERSONAL.contains(&pick), unseen, place: Some(place as u32) });
             }
         } else {
             // The skills used this session, then yours not used yet: one that was, and isn't
@@ -958,7 +1021,7 @@ fn cooldowns_of(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], rea
             for c in p.skills.iter().chain(not_used) {
                 let f = facts(c.skill);
                 let Some((remaining_ms, duration_ms)) = timed(c, &f).filter(|(_, ms)| worth_watching(*ms, f.last_ms(), f.party)) else { continue };
-                skills.push(PartySkill { skill: c.skill, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, party: f.party, unseen: false, place: None });
+                skills.push(PartySkill { skill: c.skill, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, party: f.party, personal: false, unseen: false, place: None });
             }
         }
         if skills.is_empty() {
@@ -978,11 +1041,12 @@ fn cooldowns_of(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], rea
 
 /// The members as the look has them: which cooldowns of each (longest first, or as they were
 /// picked), in what order, and without those who have none to show. With how many there were
-/// to list. Picked skills show whether or not they're the party's, and however many.
+/// to list. Picked skills show however many they are, and with only the party's asked for, all
+/// but the personal ones.
 fn cooldowns_arranged(mut members: Vec<MemberCooldowns>, look: &PartyCooldownsLook) -> (u32, Vec<MemberCooldowns>) {
     members.retain(|m| !(m.is_self && look.you == "hidden"));
     for m in &mut members {
-        m.skills.retain(|s| s.party || s.place.is_some() || !look.party_only);
+        m.skills.retain(|s| !look.party_only || if s.place.is_some() { !s.personal } else { s.party });
         (m.ready, m.total) = (m.skills.iter().filter(|s| s.remaining_ms == 0 && !s.unseen).count() as u32, m.skills.len() as u32);
     }
     members.retain(|m| m.total > 0);
@@ -1051,21 +1115,24 @@ pub struct ClassSkill {
     pub stigma: bool,
     /// By the data, at its first level (its longest).
     pub cooldown_s: f64,
-    /// It affects the party.
-    pub party: bool,
+    /// A block or immunity of the player's own ([`PARTY_CD_PERSONAL`]); else it reaches the
+    /// party.
+    pub personal: bool,
+    /// It reaches the party only with one of its specialties (a personal one: another party
+    /// member too).
+    pub by_specialty: bool,
     /// Shown when none are picked.
     pub auto: bool,
 }
 
+/// A class's skills that can be picked ([`can_be_picked`]), by ID.
 fn class_skills_of(data: &crate::gamedata::GameData, class: u32) -> Vec<ClassSkill> {
-    // (A Brawler's Rampage forms are their skills' buttons.)
-    let buttons = data.class_skills(class).into_iter().filter(|(id, _)| meter_core::cooldowns::base(*id) == *id && !PARTY_CD_NEVER_SAID.contains(id));
-    let skills = buttons.map(|(id, _)| (id, SkillFacts::of(data, id)));
+    let skills = data.class_skills(class).into_iter().filter(|(id, _)| can_be_picked(*id)).map(|(id, _)| (id, SkillFacts::of(data, id)));
     skills
         .filter_map(|(id, f)| {
             let (first, _) = f.cooldown_ms.filter(|(first, _)| *first >= PARTY_CD_PICK_MS)?;
             let auto = worth_watching(0, f.last_ms(), f.party);
-            Some(ClassSkill { id, name: f.name, icon_key: f.icon_key, stigma: f.stigma, cooldown_s: f64::from(first) / 1000.0, party: f.party, auto })
+            Some(ClassSkill { id, name: f.name, icon_key: f.icon_key, stigma: f.stigma, cooldown_s: f64::from(first) / 1000.0, personal: PARTY_CD_PERSONAL.contains(&id), by_specialty: PARTY_CD_BY_SPECIALTY.contains(&id) || id == PARTY_CD_PERSONAL_BY_SPECIALTY, auto })
         })
         .collect()
 }
@@ -1790,7 +1857,7 @@ mod pin_tests {
 
     #[test]
     fn the_party_cooldowns_show_what_the_look_picks() {
-        let skill = |skill, remaining_ms, duration_ms, party| PartySkill { skill, name: None, icon_key: None, remaining_ms, duration_ms, party, unseen: false, place: None };
+        let skill = |skill, remaining_ms, duration_ms, party| PartySkill { skill, name: None, icon_key: None, remaining_ms, duration_ms, party, personal: false, unseen: false, place: None };
         let member = |entity, name: &str, is_self, skills| MemberCooldowns { entity, name: name.into(), class_code: None, class_name: None, is_self, ready: 0, total: 0, skills };
         let party = vec![
             member(3, "Seliane", false, vec![skill(31, 0, 60_000, false), skill(32, 9_000, 30_000, true)]),
@@ -1904,7 +1971,7 @@ mod pin_tests {
         ]);
         // Your skill list not known yet: what you have isn't either.
         assert_eq!(shown(&people[..1], &[], &look).1[0].1, [(BANNER, 0, 90_000, true), (DOOM_SHIELD, 9_000, 40_000, false), (NOBLE_ARMOR, 0, 300_000, true)]);
-        // Neither the party's only nor so many a player: a pick is a pick.
+        // Neither so many a player nor, but for the personal ones, the party's only: a pick is a pick.
         assert_eq!(shown(&people, &[BANNER, DOOM_SHIELD], &PartyCooldownsLook { party_only: true, most: 1, ..look.clone() }).1[1].1.len(), 3);
         // An unseen one is neither ready nor cooling.
         assert_eq!(shown(&people, &[BANNER], &PartyCooldownsLook { show: "ready".into(), ..look.clone() }).1, [("Orrin".to_string(), vec![(BANNER, 0, 90_000, false)])]);
@@ -1917,43 +1984,164 @@ mod pin_tests {
         assert_eq!(m[0].skills.iter().map(|s| (s.name.as_deref(), s.place)).collect::<Vec<_>>(), [(Some("Battlefield Banner"), Some(0)), (Some("Noble Armor"), Some(1))]);
     }
 
+    const NEZEKANS_SHIELD: u32 = 12_320_000;
+    const WARDING_STRIKE: u32 = 12_350_000;
+    const SHIELD_OF_PROTECTION: u32 = 12_110_000;
+
+    #[test]
+    fn personal_picks_come_after_the_partys_and_go_with_party_skills_only() {
+        let tracked = [("12".to_string(), vec![SHIELD_OF_PROTECTION, WARDING_STRIKE, DEFIANCE, NEZEKANS_SHIELD])].into();
+        let look = PartyCooldownsLook { tracked, ..PartyCooldownsLook::default() }.sanitized();
+        // A member seen using three of them, one by its charges: its one left, so ready.
+        let people = [person(2, "Brannoc", 12, vec![cd(DEFIANCE + 30, 30_000, 46_000), cd(NEZEKANS_SHIELD, 20_000, 55_000), cd(SHIELD_OF_PROTECTION, 0, 17_000)])];
+        let party = [(WARDING_STRIKE, 0, 45_000, true), (NEZEKANS_SHIELD, 20_000, 55_000, false)];
+        let own = [(SHIELD_OF_PROTECTION, 0, 17_000, false), (DEFIANCE, 30_000, 46_000, false)];
+        assert_eq!(shown(&people, &[], &look).1, [("Brannoc".to_string(), [party, own].concat())]);
+        assert_eq!(shown(&people, &[], &PartyCooldownsLook { party_only: true, ..look.clone() }).1, [("Brannoc".to_string(), party.to_vec())]);
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let marks = |look: &PartyCooldownsLook, yours: &[u32]| {
+            let ready = ready_from_the_start(&data, Some(1), yours, &[]);
+            let all = cooldowns_of(&[person(1, "Orrin", 12, vec![cd(DEFIANCE, 0, 60_000)])], yours, &ready, look, |s| SkillFacts::of(&data, s));
+            all[0].skills.iter().map(|s| (s.skill, s.party, s.personal)).collect::<Vec<_>>()
+        };
+        assert_eq!(marks(&look, &[]), [(WARDING_STRIKE, false, false), (NEZEKANS_SHIELD, true, false), (SHIELD_OF_PROTECTION, false, true), (DEFIANCE, false, true)]);
+        // With none picked nothing's told apart that wasn't before.
+        assert_eq!(marks(&PartyCooldownsLook::default(), &[NEZEKANS_SHIELD]), [(DEFIANCE, false, false), (NEZEKANS_SHIELD, true, false)]);
+        // Personal ones alone, and only the party's asked for: nobody to list.
+        let own = PartyCooldownsLook { party_only: true, tracked: [("12".to_string(), vec![DEFIANCE])].into(), ..PartyCooldownsLook::default() };
+        assert_eq!(shown(&people, &[], &own), (0, vec![]));
+    }
+
     #[test]
     fn the_picked_skills_stay_valid() {
         let tracked = |v: serde_json::Value| serde_json::from_value::<PartyCooldownsLook>(serde_json::json!({ "tracked": v })).unwrap().sanitized().tracked;
         let as_json = |t: &std::collections::BTreeMap<String, Vec<u32>>| serde_json::to_value(t).unwrap();
-        // Variants become the skill, each once; other classes' go; a Rampage form is its skill.
-        let some = tracked(serde_json::json!({ "12": [12_450_040, 12_450_000, 17_390_000, 12_230_000], "19": [19_150_240], "17": [], "99": [99_010_000], "x": [1], "18": [12_450_000] }));
-        assert_eq!(as_json(&some), serde_json::json!({ "12": [12_450_000, 12_230_000], "19": [19_160_000] }));
-        let many: Vec<u32> = (1..=20).map(|n| 13_000_000 + n * 10_000).collect();
-        assert_eq!(tracked(serde_json::json!({ "13": many }))["13"], many[..PARTY_CD_PICKS]);
-        // One whose casts never say a cooldown (Dimensional Control) isn't one to watch.
-        assert_eq!(tracked(serde_json::json!({ "16": [16_330_020, 16_250_000] }))["16"], [16_250_000]);
+        // Variants become the skill, each once; other classes' go; the personal ones last.
+        let some = tracked(serde_json::json!({ "12": [12_260_030, 12_320_020, 12_320_000, 17_390_000, 12_350_000], "17": [], "99": [99_010_000], "x": [1], "18": [12_320_000] }));
+        assert_eq!(as_json(&some), serde_json::json!({ "12": [12_320_000, 12_350_000, 12_260_000] }));
+        // What an older version offered and this one doesn't goes, and a class left with none
+        // is on automatic again: Battlefield Banner and Noble Armor, a Ranger's Bow of Blessing,
+        // a Brawler's Rampage form, Dimensional Control.
+        let old = tracked(serde_json::json!({ "12": [BANNER, NEZEKANS_SHIELD, NOBLE_ARMOR], "14": [14_220_000], "19": [19_150_240], "16": [16_330_020] }));
+        assert_eq!(as_json(&old), serde_json::json!({ "12": [NEZEKANS_SHIELD] }));
+        assert_eq!(PartyCooldownsLook { tracked: old, ..PartyCooldownsLook::default() }.picks(Some(14)), None);
+        // All that a class has fit within the most there can be.
+        for class in 11..=19 {
+            let all: Vec<u32> = PARTY_CD_PARTY.into_iter().chain(PARTY_CD_BY_SPECIALTY).chain(PARTY_CD_PERSONAL).filter(|s| s / 1_000_000 == class).collect();
+            assert!((1..=PARTY_CD_PICKS).contains(&all.len()), "{class}");
+            assert_eq!(tracked(serde_json::json!({ class.to_string(): all }))[&class.to_string()], all);
+        }
         assert!(PartyCooldownsLook::default().tracked.is_empty());
         assert_eq!(PartyCooldownsLook::default().picks(Some(12)), None);
     }
 
+    /// The rule the lists of skills to pick are made by, from the game's data alone: what a
+    /// skill's description says of whom it lands on, then of its caster ("personal"), its own
+    /// effects' descriptions with it (all there is of a Brawler's skills), then what its
+    /// specialties say.
+    fn reach(id: u32, skill: &serde_json::Value, effects: &serde_json::Map<String, serde_json::Value>) -> Option<&'static str> {
+        const BLOCKS_AND_IMMUNITIES: [&str; 13] = [
+            "guarantees block",
+            "guarantees parry",
+            "guaranteed block",
+            "guaranteed parry",
+            "guaranteed evasion",
+            "immune to damage",
+            "nullifies damage",
+            "grants status effect immunity",
+            "slow and root immunity",
+            "immortal when",
+            "resist one skill attack",
+            "resists 1 skill attack",
+            "evades 1 attack",
+        ];
+        let words = |v: &serde_json::Value| v["desc"].as_str().unwrap_or_default().to_lowercase();
+        let of_specialties: Vec<String> = skill["specs"].as_array().into_iter().flatten().map(words).collect();
+        let mut said = words(skill);
+        if said.contains("party member") {
+            return Some("party");
+        }
+        // (An effect's ID is its skill's family, then the specialties it was cast with, here
+        // none, and which of the skill's effects it is.)
+        for (effect, text) in effects {
+            if effect.parse::<u32>().is_ok_and(|e| e / 100 == id / 10) {
+                said += "\n";
+                said += &text.as_str().unwrap_or_default().to_lowercase();
+            }
+        }
+        // Tenacity is Defiance's: status effect immunity. A Brawler's says it only there.
+        if BLOCKS_AND_IMMUNITIES.iter().any(|w| said.contains(w)) || of_specialties.iter().any(|s| s.contains("tenacity duration")) {
+            return Some("personal");
+        }
+        of_specialties.iter().any(|s| s.contains("party member")).then_some("specialty")
+    }
+
     #[test]
-    fn any_classs_skills_can_be_picked() {
+    fn the_skills_to_pick_are_what_the_games_data_says() {
+        let file = |name: &str| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(format!("../../gamedata/{name}")).unwrap()).unwrap();
+        let (details, effects) = (file("skill-details.json"), file("effects.json"));
+        let effects = effects["descriptions"].as_object().unwrap();
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let of = |id: u32| reach(id, &details["skills"][id.to_string()], effects);
+        // A buff on the whole party is in, one on its caster alone isn't, nor is a hit on many
+        // enemies "nearby", nor one that does more to those with an immunity.
+        for (id, says) in [(18_250_000, Some("party")), (17_390_000, Some("party")), (17_270_000, Some("personal")), (19_350_000, Some("personal")), (17_400_000, Some("specialty")), (BANNER, None), (14_310_000, None), (11_300_000, None), (12_310_000, None)] {
+            assert_eq!(of(id), says, "{id}");
+        }
+        // Personal by the rule, and no use seen in view in any recording. (Hibernation has 8
+        // casts, all of variants ..058 and ..068: with no cooldown, no effect put on anyone, and
+        // two of them 16 s apart, they aren't uses of it. Salvation and Tenaciousness have such
+        // casts too, beside their real ones.)
+        let not_followed = [13_370_000, 14_240_000, 15_290_000, 15_410_000, 16_160_000, 19_360_000, 19_450_000];
+        let mut found: std::collections::BTreeMap<&str, Vec<u32>> = Default::default();
+        for id in (11..=19).flat_map(|class| data.class_skills(class)).map(|(id, _)| id) {
+            let long = data.skill_details(id).as_ref().and_then(data_cooldowns_ms).is_some_and(|(first, _)| first >= PARTY_CD_PICK_MS);
+            if let Some(says) = of(id).filter(|_| long) {
+                found.entry(if not_followed.contains(&id) { "not followed" } else { says }).or_default().push(id);
+            }
+        }
+        for ids in found.values_mut() {
+            ids.sort_unstable();
+        }
+        assert_eq!(found["party"], PARTY_CD_PARTY);
+        assert_eq!(found["specialty"], PARTY_CD_BY_SPECIALTY);
+        assert_eq!(found["personal"], PARTY_CD_PERSONAL);
+        assert_eq!(found["not followed"], not_followed);
+        // Of the personal ones, those with a specialty for another party member say so.
+        let too: Vec<u32> = PARTY_CD_PERSONAL.into_iter().filter(|id| details["skills"][id.to_string()]["specs"].as_array().is_some_and(|s| s.iter().any(|s| s["desc"].as_str().is_some_and(|d| d.contains("party member"))))).collect();
+        assert_eq!(too, [PARTY_CD_PERSONAL_BY_SPECIALTY]);
+    }
+
+    #[test]
+    fn any_classs_party_and_personal_skills_can_be_picked() {
         let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
         let templar = class_skills_of(&data, 12);
         let one = |id: u32| templar.iter().find(|s| s.id == id).unwrap();
-        assert_eq!((one(BANNER).name.as_deref(), one(BANNER).stigma, one(BANNER).cooldown_s, one(BANNER).party, one(BANNER).auto), (Some("Battlefield Banner"), true, 90.0, false, true));
-        assert!(!one(DOOM_SHIELD).auto && !one(DEFIANCE).stigma);
+        assert_eq!(templar.iter().map(|s| (s.id, s.personal, s.by_specialty)).collect::<Vec<_>>(), [
+            (SHIELD_OF_PROTECTION, true, false),
+            (12_250_000, false, false),
+            (DEFIANCE, true, false),
+            (NEZEKANS_SHIELD, false, false),
+            (WARDING_STRIKE, false, true),
+        ]);
+        assert_eq!((one(NEZEKANS_SHIELD).name.as_deref(), one(NEZEKANS_SHIELD).stigma, one(NEZEKANS_SHIELD).cooldown_s, one(NEZEKANS_SHIELD).auto), (Some("Nezekan's Shield"), true, 60.0, true));
         // One that shortens by level is there, by its longest.
-        assert_eq!((one(DEFIANCE).cooldown_s, one(DEFIANCE).auto), (60.0, false));
-        for class in 11..=19 {
+        assert_eq!((one(DEFIANCE).cooldown_s, one(DEFIANCE).auto, one(DEFIANCE).stigma), (60.0, false, false));
+        // A personal one that a specialty gives to another party member says that too.
+        let cleric = class_skills_of(&data, 17);
+        assert_eq!(cleric.iter().filter(|s| s.by_specialty).map(|s| (s.id, s.personal)).collect::<Vec<_>>(), [(17_270_000, true), (17_400_000, false)]);
+        let how_many = |class: u32| {
             let all = class_skills_of(&data, class);
-            assert!(all.len() >= 15, "{class}: {}", all.len());
             assert!(all.iter().all(|s| s.cooldown_s >= 10.0 && s.id / 1_000_000 == class));
             let bare: Vec<_> = all.iter().filter(|s| s.name.is_none() || s.icon_key.is_none()).collect();
             assert!(bare.is_empty(), "{bare:?}");
             // Each can be picked as it is.
             assert!(all.iter().all(|s| meter_core::cooldowns::base(s.id) == s.id));
-        }
+            let own = all.iter().filter(|s| s.personal).count();
+            (all.len() - own, own)
+        };
+        assert_eq!((11..=19).map(how_many).collect::<Vec<_>>(), [(1, 3), (3, 2), (1, 2), (0, 1), (1, 1), (0, 1), (7, 2), (5, 2), (0, 1)]);
         assert!(class_skills_of(&data, 99).is_empty());
-        // Dimensional Control: 30 s in the data, and never in its casts.
-        assert_eq!(data.skill_details(16_330_000).unwrap()["cooldown_s"], 30.0);
-        assert!(!class_skills_of(&data, 16).iter().any(|s| s.id == 16_330_000));
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const read = (f) => readFileSync(new URL(`../ui/${f}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const sheet = read("widgets.css").replace(/\/\*[^]*?\*\//g, "").replace(/url\("[^"]*"\)/g, "url()");
-const PAGES = ["hud", "index", "target", "stagger", "player", "vitals", "castbar", "cooldowns", "party-cooldowns", "party", "actionbar", "timers", "timerpins", "pets", "farm", "marketpins", "deathpopup", "attackdirection", "combattext", "statuseffects"].map((p) => `${p}.html`);
+const PAGES = ["hud", "index", "target", "stagger", "player", "vitals", "castbar", "cooldowns", "party-cooldowns", "party", "actionbar", "timers", "timerpins", "pets", "farm", "marketpins", "deathpopup", "attackdirection", "combattext", "statuseffects", "characternotice"].map((p) => `${p}.html`);
 const htmls = PAGES.map((p) => [p, read(p)]);
 const scripts = [...new Set(htmls.flatMap(([, h]) => [...h.matchAll(/<script src="([\w-]+\.js)"/g)].map((m) => m[1])))].map((f) => [f, read(f)]);
 const all = [...htmls, ...scripts].map(([, t]) => t).join("\n");
@@ -137,16 +137,22 @@ test("the lines' strength: every line, track and ground by the two measures of t
   for (const v of ["line", "line-faint"]) assert.match(of(theme, ":root"), new RegExp(`--${v}: color-mix\\(in srgb, var\\(--line-base\\) calc\\(\\d+% \\* var\\(--line-k\\)\\), transparent\\);`));
 });
 
+// Atreia's three themes; and whether a colour is another one made paler: no part of it less, one more.
+const ATREIA = ['[data-theme="elyos"]', '[data-theme="asmodian"]', '[data-theme="daeva"]'];
+const paler = (a, b) => { const [x, y] = [a, b].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))); return x.every((v, i) => v >= y[i]) && a !== b; };
+
 test("HP and MP bars have a colour of their own: each theme's danger colour said again, and one blue", () => {
   const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, "");
   const themes = [...theme.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, s, b]) => [s.trim(), b]);
   let said = 0;
   for (const [s, b] of themes) {
     const [bad, hp] = ["bad", "hp"].map((v) => (b.match(new RegExp(`--${v}: ([^;]+);`)) || [])[1]);
-    assert.equal(hp, bad, `${s}: --hp beside --bad, and the same`);
     if (bad) said += 1;
+    // (Atreia's three: the words' red is a paler one of the bar's, to read over a bright game.)
+    if (ATREIA.includes(s)) { assert.ok(paler(bad, hp), s); continue; }
+    assert.equal(hp, bad, `${s}: --hp beside --bad, and the same`);
   }
-  assert.equal(said, 3, "for all, Night and Seafoam light");
+  assert.equal(said, 6, "for all, Night, Seafoam light and Atreia's three");
   assert.deepEqual(themes.filter(([, b]) => /--mp:/.test(b)).map(([s, b]) => [s, b.match(/--mp: ([^;]+);/)[1]]), [[":root", "#5b8def"], ['[data-theme="seafoam-light"]', "#3f6fd6"]]);
   // Said there alone: a second one here would win over a picked one.
   assert.doesNotMatch(sheet, /--(hp|mp):/);
@@ -157,9 +163,11 @@ test("a star, a guide and a cube have the theme's gold and red, whatever's picke
   for (const css of [theme, sheet]) for (const [, s, b] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     // (Under the player's own on the light theme's clear glass: the theme's is what's in its place.)
     const of = (v) => (b.match(new RegExp(`--${v}: (?:var\\(--${v}-own, (#[0-9a-f]{6})\\)|([^;]+));`)) || []).slice(1).find(Boolean);
+    // (Atreia's three: the cube's red is the HP bar's, and the star a gold of its own by the amber.)
+    if (ATREIA.includes(s.trim())) { assert.deepEqual([of("cube-red"), /^#ff[c-d]/.test(of("star"))], [b.match(/--hp: ([^;]+);/)[1], true], s.trim()); continue; }
     assert.deepEqual([of("star"), of("cube-red")], [of("warn"), of("bad")], s.trim());
   }
-  assert.equal([...theme.matchAll(/--star: /g)].length, 3, "for all, Night and Seafoam light");
+  assert.equal([...theme.matchAll(/--star: /g)].length, 6, "for all, Night, Seafoam light and Atreia's three");
   for (const [f, r] of [["widgets.css", ".star.on { color: var(--star); }"], ["panel.css", ".star.on { color: var(--star); }"], ["style.css", ".leader-mark { flex: none; color: var(--star); }"], ["hud.css", "--cube: var(--star);"], ["hud.css", ".cube.red { --cube: var(--cube-red); }"]]) assert.ok(read(f).includes(r), `${f}: ${r}`);
   assert.match(said(".fr-name .w-i"), /color: var\(--star\)/);
   for (const [, s, b] of read("hud.css").matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/\.(guide|own-line|cube)\b/.test(s)) assert.doesNotMatch(b, /var\(--(warn|bad)\)/, s.trim());
@@ -316,7 +324,7 @@ test("the meter, quiet and bold: the boss's name, its cast's bar, the mode butto
   assert.doesNotMatch(said(".hp-track"), /--thicker/);
   // Quiet's figures are the text's colour on a filled row too.
   const softened = [...read("style.css").replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{ --accent-2: color-mix/g)].flatMap(([, s]) => partsOf(s));
-  assert.equal(softened.length, 4);
+  assert.equal(softened.length, 8);
   for (const s of softened) assert.match(s, /:not\(\[data-own~="numbers"\], \[data-amount="quiet"\]\)/);
   const at = (amount, p = "") => said(`[data-amount="${amount}"] #float :is(.scope-switch, .view-switch)${p}`);
   assert.match(at("quiet"), /background: linear-gradient\(var\(--chosen\) 0 0\), var\(--card\); box-shadow: inset 0 -2px 0 var\(--mark\);/);
@@ -343,6 +351,9 @@ test("the Settings preview's blocks are the meter's: held to the same lightness,
   assert.ok(preview.includes(`${P}.st-hud-row { --lit: oklch(from var(--row) clamp(${lo}, l, ${hi}) c h); }`));
   assert.ok(preview.includes(`${P}.st-preview${pale} .st-hud-row { --lit: oklch(from var(--row) clamp(${lo2}, l, ${hi2}) c h); }`));
   assert.match(preview, /\.st-hud-row \{[^}]*--lit: var\(--row\); --on: var\(--lit\); --unlit: var\(--hud-track\);/);
+  // The Asmodians' paler violet for them on dark glass, by the same rule.
+  const [, dark] = style.match(/\[data-theme="asmodian"\]\[data-bars="theme"\]:not\(\[data-row-style="tiles"\], (.*?)\) #rows \.row \{ --lit: oklch\(from var\(--fill-lit\) max\(l, var\(--lit-lo\)\) c h\); \}/);
+  assert.ok(preview.includes(`${P}.st-preview[data-theme="asmodian"][data-bars="theme"]:not(${dark}) .st-hud-row { --lit: oklch(from var(--fill-lit) max(l, ${lo}) c h); }`));
   // A see-through highlighted row's as well, and the mark of yours with none highlighted.
   assert.match(style, /\.thin-fill\[data-highlight="all"\] \.row \.seg\.on \{ background: var\(--lit\); \}/);
   assert.match(preview, /\.thin-fill\[data-highlight="all"\] \.st-hud-row\) \{ --on: var\(--lit\);/);
@@ -371,8 +382,164 @@ test("in the Bars rows a bar stands off the rest of its row in every theme", () 
   assert.match(style, /var\(--bar-fill\) var\(--fill\), transparent\) var\(--pct, 0%\), var\(--bar-rest\) var\(--pct, 0%\)\)/);
   assert.match(style, /--bar-rest: var\(--wash\);/);
   // Figures as pale as the fill under them are most of the way to the text's colour, but one picked.
-  for (const theme of ["tier1", "seafoam"]) for (const [, s] of style.matchAll(new RegExp(`([^{}]*data-theme="${theme}"[^{}]*)\\{ --accent-2:`, "g"))) assert.match(s, /:not\(\[data-own~="numbers"\][,)]/);
+  for (const theme of ["tier1", "seafoam", "elyos", "asmodian", "daeva"]) for (const [, s] of (style + read("theme.css").replace(/\/\*[^]*?\*\//g, "").replace(/\[data-theme="[^{}]*data-backdrop="(clear|frosted)"\] \{[^}]*\}/g, "")).matchAll(new RegExp(`([^{}]*data-theme="${theme}"[^{}]*)\\{ --accent-2:`, "g"))) assert.match(s, /:not\(\[data-own~="numbers"\][,)]/);
   assert.match(style, /\[data-theme="seafoam"\]\[data-highlight="self"\]:is\([^{}]*\) #rows \.row\.self,/);
+  // The Elyos' pearl and the Daevas' are a deeper one wherever pale words lie on them: in those rows, on a cast's
+  // bar and on a boss's timers, the same one; but not on a bar colour that was picked, nor under dark words.
+  // (By :root, so with more weight than whatever the meter's own sheet says of a row's colour.)
+  const deeper = [...read("theme.css").replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{ --(row|acc-bar): var\(--fill-deep\); \}/g)].flatMap(([, s, v]) => partsOf(s).map((p) => [p, v]));
+  assert.deepEqual(deeper.map(([, v]) => v), ["acc-bar", "acc-bar", "row", "row"]);
+  for (const [s] of deeper) assert.match(s, /^:root:is\(\[data-theme="elyos"\], \[data-theme="daeva"\]\).*:not\(\[data-own~="turned"\]\)/, s);
+  for (const [s] of deeper) if (!s.includes(".castbar")) assert.ok(s.includes('[data-bars="theme"]'), s);
+});
+
+test("the deeper fill of the Elyos and the Daevas is never pink where a grey or a silver was picked", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, "");
+  const part = (v) => `calc(${v} * var(--deep-by) * clamp(0, (hypot(a, b) * var(--deep-by) - 0.021) * 9999, 1))`;
+  assert.ok(theme.includes(`{ --fill-deep: oklab(from var(--accent-fill) clamp(var(--deep-lo), l, var(--deep-hi)) ${part("a")} ${part("b")}); }`));
+  // The same sums here: a colour's lightness and its a and b, and how much of a and b is left.
+  const lab = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const [l, m, s] = [[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]].map(([x, y, z]) => Math.cbrt(x * r + y * g + z * b));
+    return [1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  for (const f of ["elyos", "daeva"]) {
+    const [, lo, hi, by] = theme.match(new RegExp(`\\n\\[data-theme="${f}"\\] \\{[^}]*--deep-lo: ([\\d.]+); --deep-hi: ([\\d.]+); --deep-by: ([\\d.]+);`)).map(Number);
+    assert.ok(lo < hi && hi <= 0.62 && by >= 1);
+    const left = (hex) => { const [a, b] = lab(hex), c = Math.hypot(a, b) * by; return c * Math.min(1, Math.max(0, (c - 0.021) * 9999)); };
+    // (Under 0.02 the browser says a colour has no hue, and the sheets that work one out of this by its hue draw it red:
+    // so there's none left in it, or enough.)
+    for (const grey of ["#c0c0c0", "#c8ccd0", "#808890", "#ffffff", "#b8bcc8", "#d0d4e0", "#cbd5e1", "#94a3b8"]) assert.ok(left(grey) === 0 || left(grey) > 0.0205, `${f}, ${grey}: ${left(grey)}`);
+    for (const none of ["#c0c0c0", "#ffffff"]) assert.equal(left(none), 0);
+    const own = theme.match(new RegExp(`\\n\\[data-theme="${f}"\\] \\{[^}]*--accent-fill: ([^;]+);`))[1];
+    assert.ok(left(own) > 0.04, `${f}: its own keeps its colour`);
+  }
+});
+
+test("with no glass, what's lit of the Elyos' and the Daevas' bars lies in a dark slot with the rest, so the bright part is the full one", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, "");
+  const partsOf = (s) => { const out = [""]; let deep = 0; for (const c of s) { if (c === "(") deep++; if (c === ")") deep--; if (c === "," && !deep) out.push(""); else out[out.length - 1] += c; } return out.map((x) => x.trim()); };
+  const CLEAR = ':root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"]';
+  assert.ok(theme.includes(`${CLEAR} { --slot: rgba(var(--card-rgb), 0.72); }`));
+  const slots = [...theme.matchAll(/([^{}]+)\{([^{}]*var\(--slot\)[^{}]*)\}/g)].map(([, s, b]) => [partsOf(s), b.trim()]);
+  assert.equal(slots.length, 3);
+  for (const [s] of slots) for (const one of s) assert.ok(one.startsWith(CLEAR), one);
+  // The blocks, stones, waves and rungs, but not on a row that's filled, which is their ground: yours when it's
+  // highlighted, or all of them.
+  const [gauges, hairline] = slots.filter(([, b]) => b.includes("background: var(--slot);")).map(([s]) => s.map((one) => one.slice(CLEAR.length)));
+  const three = ':is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"])';
+  assert.deepEqual(gauges, ['[data-row-style="ladder"] #rows .meter', `${three}:is([data-highlight="off"], .thin-fill) #rows .meter`, `${three}[data-highlight="self"] #rows .row:not(.self) .meter`]);
+  // And Hairline's thin line, with the weight to stay so under the pointer, where rowstyles.css has a see-through one.
+  assert.deepEqual(hairline, ['[data-row-style="hairline"] #rows .row .meter']);
+  assert.match(read("rowstyles.css"), /\[data-row-style="hairline"\]\[data-highlight\] #rows \.row:hover \.meter \{ background: var\(--line\); \}/);
+  // So every style that draws a bar on the glass is one of them: those left have none there, or a ground of their own.
+  const drawn = new Set([...theme.matchAll(/([^{}]+)\{[^{}]*(?:var\(--slot\)|background-color: rgba\(var\(--card-rgb\), 0\.5\))/g)].flatMap(([, s]) => [...s.matchAll(/data-row-style="(\w+)"/g)].map((m) => m[1])));
+  assert.deepEqual([...drawn].sort(), ["blocks", "fill", "hairline", "ladder", "pulse", "rival", "stigma"]);
+  // (A ring takes no room: nothing in a row has another size for it.)
+  for (const [, b] of slots) for (const [, name] of b.matchAll(/([\w-]+):/g)) assert.ok(["border-radius", "background", "box-shadow"].includes(name), name);
+  // In Bars and Rival the row is the bar: all of it on one ground.
+  assert.ok(partsOf(theme.match(/([^{}]+)\{ background-color: rgba\(var\(--card-rgb\), 0\.5\); \}/)[1]).every((s) => s.startsWith(CLEAR) && /\[data-row-style="(fill|rival)"\] #rows \.line/.test(s)));
+});
+
+// A colour's lightness by the usual sum, a colour written out, one laid over another, and two against each other.
+const lum = (c) => c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), over = (a, b, k) => a.map((v, i) => v * k + b[i] * (1 - k));
+const against = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const BRIGHT = [205, 210, 208];
+
+test("the Daevas' numbers are paler on frosted and on clear glass, where the usual blue is the weakest of the words over a bright game", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, "");
+  const block = theme.match(/\n\[data-theme="daeva"\] \{([^}]*--accent:[^}]*)\}/)[1], usual = block.match(/--accent-2: ([^;]+);/)[1];
+  const on = (glass) => (theme.match(new RegExp(`\\n\\[data-theme="daeva"\\]\\[data-backdrop="${glass}"\\] \\{ --accent-2: (#[0-9a-f]{6}); \\}`)) || [])[1];
+  const [frosted, clear] = ["frosted", "clear"].map(on);
+  assert.ok(frosted && paler(frosted, usual), `${frosted}`);
+  assert.ok(clear && paler(clear, frosted), `${clear}`);
+  // (Told by the ground each stands on: the frosted glass over a bright scene; and on clear glass the grey its shadow makes there.)
+  const tint = block.match(/--tint-rgb: ([^;]+);/)[1].split(",").map(Number), alpha = Number(theme.match(/--alpha: ([\d.]+);/)[1]);
+  const glass = over(tint, BRIGHT, alpha * 0.55), shade = over([0, 0, 0], BRIGHT, 0.45);
+  for (const [c, ground, least] of [[frosted, glass, 1.05], [clear, shade, 1.1]]) assert.ok(against(hex(c), ground) >= least * against(hex(usual), ground), c);
+  // Still blue: no word's white, nor a numbers colour of the player's own (theme.js sets that on the page itself).
+  for (const c of [frosted, clear]) assert.ok(hex(c)[2] - hex(c)[0] >= 40, c);
+});
+
+test("the Daevas' Ledger strip is of the fill by a and b, so a picked silver isn't pink; and Tower's wash of the pearl is thin", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, "");
+  const strips = [...theme.matchAll(/([^{}]+)\{ --lg-spine: ([^{}]+); \}/g)];
+  assert.equal(strips.length, 1);
+  assert.equal(strips[0][2], "oklab(from var(--fill-lit) clamp(0.62, l, 1) a b)");
+  // The strip and your mark, on the glass; not on a pale one.
+  const parts = strips[0][1].trim().split(/,\s*\n/).map((s) => s.trim());
+  assert.deepEqual(parts.map((s) => s.match(/#rows (.*)$/)[1]), [".row::before", ":is(.rank, .class-icon.blank)"]);
+  for (const s of parts) assert.ok(s.startsWith('[data-theme="daeva"][data-bars="theme"][data-row-style="ledger"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) '), s);
+  // No rule of the Daevas' own works a colour out by its hue.
+  for (const [, s, b] of theme.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (s.includes('data-theme="daeva"')) assert.doesNotMatch(b, /oklch\(from/, s.trim());
+  const full = (css, at) => Number(css.match(at)[1]);
+  const own = full(theme, /\n\[data-theme="daeva"\]\[data-bars="theme"\]\[data-row-style="tower"\]:not\(\[data-own~="turned"\]\) #rows \.row \{ --tw-full: (\d+)%; \}/);
+  assert.ok(own < full(read("rowstyles.css"), /--tw-full: (\d+)%;/), `${own}%`);
+});
+
+test("in the Daevas' Bars a fill's end is told over a bright game, where the deeper blue is as light as the glass", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, ""), style = read("style.css");
+  const [, at, share, stops] = theme.match(/\n([^{}\n]+) \{\s*--bar-end: color-mix\(in srgb, var\(--fill-lit\) (\d+)%, transparent\);\s*--bar-rest: ([^;]+);\s*\}/);
+  assert.equal(at, '[data-theme="daeva"][data-bars="theme"][data-row-style="fill"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row');
+  // The first stops of what's left of the row, as wide as the gap between two; none at nothing. style.css has the last one's place.
+  assert.equal(stops, "var(--bar-end) var(--pct, 0%), var(--bar-end) calc(var(--pct, 0%) + min(var(--row-gap, 2px), var(--pct, 0%))), var(--wash)");
+  assert.match(style, /background: linear-gradient\(to right, color-mix\([^;]*, transparent\) var\(--pct, 0%\), var\(--bar-rest\) var\(--pct, 0%\)\);/);
+  const block = theme.match(/\n\[data-theme="daeva"\] \{([^}]*--accent:[^}]*)\}/)[1], of = (v) => block.match(new RegExp(`--${v}: ([^;]+);`))[1];
+  const alpha = Number(theme.match(/--alpha: ([\d.]+);/)[1]), glass = over(of("tint-rgb").split(",").map(Number), BRIGHT, alpha);
+  const end = over(hex(of("fill-lit")), glass, share / 100), rest = over(hex(of("line-base")), glass, 0.08);
+  assert.ok(against(end, rest) >= 1.5, against(end, rest).toFixed(2));
+  // (Quiet all the same: figures and names pass over it.)
+  assert.ok(against(hex(of("text")), end) >= 3, against(hex(of("text")), end).toFixed(2));
+});
+
+test("the Daevas' HP is told from a bar's empty part over a bright game, on every glass", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, "");
+  const lum = (c) => c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), over = (a, b, k) => a.map((v, i) => v * k + b[i] * (1 - k));
+  const block = theme.match(/\n\[data-theme="daeva"\] \{([^}]*--accent:[^}]*)\}/)[1], of = (v) => block.match(new RegExp(`--${v}: ([^;]+);`))[1];
+  const [, share, k] = theme.match(/--track: color-mix\(in srgb, var\(--w\) calc\((\d+)% \* var\(--ground-by\)\), rgba\(var\(--card-rgb\), var\(--empty, ([\d.]+)\)\)\);/);
+  const [frosted, clear] = [...theme.matchAll(/\{ --empty: ([\d.]+); \}/g)].map((m) => m[1]), tint = of("tint-rgb").split(",").map(Number), alpha = Number(theme.match(/--alpha: ([\d.]+);/)[1]);
+  // (hud.css and theme.css: the tint of each glass; and a ground as bright as a pale sky with cloud in it.)
+  for (const [glass, by, empty] of [["tinted", alpha, k], ["frosted", alpha * 0.55, frosted], ["clear", 0, clear]]) {
+    const track = over(hex(of("line-base")), over(tint, over(tint, [205, 210, 208], by), empty), share / 100);
+    const [a, b] = [lum(hex(of("hp"))), lum(track)];
+    assert.ok((a + 0.05) / (b + 0.05) >= 3, `${glass}: ${((a + 0.05) / (b + 0.05)).toFixed(2)}`);
+  }
+});
+
+test("Atreia's bars on the glass itself are told from their empty part over a bright game too, and a picked fill is that there as well", () => {
+  const theme = read("theme.css").replace(/\/\*[^]*?\*\//g, ""), style = read("style.css").replace(/\/\*[^]*?\*\//g, "").replaceAll("\r\n", "\n");
+  const lum = (c) => c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const con = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), over = (a, b, k) => a.map((v, i) => v * k + b[i] * (1 - k));
+  for (const f of ["elyos", "asmodian", "daeva"]) {
+    const block = theme.match(new RegExp(`\\n\\[data-theme="${f}"\\] \\{([^}]*--accent:[^}]*)\\}`))[1], of = (v) => block.match(new RegExp(`--${v}: ([^;]+);`))[1];
+    // The usual tint over a bright scene, and a bar's empty part on that (widgets.css, --track).
+    const glass = over(of("tint-rgb").split(",").map(Number), [205, 210, 208], 0.62), track = over(hex(of("line-base")), glass, 0.2);
+    assert.ok(con(hex(of("fill-lit")), track) >= 3, `${f}: ${con(hex(of("fill-lit")), track).toFixed(2)}`);
+    // (Why there's one: the Asmodians' fill itself is lost there.)
+    if (f === "asmodian") assert.ok(con(hex(of("accent-fill")), track) < 1.5);
+    else assert.equal(of("fill-lit"), of("accent-fill"));
+  }
+  // Theirs alone, for the bars of the theme's own colour, and not on a pale glass.
+  // (Split at the commas that are in no brackets, in however many.)
+  const split = (s) => { const out = [""]; let deep = 0; for (const c of s) { if (c === "(") deep++; if (c === ")") deep--; if (c === "," && !deep) out.push(""); else out[out.length - 1] += c; } return out.map((x) => x.trim()); };
+  const rules = [...style.matchAll(/([^{}]+)\{([^{}]*var\(--fill-lit\)[^{}]*)\}/g)].flatMap(([, s, b]) => split(s).map((p) => [p, b.trim()]));
+  for (const [s] of rules) { assert.match(s, /^(:is\(\[data-theme="elyos"\], )?\[data-theme="asmodian"\]\)?\[data-bars="theme"\]/, s); assert.ok(/:not\((\[data-row-style="tiles"\], )?\[data-own~="close"\]:not\(\[data-backdrop="clear"\]\), \[data-own~="turned"\]\)/.test(s), s); }
+  // The blocks' colour; a row's, never where it's filled (yours, highlighted) nor in a style that lays it under
+  // words; and the Ledger's strip and mark, whose plate keeps the deeper one.
+  const with_ = (what) => rules.filter(([, b]) => b.startsWith(what)).map(([s]) => s);
+  assert.equal(with_("--lit:").length, 1);
+  const rows = with_("--row:");
+  assert.equal(rows.length, 2);
+  for (const s of rows) { assert.doesNotMatch(s, /"(fill|cards|podium|tiles|rival|tower)"|highlight="all"/, s); if (/highlight="self"/.test(s)) assert.match(s, /\.row:not\(\.self\)$/, s); }
+  const ledger = with_("--lg-spine:");
+  assert.deepEqual(ledger.map((s) => s.match(/#rows (.*)$/)[1]), [".row::before", ":is(.rank, .class-icon.blank)"]);
+  // A picked fill is worn in both, and both are taken off with it.
+  const js = read("theme.js");
+  assert.match(js, /setProperty\("--fill-lit", a\.fill_color\)/);
+  assert.match(js, /const PART_VARS = \[[^\]]*"--accent-fill", "--fill-lit"/);
 });
 
 test("the silver class icons have a dark edge on pale glass, in the rows and in the party cooldowns", () => {
@@ -450,7 +617,7 @@ test("a party frame is filled in its member's class's colour, and in the accent 
   // The sheets after theme.css that say a tile's --class: all without weight, or they'd win over its; but
   // for the one colour for all that's set up, which is to.
   const says = [...(panel + sheet).matchAll(/([^{}]*)\{[^{}]*--class: ([^;]+);/g)].map(([, s, v]) => [s.trim(), v]);
-  assert.deepEqual(says, [[":where(.frame)", "var(--accent)"], [':where([data-theme="tier1"] .frame)', "#2f7fe0"], ['.frames[data-fill="hp"] .frame', "var(--hp)"], ['.frames[data-fill="accent"] .frame', "var(--accent)"]]);
+  assert.deepEqual(says, [[":where(.frame)", "var(--accent)"], [':where([data-theme="tier1"] .frame)', "#2f7fe0"], [':where([data-theme="elyos"] .frame)', "#37a3b8"], [':where([data-theme="daeva"] .frame)', "#7f92d6"], ['.frames[data-fill="hp"] .frame', "var(--hp)"], ['.frames[data-fill="accent"] .frame', "var(--accent)"]]);
   assert.match(panel, /\.fr-hp \{[^}]*background: color-mix\(in srgb, var\(--class\) 55%, transparent\)/);
 });
 
@@ -463,10 +630,10 @@ test("the party's and the world's widgets have no state's colour written out: al
   const mine = [...partsAndBodies(read("panel.css")), ...partsAndBodies(read("partycooldowns.css")), ...partsAndBodies(read("marketpins.css")), ...rules].filter(([p]) => p.some((s) => /\.(fr-|frames?\b|pc-|mp-|pin\b|pin-|pins|timer\b|timer-|pet\b|pet-|farm-)/.test(s)));
   assert.ok(mine.length > 150);
   // What's left in the sheets: greys and black for what lies on a picture or the game, Tier 1's crystal, the
-  // cleanse's teal (no state of the three) and the near black a danger figure leans to on pale glass.
+  // Elyos' water, the Daevas' dusk, the cleanse's teal (no state of the three) and the near black a danger figure leans to on pale glass.
   const left = new Set();
   for (const [, b] of mine) for (const [c] of b.matchAll(/#[0-9a-f]{3,8}\b/gi)) left.add(c);
-  assert.deepEqual([...left].sort(), ["#000", "#0a1330", "#2f7fe0", "#4fd1c5", "#fff"]);
+  assert.deepEqual([...left].sort(), ["#000", "#0a1330", "#2f7fe0", "#37a3b8", "#4fd1c5", "#7f92d6", "#fff"]);
   // Pins: Good's while on or up, Warning's when soon, in both sheets that say it.
   for (const css of [read("panel.css"), sheet]) assert.match(css, /\.pins-page #panel\.pins \{[^}]*--pin-on: var\(--ok\); --pin-soon: var\(--warn\); \}/);
   assert.match(read("panel.css"), /\.fr-mp \{[^}]*background: var\(--mp\)/);
@@ -569,7 +736,7 @@ test("your own bars, arcs, casts, cooldowns, effects and action bars: a state's 
   assert.match(read("vitals.js"), /if \(colour\) svg\.style\.setProperty\("--arc-hp", colour\);/);
   // And none of a theme's, nor of those, is written out but in the place of one that can be picked.
   const states = [...new Set([...read("theme.css").matchAll(/--(?:ok|warn|bad): (#[0-9a-f]{6});/g)].map((m) => m[1]).concat("#f1c073", "#e5383b", "#f5c542"))];
-  assert.equal(states.length, 12);
+  assert.equal(states.length, 21);
   // (An action bar's three, for ready, running and cooling, are settings of its own; a star's gold and a
   // cube's red are the theme's whatever is picked.)
   const mine = [panel.replace(/--ab-(ready|running|cooling): #[0-9a-f]{6};/g, ""), sheet.replace(/--(star|cube-red): #[0-9a-f]{6};/g, ""), ...["statuseffects.css", "vitals.js", "castbar.js", "cooldowns.js", "player.js", "statuseffects.js", "actionbar.js"].map(read)].join("\n");

@@ -161,8 +161,8 @@ const tests = {
   },
 
   "an open row's chosen columns: the head's words in a box of their own, every cell as wide as under it"() {
-    const context = `${cut(/\nconst SKILL_FIGURES = [\s\S]*?\nconst SKILL_COLUMNS = [\s\S]*?\n\};\n/)}${fn("pickedSkillList")}return pickedSkillList;`;
-    const list = new Function("el", "skillStats", "skillLabel", "rowView", "fmt", context)(el, () => el("div", "stats"), (s) => el("span", "skill-label", s.name), () => "damage", String);
+    const context = `${cut(/\nconst fmtCount = [^\n]+\nconst fmtPart = [^\n]+\n/)}${cut(/\nconst SKILL_FIGURES = [\s\S]*?\nconst SKILL_COLUMNS = [\s\S]*?\n\};\n/)}${fn("pickedSkillList")}return pickedSkillList;`;
+    const list = new Function("el", "skillStats", "skillLabel", "rowView", "fmt", "fmtCell", context)(el, () => el("div", "stats"), (s) => el("span", "skill-label", s.name), () => "damage", String, String);
     const box = list({ skills: [{ name: "Wave Blow", damage: 1000, share: 0.37, hits: 10, outcomes: { crits: 3 } }] }, ["crit", "damage"]);
     const [, head, first] = box.kids;
     assert.deepEqual([head.className, first.className], ["skill head", "skill"]);
@@ -172,9 +172,9 @@ const tests = {
     assert.deepEqual(cells(head).map((c) => c.props), cells(first).map((c) => c.props));
   },
 
-  "the page has the widgets' sheet, before the row styles, which win over it; and a drawing for each sign"() {
+  "the page has the widgets' sheet, before the row styles, which win over it, and the name styles last; and a drawing for each sign"() {
     const sheets = [...read("index.html").matchAll(/<link [^>]*href="([\w-]+\.css)"/g)].map((m) => m[1]);
-    assert.deepEqual(sheets, ["theme.css", "style.css", "widgets.css", "rowstyles.css"]);
+    assert.deepEqual(sheets, ["theme.css", "style.css", "widgets.css", "rowstyles.css", "namestyles.css"]);
     const css = read("widgets.css");
     const asked = new Set([...app.matchAll(/\bsign\(([^)]*)\)/g)].flatMap((m) => [...m[1].matchAll(/"([a-z-]+)"/g)].map((x) => x[1])).filter((n) => !/-mark$/.test(n)));
     for (const [, n] of app.match(/\nconst NOTICE_SIGNS = ([^\n]+)\n/)[1].matchAll(/: "([a-z-]+)"/g)) asked.add(n);

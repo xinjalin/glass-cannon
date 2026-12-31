@@ -25,7 +25,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0x382a` | 116,857 | buff / debuff added | AbnormalAdd_NT |  |
 | `0x3805` | 112,290 | damage and heals over time | SkillEffectByAbnormal_NT |  |
 | `0x382c` | 74,360 | buffs removed | AbnormalRemoveList_NT |  |
-| `0x364a` | 36,857 | your stats tick (~1/s): names your entity | CharStatsUpdate_NT | A2Tools: stats changed |
+| `0x364a` | 36,857 | your stats, as they change (about once a second at times, at others not for minutes): names your entity | CharStatsUpdate_NT | A2Tools: stats changed |
 | `0xe005` | 25,004 | a mob's stagger gauge | UpdateGroggyInfo_NT | a2_protocol-research: groggy or guard |
 | `0x920e` | 24,399 | a party member's effects: entity, n, n × u32 effect (24,098 of 24,345 were applied to it before). With one effect, it has just been put on that member, wherever they are; with several (or none), it's all that's on them, sent as they come back to your side. For a skill that puts an effect on its caster alone it tells of a cast out of view (the party cooldowns; 2026-12-30: 1,074 with the cast seen beside it, at most 0.4 s apart, 126 without, none counted twice: `packet-lab party-uses`) |  | Aion DPS Meter: target, count, buff IDs (a summary, not a removal) |
 | `0x921b` | 23,249 | a party member's HP and MP: varint entity, varint HP, varint max HP, u32 MP, u32 max MP, 17 bytes (checked 2026-10-30: HP = the member's `0x8d00` in 11,227 of 11,309; the party frames) | PartyUpdateMemberHPMP_NT | Aion2Flow: party status; A2Tools: HP / MP update |
@@ -228,7 +228,7 @@ Where a row says "ours:", that much was looked at on our captures; the name itse
 | `0x922f` | 38 | 4 | 4.0 |  | MapEventLeave_NT | Aion2Flow: map |
 | `0x8d33` | 35 | 4 | 25.0 |  | GatherSourceCompleted_NT |  |
 | `0x3611` | 34 | 4 | 276.0 |  |  | a2_protocol-research: server RSA handshake |
-| `0x3615` | 34 | 4 | 296.5 |  | Login_RS | a2_protocol-research: login or server transfer |
+| `0x3615` | 34 | 4 | 296.5 |  | Login_RS | a2_protocol-research: login or server transfer; read now: until something of the world comes after it, you're at the character screen (9 logins, October and December 2026: only `0x3600` and `0x3603` in between) |
 | `0xe261` | 30 | 3 | 2.0 |  |  | Aion DPS Meter: right after a `0xe262`; ours (2026-12-19): `00 00` |
 | `0x920d` | 29 | 4 | 145.1 |  | PartyAddMember_NT | Aion2Flow: party profile; read now: a member joined your party (confirmed 2026-10-24) |
 | `0x3907` | 28 | 2 | 21.4 |  |  | Aion DPS Meter: one skill's specialization slots; read now: a stigma specced (put on) |

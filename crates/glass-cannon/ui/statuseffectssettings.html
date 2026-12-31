@@ -45,6 +45,7 @@
       <div class="gk-part">
         <div class="gk-part-head"><h3 class="gk-label">Sound</h3><span class="gk-note">Add sound files in Settings, Alerts</span></div>
         <p id="se-sound-off" class="gk-said" hidden><span class="gk-state warn">Alert sound is off in Settings, Alerts: nothing sounds.</span></p>
+        <div class="bs-line gk-row slide" data-volume-line><span class="name" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts"><span>Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="status-effects" aria-label="Volume of this widget's sounds"><span class="bs-value gk-value" data-volume-for="status-effects"></span></div>
         <div class="bs-line gk-row" id="se-sound-line"><span class="name" title="Once as a crowd control lands on you: a stun, a root, a knock-down, a silence or a fear, also with only your party's effects showing"><span>Control lands on you</span></span><span class="bs-sound"><select id="se-sound" class="sound-select gk-select" aria-label="The sound when a crowd control lands on you"></select><button type="button" id="se-hear" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
         <p id="se-note" class="gk-said" role="status" hidden><span class="gk-state warn"></span></p>
       </div>
@@ -106,7 +107,7 @@
     </section>
 
     <div class="bs-actions">
-      <button type="button" id="se-reset" class="gk-btn danger" title="Put these settings back as they were at first, all three tabs">Reset this widget</button>
+      <button type="button" id="se-reset" class="gk-btn danger" title="Put these settings back as they were at first, all three tabs. The volume stays">Reset this widget</button>
     </div>
   </main>
   <script src="theme.js"></script>

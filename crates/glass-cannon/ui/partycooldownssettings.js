@@ -62,9 +62,9 @@ function draw() {
   setText($("pc-layout"), typeof says === "string" ? says : says[look.group] || "");
   setText($("pc-names"), look.group === "class" ? "Off: the skills by their icons alone" : "Off: the players by their class's icon alone");
   setText($("pc-you"), YOU_SAY[look.you] || "");
-  // (Picked skills show whatever these two say.)
+  // (Picked skills show however many they are, and the personal ones alone go with the first.)
   const some = Object.keys(look.tracked || {}).length > 0;
-  setText($("pc-party"), `Those that affect the whole party${some ? "; only for classes on automatic" : ""}`);
+  setText($("pc-party"), `Those that affect the whole party${some ? "; of picked ones, all but the personal" : ""}`);
   $("pc-most").hidden = !some;
   const line = (key) => document.querySelector(`[data-line="${key}"]`);
   const written = look.group === "class" ? ["by class, the time is beside each name", "By player only"] : look.layout === "list" ? ["a list has the time at the end of each line", "In rows or a grid only"] : [""];
@@ -102,8 +102,18 @@ const classIcons = new Map();
 let query = "";
 
 const picked = () => (look.tracked || {})[picking] || [];
+// The party's before the player's own, each in the order they're in: as the widget has them
+// (and widgets.rs saves them).
+function inOrder(ids) {
+  const got = skillsOf.get(Number(picking));
+  const own = new Set((Array.isArray(got) ? got : []).filter((c) => c.personal).map((c) => c.id));
+  return [...ids.filter((id) => !own.has(id)), ...ids.filter((id) => own.has(id))];
+}
 // A class with none picked has no list at all: it's on automatic.
-function pickAll(ids) {
+function pickAll(next) {
+  const ids = inOrder(next);
+  // (A personal one dragged in among the party's, say: it's back where it was.)
+  if (String(ids) === String(picked())) return;
   const tracked = { ...look.tracked };
   if (ids.length) tracked[picking] = ids;
   else delete tracked[picking];
@@ -181,12 +191,13 @@ function tile(c, ids) {
   b.disabled = full;
   const text = el("span", "pc-text");
   const name = c.name || `#${c.id}`;
-  // (With none picked, those the automatic choice takes say so.)
-  const more = [cooldownOf(c), c.party ? "party" : "", c.auto && !ids.length ? "auto" : ""].filter(Boolean).join(", ");
+  // (With none picked, those the automatic choice takes say so. A personal one is the player's
+  // own as it is; what a specialty adds is another party member.)
+  const more = [cooldownOf(c), c.stigma ? "stigma" : "", c.by_specialty ? (c.personal ? "party by specialty" : "by specialty") : "", c.auto && !ids.length ? "auto" : ""].filter(Boolean).join(", ");
   text.append(el("span", "pc-tile-name", name));
   if (more) text.append(el("small", "", more));
   b.append(iconFor(c.icon_key, c.name || "?", iconCame), text, el("span", "gk-check"));
-  b.title = `${name}${more ? ` · ${more}` : ""} · ${on ? "click to take it off" : full ? `${MOST} are picked: take one off first` : "click to add"}`;
+  b.title = `${name}${more ? ` · ${more}` : ""} · ${on ? "click to take it off" : full ? `${MOST} are picked: take one off first` : "click to add"}${!c.by_specialty ? "" : c.personal ? "\nWith one of its specialties it reaches another party member too" : "\nIt reaches the party only with one of its specialties"}`;
   b.addEventListener("click", () => pickAll(on ? ids.filter((id) => id !== c.id) : [...ids, c.id]));
   return b;
 }
@@ -201,30 +212,37 @@ function drawSkills() {
   if (picking === null) return;
   const got = skillsOf.get(Number(picking));
   const ids = picked();
-  if (unchanged("picks", [picking, yours, query, look.tracked, got])) return;
+  if (unchanged("picks", [picking, yours, query, look.tracked, look.party_only, got])) return;
   const all = Array.isArray(got) ? got : [];
+  // (Few classes have as many as can be picked.)
+  const most = all.length ? Math.min(MOST, all.length) : MOST;
   const name = CLASSES[picking];
   // Yours first, the rest as the game has them.
   const codes = Object.keys(CLASSES);
   fill("pc-classes", (yours ? [yours, ...codes.filter((c) => c !== yours)] : codes).map(classChip));
 
   setText($("pc-on-head"), `Shown for a ${name}`.replace(/ a ([AE])/, " an $1"));
-  setText($("pc-state"), ids.length ? `${ids.length} of ${MOST} picked` : "Automatic");
+  setText($("pc-state"), ids.length ? `${ids.length} of ${most} picked` : "Automatic");
   const wasIn = $("pc-on").contains(document.activeElement);
   fill("pc-on", SkillPicks.list(ids, new Map(all.map((c) => [c.id, c])), { change: pickAll, redraw: iconCame, keys: true, empty: "Cooldowns of a minute or more, and party buffs of 30 seconds or more." }));
   // (The last one's gone from under the keys, with no other to go to.)
   if (wasIn && !ids.length) focusClass();
-  setText($("pc-hint"), !ids.length ? `Click skills below to show just those instead, up to ${MOST}.` : ids.length >= MOST ? `${MOST} is the most for one class: take one off to add another.` : "Drag or use the arrow keys to move, click to take off.");
+  setText($("pc-hint"), !ids.length ? `Click skills below to show just those instead${all.length > MOST ? `, up to ${MOST}` : ""}.` : ids.length >= MOST ? `${MOST} is the most for one class: take one off to add another.` : "Drag or use the arrow keys to move, click to take off.");
   $("pc-hint").classList.toggle("warn", ids.length >= MOST);
   $("pc-auto").hidden = !ids.length;
 
   const words = query.trim().toLowerCase();
   const found = all.filter((c) => !words || (c.name || `#${c.id}`).toLowerCase().includes(words));
-  for (const [part, stigma] of [["active", false], ["stigma", true]]) {
-    const some = found.filter((c) => !!c.stigma === stigma);
+  // A class with nothing for the party says so, or its list would look cut short.
+  const none = all.length > 0 && !words && all.every((c) => c.personal);
+  for (const [part, personal] of [["for-party", false], ["personal", true]]) {
+    const some = found.filter((c) => !!c.personal === personal);
     fill(`pc-${part}`, some.map((c) => tile(c, ids)));
-    $(`pc-${part}-part`).hidden = !some.length;
+    $(`pc-${part}-part`).hidden = !some.length && (personal || !none);
   }
+  $("pc-no-party").hidden = !none;
+  setText($("pc-no-party"), none ? `None of a ${name}'s skills is known to reach the party.`.replace(/ a ([AE])/, " an $1") : "");
+  setText($("pc-personal-says"), look.party_only ? "Hidden now: Only party skills is on" : "The player's own blocks and immunities");
   $("pc-search").disabled = !all.length;
   setText($("pc-none"), typeof got === "string" ? got : !got ? "Reading its skills" : !all.length ? "No skills known for this class." : `No skill of a ${name}'s has that in its name.`.replace(/ a ([AE])/, " an $1"));
   $("pc-none").hidden = !!found.length;

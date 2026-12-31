@@ -42,7 +42,7 @@ const SOUNDS = { on: true, volume: 100, built_in: [{ id: "builtin:one", name: "b
 
 // `inside`: in the launcher's Widgets page. `hidden`: not to be seen.
 async function open(page, answers, { inside = false, hidden = false, shell } = {}) {
-  const doc = { on: {}, hidden, activeElement: null };
+  const doc = { on: {}, hidden, activeElement: null, hasFocus: () => true };
   const html = read(`${page}.html`);
   const root = parse(html, doc, PageNode);
   root.className = `${html.match(/<html[^>]* class="([^"]*)"/)[1]}${inside ? " in-shell" : ""}`;
@@ -103,6 +103,8 @@ async function open(page, answers, { inside = false, hidden = false, shell } = {
     // All that's read and heard on the page now: words, and what's in title and aria-label.
     words: () => root.all().filter(seen).flatMap((n) => [...n.kids.filter((k) => typeof k === "string"), n.title, n.getAttribute("aria-label") || ""]).filter(Boolean),
     asked: (cmd) => p.calls.filter(([c]) => c === cmd).map(([, a]) => a),
+    // A value one of the page's scripts has.
+    own: (name) => JSON.parse(JSON.stringify(vm.runInContext(name, context))),
     async click(n, more = {}) { assert.ok(n, "nothing to click"); if (!n.disabled) n.fire("click", { detail: 1, ...more }); await flush(); },
     async tab(name) { await p.click(root.querySelector(`.bs-tabs [data-tab="${name}"]`)); },
     async slide(n, v) { n.value = String(v); n.fire("input"); await flush(); },
@@ -285,6 +287,48 @@ await run({
     assert.ok(!p.$("mps-unheard").hidden && p.text("mps-unheard-said") === "Couldn't play Made-up Horn.wav.");
     p = await pins(VIEW(), { sounds: { ...SOUNDS, on: false } });
     assert.ok(!p.$("mps-sound-off").hidden, "alert sound is off for everything");
+  },
+
+  async "the widget's own volume: before its sound, heard at once, saved a moment after, still while its sound is off"() {
+    const p = await pins();
+    const slider = p.q('input[data-volume="market-pins"]');
+    const said = p.q('[data-volume-for="market-pins"]');
+    const line = slider.closest(".bs-line");
+    const loud = () => Math.round(p.own("soundVolume") * 1000);
+    const lines = p.all(".bs-line");
+    assert.equal(lines.indexOf(line) + 1, lines.indexOf(p.$("mps-sound").closest(".bs-line")));
+    assert.equal(p.all("[data-volume]").length, 1);
+    assert.deepEqual([slider.value, said.textContent, loud()], ["100", "100%", 1000], "all of the main volume, unless it's set");
+    p.answers.sounds = { ...SOUNDS, volume: 40, volumes: { "market-pins": 65, "combat-text": 5 } };
+    await p.tell("sounds-changed");
+    assert.deepEqual([slider.value, said.textContent, loud()], ["65", "65%", 260]);
+    // Moved: said and heard at once, and saved once; none of the look.
+    slider.focus();
+    await p.slide(slider, 30);
+    await p.slide(slider, 50);
+    assert.deepEqual([said.textContent, loud(), p.asked("set_widget_volume")], ["50%", 200, []]);
+    await p.wait(150);
+    assert.deepEqual([p.asked("set_widget_volume"), p.asked("set_market_pins_look")], [[{ widget: "market-pins", volume: 50 }], []]);
+    // At 0 nothing sounds, and it's said why; till it's moved.
+    await p.slide(slider, 0);
+    assert.equal(said.textContent, "Muted");
+    await p.click(p.$("mps-hear"));
+    assert.deepEqual([p.$("mps-unheard").hidden, p.text("mps-unheard-said")], [false, "This widget is muted: its volume is at 0."]);
+    await p.slide(slider, 20);
+    assert.ok(p.$("mps-unheard").hidden);
+    slider.fire("change");
+    await flush();
+    assert.deepEqual(p.asked("set_widget_volume").at(-1), { widget: "market-pins", volume: 20 }, "let go: saved at once");
+    // Set elsewhere while it's in hand: as it is now, once it's left.
+    await p.tell("sounds-changed");
+    assert.deepEqual([slider.value, loud()], ["20", 80]);
+    slider.blur();
+    assert.deepEqual([slider.value, said.textContent, loud()], ["65", "65%", 260]);
+    await p.click(p.q('[data-look="sound"]'));
+    assert.ok(slider.disabled && line.classList.contains("off"));
+    assert.equal(line.title, "No effect: the alerts' sound is off");
+    await p.click(p.q('[data-look="sound"]'));
+    assert.ok(!slider.disabled && !line.classList.contains("off") && !line.title);
   },
 
   async "the pins: in their order, moved and taken off, each told apart"() {

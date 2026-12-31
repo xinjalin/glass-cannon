@@ -55,6 +55,14 @@ pub fn hud_rects(app: State<'_, Arc<AppState>>, rects: Vec<HitRect>, panels: Opt
     *lock(&app.hud_meter) = meter;
 }
 
+/// Whether the overlay's window shows. Its page can't tell (a hidden window's page still says
+/// it's visible): it asks this as it loads, and is told "hud-shown" at each change ([`watch`]).
+/// What it does by itself and not for the game, the companion's walks and words, stops meanwhile.
+#[tauri::command]
+pub fn hud_showing(app: State<'_, Arc<AppState>>) -> bool {
+    app.hud_shown.load(Ordering::SeqCst)
+}
+
 /// How long the game's cursor stays hidden (you're back in the game) before you're taken to
 /// have left the merchant: a moment's hiding (a loading screen) doesn't count.
 const MERCHANT_LEFT_AFTER: Duration = Duration::from_millis(1000);
@@ -335,7 +343,9 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
             let mut tracker = Tracker::new(&app.args.process);
             let (mut shown, mut placed, mut ignoring): (bool, Option<Rect>, Option<bool>) = (false, None, None);
             let mut show_wanted = false;
-            // What the page was last told about the world map.
+            // What the page was last told of whether its window shows.
+            let mut shown_sent: Option<bool> = None;
+            // What it was last told about the world map.
             let mut map_sent: Option<bool> = None;
             // What it was last told about keeping the meter over a lobby.
             let mut lobby_sent: Option<bool> = None;
@@ -374,6 +384,10 @@ pub fn watch<R: Runtime>(handle: AppHandle<R>, app: Arc<AppState>) {
                             crate::shell::over_the_overlay(&handle);
                         }
                     }
+                }
+                // (After it's kept, so the page's own question is never answered with less.)
+                if shown_sent != Some(shown) && handle.emit_to(HUD, "hud-shown", shown).is_ok() {
+                    shown_sent = Some(shown);
                 }
                 // The launcher, on top of the overlay only while it was in front.
                 if game_in_front || !shown {
@@ -683,6 +697,24 @@ mod tests {
         // Click-through lets everything through, there too; arranging, nothing.
         assert!(lets_through(false, true, true, true, || true) && lets_through(false, false, false, true, || true));
         assert!(!lets_through(true, true, false, true, || false));
+    }
+
+    /// Read out of the source, as the watcher has windows to talk to: the page is told each time
+    /// its window comes or goes, once that's what its question is answered with, and whatever
+    /// the widgets do meanwhile (stepping aside is another matter, and never so with it hidden).
+    #[test]
+    fn the_page_is_told_when_its_window_comes_and_goes() {
+        let own = include_str!("hud.rs").replace("\r\n", "\n");
+        let watch = own.split("\npub fn watch<").nth(1).unwrap().split("\n}\n").next().unwrap();
+        let at = |what: &str| {
+            assert_eq!(watch.matches(what).count(), 1, "{what}");
+            watch.find(what).unwrap()
+        };
+        let told = at("if shown_sent != Some(shown) && handle.emit_to(HUD, \"hud-shown\", shown).is_ok() {");
+        assert!(at("app.hud_shown.store(shown, ") < told && told < at("\"hud-map\""));
+        // Every turn of the loop, not only as it's shown.
+        assert!(watch[..told].ends_with("\n                "));
+        assert!(include_str!("main.rs").contains("hud::hud_showing,"));
     }
 
     #[test]

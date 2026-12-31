@@ -2506,6 +2506,15 @@ await check("Favourites' alert sound: only with the widget's alert sound and the
     assert.deepEqual(JSON.parse(p.run("JSON.stringify(heard)")), want, JSON.stringify(o));
     assert.ok(hasClass(favRow(p, 100000001), "met"), "marked either way");
   }
+  // At the volume the app gives (the market pins widget's own is in it): under the least the
+  // overall one goes to, and at 0 not at all.
+  for (const [volume, want] of [[2, [["chime"], 0.02]], [0, [[], 1]]]) {
+    const p = await page({ favourites: FAV3, alerts, look: { sound: true }, sound: { volume }, respond: alertRespond() });
+    hear(p);
+    await p.click(p.$("fav-tab"));
+    assert.deepEqual(JSON.parse(p.run("JSON.stringify([heard, soundVolume])")), want, `at ${volume}`);
+    assert.ok(hasClass(favRow(p, 100000001), "met"), "marked either way");
+  }
   // The read comes after the window was closed: marked, never heard.
   let late = null;
   const q = await page({ favourites: FAV3, alerts, look: { sound: true }, respond: (cmd, args) => (cmd === "market_prices" && args.ask.favourites ? new Promise((r) => (late = () => r({ ...listAnswer(args.ask, alertRows()), pages: 1 }))) : undefined) });

@@ -1,6 +1,7 @@
 // Your party's long cooldowns (you included): each member's skills of a minute or more, and
 // party buffs of 30 s or more, that they've used this session; of a class with skills picked
-// for it, just those, used or not. As set up beside it on the overlay (widgets.rs →
+// for it, just those, used or not, the party's before the player's own blocks and immunities
+// (these with a small shield). As set up beside it on the overlay (widgets.rs →
 // PartyCooldownsLook; who and what is in it, the app has seen to):
 //   list   a line a skill, its name and time over its bar, side by side where there's room
 //   rows   a line a member, their skills as icons with the time on them
@@ -92,6 +93,8 @@ function skillName(s) {
   const skill = el("span", "pc-skill");
   skill.append(el("span", "pc-name", s.name || `#${s.skill}`));
   if (s.party) skill.append(sign("party", "pc-mark"));
+  // (Picked, and a block or immunity of the player's own: partycooldowns.css has its shield.)
+  if (s.personal) skill.append(el("span", "w-i pc-mark own"));
   return skill;
 }
 const ofClass = (code) => (code == null ? "" : ` c${code}`);
@@ -99,7 +102,7 @@ const who = (m) => el("span", `pc-who${ofClass(m.class_code)}${m.is_self ? " sel
 
 // A skill as an icon, its time over it and a shade that clears as it comes back.
 function chip(m, s) {
-  const c = el("span", `pc-chip${s.party ? " party" : ""}`);
+  const c = el("span", `pc-chip${s.party ? " party" : ""}${s.personal ? " own" : ""}`);
   const sweep = el("span", "pc-sweep");
   const time = el("span", "pc-on");
   c.append(skillIcon(s), sweep, time);
@@ -339,7 +342,7 @@ function squeeze(layout) {
 // What the page is built from, all but the time: the same, and only the times change. By
 // class, who comes first and how long the times are written goes by the time left as well.
 function shapeOf(members) {
-  const all = members.map((m) => [m.entity, m.name, m.class_code, m.class_name, m.is_self, m.skills.map((s) => [s.skill, s.name, s.icon_key, s.party])]);
+  const all = members.map((m) => [m.entity, m.name, m.class_code, m.class_name, m.is_self, m.skills.map((s) => [s.skill, s.name, s.icon_key, s.party, s.personal])]);
   if (look.group !== "class") return all;
   return [all, classesOf(members).map((c) => c.skills.map((g) => g.who.map(({ m, s }) => [m.entity, says(secondsLeft(s), s, "").length])))];
 }

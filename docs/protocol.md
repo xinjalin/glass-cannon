@@ -248,16 +248,20 @@ u8      flags            0x02 amount present; 0x01 heal (see below)
 varint  attacker
 varint  instance         the effect's instance ID (as in 0x382a/0x382c)
 u32     unknown
-[0x02]  varint amount    damage, or healing when 0x01 is set
-[0x01]  varint unknown
+[0x01]  varint left      what's left of the effect: healing or shield still to come
+[0x02]  varint amount    this tick's damage, or healing when 0x01 is set
 u32     skill            (absent on some self-effects with flags 0)
 [0x40]  u32 reflect skill  a reflect's: the skill that reflected (see "Reflected damage")
 ```
 
 **Heals**: Recuperation (an 8 s heal over time) ticked every ~2 s with flags `0x09` (first
-tick, no amount) then `0x0b`, healing 976, 651, 326, 1 as your HP filled; the ticks
-carry the buff's instance ID. Damage ticks use `0x0a`/`0x08`. Across all captures, flag
-`0x01` only appears on heals, so the meter doesn't count those ticks as damage.
+tick, no amount) then `0x0b`, with 976, 651, 326, 1 left and 325 healed each time; the ticks
+carry the buff's instance ID. (Until 2026-12-31 what's left was taken for the amount: in
+38,677 ticks alone before an HP update the HP moved by the second number, in 1 by the first.)
+Command: Proxy and Comrade in Arms, which redirect damage, tick with these flags too: what's
+left counts down from 2^31 - 1 and HP *falls* by the amount. The meter reads those as none.
+Damage ticks use `0x0a`/`0x08`; those two skills apart, flag `0x01` only appears on heals, so
+the meter doesn't count those ticks as damage.
 
 **The `u32` after the instance** is the effect and its level: 10 digits for a player's
 effect, whose first digits are its skill's family (`1209002011` with skill `12090230`),
@@ -290,6 +294,13 @@ when the player's next `0x8d00` (within 50 ms) shows a rise, and counts the rise
 `1010000` "Restore HP" is natural regeneration and isn't counted; mobs and summoned
 spirits use `1699xxxx` creature skills on themselves. `packet-lab damage --self-target`
 lists these events.
+
+**Amounts are signed.** Under something that cuts healing, a heal can come below zero: -32,
+-1,313 and others in open-world fights on 2026-12-31 (39 on someone else, 180 on oneself),
+and natural regeneration's -42 in `20261023-221120`. Those on someone else were healing
+skills', or a spirit's echo on its owner. A negative `0x3804` moves no HP: of 74 HP updates
+after one, 48 are exactly the other hits' sum and none is that and the negative one as
+damage. The meter reads such an amount as none.
 
 **Heals cast on other players** come the same way, with the ally as `target`: in a
 600055 run (2026-10-24), 1,016 of 1,850 player skills on other players were followed by
@@ -352,9 +363,12 @@ space is used by damage events, spawns and the self message.
 varint  your entity ID, then 9 bytes (mostly zero)
 ```
 
-Arrives about once per second, and only ever names one entity: you. Seen in all 7 sessions
-across 2 logins, including while in a group. A meter can learn your ID from it within a
-second of starting, even mid-session.
+Your stats, sent as they change; it only ever names one entity: you. In the first captures
+(7 sessions across 2 logins, October 2026, including while in a group) it came about once a
+second, and a meter learned your ID from it within a second of starting, even mid-session.
+That's not to be counted on: in December's it stayed away for minutes at times, 194 s from the
+start of one begun in the middle of the game (2026-12-30). What's sure to name you is your
+own appearance (`0x3633`, next).
 
 ### You appear: opcode `0x3633` (confirmed)
 

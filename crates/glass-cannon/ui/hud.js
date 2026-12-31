@@ -167,12 +167,16 @@ const DEFAULTS = {
   "death-popup": { x: 0.36, y: 0.14, w: 360, h: 180 },
   // Top right, out of the fight's way, over the farming widget.
   "market-pins": { x: 0.79, y: 0.08, w: 300, h: 120 },
+  // Top middle, between the target frame and the stagger bar.
+  "character-notice": { x: 0.4, y: 0.19, w: 0.2, h: 64 },
 };
 
 // The side widgets: their page, label, whether they take the mouse (the world timers have
 // buttons; the others only show), and whether they're always as tall as what they
 // show (the target frame with its stagger gauge, the party cooldowns' whole party: never
-// cut off). A bare one (the vitals arcs) has no panel, so no frosted plate behind it.
+// cut off). A bare one (the vitals arcs) has no panel, so no frosted plate behind it; a
+// quiet one (the character notice) has none while it has nothing to say, as its page tells
+// (gc-empty).
 const SIDE_WIDGETS = {
   target: { page: "target.html", label: "target", passive: true, grows: true },
   // A bar and its line of text, no panel.
@@ -219,6 +223,8 @@ const SIDE_WIDGETS = {
   // go through it to the game, but for its refresh button (a hot spot): the one thing
   // that asks A2-Tracker for its prices.
   "market-pins": { page: "marketpins.html", label: "market pins", passive: false, hot: true, grows: true, settings: "marketpinssettings.html" },
+  // What to do while the app doesn't know your character, and nothing at all otherwise.
+  "character-notice": { page: "characternotice.html", label: "character notice", passive: true, grows: true, quiet: true },
 };
 // The other widgets' settings, beside them while arranging (⚙): their sections of the
 // settings page (settings.html?frame=…), or a page of their own.
@@ -276,6 +282,7 @@ const LABELS = [
   ["farm", "farming"],
   ["death-popup", "death popup"],
   ["market-pins", "market pins"],
+  ["character-notice", "character notice"],
 ];
 // The arrange menu's groups, in its order, each widget in one. (One in none of them still
 // shows there, in a last group: menuGroups.)
@@ -287,6 +294,7 @@ const MENU_GROUPS = [
   { id: "party", name: "party", widgets: ["party", "party-cooldowns"] },
   { id: "bosses", name: "bosses", widgets: ["boss-warnings", "boss-timers"] },
   { id: "world", name: "world", widgets: ["timers", "timer-pins", "cubes", "pets", "farm", "market-pins"] },
+  { id: "system", name: "system", widgets: ["character-notice"] },
 ];
 // Their names there, where the group's already says the rest.
 const SHORT_LABELS = {
@@ -367,16 +375,25 @@ let rectsKey = "";
 // button): the spot, in CSS pixels from the widget's top left, as its page last gave it
 // (gc-hot). None: it takes no clicks at all.
 const hotSpots = {};
-function reportRects() {
+// The widgets there are to see. One showing only its note is gone with settings → hide empty
+// notes (not while arranging): nothing of it to click or put a plate behind. A quiet one with
+// nothing to say is gone whatever the settings.
+function widgetsToSee() {
+  const quiet = document.documentElement.classList.contains("quiet-notes");
+  const gone = (el) => !editing && el.classList.contains("blank") && (quiet || el.dataset.quiet !== undefined);
+  return [...document.querySelectorAll(".widget:not([hidden])")].filter((el) => !gone(el));
+}
+// Whether a widget's faded away just now.
+const fadedOut = (el) => !editing && el.classList.contains("fades") && document.documentElement.classList.contains(el.dataset.widget === "meter" ? "meter-faded" : "faded");
+// (`ofMate`: it's the companion that moved, and nothing it stands on.)
+function reportRects(ofMate = false) {
+  if (!ofMate) mateLooks();
   const dpr = window.devicePixelRatio || 1;
   const box = (el) => {
     const r = el.getBoundingClientRect();
     return { x: r.left * dpr, y: r.top * dpr, width: r.width * dpr, height: r.height * dpr };
   };
-  // A widget showing only its note is gone with settings → hide empty notes (not while
-  // arranging): nothing of it to click or put a plate behind.
-  const quiet = document.documentElement.classList.contains("quiet-notes") && !editing;
-  const shown = [...document.querySelectorAll(".widget:not([hidden])")].filter((el) => !(quiet && el.classList.contains("blank")));
+  const shown = widgetsToSee();
   const rects = shown
     .filter((el) => !el.classList.contains("passive"))
     .map((el) => {
@@ -390,14 +407,17 @@ function reportRects() {
     .filter(Boolean);
   // The widgets with a panel get a frosted plate behind it (those whose glass is frosted),
   // but not while they're faded.
-  const html = document.documentElement.classList;
-  const out = (el) => !editing && el.classList.contains("fades") && html.contains(el.dataset.widget === "meter" ? "meter-faded" : "faded");
   const panels = shown
-    .filter((el) => el.querySelector("iframe") && el.dataset.bare === undefined && el.dataset.glass === "frosted" && !out(el))
+    .filter((el) => el.querySelector("iframe") && el.dataset.bare === undefined && el.dataset.glass === "frosted" && !fadedOut(el))
     .map(box);
   // Every widget on screen, bare ones too: the menu check leaves them out of the corner
   // it reads, so a widget there isn't taken for a menu's close X.
   const drawn = shown.map(box);
+  // The companion too: where it takes the mouse, if it does, and where it's drawn.
+  const inDevice = (r) => ({ x: r.x * dpr, y: r.y * dpr, width: r.width * dpr, height: r.height * dpr });
+  const its = mateBoxes();
+  rects.push(...its.takes.map(inDevice));
+  drawn.push(...its.drawn.map(inDevice));
   // The meter's own panel: its plate stays while it shows over a party-finder lobby.
   const meterEl = shown.find((el) => el.dataset.widget === "meter");
   const meter = meterEl ? box(meterEl) : null;
@@ -463,7 +483,10 @@ function saveLayout() {
   invoke("set_hud_layout", { layout }).catch(() => {});
 }
 
-window.addEventListener("resize", place);
+window.addEventListener("resize", () => {
+  place();
+  mateAgain();
+});
 
 // ---------------------------------------------------------------- arranging
 
@@ -489,6 +512,7 @@ function setEditing(on) {
   drawGrid();
   drawLines();
   place();
+  mateTouch();
 }
 
 // ---- the launcher's look, for as long as arranging lasts
@@ -1461,12 +1485,14 @@ function showWidgets(names) {
     const w = SIDE_WIDGETS[name];
     if (!w || document.querySelector(`.widget[data-widget="${name}"]`)) continue;
     const el = document.createElement("section");
-    el.className = `widget${w.passive ? " passive" : ""}${name === touched ? " touched" : ""}`;
+    // (A quiet one's blank until its page has something to say.)
+    el.className = `widget${w.passive ? " passive" : ""}${w.quiet ? " blank" : ""}${name === touched ? " touched" : ""}`;
     el.dataset.widget = name;
     el.dataset.side = "";
     if (w.grows) el.dataset.grows = "";
     if (w.hot) el.dataset.hot = "";
     if (w.bare) el.dataset.bare = "";
+    if (w.quiet) el.dataset.quiet = "";
     if (w.fitWidth) el.dataset.fitWidth = "";
     el.dataset.label = w.label;
     const frame = document.createElement("iframe");
@@ -1512,8 +1538,11 @@ function setFading(names) {
 tauri.event.listen("hud-fading", (e) => setFading(e.payload));
 
 // The world map is open (settings → hide on the world map): every widget steps aside at
-// once, and comes back at once.
-tauri.event.listen("hud-map", (e) => document.documentElement.classList.toggle("map-hidden", !!e.payload));
+// once, and comes back at once. The companion goes with them.
+tauri.event.listen("hud-map", (e) => {
+  document.documentElement.classList.toggle("map-hidden", !!e.payload);
+  mateAside();
+});
 // A menu over a party-finder lobby: the meter stays (showing the party), the rest step aside.
 tauri.event.listen("hud-keep-meter", (e) => document.documentElement.classList.toggle("keep-meter", !!e.payload));
 
@@ -1601,9 +1630,10 @@ window.addEventListener("message", (e) => {
     // falling as it starts.
     alertSound("timer", m.starting ? [...CHIMES.timer].reverse() : CHIMES.timer);
   } else if (m.type === "gc-sound") {
-    // A widget's own sound (an action bar's): only from one that shows.
+    // A widget's own sound (an action bar's): only from one that shows, at its volume.
     const frame = [...document.querySelectorAll(".widget iframe")].find((f) => f.contentWindow === e.source);
-    if (sounds.on && frame && !frame.closest(".widget").hidden) playChoice(String(m.choice), CHIMES[m.chime] || CHIMES.boss);
+    const from = frame && frame.closest(".widget");
+    if (sounds.on && from && !from.hidden) playChoice(String(m.choice), CHIMES[m.chime] || CHIMES.boss, gainOf(from.dataset.widget));
   } else if (m.type === "gc-cubes") {
     drawCubes(m.cubes || [], !!m.sound);
   } else if (m.type === "gc-fade") {
@@ -1663,10 +1693,11 @@ if (document.fonts && document.fonts.addEventListener) {
 }
 
 // What the alerts play (settings → sound; the meter's page sends it with each refresh):
-// whether they sound, how loud, each alert's and boss cast's choice, and the sound files
-// in use. Each file is fetched and decoded as it's named, so nothing waits for its sound
-// (null until then, or when it isn't a sound: the chime plays).
-let sounds = { on: false, volume: 100, alerts: {}, casts: {}, muted: [], files: [] };
+// whether they sound, how loud (all of them, and each widget's share of that where it isn't
+// all of it), each alert's and boss cast's choice, and the sound files in use. Each file is
+// fetched and decoded as it's named, so nothing waits for its sound (null until then, or
+// when it isn't a sound: the chime plays).
+let sounds = { on: false, volume: 100, volumes: {}, alerts: {}, casts: {}, muted: [], files: [] };
 let soundsKey = "";
 const soundFiles = new Map();
 function setSounds(setup) {
@@ -1689,18 +1720,23 @@ function setSounds(setup) {
       .catch(() => {});
   }
 }
-// A choice played: nothing, the chime (`notes`), or one of your sounds (the chime while
-// it isn't ready, or when its file is gone).
-function playChoice(choice, notes) {
-  if (choice === "none") return;
+// The widget each alert belongs to (sounds.rs, SOUND_WIDGETS), whose volume it plays at.
+const ALERT_WIDGETS = { boss: "boss-warnings", on_you: "boss-warnings", cube: "cubes", timer: "timers" };
+// A widget's share of the volume everything plays at, up to 1 (theme.js, volumeOf).
+const gainOf = (widget) => volumeOf(sounds, widget) / 100;
+// A choice played, at a widget's share of the volume (`gain`; at 0, nothing): nothing, the
+// chime (`notes`), or one of your sounds (the chime while it isn't ready, or when its file
+// is gone).
+function playChoice(choice, notes, gain = 1) {
+  if (choice === "none" || !(gain > 0)) return;
   const own = choice === "chime" ? null : soundFiles.get(choice);
-  if (!(own && playSound(own))) chime(notes);
+  if (!(own && playSound(own, gain))) chime(notes, gain);
 }
 // An alert's sound: a boss cast's own where you gave it one, else as the alert is set
 // (its chime, unless set otherwise). None with the alert sound off, or its widget's own.
 function alertSound(alert, notes, skill) {
   if (!sounds.on || (sounds.muted || []).includes(alert)) return;
-  playChoice((skill != null && sounds.casts[skill]) || sounds.alerts[alert] || "chime", notes);
+  playChoice((skill != null && sounds.casts[skill]) || sounds.alerts[alert] || "chime", notes, gainOf(ALERT_WIDGETS[alert]));
 }
 
 // A warning stays this long once it's over, dimmed, so it can be read to the end.
@@ -1842,6 +1878,209 @@ function drawCubes(cubes, sound) {
   );
 }
 
+// ---------------------------------------------------------------- the companion
+
+// The small shugo that walks about on the widgets (mate.js, which does all of that), while the
+// overlay is where it lives (settings → appearance; src/companion.rs). It's no widget: it's in
+// none of the lists here, isn't arranged, and has no place in the layout. With it living
+// elsewhere nothing of it is made here, and none of what follows does anything.
+let companion = null;
+let mate = null;
+// The widgets are in their places: it's started on one of them.
+let mateMay = false;
+// Where it takes the mouse, as it last said: a box, "all" while it's held, or null.
+let mateTakes = null;
+
+function takeCompanion(now) {
+  companion = now;
+  if (!now || now.home !== "overlay") return sendMateOff();
+  if (mate) mate.set(mateSettings());
+  else bringMate();
+}
+async function askCompanion() {
+  const first = await invoke("companion_setup").catch(() => null);
+  mateMay = true;
+  // (Told meanwhile, the answer is the older of the two.)
+  takeCompanion(companion || first);
+}
+tauri.event.listen("companion-setup", (e) => takeCompanion(e.payload));
+
+// It takes the mouse while you're arranging, and in play only if you've let it. (With
+// click-through on, the app lets every click in play through, whatever's said here: hud.rs.)
+const mateSettings = () => ({ ...Object.fromEntries(["who", "home", "size", "sound", "quiet", "roams", "speaks"].map((k) => [k, companion[k]])), touch: editing || !!companion.play_touch });
+function bringMate() {
+  if (mate || !mateMay || !companion || companion.home !== "overlay") return;
+  mate = Mate.create({
+    root: $("companion"),
+    place: "overlay",
+    sheets: MATE_SHEETS,
+    door: MATE_DOOR,
+    voices: MATE_VOICES,
+    // (Half its pictures, and a step at a time: nothing's drawn over the game between two of them.)
+    settings: { ...mateSettings(), stepped: true, rate: "half" },
+    start: companion.at_overlay,
+    ledges: mateLedges,
+    keepOff: mateKeepsOff,
+    play: nyerkAloud,
+    onPut: (at) => invoke("set_companion", { change: { atOverlay: at } }).catch(() => {}),
+    onBox(box) {
+      mateTakes = box;
+      mateMoved();
+    },
+    onDrawn: mateMoved,
+  });
+  for (const frame of document.querySelectorAll(".widget iframe")) mateHears(frame);
+  mateAside();
+  mateLooks();
+}
+function sendMateOff() {
+  if (!mate) return;
+  mate.destroy();
+  mate = mateTakes = null;
+  reportRects(true);
+}
+// It takes the mouse somewhere else now, or it's drawn somewhere else, or its door is: the app's told,
+// once it's done with what it's at (it says so of each by itself, and as it's made too).
+let mateTells = false;
+function mateMoved() {
+  if (mateTells) return;
+  mateTells = true;
+  Promise.resolve().then(() => {
+    mateTells = false;
+    reportRects(true);
+  });
+}
+// The page is another size (the game's window came, or changed): every widget is somewhere else at
+// once, and it's put where it belongs instead of falling there.
+function mateAgain() {
+  sendMateOff();
+  bringMate();
+}
+// What it stands on has moved, or is about to.
+function mateLooks() {
+  if (mate) mate.layoutChanged();
+}
+function mateAside() {
+  if (mate) mate.away(windowShows === false || document.documentElement.classList.contains("map-hidden"));
+}
+// Whether this window shows, as the app says: a hidden window's page still says it's visible, and
+// the companion would go on walking and talking there with nobody to see it. (Null: not said.)
+let windowShows = null;
+function takeShows(on) {
+  windowShows = on;
+  mateAside();
+}
+async function askShows() {
+  await tauri.event.listen("hud-shown", (e) => takeShows(!!e.payload));
+  const first = await invoke("hud_showing").catch(() => null);
+  // (Told meanwhile, the answer is the older of the two.)
+  if (windowShows === null && typeof first === "boolean") takeShows(first);
+}
+askShows();
+const NOWHERE = -1e4;
+function mateTouch() {
+  if (!mate) return;
+  mate.set(mateSettings());
+  // Done arranging, the pointer's the game's again, and isn't heard of here.
+  if (!editing) mate.pointer(NOWHERE, NOWHERE);
+}
+
+// A bare widget that isn't sized to what it shows: its numbers or its arcs come and go in a box that's
+// mostly empty.
+const mostlyAir = (el) => el.dataset.bare !== undefined && el.dataset.grows === undefined;
+// One that's sized to it, with nothing to show (no effects on you, no death lately), is a line a pixel
+// or two high. Anything it does show is taller than this.
+const SOMETHING_PX = 8;
+// The status effects' box says nothing of what's in it: growing up it's kept as tall as its most rows,
+// which are at its bottom, and a line of chips may be far shorter than it's wide. So of that widget
+// it's the rows themselves that count.
+const byRows = (el) => el.dataset.widget === "status-effects";
+const rowsOf = (frame) => (frame && frame.contentDocument && frame.contentDocument.getElementById("panel")) || null;
+// What's to be seen of a widget, in the page's pixels: { all: its box, edge: the top of that, to stand
+// on }; null: nothing (no effects on you, or its page isn't there yet).
+function seenOf(el) {
+  const { left, top, right, bottom } = el.getBoundingClientRect();
+  if (!byRows(el)) return { all: { left, top, right, bottom }, edge: { left, right, top } };
+  const frame = el.querySelector("iframe");
+  const panel = rowsOf(frame);
+  const rows = panel ? [...panel.children].map((r) => r.getBoundingClientRect()) : [];
+  if (!rows.length) return null;
+  const at = frame.getBoundingClientRect();
+  const span = (some) => ({ left: at.left + Math.min(...some.map((r) => r.left)), right: at.left + Math.max(...some.map((r) => r.right)) });
+  // The highest line of them: what stands beside the highest one. (What's past the top is cut off.)
+  const high = rows.reduce((a, b) => (b.top < a.top ? b : a));
+  const line = Math.max(top, at.top + high.top);
+  return {
+    all: { ...span(rows), top: line, bottom: at.top + Math.max(...rows.map((r) => r.bottom)) },
+    edge: { ...span(rows.filter((r) => r.top < high.bottom)), top: line },
+  };
+}
+// What it can stand on: the widgets that show and have an edge to stand on, by name, and the bottom
+// of the screen. A bare one has none, unless it's just as tall as what it shows, and shows something;
+// nor have the three drawn in this page, which are empty most of the time. (Which of them it has the
+// room to stand on, with the screen's sides and its top, is the engine's to say.)
+function mateLedges() {
+  const edged = (el) => el.querySelector("iframe") && !fadedOut(el) && !mostlyAir(el) && (el.dataset.bare === undefined || el.getBoundingClientRect().height > SOMETHING_PX);
+  const ledges = widgetsToSee().filter(edged).flatMap((el) => {
+    const seen = seenOf(el);
+    return seen ? [{ id: el.dataset.widget, ...seen.edge }] : [];
+  });
+  return [...ledges, { id: "floor", floor: true, left: 0, right: innerWidth, top: innerHeight }];
+}
+
+// What it isn't to stop in front of, nor to jump through: every widget there is to see. By the mostly
+// empty ones it may go past: the vitals' box is all of the middle of the screen.
+function mateKeepsOff() {
+  return widgetsToSee().filter((el) => !fadedOut(el)).flatMap((el) => {
+    const seen = seenOf(el);
+    return seen ? [{ ...seen.all, pass: mostlyAir(el) }] : [];
+  });
+}
+
+// Its boxes, for the app (reportRects), in CSS pixels: where it takes the mouse, and where it's drawn
+// (all of the way it's going, and its door), which only the engine knows: in a jump its box isn't
+// where it's to be seen.
+function mateBoxes() {
+  if (!mate) return { takes: [], drawn: [] };
+  const all = { x: 0, y: 0, width: innerWidth, height: innerHeight };
+  return { takes: mateTakes ? [mateTakes === "all" ? all : mateTakes] : [], drawn: mate.drawn() };
+}
+
+// In play the mouse is over a widget's own page (the meter's, say), whose moves aren't heard out
+// here: it's told of them, to get out of the way of what's there to click.
+const mateHeard = new WeakSet();
+function mateHears(frame) {
+  const doc = frame.contentDocument;
+  // (One that's only begun to load has nothing in it yet: it's heard of again once it has.)
+  if (!mate || !doc || !doc.documentElement || mateHeard.has(doc)) return;
+  mateHeard.add(doc);
+  doc.addEventListener("pointermove", (e) => {
+    if (!mate) return;
+    const at = frame.getBoundingClientRect();
+    mate.pointer(at.left + e.clientX, at.top + e.clientY, Mate.onControl(e.target));
+  }, { passive: true });
+  doc.documentElement.addEventListener("pointerleave", () => mate && mate.pointer(NOWHERE, NOWHERE));
+  // A row that comes or goes there may leave the widget's box as it is, and then nothing else says so.
+  const rows = byRows(frame.closest(".widget")) && rowsOf(frame);
+  if (rows) new MutationObserver(mateLooks).observe(rows, { childList: true });
+}
+// (A frame's own event, heard on its way down: it doesn't come up.)
+$("widgets").addEventListener("load", (e) => mateHears(e.target), true);
+
+// Clicked, picked up or with something to say, with its sound on: as loud as the main volume and its
+// own make it. Its own switch is the one that silences it: the alert sound's is for the alerts. Not
+// before the settings are known, which say how loud. (A file of the page's own, which it can play
+// but not read: so not by the players above.) What's playing is given back: the engine stops it as
+// the next begins, so two are never heard at once.
+function nyerkAloud(file) {
+  const volume = (sounds.volume / 100) * gainOf("companion");
+  if (!soundsKey || !(volume > 0)) return null;
+  const sound = new Audio(file);
+  sound.volume = Math.min(1, volume);
+  sound.play().catch(() => {});
+  return sound;
+}
+
 // Twenty times a second (their times are in tenths), not with every frame of the screen:
 // each change here has the whole overlay drawn again.
 const FRAME_MS = 50;
@@ -1867,6 +2106,7 @@ function frame() {
   fading = new Set(await invoke("widgets_fading").catch(() => []));
   showWidgets(await invoke("widgets_shown").catch(() => []));
   onTick(FRAME_MS, frame);
+  askCompanion();
 })();
 
 // Sharing a setup from the arrange menu: all of it out, and in, what a file has (setup.rs).
