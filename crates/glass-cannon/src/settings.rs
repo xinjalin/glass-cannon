@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize
 use crate::layout::{self, Rect, Side};
 
 use crate::shell::{self, Page};
-use crate::store::{Appearance, AppearanceChange};
+use crate::store::{Appearance, AppearanceChange, NameStylesChange};
 use crate::{hud, lock, restyle_windows, AppState, BLACK_MARKET, LAUNCHER};
 
 /// Child processes run without flashing a console window.
@@ -103,6 +103,11 @@ pub struct SettingsStatus {
     invasion_from_game: bool,
     /// What closing the launcher does while the overlay is on: one of [`shell::CLOSES`].
     launcher_close: String,
+    /// Start with Windows, as Windows has it now: no setting of ours (see startup.rs).
+    start_with_windows: crate::startup::Status,
+    /// Your character's name, as last seen (it's remembered between runs): the name styles'
+    /// previews are written in it. None until the meter has seen you once.
+    own_name: Option<String>,
 }
 
 /// A hotkey: what it does and the keys it uses ("Ctrl+Shift+F10", "AltRight").
@@ -167,11 +172,14 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         (data, details)
     };
     let s = lock(&app.settings).clone();
+    let widgets = s.shown_widgets();
     // Once: a second lock of the meter in the same expression would wait on the first.
     let (party_size, cube_keys) = {
         let m = app.engine.meter();
         (m.registry().party().len(), m.cube_keys())
     };
+    // By itself, after the meter's lock is let go: the tick takes the meter's and then this one.
+    let own_name = lock(&app.profile).name.clone();
     SettingsStatus {
         version: env!("CARGO_PKG_VERSION"),
         npcap,
@@ -197,7 +205,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         },
         alert_lead_min: s.alert_lead_min,
         pet_souls: s.pet_souls,
-        widgets: s.widgets,
+        widgets,
         arranging: app.hud_editing.load(Ordering::SeqCst),
         alert_sound: s.alert_sound,
         hide_after_s: s.hide_after_s,
@@ -241,6 +249,8 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         checklist_daily: s.checklist_daily,
         invasion_from_game: s.invasion_from_game,
         launcher_close: s.launcher_close,
+        start_with_windows: crate::startup::status(),
+        own_name,
     }
 }
 
@@ -285,6 +295,20 @@ pub fn set_widget_glass(handle: AppHandle, app: State<'_, Arc<AppState>>, name: 
     Ok(now)
 }
 
+/// Changes one thing about the names' looks on the meter, or a class's own: one at a time
+/// too, for the same reason. A style, a border or a class there isn't is refused, and
+/// nothing is saved.
+#[tauri::command]
+pub fn set_name_styles(handle: AppHandle, app: State<'_, Arc<AppState>>, change: NameStylesChange) -> Result<Appearance, String> {
+    let mut s = lock(&app.settings);
+    s.appearance.name_styles.update(change)?;
+    s.save(&app.config_dir);
+    let now = s.appearance.clone();
+    drop(s);
+    restyle_windows(&handle, &now);
+    Ok(now)
+}
+
 /// A colour being picked in the settings: saved and shown on every page as it changes. (The
 /// launcher's own frame is never restyled: that would close the colour picker.)
 #[tauri::command]
@@ -320,7 +344,8 @@ pub fn reset_appearance(handle: AppHandle, app: State<'_, Arc<AppState>>) -> App
 /// overlay and the settings start again with what's left. Market
 /// prices come back on, from the source to begin with (their defaults): the readers, the
 /// market window and the market pins widget are set as the switch and the pick would set
-/// them. So does the notice of newer releases.
+/// them. So does the notice of newer releases. The shugo companion is off again, and so is
+/// Start with Windows, which is Windows' to keep: this copy's entry is taken out there.
 #[tauri::command]
 pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
     let mut s = lock(&app.settings);
@@ -344,6 +369,9 @@ pub fn reset_settings(handle: AppHandle, app: State<'_, Arc<AppState>>) {
         let _ = handle.emit("market-prices", prices_on);
     }
     crate::update::switch(&handle, &app, crate::update::Switch::default().update_lookups);
+    crate::startup::reset();
+    // The companion goes at once, wherever it lives.
+    let _ = handle.emit("companion-setup", &now.companion);
     // The overlay's widgets and their looks, and the settings pages, read again (as after
     // a setup's taken in): they'd show what was until the next start otherwise.
     let _ = handle.emit("setup-imported", ["theme", "settings"]);
@@ -663,6 +691,18 @@ mod tests {
         old.market_world = Some(1301);
         old.market_pins_look.rows = 3;
         old.hide_after_s = 77;
+        old.set_volume("vitals", 0).unwrap();
+        old.set_volume(crate::companion::VOLUME, 30).unwrap();
+        old.companion = crate::companion::CompanionSetup {
+            home: "launcher".into(),
+            who: "merchant".into(),
+            speaks: "often".into(),
+            quiet: true,
+            roams: "much".into(),
+            at_launcher: Some(crate::companion::Place { ledge: "floor".into(), along: 0.5 }),
+            ..Default::default()
+        };
+        old.toggle_widget(crate::characternotice::WIDGET).unwrap();
         old.launcher_look.scene = "horizon".into();
         old.launcher_close = "end".into();
         old.launcher_page = crate::shell::Page::History;
@@ -693,5 +733,10 @@ mod tests {
         assert!(s.market_prices);
         assert_eq!(s.market_price_source, "a2-tracker");
         assert_eq!((s.market_world, s.market_pins_look.clone(), s.hide_after_s), (None, PinsLook::default(), crate::store::Settings::default().hide_after_s));
+        // Every widget as loud as the main volume again, and the system widgets on.
+        assert_eq!((s.sound_volumes.len(), s.volume_of("vitals")), (0, 100));
+        assert!(s.shown_widgets().iter().any(|w| w == crate::characternotice::WIDGET));
+        // The companion is off, and as it was at first.
+        assert_eq!((s.companion.home.as_str(), &s.companion), ("off", &crate::companion::CompanionSetup::default()));
     }
 }

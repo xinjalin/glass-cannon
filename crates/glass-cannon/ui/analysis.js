@@ -56,14 +56,17 @@ function el(tag, className, text) {
   return e;
 }
 
+// An amount, as the meter writes one (fmt in app.js): seven characters at most, and a dash for one
+// that can't be (a fight saved by v1.1.1 or earlier can hold a biggest hit of 18 quintillion).
 function fmt(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (!(n >= 0 && n < 999.995e12)) return "–";
+  for (const [from, one, sign] of [[999.995e9, 1e12, "T"], [999.995e6, 1e9, "B"], [999.95e3, 1e6, "M"]]) if (n >= from) return (n / one).toFixed(2) + sign;
   if (n >= 1e4) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString("en-US");
 }
 
 // On an axis: 50K, not 50.0K.
-const fmtAxis = (n) => fmt(n).replace(/\.0+(?=[KM])/, "");
+const fmtAxis = (n) => fmt(n).replace(/\.0+(?=[KMBT])/, "");
 
 // Per-second rates: small ones (a little healing) keep a decimal instead of showing 0.
 const fmtRate = (n) => (n > 0 && n < 10 ? n.toFixed(1) : fmt(n));
@@ -1437,7 +1440,7 @@ function drawCritSkills(stats) {
     fig(pct(c.crits, c.direct), "Crit", c.interval ? `likely ${lo} to ${hi}%` : "", { title: c.interval ? rangeText(c.interval, 1, c.direct) : "" }),
     fig(multText(c.mult), "Multiplier", c.mult && c.mult.groups > 1 ? `×${c.mult.min.toFixed(2)} to ×${c.mult.max.toFixed(2)}` : "", { title: "A crit against a plain hit of the same skill and hit count" }),
     fig(pct(c.critDamage, c.damage), "Crit share", "of the damage"),
-    fig(c.added == null ? "–" : pct(c.added, c.damage), "From crits", c.added == null ? "" : `about ${fmt(c.added)}`, { title: "Damage the crits added over plain hits" }),
+    fig(c.added == null ? "–" : pct(c.added, c.damage), "From crits", c.added == null ? "" : `about ${c.added < 0 ? "-" : ""}${fmt(Math.abs(c.added))}`, { title: "Damage the crits added over plain hits" }),
     fig(pct(c.doubleAdded, c.damage), "From doubles", `about ${fmt(c.doubleAdded)}`, { title: "Damage double strikes added" }),
     fig(String(c.direct), "Direct hits", out.length ? `${out.join(", ")} left out` : "none left out"),
   );

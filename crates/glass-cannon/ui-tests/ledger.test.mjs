@@ -251,7 +251,7 @@ const tests = {
   "an open row's columns: the usual three unless chosen, and no rates where there are none"() {
     const cut = app.match(/\nconst SKILL_FIGURES = [\s\S]*?\nfunction skillColumns\(\) \{[\s\S]*?\n\}\n/);
     assert.ok(cut, "app.js has no skillColumns");
-    const make = (chosen, view) => new Function("lastView", "rowView", "fmt", `${cut[0]}return { columns: skillColumns(), all: SKILL_COLUMNS };`)({ appearance: chosen === undefined ? {} : { skill_columns: chosen } }, () => view, String);
+    const make = (chosen, view) => new Function("lastView", "rowView", "fmt", "fmtCell", `${app.match(/\nconst fmtCount = [^\n]+\nconst fmtPart = [^\n]+\n/)[0]}${cut[0]}return { columns: skillColumns(), all: SKILL_COLUMNS };`)({ appearance: chosen === undefined ? {} : { skill_columns: chosen } }, () => view, String, String);
     const columns = (...a) => make(...a).columns;
     same(columns(undefined, "damage"), ["damage", "share", "hits"]);
     same(columns(["crit", "nonsense", "max"], "damage"), ["crit", "max"]);

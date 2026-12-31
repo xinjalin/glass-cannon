@@ -81,7 +81,8 @@ pub struct BossCastsView {
     /// Warnings sound at all (the alert sound, and the boss warnings' own).
     pub alert_sound: bool,
     /// What a cast with no sound of its own plays (the boss warnings' sound: "chime",
-    /// "none", a built-in one or one of your files), and how loud, in percent.
+    /// "none", a built-in one or one of your files), and how loud every cast's is, in percent:
+    /// the boss warnings' share of the main volume (0: muted).
     pub default_sound: String,
     pub volume: u16,
 }
@@ -300,15 +301,15 @@ pub fn import_boss_casts(app: State<'_, Arc<AppState>>, json: String) -> Result<
 
 #[tauri::command]
 pub fn boss_casts_setup(app: State<'_, Arc<AppState>>) -> BossCastsView {
-    let (warn, timer, mut sound, setup) = {
+    let (warn, timer, mut sound, setup, volume) = {
         let s = lock(&app.settings);
-        (s.boss_skill_alerts.clone(), s.boss_skill_timers.clone(), s.boss_skill_sounds.clone(), crate::sounds::setup(&s))
+        (s.boss_skill_alerts.clone(), s.boss_skill_timers.clone(), s.boss_skill_sounds.clone(), crate::sounds::setup(&s), crate::sounds::loudness(&s, "boss-warnings"))
     };
     // A sound whose file is gone (deleted from the folder by hand) shows as none of its own.
     let sounds = crate::sounds::sound_files(&app.config_dir);
     sound.retain(|_, choice| crate::sounds::is_cast_sound(&app.config_dir, choice));
     let default_sound = setup.alerts.get("boss").cloned().unwrap_or_else(|| crate::sounds::CHIME.into());
-    BossCastsView { sounds, alert_sound: setup.sounds("boss"), default_sound, volume: setup.volume, ..view(&lock(&app.data), &lock(&app.boss_casts), &warn, &timer, &sound) }
+    BossCastsView { sounds, alert_sound: setup.sounds("boss"), default_sound, volume, ..view(&lock(&app.data), &lock(&app.boss_casts), &warn, &timer, &sound) }
 }
 
 /// Sets a boss skill for the boss timers: always (true), never (false), or as its warning

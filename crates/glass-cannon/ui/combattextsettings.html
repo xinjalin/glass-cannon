@@ -15,10 +15,10 @@
 </head>
 <!-- One combat text area's settings (combattextsettings.html?area=…), in a panel beside it
      while the overlay's arranged and in the launcher's Widgets page: how its numbers move,
-     what they look like, what shows beside them, what's left out, and its colours
+     what they look like, what shows beside them, what's left out, its colours, and what sounds
      (combattextsettings.js). The area shows sample numbers while it's arranged, a busy spell
      of them every few seconds; in the launcher, where the area isn't beside it, the same
-     samples run in a small stage at the top. -->
+     samples run on a stage that stays at the top. -->
 <body data-panel="combat-text-settings">
   <main id="bs" class="gk-thin">
     <div id="cs-stage" class="cs-stage" data-ground="dark" hidden>
@@ -34,6 +34,7 @@
       <button type="button" role="tab" data-tab="style" aria-selected="false">Style</button>
       <button type="button" role="tab" data-tab="text" aria-selected="false">Text</button>
       <button type="button" role="tab" data-tab="filter" aria-selected="false">Filter</button>
+      <button type="button" role="tab" data-tab="sound" aria-selected="false">Sound</button>
     </nav>
 
     <section class="bs-tab" data-tab="motion">
@@ -92,7 +93,41 @@
             <button type="button" role="radio" data-v="none" title="Just there, with nothing moving">At once</button>
           </span>
         </div>
+        <div class="bs-line gk-row" data-spot-only><span class="name" title="What a number does as it goes: when its time is up, or when newer ones have pushed it out"><span>Leaves by</span></span>
+          <span class="bs-choice gk-seg" data-choice="leave" role="radiogroup" aria-label="Leaves by">
+            <button type="button" role="radio" data-v="fade" title="Fading where it stands">Fade</button>
+            <button type="button" role="radio" data-v="up" title="Drifting up as it fades">Up</button>
+            <button type="button" role="radio" data-v="down" title="Drifting down as it fades">Down</button>
+            <button type="button" role="radio" data-v="left" title="Drifting off to the left as it fades">Left</button>
+            <button type="button" role="radio" data-v="right" title="Drifting off to the right as it fades">Right</button>
+            <button type="button" role="radio" data-v="arc-left" title="Tossed up and over to the left, shrinking, and gone as it begins to fall">Arc left</button>
+            <button type="button" role="radio" data-v="arc-right" title="Tossed up and over to the right, shrinking, and gone as it begins to fall">Arc right</button>
+            <button type="button" role="radio" data-v="shrink" title="Shrinking to nothing where it stands">Shrink</button>
+          </span>
+        </div>
         <div class="bs-line gk-row" data-spot-only data-not="taken healed heals"><span class="name" title="Your damage per second under the number, the same as on your row of the meter, for as long as a number is up"><span>DPS line</span><small>As on your row of the meter</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="dps" aria-label="DPS line"></button></div>
+      </div>
+      <!-- The rules for big hits (combattext.rs, BigRule): one is put together in the box, by its
+           amount, the way it leaves and the kinds it's for, and added to the list under it. Only
+           with one spot. -->
+      <div class="gk-part" id="cs-bigs" hidden>
+        <h3 class="gk-label" title="A hit a rule fits sets off at once the way its rule says, and takes the seconds you set over it, readable all the way. Of several rules that fit, the one with the highest amount counts">Big hits</h3>
+        <div class="cs-build" role="group" aria-label="A new rule for big hits">
+          <label for="cs-big-from" class="cs-from" title="Hits of this amount or more (25000, 25k or 1.2m)">Threshold</label>
+          <input type="text" id="cs-big-from" class="gk-field gk-n" maxlength="14" placeholder="Amount" autocomplete="off" spellcheck="false" title="25000, 25k or 1.2m" aria-label="Threshold: hits of this amount or more">
+          <select id="cs-big-leave" class="gk-select" title="The way these hits leave. As the others do: the way set above, under Leaves by" aria-label="How these hits leave"><option value="same">Leaves as the others do</option><option value="fade">Fade</option><option value="up">Up</option><option value="down">Down</option><option value="left">Left</option><option value="right">Right</option><option value="arc-left">Arc left</option><option value="arc-right">Arc right</option><option value="shrink">Shrink</option></select>
+          <button type="button" id="cs-big-add" class="gk-btn" aria-label="Add this rule"><span class="gk-i i-plus" aria-hidden="true"></span></button>
+          <span class="cs-kinds" role="group" aria-label="For these kinds of hit">
+            <button type="button" role="checkbox" aria-checked="false" data-kind="normal" title="Hits that are neither critical, perfect nor double. Every heal counts as normal">Normal<span class="gk-check" aria-hidden="true"></span></button>
+            <button type="button" role="checkbox" aria-checked="false" data-kind="crit" data-not="healed heals" title="Critical hits">Critical<span class="gk-check" aria-hidden="true"></span></button>
+            <button type="button" role="checkbox" aria-checked="false" data-kind="perfect" data-not="healed heals" title="Perfect hits">Perfect<span class="gk-check" aria-hidden="true"></span></button>
+            <button type="button" role="checkbox" aria-checked="false" data-kind="double" data-not="healed heals" title="Double hits">Double<span class="gk-check" aria-hidden="true"></span></button>
+          </span>
+        </div>
+        <p id="cs-big-note" class="gk-said" role="status" hidden><span class="gk-state warn"></span></p>
+        <ul id="cs-rules" class="cs-rules" data-key="big" aria-label="The rules for big hits"></ul>
+        <p id="cs-no-rules" class="gk-note">No big hits yet: pick the kinds, an amount and how it leaves, then add it.</p>
+        <div class="bs-line gk-row"><span class="name" title="How long a big hit takes to go, whichever rule it goes by: 2 to 15 seconds. It fades only over the last quarter of them"><span>Seconds</span><small>How long a big hit takes to go</small></span><label class="cs-over"><small>over</small><input type="text" class="gk-field gk-n" data-key="stay_s" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Big hits go over this many seconds"></label></div>
       </div>
       <div class="gk-part">
         <h3 class="gk-label">Pace</h3>
@@ -131,8 +166,17 @@
             <button type="button" role="radio" data-v="serif" class="gk-tile" title="Slanted book letters, softly shaded"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="serif"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Serif</span></button>
             <button type="button" role="radio" data-v="console" class="gk-tile" title="Even, plain letters with a thin outline and no glow"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="console"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Console</span></button>
             <button type="button" role="radio" data-v="neon" class="gk-tile" title="Light letters in a coloured glow"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="neon"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Neon</span></button>
+            <button type="button" role="radio" data-v="pixel" class="gk-tile" title="Tall pixel digits with a black edge: white, a perfect hit's yellow, a critical hit's on a red and orange star. A double hit has speed lines behind it"><span class="art cs-art" aria-hidden="true"><span class="ct" data-style="pixel"><span class="ct-line"><span class="ct-num" data-n="24,180">24,180</span></span><span class="ct-line crit"><span class="ct-num" data-n="61,350">61,350</span><span class="ct-tags"><span class="ct-tag crit">Crit</span><span class="ct-tag back">Back</span></span></span></span></span><span class="gk-cut">Pixel</span></button>
         </span>
-        <p class="gk-note">A colour of your own (Text) goes over a style's.</p>
+        <div class="bs-line gk-row slide" data-style-only="pixel" hidden><span class="name" title="The streaks behind a double hit as it comes up: how many there are, how long and how strong. At 0 there are none"><span>Speed lines</span><small>On double hits</small></span><input type="range" min="0" max="100" step="5" data-key="lines" data-none="Off" class="gk-slider" aria-label="Speed lines"><span class="bs-value gk-value" data-for="lines"></span></div>
+        <div class="bs-line gk-row" data-style-only="pixel" hidden><span class="name" title="What the speed lines behind a double hit look like"><span>Lines look</span></span>
+          <span class="bs-choice gk-seg" data-choice="line_look" role="radiogroup" aria-label="Lines look">
+            <button type="button" role="radio" data-v="fine" title="A few long thin streaks, no two alike">Fine</button>
+            <button type="button" role="radio" data-v="blocky" title="Bold streaks in the same pixels as the digits">Blocky</button>
+            <button type="button" role="radio" data-v="smooth" title="Smooth brush strokes, white going to lavender">Smooth</button>
+          </span>
+        </div>
+        <p class="gk-note">A colour of your own (Text) goes over a style's, but not over the yellow Pixel gives a perfect hit.</p>
       </div>
       <div class="gk-part">
         <h3 class="gk-label">Beside a hit</h3>
@@ -180,14 +224,39 @@
       </div>
     </section>
 
+    <section class="bs-tab" data-tab="sound" hidden>
+      <p id="cs-sound-off" class="gk-said" hidden><span class="gk-state warn">Alert sound is off in Settings, Alerts: nothing sounds.</span></p>
+      <div class="gk-part">
+        <div class="bs-line gk-row slide" data-volume-line><span class="name" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts"><span>Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="combat-text" aria-label="Volume of this widget's sounds"><span class="bs-value gk-value" data-volume-for="combat-text"></span></div>
+      </div>
+      <div class="gk-part" data-not="healed heals">
+        <div class="gk-part-head"><h3 class="gk-label">Kinds of hit</h3><span class="gk-note">Add sound files in Settings, Alerts</span></div>
+        <div class="bs-line gk-row"><span class="name" title="Plays for every critical hit this area shows"><span>Critical</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_crit" aria-label="The sound of a critical hit"></select><button type="button" class="gk-btn square" data-hear="sound_crit" title="Hear it" aria-label="Hear the sound of a critical hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <div class="bs-line gk-row"><span class="name" title="Plays for every perfect hit this area shows"><span>Perfect</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_perfect" aria-label="The sound of a perfect hit"></select><button type="button" class="gk-btn square" data-hear="sound_perfect" title="Hear it" aria-label="Hear the sound of a perfect hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <div class="bs-line gk-row"><span class="name" title="Plays for every double hit this area shows"><span>Double</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_double" aria-label="The sound of a double hit"></select><button type="button" class="gk-btn square" data-hear="sound_double" title="Hear it" aria-label="Hear the sound of a double hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <div class="bs-line gk-row"><span class="name" title="Plays for every hit from behind this area shows"><span>Back attack</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_back" aria-label="The sound of a back attack"></select><button type="button" class="gk-btn square" data-hear="sound_back" title="Hear it" aria-label="Hear the sound of a back attack"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+      </div>
+      <div class="gk-part">
+        <div class="gk-part-head"><h3 class="gk-label">Big hits</h3><span class="gk-note" data-not="dealt taken">Add sound files in Settings, Alerts</span></div>
+        <p id="cs-big-which" class="gk-note">A big hit is one a rule under Motion, Big hits fits.</p>
+        <div class="bs-line gk-row"><span class="name" title="Plays for a big hit that's neither critical, perfect nor double. Every heal counts as normal"><span>Normal</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_normal" aria-label="The sound of a big normal hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_normal" title="Hear it" aria-label="Hear the sound of a big normal hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <div class="bs-line gk-row" data-not="healed heals"><span class="name" title="Plays for a big hit that's critical"><span>Critical</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_crit" aria-label="The sound of a big critical hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_crit" title="Hear it" aria-label="Hear the sound of a big critical hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <div class="bs-line gk-row" data-not="healed heals"><span class="name" title="Plays for a big hit that's perfect"><span>Perfect</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_perfect" aria-label="The sound of a big perfect hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_perfect" title="Hear it" aria-label="Hear the sound of a big perfect hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+        <div class="bs-line gk-row" data-not="healed heals"><span class="name" title="Plays for a big hit that's double"><span>Double</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_double" aria-label="The sound of a big double hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_double" title="Hear it" aria-label="Hear the sound of a big double hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
+      </div>
+      <p id="cs-sound-note" class="gk-said" role="status" hidden><span class="gk-state warn"></span></p>
+      <p class="gk-note"><span data-not="healed heals">A hit plays one sound: a big hit's first, then perfect, double, critical, back attack. </span>The same sound isn't started twice within a fifth of a second.</p>
+    </section>
+
     <div class="bs-actions">
-      <button type="button" id="cs-reset" class="gk-btn danger" title="Put this area back as it was at first, all four tabs">Reset this area</button>
+      <button type="button" id="cs-reset" class="gk-btn danger" title="Put this area back as it was at first, all five tabs. Only its volume stays">Reset this area</button>
     </div>
   </main>
   <script src="theme.js"></script>
   <script src="combattextid.js"></script>
   <script src="panel.js"></script>
   <script src="pagekit.js"></script>
+  <script src="combatpixel.js"></script>
   <script src="combattextsettings.js"></script>
 </body>
 </html>

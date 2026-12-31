@@ -110,7 +110,12 @@ const CHIMES = {
   rage: [784, 1175],
   death: [523, 392, 262],
 };
-function chime(notes = CHIMES.boss) {
+// Each of the players below takes a `gain`, up to 1: the sounding widget's share of
+// soundVolume (its own volume). With nothing left of the two, nothing's started at all.
+const silent = (gain) => !(soundVolume * gain > 0);
+// Plays a chime; whether it could.
+function chime(notes = CHIMES.boss, gain = 1) {
+  if (silent(gain)) return false;
   try {
     audio = audio || new AudioContext();
     const t = audio.currentTime;
@@ -119,14 +124,16 @@ function chime(notes = CHIMES.boss) {
       const g = audio.createGain();
       o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t + i * 0.12);
-      g.gain.exponentialRampToValueAtTime(0.25 * soundVolume, t + i * 0.12 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.25 * soundVolume * gain, t + i * 0.12 + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.12 + 0.11);
       o.connect(g).connect(audio.destination);
       o.start(t + i * 0.12);
       o.stop(t + i * 0.12 + 0.12);
     }
+    return true;
   } catch {
     // No sound, then.
+    return false;
   }
 }
 
@@ -148,13 +155,14 @@ async function decodeSound(bytes) {
 const OWN_SOUND_GAIN = 0.8;
 const OWN_SOUND_MAX_S = 10;
 // Plays a decoded sound; whether it could.
-function playSound(sound) {
+function playSound(sound, gain = 1) {
+  if (silent(gain)) return false;
   try {
     audio = audio || new AudioContext();
     const from = audio.createBufferSource();
     from.buffer = sound;
     const g = audio.createGain();
-    g.gain.value = OWN_SOUND_GAIN * soundVolume;
+    g.gain.value = OWN_SOUND_GAIN * soundVolume * gain;
     from.connect(g).connect(audio.destination);
     from.start(0, 0, OWN_SOUND_MAX_S);
     return true;
@@ -164,12 +172,14 @@ function playSound(sound) {
 }
 
 // A sound choice played here (a window's ▶): nothing ("none"), the chime (`notes`), or a
-// built-in sound or one of your files, fetched and decoded the first time. Whether it could.
+// built-in sound or one of your files, fetched and decoded the first time. Whether it could
+// (at a volume of nothing it can't, and nothing's fetched for it).
 const heardSounds = new Map();
-async function hearChoice(choice, notes) {
+async function hearChoice(choice, notes, gain = 1) {
   if (choice === "none") return true;
+  if (silent(gain)) return false;
   if (!choice || choice === "chime") {
-    chime(notes);
+    chime(notes, gain);
     return true;
   }
   let sound = heardSounds.get(choice);
@@ -177,7 +187,52 @@ async function hearChoice(choice, notes) {
     sound = await window.__TAURI__.core.invoke("sound_bytes", { name: choice }).then(decodeSound).catch(() => null);
     if (sound) heardSounds.set(choice, sound);
   }
-  return !!(sound && playSound(sound));
+  return !!(sound && playSound(sound, gain));
+}
+
+// A widget's own volume, in percent of the one everything plays at, from what the `sounds`
+// command gives (only those that aren't 100 are in it).
+function volumeOf(view, widget) {
+  const own = view && view.volumes ? view.volumes[widget] : undefined;
+  return Number.isFinite(own) ? Math.max(0, Math.min(100, own)) : 100;
+}
+
+// A widget's volume slider: `input` the range, `value` what says it. Heard and shown as it
+// moves (`changed`, with the percent, if given), saved a moment after its last move, and at
+// once when it's let go. Gives what draws it from a new answer of the `sounds` command,
+// which leaves it be while it's in hand (it has the focus) or on its way to the app: the
+// answer may be from before. (One let go stays its page's active element, also while that
+// window is behind: it isn't in hand then, and may be changed in the other one.)
+const VOLUME_SAVE_MS = 150;
+function volumeSlider(input, value, widget, changed) {
+  let timer = 0;
+  let saving = 0;
+  const show = (percent) => setText(value, percent ? `${percent}%` : "Muted");
+  const save = async () => {
+    clearTimeout(timer);
+    timer = 0;
+    saving += 1;
+    try {
+      await window.__TAURI__.core.invoke("set_widget_volume", { widget, volume: Number(input.value) });
+    } catch {
+      // Not saved: the next answer puts it back.
+    }
+    saving -= 1;
+  };
+  input.addEventListener("input", () => {
+    const percent = Number(input.value);
+    show(percent);
+    if (changed) changed(percent);
+    clearTimeout(timer);
+    timer = setTimeout(save, VOLUME_SAVE_MS);
+  });
+  input.addEventListener("change", save);
+  return (view) => {
+    if (timer || saving || (document.activeElement === input && document.hasFocus())) return;
+    const percent = volumeOf(view, widget);
+    input.value = String(percent);
+    show(percent);
+  };
 }
 
 // A sound file picked in a window: checked that it's small enough and plays, then kept by
@@ -305,7 +360,7 @@ function customTheme(root, picked) {
 // own) and how opaque, with the dimmer text (hints, labels) in the same colour, fainter;
 // and its edge: the theme's soft shadow, none, a drop shadow, an outline, raised or
 // depressed, in the edge colour (the theme's shadow too, when it isn't black).
-const TEXT_THEME = { night: "#d4d4d5", seafoam: "#f8f3f0", "seafoam-light": "#26417e", scarlet: "#e9eded", teal: "#eff6e0", indigo: "#fafaff", tier1: "#e6ebf5" };
+const TEXT_THEME = { night: "#d4d4d5", seafoam: "#f8f3f0", "seafoam-light": "#26417e", scarlet: "#e9eded", teal: "#eff6e0", indigo: "#fafaff", tier1: "#e6ebf5", elyos: "#eef6f4", asmodian: "#ebe6f8", daeva: "#f1f2f9" };
 // Light themes: dark text, and picked colours darkened (not lightened) to read on them.
 const LIGHT_THEMES = ["seafoam-light"];
 const MAX_LIGHTNESS_ON_LIGHT = 0.4;
@@ -444,7 +499,7 @@ function darkenMarks(root, a) {
 // the usual. (After the theme's name and a picked theme's colours are on `root`.)
 const STATE_FIELDS = { ok_color: "--ok", warn_color: "--warn", bad_color: "--bad" };
 const BAR_FIELDS = { hp_color: "--hp", mp_color: "--mp" };
-const PART_VARS = ["--accent", "--accent-2", "--tint-rgb", "--accent-fill", "--ink", "--line-base", "--win-rgb", "--raised", ...Object.values(STATE_FIELDS).flatMap((v) => [v, `${v}-own`]), ...Object.values(BAR_FIELDS), "--star", "--cube-red", "--card-own", "--halo-own"];
+const PART_VARS = ["--accent", "--accent-2", "--tint-rgb", "--accent-fill", "--fill-lit", "--ink", "--line-base", "--win-rgb", "--raised", ...Object.values(STATE_FIELDS).flatMap((v) => [v, `${v}-own`]), ...Object.values(BAR_FIELDS), "--star", "--cube-red", "--card-own", "--halo-own"];
 // `value` where it's one of `words`, or nothing at all.
 function wearWord(root, name, value, words) {
   if (words.includes(value)) root.dataset[name] = value;
@@ -489,6 +544,8 @@ function applyParts(root, a) {
   if (isHexColor(a.line_color)) root.style.setProperty("--line-base", a.line_color);
   if (isHexColor(a.fill_color)) {
     root.style.setProperty("--accent-fill", a.fill_color);
+    // (On the glass itself too, where a theme has another for that: --fill-lit, theme.css.)
+    root.style.setProperty("--fill-lit", a.fill_color);
     root.style.setProperty("--ink", inkOn(a.fill_color));
   }
 }
@@ -518,7 +575,7 @@ const WIDGETS_ONLY = { ...Object.fromEntries([...Object.keys(STATE_FIELDS), ...O
 // A theme's drawn ornaments (settings → ornaments, there with the theme): a sheet of its own, the
 // levels it has, and the one worn until the player picks; "none" is none of it. Any other theme's
 // page never fetches the sheet, and has nothing of it on its root.
-const ORNAMENTS = { tier1: { sheet: "themes/tier1.css", levels: ["trim", "regalia"], usual: "regalia" } };
+const ORNAMENTS = Object.fromEntries(["tier1", "elyos", "asmodian", "daeva"].map((theme) => [theme, { sheet: `themes/${theme}.css`, levels: ["trim", "regalia"], usual: "regalia" }]));
 let ornamentSheet = null;
 // (After the theme's name is on `root`.)
 function wearOrnaments(root, a) {
@@ -578,6 +635,9 @@ function applyAppearance(a) {
   // chosen: blocks and bars are all in style.css, and draw exactly as they did before it.
   const rowStyleSheet = document.getElementById("row-styles");
   if (rowStyleSheet) rowStyleSheet.disabled = root.dataset.rowStyle === "blocks" || root.dataset.rowStyle === "fill";
+  // The name styles' (namestyles.css), only while they're on: off, the meter has nothing of them.
+  const nameStyleSheet = document.getElementById("name-styles-sheet");
+  if (nameStyleSheet) nameStyleSheet.disabled = !(a.name_styles && a.name_styles.on);
   root.classList.toggle("fill-tint", !!a.fill_tint);
   // (The newer row styles: rows change place at once, with "rows move" off.)
   root.classList.toggle("row-still", a.row_motion === false);

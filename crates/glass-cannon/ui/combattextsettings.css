@@ -1,13 +1,18 @@
-/* What only the combat text's settings have: the stage its samples run on, in the launcher, and
-   the number styles to pick from. The numbers in both are drawn by the area's own sheets
-   (combattext.css, combatstyles.css). After those and pagekit.css. */
+/* What only the combat text's settings have: the stage its samples run on, in the launcher, the
+   number styles to pick from, and the rules for big hits. The numbers on the stage and in the
+   styles are drawn by the area's own sheets (combattext.css, combatstyles.css). After those and
+   pagekit.css. */
 
-/* The stage: the area's page, its box in the middle, cut off at the stage's edge. */
-html.kit .cs-stage { position: relative; flex: none; height: 190px; overflow: hidden; border: 1px solid var(--edge); border-radius: 4px; background: #14171d; }
+/* The stage: the area's page, its box in the middle, cut off at the stage's edge. It takes half
+   the page and stays there as the settings go by under it, so that what's changed, and a big hit
+   shown from its line in the list, is seen. */
+html.kit #bs { --stage: clamp(200px, 52vh, 460px); }
+html.kit #bs:has(> .cs-stage:not([hidden])) { scroll-padding-top: calc(var(--stage) + 10px); }
+html.kit .cs-stage { position: sticky; z-index: 2; top: 0; flex: none; box-sizing: border-box; height: var(--stage); overflow: hidden; border: 1px solid var(--edge); border-radius: 4px; background: #14171d; }
 html.kit .cs-stage[data-ground="grey"] { background: #6d747d; }
 html.kit .cs-stage[data-ground="light"] { background: #dfe6ec; }
-/* (The box is what's left of the frame inside its bleed, 120 px all round: 220 by 170.) */
-html.kit #cs-preview { position: absolute; left: 50%; top: 50%; width: 460px; height: 410px; margin: -205px 0 0 -230px; border: 0; background: transparent; color-scheme: normal; pointer-events: none; }
+/* (As large as the script says, and as much smaller as all of a number's way takes: fitStage.) */
+html.kit #cs-preview { position: absolute; left: 50%; top: 50%; width: var(--wide, 460px); height: var(--tall, 410px); border: 0; background: transparent; color-scheme: normal; pointer-events: none; transform: translate(-50%, -50%) scale(var(--fit, 1)); }
 html.kit .cs-grounds { position: absolute; right: 4px; bottom: 4px; padding: 2px; border-radius: 4px; background: rgba(10, 12, 16, 0.72); }
 html.kit .cs-grounds > button { min-height: calc(20 * var(--u)); padding: 0 7px; color: #c9ced6; font-size: var(--f-note); }
 html.kit .cs-grounds > button[aria-checked="true"] { color: #fff; }
@@ -20,3 +25,43 @@ html.kit .cs-styles .ct-line { position: relative; left: auto; top: auto; font-f
 html.kit .cs-styles .ct-tags { display: none; }
 html.kit .cs-styles.tagged .ct-tags { display: flex; position: absolute; top: calc(100% - 1px); left: 50%; transform: translateX(-50%); }
 html.kit .cs-styles.tagged .ct { padding-bottom: 14px; }
+/* (The pixel style's star is three numbers tall: room for it under the other number.) */
+html.kit .cs-styles .ct[data-style="pixel"] { justify-content: space-between; padding: 4px 0 24px; }
+
+/* A rule for big hits, put together: the amount and the way it leaves over the four kinds, in the
+   kinds' columns, and the + at the right of both. */
+html.kit .cs-build { --end: calc(38 * var(--u)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) var(--end); gap: 8px; align-items: center; }
+html.kit .cs-from { overflow: hidden; padding-left: 2px; font-weight: 600; text-overflow: ellipsis; }
+html.kit .cs-build > .gk-field { box-sizing: border-box; width: 100%; text-align: right; }
+html.kit .cs-build > .gk-select { grid-column: 3 / 5; width: 100%; padding: 0 18px 0 7px; background-position: right 11px center, right 7px center; }
+html.kit #cs-big-add { grid-row: 1 / 3; grid-column: 5; align-self: stretch; padding: 0; }
+html.kit #cs-big-add > .gk-i { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
+html.kit .cs-kinds { display: grid; grid-row: 2; grid-column: 1 / 5; grid-template-columns: subgrid; }
+/* A kind: its word and its box as one thing to press. */
+html.kit .cs-kinds > button { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: calc(32 * var(--u)); padding: 0 8px 0 10px; border: 1px solid var(--edge-low); border-radius: 4px; background: var(--wash); color: var(--t1); font: 400 var(--f-text)/1.2 var(--sans); text-align: left; text-shadow: none; cursor: pointer; }
+html.kit .cs-kinds > button:hover { background: var(--over); }
+html.kit .cs-kinds > button[aria-checked="true"] { border-color: var(--mark); color: var(--t0); }
+/* (Large text: the way it leaves on a line of its own, and the kinds two and two.) */
+html.kit #cs-bigs { container-type: inline-size; }
+@container (max-width: 29rem) {
+  html.kit .cs-from { grid-column: 1 / 3; }
+  html.kit .cs-build > .gk-field { grid-column: 3 / 5; }
+  html.kit .cs-build > .gk-select { grid-column: 1 / 5; grid-row: 2; }
+  html.kit .cs-kinds { grid-row: 3 / 5; row-gap: 8px; }
+  html.kit .cs-kinds > button { grid-column: span 2; }
+  html.kit #cs-big-add { grid-row: 1 / 5; }
+}
+
+/* The rules there are: each on a darker ground, and what takes it away at its right, under the +. */
+html.kit .cs-rules { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+html.kit .cs-rules:empty { display: none; }
+html.kit .cs-rules > li { display: grid; grid-template-columns: minmax(0, 1fr) calc(38 * var(--u)); gap: 8px; align-items: center; }
+html.kit .cs-rule { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: calc(34 * var(--u)); padding: 0 4px 0 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--well); color: var(--t1); font-size: var(--f-text); }
+/* (All of it, on two lines where it has to: its end is what two rules can differ in.) */
+html.kit .cs-words { flex: 1; min-width: 0; padding: 5px 0; line-height: 1.35; overflow-wrap: anywhere; }
+html.kit .cs-rules > li > .gk-btn { justify-self: center; }
+
+/* The seconds a big hit goes over. */
+html.kit .cs-over { display: flex; flex: none; align-items: center; gap: 8px; }
+html.kit .cs-over > small { color: var(--t3); font-size: var(--f-note); }
+html.kit .cs-over > .gk-field { box-sizing: border-box; width: calc(56 * var(--u)); padding: 0 8px; text-align: right; }

@@ -74,8 +74,11 @@ function morph(parent, kids) {
   for (const gone of old.slice(kids.length)) gone.remove();
 }
 
+// An amount, as the meter writes one (fmt in app.js): seven characters at most, and a dash for one
+// that can't be.
 function fmt(n) {
-  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (!(n >= 0 && n < 999.995e12)) return "–";
+  for (const [from, one, sign] of [[999.995e9, 1e12, "T"], [999.995e6, 1e9, "B"], [999.95e3, 1e6, "M"]]) if (n >= from) return (n / one).toFixed(2) + sign;
   if (n >= 1e4) return (n / 1e3).toFixed(1) + "K";
   return Math.round(n).toLocaleString("en-US");
 }

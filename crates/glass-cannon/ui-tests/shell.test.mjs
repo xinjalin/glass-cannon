@@ -18,6 +18,42 @@ import { APPEARANCE, LAUNCHER, Node, flush, launcher, read, run } from "./shellp
 const FRAMED = ["analysis", "history", "attempts", "bosscasts", "inspect", "arcana", "collection", "checklist", "petmap", "legions", "battles", "market", "blackmarket", "settings"];
 const file = (name) => new URL(`../ui/${name}`, import.meta.url);
 
+// ---- the companion (ui/mate.js has tests of its own: mate.test.mjs)
+
+const COMPANION = (more) => ({ home: "launcher", who: "scholar", size: "medium", sound: true, quiet: false, play_touch: false, at_launcher: null, at_overlay: null, ...more });
+// The launcher with a stand-in for the companion's engine: what each was made with (`made`), and what
+// it was told. `answers`: what the app says of the companion, and of its sounds.
+async function withMate(answers, body, options = {}) {
+  const p = await launcher({ answers, ...options });
+  p.made = [];
+  p.context.__made = (host) => {
+    const m = { host, told: [], gone: false };
+    const say = (what) => (...args) => m.told.push([what, ...args]);
+    p.made.push(m);
+    return { set: say("set"), layoutChanged: say("layoutChanged"), away: say("away"), pointer: say("pointer"), hold: say("hold"), place: () => ({ ledge: "home/tile-fight", along: 0.25 }), destroy: () => (m.gone = true) };
+  };
+  vm.runInContext("Mate.create = __made", p.context);
+  p.told = (what) => p.made.at(-1).told.splice(0).filter(([w]) => !what || w === what);
+  await body(p);
+}
+const plain = (v) => JSON.parse(JSON.stringify(v));
+// A box at a place, as the browser gives it.
+const put = (n, left, top, width, height) => ((n.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height })), n);
+// A page's document in its frame, with panels at places (its ids, or its place among them).
+function pageWith(p, frame, panels) {
+  const on = {};
+  const doc = { on, body: put(new Node("body", p.doc), 0, 0, 1000, 700), addEventListener: (type, fn) => (on[type] = on[type] || []).push(fn) };
+  for (const [id, cls, ...at] of panels) {
+    const n = put(new Node("div", p.doc), ...at);
+    n.className = cls;
+    if (id) n.id = id;
+    doc.body.append(n);
+  }
+  doc.querySelectorAll = (s) => doc.body.querySelectorAll(s);
+  frame.contentDocument = doc;
+  return doc;
+}
+
 await run({
   async "as the app starts, hidden, it asks only how its window stands"() {
     const p = await launcher();
@@ -34,12 +70,13 @@ await run({
     assert.equal(p.engine.resting, false);
   },
 
-  async "the look, and whether there's a newer release, are asked for once, as the window first shows"() {
+  async "the look, whether there's a newer release, and the companion, are asked for once, as the window first shows"() {
     const p = await launcher();
     p.asked();
     await p.tell({ up: true });
     const first = p.asked();
-    assert.deepEqual(first.filter((c) => c !== "launcher_state").sort(), ["appearance", "launcher_look", "update_release"]);
+    // (The companion: whether it lives here is to be known before it can come, and nobody says it unasked.)
+    assert.deepEqual(first.filter((c) => c !== "launcher_state").sort(), ["appearance", "companion_setup", "launcher_look", "update_release"]);
     await p.tell({ up: false });
     await p.tell({ up: true });
     assert.deepEqual(p.asked(), ["launcher_state"]);
@@ -819,7 +856,7 @@ await run({
     const on = (name) => row(name).querySelector(".switch").getAttribute("aria-checked");
     assert.deepEqual([on("Meter"), on("Stagger bar"), row("Meter").querySelector(".wd-fade").textContent, row("Target frame").querySelector(".wd-fade").textContent], ["true", "false", "Fades", "Stays"]);
     // Bars 2 to 6 are listed once they've been added.
-    assert.equal(p.$("wd-list").querySelectorAll(".wd-row").filter((r) => !r.hidden).length, 25);
+    assert.equal(p.$("wd-list").querySelectorAll(".wd-row").filter((r) => !r.hidden).length, 26);
     await p.click(row("Stagger bar").querySelector(".switch"));
     await p.click(row("Meter").querySelector(".wd-fade"));
     assert.deepEqual([p.sent("toggle_widget"), p.sent("toggle_widget_fade"), on("Stagger bar"), row("Meter").querySelector(".wd-fade").textContent], [[{ name: "stagger" }], [{ name: "meter" }], "true", "Stays"]);
@@ -860,6 +897,284 @@ await run({
     assert.equal(frames().length, 1, "and is there again with the page");
     await pick("Stagger bar");
     assert.deepEqual([frames().length, p.$("wd-none").hidden], [0, false]);
+  },
+
+  // ---- the companion
+
+  async "the companion is here while it lives here: as the window first shows, and as it's told"() {
+    let kept = COMPANION({ at_launcher: { ledge: "home/tile-fight", along: 0.5 } });
+    await withMate({ companion_setup: () => kept }, async (p) => {
+      assert.equal(p.made.length, 0);
+      await p.tell({ up: true });
+      assert.equal(p.made.length, 1);
+      const { host } = p.made[0];
+      assert.deepEqual([host.place, host.root, plain(host.settings), plain(host.start)], ["launcher", p.$("companion"), { who: "scholar", home: "launcher", size: "medium", sound: true, quiet: false, rate: "full" }, { ledge: "home/tile-fight", along: 0.5 }]);
+      assert.deepEqual(Object.keys(host.sheets), ["scholar", "merchant"]);
+      // Its look, its size and the rest change on the one there is.
+      p.told();
+      await p.emit("companion-setup", COMPANION({ who: "merchant", size: "large", quiet: true }));
+      assert.deepEqual([p.made.length, plain(p.told("set"))], [1, [["set", { who: "merchant", home: "launcher", size: "large", sound: true, quiet: true }]]]);
+      // Moved out, it's gone; back, it's another, that starts where it was last put.
+      await p.emit("companion-setup", COMPANION({ home: "overlay" }));
+      assert.deepEqual([p.made[0].gone, p.made.length], [true, 1]);
+      await p.emit("companion-setup", COMPANION({ at_launcher: { ledge: "floor", along: 0.1 } }));
+      assert.deepEqual([p.made.length, plain(p.made[1].host.start)], [2, { ledge: "floor", along: 0.1 }]);
+      await p.emit("companion-setup", COMPANION({ home: "off" }));
+      assert.ok(p.made[1].gone);
+    });
+    // Living elsewhere, or an app that doesn't say: none is made, and no picture of it either.
+    for (const home of ["off", "overlay"]) {
+      kept = COMPANION({ home });
+      await withMate({ companion_setup: () => kept }, async (p) => {
+        await p.tell({ up: true });
+        await p.wait(5000);
+        assert.deepEqual([p.made.length, p.$("companion").children.length], [0, 0]);
+      });
+    }
+    const q = await launcher({ up: true, refuse: { companion_setup: "no" } });
+    assert.equal(q.$("companion").children.length, 0);
+  },
+
+  async "told of it before its own question is answered, it goes by that"() {
+    let answer;
+    await withMate({ companion_setup: () => new Promise((r) => (answer = r)) }, async (p) => {
+      await p.tell({ up: true });
+      await p.emit("companion-setup", COMPANION({ home: "off" }));
+      answer(COMPANION());
+      await flush();
+      assert.equal(p.made.length, 0);
+    });
+  },
+
+  async "hidden or minimised nothing of it runs; one that moves in meanwhile comes with the window"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      p.told();
+      await p.tell({ up: false });
+      assert.deepEqual(p.told("away"), [["away", true]]);
+      await p.tell({ up: true });
+      assert.deepEqual(p.told("away"), [["away", false]]);
+      await p.emit("companion-setup", COMPANION({ home: "off" }));
+      await p.tell({ up: false });
+      await p.emit("companion-setup", COMPANION());
+      assert.equal(p.made.length, 1);
+      await p.tell({ up: true });
+      assert.equal(p.made.length, 2);
+    });
+  },
+
+  async "it's told as its ground moves: a page turned, the window sized, the menu folded, a panel scrolled"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      const looks = async (what) => {
+        p.told();
+        await what();
+        return p.told("layoutChanged").length > 0;
+      };
+      assert.ok(await looks(() => p.go("widgets")));
+      assert.ok(await looks(() => p.windowOn.resize.forEach((f) => f())));
+      assert.ok(await looks(() => p.click("collapse")));
+      assert.ok(await looks(() => p.$("pages").fire("scroll")));
+      assert.ok(!(await looks(() => p.tell({ focused: false }))), "the focus moves nothing");
+      assert.ok(!(await looks(() => p.wait(3000))), "nor does Home as it's drawn again");
+    });
+  },
+
+  async "it stands on Home's panels, the menu's card and the window's bottom, by names that last"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      const { host } = p.made[0];
+      for (const id of ["win", "main", "pages", "page-home"]) put(p.$(id), 0, 0, 1280, 780);
+      p.root.getBoundingClientRect = p.$("win").getBoundingClientRect;
+      put(p.$("hero"), 238, 100, 1028, 550);
+      put(p.$("hero").children[0], 238, 519, 335, 131);
+      const tiles = p.$("tile-fight").parentElement;
+      put(tiles, 238, 662, 1028, 104);
+      put(p.$("tile-fight"), 238, 662, 335, 104);
+      put(p.$("tile-widgets"), 585, 662, 334, 104);
+      // (Scrolled out of what it's in, it's no ground; nor is one with no size.)
+      put(p.$("tile-capture"), 931, 900, 335, 104);
+      put(p.$("rail").querySelector(".overlay-card"), 12, 683, 199, 54);
+      const want = [
+        { id: "home/hero/0", left: 238, right: 573, top: 519 },
+        { id: "home/tile-fight", left: 238, right: 573, top: 662 },
+        { id: "home/tile-widgets", left: 585, right: 919, top: 662 },
+        { id: "menu/card", left: 12, right: 211, top: 683 },
+        { id: "floor", floor: true, left: 0, right: 1280, top: 780 },
+      ];
+      assert.deepEqual(plain(host.ledges()), want);
+      put(p.$("tile-widgets"), 0, 0, 0, 0);
+      assert.deepEqual(plain(host.ledges()).map((l) => l.id), ["home/hero/0", "home/tile-fight", "menu/card", "floor"]);
+      // What it keeps off: the window's controls, the menu, its card's button and Home's own.
+      const off = ["exit", "min", "card-toggle", "collapse", "toggle", "arrange", "tile-fight"].map((id, i) => put(p.$(id), 2000 + i, 10, 30, 20));
+      put(p.menu("market"), 3000, 10, 30, 20);
+      const lefts = plain(host.keepOff()).map((r) => r.left);
+      for (const n of [...off, p.menu("market")]) assert.ok(lefts.includes(n.getBoundingClientRect().left), n.id);
+    });
+  },
+
+  async "on a page in a frame it stands on that page's panels, where they are in the window"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      await p.go("analysis");
+      const frame = put(p.frame("analysis"), 239, 53, 1000, 700);
+      // (Its panels aren't there till it has loaded.)
+      assert.deepEqual(plain(p.made[0].host.ledges()).map((l) => l.id), ["menu/card", "floor"]);
+      const doc = pageWith(p, frame, [["", "gk-panel", 0, 0, 1000, 130], ["view", "gk-panel an-view", 0, 142, 1000, 500], ["low", "gk-panel", 0, 900, 1000, 100], ["", "gk-btn", 40, 60, 80, 30]]);
+      await p.load(frame);
+      const { host } = p.made[0];
+      assert.deepEqual(plain(host.ledges()).slice(0, 2), [{ id: "analysis/0", left: 239, right: 1239, top: 53 }, { id: "analysis/view", left: 239, right: 1239, top: 195 }]);
+      assert.equal(host.ledges().length, 4);
+      assert.ok(plain(host.keepOff()).some((r) => r.left === 279 && r.top === 113 && r.right === 359 && r.bottom === 143));
+      // The pointer there, and whether it's on something to click; a field gone into; a scroll.
+      p.told();
+      doc.on.pointermove[0]({ clientX: 10, clientY: 20, target: { closest: () => ({}) } });
+      doc.on.pointermove[0]({ clientX: 11, clientY: 20, target: { closest: () => null } });
+      assert.deepEqual(p.told(), [["pointer", 249, 73, true], ["pointer", 250, 73, false]]);
+      doc.on.focusin[0]({});
+      doc.on.scroll[0]({});
+      assert.deepEqual(p.told(), [["layoutChanged"], ["layoutChanged"]]);
+      // Heard once, whoever comes and goes; and with nobody there, nothing's told.
+      await p.emit("companion-setup", COMPANION({ home: "off" }));
+      p.made[0].told.length = 0;
+      doc.on.pointermove[0]({ clientX: 10, clientY: 20, target: null });
+      assert.equal(p.made[0].told.length, 0);
+      await p.emit("companion-setup", COMPANION());
+      assert.deepEqual([p.made.length, doc.on.pointermove.length], [2, 1]);
+    });
+  },
+
+  async "come to on a page in a frame, it waits for that page's panels"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      assert.equal(p.made.length, 0);
+      p.app.page = "analysis";
+      await p.open("analysis");
+      await flush();
+      assert.equal(p.made.length, 0);
+      await p.load(p.frame("analysis"));
+      assert.equal(p.made.length, 1);
+    });
+  },
+
+  async "put down, its place is kept"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      p.made[0].host.onPut({ ledge: "floor", along: 0.3 });
+      assert.deepEqual(p.sent("set_companion"), [{ change: { atLauncher: { ledge: "floor", along: 0.3 } } }]);
+    });
+  },
+
+  async "it's as loud as the main volume and its own make it, and silent where that's nothing"() {
+    let heard = { on: true, volume: 80, volumes: { companion: 50 } };
+    await withMate({ companion_setup: () => COMPANION(), sounds: () => heard }, async (p) => {
+      const played = [];
+      p.context.Audio = class {
+        constructor(src) { this.src = src; }
+        play() { played.push([this.src, this.volume]); return Promise.reject(new Error("no device")); }
+      };
+      await p.tell({ up: true });
+      const { host } = p.made[0];
+      const click = async () => (host.play("sounds/nyerk-3.wav"), await flush(), played.splice(0));
+      assert.deepEqual(await click(), [["sounds/nyerk-3.wav", 0.4]]);
+      // (Its own is at 100 until it's set.)
+      heard = { on: true, volume: 80, volumes: {} };
+      assert.deepEqual(await click(), [["sounds/nyerk-3.wav", 0.8]]);
+      for (heard of [{ on: true, volume: 80, volumes: { companion: 0 } }, null]) assert.deepEqual(await click(), []);
+      // The alert sound off silences the alerts, not the companion: that's its own switch's.
+      heard = { on: false, volume: 80, volumes: {} };
+      assert.deepEqual(await click(), [["sounds/nyerk-3.wav", 0.8]]);
+    });
+  },
+
+  async "its menu, by the right button: stay, the other one, to the overlay, away"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      const { host } = p.made[0];
+      const menu = Object.assign(p.$("entry-menu"), { offsetHeight: 138 });
+      const picked = async (i) => {
+        host.onMenu({ x: 600, y: 500 });
+        p.calls.length = 0;
+        await p.click(menu.children[i]);
+        assert.ok(menu.hidden);
+        return p.sent("set_companion").map((a) => a.change);
+      };
+      host.onMenu({ x: 600, y: 500 });
+      assert.deepEqual(menu.children.map((b) => [b.textContent, b.getAttribute("role"), b.getAttribute("aria-checked")]), [["Stay here", "menuitemcheckbox", "false"], ["Other shugo", "menuitem", null], ["Move to the overlay", "menuitem", null], ["Send away", "menuitem", null]]);
+      assert.deepEqual([menu.hidden, menu.getAttribute("aria-label"), menu.style.left, menu.style.top, p.doc.activeElement], [false, "Shugo companion", "600px", "500px", menu.children[0]]);
+      // Esc closes it, and is no step back.
+      assert.ok((await p.key(null, "Escape")).defaultPrevented);
+      assert.deepEqual([menu.hidden, p.sent("page_back").length], [true, 0]);
+      // Told to stay, it's kept where it is; let go again, that's all that's said.
+      assert.deepEqual(await picked(0), [{ quiet: true, atLauncher: { ledge: "home/tile-fight", along: 0.25 } }]);
+      assert.deepEqual(await picked(1), [{ who: "merchant" }]);
+      assert.deepEqual(await picked(2), [{ home: "overlay" }]);
+      assert.deepEqual(await picked(3), [{ home: "off" }]);
+      await p.emit("companion-setup", COMPANION({ who: "merchant", quiet: true }));
+      host.onMenu({ x: 600, y: 500 });
+      assert.equal(menu.children[0].getAttribute("aria-checked"), "true");
+      assert.deepEqual(await picked(0), [{ quiet: false }]);
+      assert.deepEqual(await picked(1), [{ who: "scholar" }]);
+      // The keys go back to the page they were in.
+      await p.go("history");
+      await p.load(p.frame("history"));
+      host.onMenu({ x: 600, y: 500 });
+      await p.key(null, "Escape");
+      assert.equal(p.doc.activeElement, p.frame("history"));
+    });
+  },
+
+  async "it stands still while its menu is open, whichever way that closes"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      const { host } = p.made[0];
+      const menu = p.$("entry-menu");
+      const ways = {
+        "a choice": () => p.click(menu.children[1]),
+        "Esc": () => p.key(null, "Escape"),
+        "a press elsewhere": () => p.doc.on.pointerdown.forEach((f) => f({ target: p.$("win") })),
+        "the window left": () => p.windowOn.blur.forEach((f) => f()),
+        "another menu": () => p.menu("history").fire("contextmenu", { clientX: 5, clientY: 5 }),
+      };
+      for (const [way, close] of Object.entries(ways)) {
+        p.told();
+        host.onMenu({ x: 600, y: 500 });
+        assert.deepEqual(p.told("hold"), [["hold", true]], way);
+        await close();
+        assert.deepEqual(p.told("hold"), [["hold", false]], way);
+      }
+      await p.key(null, "Escape");
+      assert.deepEqual(p.told("hold"), [], "that was the page's own menu");
+      // Taken away meanwhile, there's nobody to tell.
+      host.onMenu({ x: 600, y: 500 });
+      await p.emit("companion-setup", COMPANION({ home: "off" }));
+      await p.key(null, "Escape");
+      assert.ok(menu.hidden);
+    });
+  },
+
+  async "a choice the app refuses is said in the strip"() {
+    await withMate({ companion_setup: () => COMPANION() }, async (p) => {
+      await p.tell({ up: true });
+      p.made[0].host.onPut({ ledge: "", along: 0.3 });
+      await flush();
+      assert.equal(p.$("strip-said").textContent, "the companion can't be put there");
+    }, { refuse: { set_companion: "the companion can't be put there" } });
+  },
+
+  "it walks over the pages and the menu, under the window's edges, the menus and the question; and it's decoration"() {
+    const html = read("shell.html").replace(/<!--[\s\S]*?-->/g, "");
+    const css = read("shell.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    const z = (rule) => Number(css.match(new RegExp(`(?:^|\\n)${rule} \\{[^}]*z-index: (\\d+)`))[1]);
+    assert.ok(z("#companion") > z("#rail, #main") && z("#companion") <= z("#edges > \\*") && z("#companion") < z("#entry-menu"));
+    // (As high as the edges, it's the later that lies over the other.)
+    assert.ok(html.indexOf('id="main"') < html.indexOf('id="companion"') && html.indexOf('id="companion"') < html.indexOf('id="edges"'));
+    assert.match(css, /#companion \{ position: absolute; inset: 0; [^}]*pointer-events: none; \}/);
+    // On the window's bottom its picture goes a little below it: that's no room for the launcher to
+    // be scrolled by. ("hidden" would be a box that scrolls itself.)
+    assert.match(css, /#companion \{[^}]*overflow: clip;/);
+    assert.match(html, /<div id="companion" aria-hidden="true"><\/div>/);
+    // A page in a window of its own has none.
+    assert.ok(!/mate\.js|matesheets\.js/.test(read("popout.html")));
   },
 
   // ---- what it's written with

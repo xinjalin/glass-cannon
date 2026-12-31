@@ -1,0 +1,262 @@
+/* Atreia's ornaments on the overlay's widgets, the Asmodians': their sigil, shards, plates and metal, in one of
+   two strengths of the player's choosing (settings: Ornaments). In a page only while the theme is worn there
+   with ornaments on, after its other sheets; the root's data-ornaments then says which (theme.js,
+   wearOrnaments):
+
+     trim      light: a barbed shard for your place, two fine corners, a light on what's filled.
+     regalia   the full dress: a frame with four corners, richer glass with the sigil engraved in it (the
+               meter's and the target's), plates, a spear for a line.
+
+   Both keep to this: nothing moves, blurs or casts a shadow; nothing changes a size, and no words a place.
+   And nothing stands over a widget's edge: all of it is within the panel.
+
+   Colours are the player's, as everywhere, so a picked one is the ornaments' too, the sigil's as
+   well: --mark (Accent), --fig (Numbers), --w (Lines), --acc and --ink (Fills).
+
+   A sister of elyos.css and daeva.css: the three differ in the first part alone, and what's under
+   "both factions" is word for word the same in them all (ui-tests/ornamentsheet.test.mjs). */
+
+/* ================================================================ what the Asmodians' are made of */
+
+[data-ornaments] {
+  /* The faction's sigil, the crossed spears: used by its shape, in the colours here. */
+  --at-sigil: url("../art/atreia/sigil-asmodian.png");
+  /* The room it takes beside a title, as a word (or none: below). */
+  --at-word: "\200B\00a0\00a0\00a0\00a0";
+  /* Drawn for this, as shapes: a barbed shard; a panel's corners, a stepped iron with a barb each way (all four,
+     and two across from each other); a spear, for a line. */
+  --at-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='20' viewBox='0 0 12 20'%3E%3Cpath d='M6 0L2.6 7 3.6 8.5 0 12.5 3.6 11.8 6 20z'/%3E%3Cpath d='M6 0L9.4 7 8.4 8.5 12 12.5 8.4 11.8 6 20z' opacity='.55'/%3E%3C/svg%3E");
+  --at-frame: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cpath d='M0 0H40L18 2.6 15.5 7.5 11.5 3.2H7L3.2 7V11.5L7.5 15.5 2.6 18 0 40z'/%3E%3Cg transform='matrix(-1 0 0 1 80 0)'%3E%3Cpath d='M0 0H40L18 2.6 15.5 7.5 11.5 3.2H7L3.2 7V11.5L7.5 15.5 2.6 18 0 40z'/%3E%3C/g%3E%3Cg transform='matrix(1 0 0 -1 0 80)'%3E%3Cpath d='M0 0H40L18 2.6 15.5 7.5 11.5 3.2H7L3.2 7V11.5L7.5 15.5 2.6 18 0 40z'/%3E%3C/g%3E%3Cg transform='matrix(-1 0 0-1 80 80)'%3E%3Cpath d='M0 0H40L18 2.6 15.5 7.5 11.5 3.2H7L3.2 7V11.5L7.5 15.5 2.6 18 0 40z'/%3E%3C/g%3E%3C/svg%3E");
+  --at-two: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg transform='matrix(-1 0 0 1 80 0)'%3E%3Cpath d='M0 0H40L18 2.6 15.5 7.5 11.5 3.2H7L3.2 7V11.5L7.5 15.5 2.6 18 0 40z'/%3E%3C/g%3E%3Cg transform='matrix(1 0 0 -1 0 80)'%3E%3Cpath d='M0 0H40L18 2.6 15.5 7.5 11.5 3.2H7L3.2 7V11.5L7.5 15.5 2.6 18 0 40z'/%3E%3C/g%3E%3C/svg%3E");
+  --at-rule: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='8' viewBox='0 0 150 8'%3E%3Cpath d='M0 4L6 1.6 9 4 6 6.4zM9 3.5H106V4.5H9zM106 4L104 .4 113 2.6 116 2 150 4z'/%3E%3Cpath d='M106 4L104 7.6 113 5.4 116 6 150 4z' opacity='.55'/%3E%3C/svg%3E");
+  /* Enamel: a steel edge along the top, and the fill's own hue gone deeper under the words. (Only ever
+     darker than the fill below that edge, away from the white ink on it, also where the player picked the
+     fill; a pale one of theirs has a dark ink, and goes paler.) */
+  --at-metal: linear-gradient(180deg, color-mix(in srgb, var(--mark) 40%, #fff) 0 1px, transparent 1px, color-mix(in srgb, var(--at-lean) 14%, transparent) 49%, color-mix(in srgb, var(--at-lean) 30%, transparent) 51%, color-mix(in srgb, var(--at-lean) 8%, transparent)), var(--acc);
+  --at-corner: linear-gradient(180deg, color-mix(in srgb, var(--at-gold) 46%, #fff), color-mix(in srgb, var(--at-gold) 84%, #000));
+  /* Two corners across from each other struck off, small enough to clear the last number. */
+  --at-plate: polygon(5px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 5px);
+  /* The same as a line round it. */
+  --at-plate-line: polygon(evenodd, 5px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 5px, 5px 0, 5.4px 1px, 1px 5.4px, 1px calc(100% - 1px), calc(100% - 4.4px) calc(100% - 1px), calc(100% - 1px) calc(100% - 4.4px), calc(100% - 1px) 1px, 5.4px 1px);
+}
+/* Their sigil is thin shafts over one another: 26 points wide beside a title, it's a speckled blot on a screen
+   that hasn't near two pixels for a point (Windows' scaling under 175%), and there it isn't drawn. */
+@media (max-resolution: 1.74dppx) {
+  [data-ornaments] { --at-word: none; }
+}
+
+/* ================================================================ both factions */
+
+[data-ornaments] {
+  /* The metal: the accent, or with Colour amount Quiet the lines' colour. */
+  --at-gold: var(--mark);
+  /* A point of an ornament's size: smaller with small letters, never larger. */
+  --at-o: min(1px, var(--u));
+  /* Which way from the ink on a fill (--ink): a light on it goes there, so what's written reads as well as
+     on the plain colour, or better. */
+  --at-lean: #fff;
+}
+@supports (color: oklch(from red l c h)) {
+  [data-ornaments] { --at-lean: oklch(from var(--ink) clamp(0, (0.6 - l) * 100, 1) 0 h); }
+}
+[data-ornaments][data-amount="quiet"] { --at-gold: var(--w); }
+
+/* The small mark in the place's column: yours in Trim, the first's in Regalia (yours too where your row is
+   filled, which says it's yours). Not in a party's list, which is no ranking, nor where the places are the
+   style's own (Tower's boxes, Podium's figures, Terminal's). */
+:root[data-ornaments="trim"]:not([data-row-style="terminal"]) #rows .row.self .rank::before,
+[data-ornaments="regalia"]:not([data-row-style="tower"], [data-row-style="podium"], [data-row-style="terminal"]) #rows > .row:not(.party-row, .self):first-child .rank::before,
+[data-ornaments="regalia"]:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"])[data-highlight="self"] #rows > .row.self:not(.party-row):first-child .rank::before {
+  content: "";
+  display: inline-block;
+  width: calc(9.6 * var(--u));
+  height: calc(16 * var(--u));
+  vertical-align: middle;
+  background: currentColor;
+  -webkit-mask: var(--at-mark) center / 100% 100% no-repeat;
+  mask: var(--at-mark) center / 100% 100% no-repeat;
+}
+:root[data-ornaments="trim"] #rows .row.self .rank { align-content: center; }
+[data-ornaments="regalia"]:not([data-row-style="tower"], [data-row-style="podium"], [data-row-style="terminal"]) #rows > .row:not(.party-row, .self):first-child .rank,
+[data-ornaments="regalia"]:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"])[data-highlight="self"] #rows > .row.self:not(.party-row):first-child .rank { font-size: 0; }
+[data-ornaments="regalia"]:not([data-row-style="tower"], [data-row-style="podium"], [data-row-style="terminal"]):not([data-highlight="all"]) #rows > .row:not(.party-row, .self):first-child .rank::before { background: var(--fig); }
+
+/* A pet's levels are the same marks. */
+[data-ornaments] .pip { width: calc(7 * var(--u)); height: calc(11 * var(--u)); margin-block: calc(-2.5 * var(--u)); border-radius: 0; -webkit-mask: var(--at-mark) center / 100% 100% no-repeat; mask: var(--at-mark) center / 100% 100% no-repeat; }
+
+/* The BOSS tag, and your row where it's filled whole: the faction's metal, cut as its plate.
+   (The metal in the theme's own bar colour alone: another's ink may be on the other side of it.) */
+[data-ornaments]:not([data-amount="quiet"]) .boss { border-radius: 0; background: var(--at-metal); clip-path: var(--at-plate); }
+:root[data-ornaments][data-row-style="blocks"][data-bars="theme"]:not(.thin-fill, .fill-tint)[data-highlight="self"] #rows .row.self .line { background: var(--at-metal); }
+:root[data-ornaments]:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"])[data-highlight="self"] #rows .row.self .line { border-radius: 0; clip-path: var(--at-plate); }
+:root[data-ornaments] :is(#timers li:not(.danger) .fill, .pb.cast:not(.levels) .pb-fill) { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0 1px, rgba(255, 255, 255, 0.1) 1px, transparent 40%, rgba(0, 0, 0, 0.16)); }
+
+/* ---------------------------------------------------------------- corners */
+
+/* Two fine corners on a panel in Trim, four in Regalia. None on clear glass, as it has no hairline there
+   either. (What carries a state down its edge, a warning, a death, a cube, an effect, is left alone.) */
+html.widget[data-ornaments]:not([data-backdrop="clear"]) #panel:not(.stagger-bar, .dp, .pins, .bar, .se) { position: relative; isolation: isolate; }
+html.widget[data-ornaments]:not([data-backdrop="clear"]) #panel:not(.stagger-bar, .dp, .pins, .bar, .se)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--at-gold) calc(76% * min(1.3, var(--line-by, 1))), transparent);
+  -webkit-mask-box-image: var(--at-two) 40 / calc(22 * var(--u)) stretch;
+  pointer-events: none;
+}
+
+/* ================================================================ regalia */
+
+[data-ornaments="regalia"] {
+  /* The richer glass: the numbers' hue from above, over the player's tint. (Deep in the glass's own dark: a
+     little light over a dark scene, and over a bright one a shade, so no word there is the worse for it.) */
+  --at-shine: color-mix(in srgb, color-mix(in srgb, var(--fig) 24%, rgb(var(--card-rgb))) 50%, transparent);
+  --at-glass: radial-gradient(120% 90px at 50% 0, var(--at-shine), transparent), linear-gradient(180deg, var(--at-shine), transparent 44px);
+  /* Small corners for what stands on the game itself. */
+  --at-small:
+    linear-gradient(135deg, var(--at-gold) 5px, transparent 5.7px) 0 0 / 9px 9px no-repeat,
+    linear-gradient(225deg, var(--at-gold) 5px, transparent 5.7px) 100% 0 / 9px 9px no-repeat,
+    linear-gradient(45deg, var(--at-gold) 5px, transparent 5.7px) 0 100% / 9px 9px no-repeat,
+    linear-gradient(315deg, var(--at-gold) 5px, transparent 5.7px) 100% 100% / 9px 9px no-repeat;
+}
+/* (None of it with Quiet; nor on a pale glass of the player's, where a light goes for nothing.) */
+[data-ornaments="regalia"]:is([data-amount="quiet"], [data-own~="turned"], [data-own~="close"]) { --at-shine: transparent; }
+
+/* ---------------------------------------------------------------- the frame, and the glass */
+
+html.widget[data-ornaments="regalia"]:not([data-backdrop="clear"]) #panel:not(.stagger-bar, .dp, .pins, .bar, .se) {
+  background: var(--at-glass), var(--at-under, linear-gradient(transparent, transparent)), var(--tint);
+  --glass-edge: inset 0 0 0 1px color-mix(in srgb, var(--w) calc(64% * min(1.3, var(--line-by, 1))), transparent), inset 0 0 0 2px rgba(var(--card-rgb), 0.55), inset 0 0 0 3px color-mix(in srgb, var(--w) calc(20% * min(1.3, var(--line-by, 1))), transparent);
+}
+/* (Bold's line along the top stays.) */
+html.widget[data-ornaments="regalia"][data-amount="bold"]:not([data-backdrop="clear"]) #panel:not(.stagger-bar, .dp, .pins, .bar, .se) { --glass-edge: inset 0 2px 0 var(--top), inset 0 0 0 1px color-mix(in srgb, var(--w) calc(64% * min(1.3, var(--line-by, 1))), transparent); }
+/* A player's class over the whole target frame (panel.css). */
+html.widget[data-ornaments="regalia"] [data-class-look="frame"] > #panel.has-class { --at-under: linear-gradient(color-mix(in srgb, var(--class) 30%, transparent) 0 0); }
+/* (What stands on a panel, a player's tile or the like, keeps its own line, no stronger with strong lines, as
+   it'd pass for the ring round your own.) */
+html.widget[data-ornaments="regalia"]:not([data-backdrop="clear"]) #panel > * { --glass-edge: inset 0 0 0 1px var(--edge); --edge: color-mix(in srgb, var(--w) calc(40% * min(1, var(--line-by, 1))), transparent); }
+html.widget[data-ornaments="regalia"]:not([data-backdrop="clear"]) #panel:not(.stagger-bar, .dp, .pins, .bar, .se)::after { background: var(--at-corner); -webkit-mask-box-image: var(--at-frame) 40 / calc(28 * var(--at-o)) stretch; }
+
+/* The sigil engraved low in the glass of the meter and the target: the glass is deeper there, so the words
+   over it only stand out more. (Fainter where the glass is pale or in a class's colour, far paler than it.) */
+html.widget[data-ornaments="regalia"]:not([data-backdrop="clear"]) :is(#panel:has(> #box > #empty[hidden]), [data-panel="target"] > #panel)::before {
+  content: "";
+  position: absolute;
+  z-index: -2;
+  inset: auto 0 6px;
+  height: min(78%, 210px);
+  background: rgba(var(--card-rgb), var(--at-deep, 0.55));
+  -webkit-mask: var(--at-sigil) center / contain no-repeat;
+  mask: var(--at-sigil) center / contain no-repeat;
+  pointer-events: none;
+}
+[data-ornaments="regalia"]:is([data-own~="turned"], [data-own~="close"]),
+[data-ornaments="regalia"] [data-class-look="frame"] > #panel.has-class { --at-deep: 0.22; }
+
+/* ---------------------------------------------------------------- plates and lines */
+
+/* The two mode buttons. (Whole under the keyboard's focus, for its ring.) */
+[data-ornaments="regalia"]:not([data-amount]) #float :is(.scope-switch, .view-switch) {
+  position: relative;
+  border-radius: 0;
+  clip-path: var(--at-plate);
+  box-shadow: none;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--acc) 40%, transparent), color-mix(in srgb, var(--acc) 20%, transparent) 52%, color-mix(in srgb, var(--acc) 34%, transparent)), var(--card);
+}
+[data-ornaments="regalia"]:not([data-amount]) #float :is(.scope-switch, .view-switch):focus-visible { clip-path: none; }
+
+[data-ornaments="regalia"]:not([data-amount]) #float :is(.scope-switch, .view-switch):hover { background: linear-gradient(color-mix(in srgb, var(--acc) 52%, transparent) 0 0), var(--card); }
+[data-ornaments="regalia"]:not([data-amount]) #float :is(.scope-switch, .view-switch)::after { content: ""; position: absolute; inset: 0; background: var(--mark); clip-path: var(--at-plate-line); pointer-events: none; }
+
+/* The sigil beside a title, on clear glass alone: there it stands for the one in the glass. (Where there's
+   room for it whole, on the title's line, as a word of its own; its gap is in that word, as a margin would
+   stay behind on the line and cost the name its end.) */
+html.widget[data-ornaments="regalia"][data-backdrop="clear"] :is(.target-name, .tf-name) { max-height: 1lh; }
+html.widget[data-ornaments="regalia"][data-backdrop="clear"] :is(.target-name, .tf-name)::after {
+  content: var(--at-word);
+  font: 400 calc(18 * var(--u))/1 var(--code);
+  white-space: normal;
+  /* (From the lowest: a near black, the sigil on it, and the metal's colour in that, which leaves the dark
+     dark. All cut to the sigil's shape a point off to every side: here it stands on the game itself, and so
+     has a firm dark edge over any scene.) */
+  --at-s: center / calc(26 * var(--u)) auto no-repeat;
+  --at-shape: var(--at-sigil) calc(8 * var(--u)) var(--at-s), var(--at-sigil) calc(8 * var(--u) - 1px) var(--at-s), var(--at-sigil) calc(8 * var(--u) + 1px) var(--at-s), var(--at-sigil) calc(8 * var(--u)) calc(50% - 1px) / calc(26 * var(--u)) auto no-repeat, var(--at-sigil) calc(8 * var(--u)) calc(50% + 1px) / calc(26 * var(--u)) auto no-repeat;
+  background: linear-gradient(color-mix(in srgb, var(--at-gold) 78%, #fff) 0 0), var(--at-sigil) calc(8 * var(--u)) var(--at-s), linear-gradient(color-mix(in srgb, var(--acc) 8%, #000) 0 0);
+  background-blend-mode: overlay, normal, normal;
+  -webkit-mask: var(--at-shape);
+  mask: var(--at-shape);
+}
+
+/* The faction's shaft laid along the line under a head and over the target's cast. */
+[data-ornaments="regalia"] :is(.section, .pets-head, .farm-head, .mp-head, #tf-cast-box, .dp-hits) { position: relative; }
+[data-ornaments="regalia"] :is(.section, .pets-head, .farm-head, .mp-head)::after,
+[data-ornaments="regalia"] :is(#tf-cast-box, .dp-hits)::before {
+  content: "";
+  position: absolute;
+  bottom: -4.5px;
+  left: 0;
+  width: min(72%, 150px);
+  height: 8px;
+  background: var(--at-gold);
+  -webkit-mask: var(--at-rule) 0 50% / 150px 100% no-repeat;
+  mask: var(--at-rule) 0 50% / 150px 100% no-repeat;
+  pointer-events: none;
+}
+[data-ornaments="regalia"] :is(#tf-cast-box, .dp-hits)::before { top: -4px; bottom: auto; }
+/* (The party's cooldowns have no room for one: their line itself is lit at its head.) */
+[data-ornaments="regalia"] .pc-block:not(.bare) > .pc-head { background: linear-gradient(90deg, var(--at-gold), transparent) 0 100% / min(70%, 170px) 1.5px no-repeat; }
+
+/* An open row's skills hang from a shaft. */
+[data-ornaments="regalia"]:not([data-row-style="tower"], [data-row-style="ledger"], [data-row-style="terminal"]) .skills {
+  box-shadow: none;
+  background: linear-gradient(180deg, var(--at-gold), color-mix(in srgb, var(--at-gold) 30%, transparent)) 1px 0 / 2px 100% no-repeat, linear-gradient(180deg, var(--fig), transparent) 4px 0 / 1px 46% no-repeat, var(--wash);
+}
+
+/* ---------------------------------------------------------------- bars */
+
+[data-ornaments="regalia"] #boss-hp-fill { background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), transparent 60%), linear-gradient(90deg, color-mix(in srgb, var(--hp, var(--bad)) 86%, #000), var(--hp, var(--bad)) 70%); }
+[data-ornaments="regalia"] :is(#tf-cast-fill, #bc-fill, #dm-fill) { background: linear-gradient(90deg, color-mix(in srgb, var(--mark) 76%, rgb(var(--card-rgb))), var(--mark) 60%, color-mix(in srgb, var(--mark) 45%, #fff)); }
+[data-ornaments="regalia"] :is(.cd-fill, .pc-fill) { background: linear-gradient(90deg, color-mix(in srgb, var(--cd-cooling, var(--thin)) 80%, transparent), var(--cd-cooling, var(--thin)) 60%, color-mix(in srgb, var(--cd-cooling, var(--thin)) 45%, #fff)); }
+[data-ornaments="regalia"] .stagger-bar:not(.idle, .locked, .close, .broken) .sg-fill { background-image: linear-gradient(rgba(255, 255, 255, 0.34), transparent 46%, transparent 54%, rgba(255, 255, 255, 0.14)); }
+/* The blocks: lit from above. */
+[data-ornaments="regalia"][data-row-style="blocks"] .seg.on { background: linear-gradient(color-mix(in srgb, var(--lit) 58%, #fff), var(--lit) 55%); }
+[data-ornaments="regalia"][data-row-style="blocks"]:not(.thin-fill)[data-highlight="self"] .row.self .seg.on,
+[data-ornaments="regalia"][data-row-style="blocks"]:not(.thin-fill)[data-highlight="all"] .row .seg.on { background: var(--row-ink); }
+/* (On pale glass with dark words a lit end is lost: plain bars there.) */
+[data-ornaments="regalia"][data-own~="turned"] :is(#tf-cast-fill, #bc-fill, #dm-fill) { background: var(--mark); }
+[data-ornaments="regalia"][data-own~="turned"] :is(.cd-fill, .pc-fill) { background: var(--cd-cooling, var(--thin)); }
+[data-ornaments="regalia"] .cb-icon { box-shadow: 0 0 0 1px var(--at-gold), 0 0 0 2px rgba(var(--halo-rgb), 0.6); }
+
+/* ---------------------------------------------------------------- cards that stand on the game */
+
+[data-ornaments="regalia"] .dp-card { background: var(--at-glass), rgba(var(--card-rgb), max(var(--alpha), 0.8)); }
+[data-ornaments="regalia"] :is(.se-row.large, .bar-hint, .pin) { background: var(--at-small), var(--card); }
+[data-ornaments="regalia"] :not([data-glass="clear"]) > #timers li { background: var(--at-small), var(--card); }
+/* The party: on your own tile alone, as they're the metal of the ring that says it's yours. */
+[data-ornaments="regalia"] .frame.self { background: var(--at-small), var(--wash); }
+[data-ornaments="regalia"] .bar:not(.round) .bar-slot::after { background: linear-gradient(135deg, var(--at-gold) 5px, transparent 5.7px), linear-gradient(315deg, var(--at-gold) 5px, transparent 5.7px); }
+/* (With an effect's ring round it, inside the ring, which would cover most of them.) */
+[data-ornaments="regalia"] .bar:not(.round) .bar-slot:is(.on, .full)::after { padding: 2px; background-origin: content-box; background-clip: content-box; }
+/* A boss's warning keeps its own colour: its corners are in that. */
+[data-ornaments="regalia"] [data-glass]:not([data-glass="clear"]) #warning { background: linear-gradient(225deg, var(--warn-c) 9px, transparent 9.7px), linear-gradient(315deg, var(--warn-c) 9px, transparent 9.7px), linear-gradient(180deg, color-mix(in srgb, var(--warn-c) 12%, transparent), transparent 60%), var(--card); }
+
+/* ---------------------------------------------------------------- the meter with nobody in it */
+
+/* The sigil over its words, where it's tall enough. */
+@media (min-width: 220px) and (min-height: 270px) {
+  [data-ornaments="regalia"] #box > #empty { position: relative; }
+  [data-ornaments="regalia"] #box > #empty::before {
+    content: "";
+    position: absolute;
+    bottom: calc(50% + 14 * var(--u));
+    left: calc(50% - 64 * var(--at-o));
+    width: calc(128 * var(--at-o));
+    height: calc(106 * var(--at-o));
+    background: var(--at-corner);
+    -webkit-mask: var(--at-sigil) center / calc(128 * var(--at-o)) auto no-repeat;
+    mask: var(--at-sigil) center / calc(128 * var(--at-o)) auto no-repeat;
+    pointer-events: none;
+  }
+}

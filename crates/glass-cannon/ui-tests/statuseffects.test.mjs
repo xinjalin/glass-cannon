@@ -53,7 +53,7 @@ const STUN = (left, more) => effect("me-1", "Made-up Stun", "stun", left, { dura
 const POISON = (left, more) => effect("me-2", "Made-up Poison", "dot", left, { duration_ms: 20_000, ...more });
 
 async function open(page, answers) {
-  const doc = { on: {}, hidden: false, activeElement: null };
+  const doc = { on: {}, hidden: false, activeElement: null, hasFocus: () => true };
   const html = read(`${page}.html`);
   const root = parse(html, doc, PageNode);
   root.className = html.match(/<html[^>]* class="([^"]*)"/)[1];
@@ -68,7 +68,7 @@ async function open(page, answers) {
     addEventListener: (type, fn) => (doc.on[type] ||= []).push(fn),
     removeEventListener() {},
   });
-  const p = { doc, root, $: doc.getElementById, calls: [], answers, posted: [], sizes: [], screen: 1080 };
+  const p = { doc, root, $: doc.getElementById, calls: [], loud: [], answers, posted: [], sizes: [], screen: 1080 };
   let now = 1e6;
   let made = 0;
   let timers = [];
@@ -91,6 +91,13 @@ async function open(page, answers) {
     getComputedStyle: () => ({ getPropertyValue: () => "", marginBottom: "0", paddingBottom: "0" }),
     addEventListener: (type, fn) => (on[type] ||= []).push(fn),
     postMessage: (m) => p.posted.push(JSON.parse(JSON.stringify(m))),
+    // How loud each sound played: a file's (the chimes ramp instead).
+    AudioContext: class {
+      currentTime = 0;
+      createGain() { return { gain: { set value(v) { p.loud.push(Math.round(v * 1000) / 1000); } }, connect: (to) => to }; }
+      createBufferSource() { return { connect: (to) => to, start() {} }; }
+      decodeAudioData() { return Promise.resolve({}); }
+    },
     __TAURI__: {
       core: {
         invoke: async (cmd, args) => {
@@ -470,7 +477,65 @@ await run({
     assert.deepEqual(await off({ whose: "both", rows: "chips" }), ["Time bar"]);
     assert.deepEqual(await off({ whose: "both", show: "control" }), ["Damage over time", "Slow", "Weakened", "No flying", "Other"]);
     assert.deepEqual(await off({ whose: "party" }), ["Effects with no end"]);
-    assert.deepEqual(await off({ whose: "both", hidden_kinds: CONTROL }), ["Control lands on you"]);
+    assert.deepEqual(await off({ whose: "both", hidden_kinds: CONTROL }), ["Volume", "Control lands on you"]);
+  },
+
+  async "the settings' volume: the widget's own, saved apart from the setup, heard here, and in step"() {
+    let sounds = { on: true, volume: 50, volumes: { "status-effects": 40, cubes: 5 }, built_in: [{ id: "builtin:sound-01", name: "Made-up bell" }], files: [] };
+    const p = await open("statuseffectssettings", {
+      status_effects_setup: SETUP({ sound: "builtin:sound-01" }), sounds: () => sounds, sound_bytes: [1, 2, 3],
+      set_widget_volume: ({ widget, volume }) => { sounds = { ...sounds, volumes: { ...sounds.volumes, [widget]: volume } }; return null; },
+    });
+    const slider = p.root.querySelector('input[data-volume="status-effects"]');
+    const said = p.root.querySelector('[data-volume-for="status-effects"]');
+    const reads = () => [slider.value, said.textContent];
+    assert.deepEqual(reads(), ["40", "40%"]);
+    assert.ok(!("key" in slider.dataset) && !("for" in said.dataset), "no part of the setup");
+    await p.click(p.$("se-hear"));
+    assert.deepEqual(p.loud, [0.16], "0.8 as a file plays, half of it by the main volume, 40% of that");
+    // Moved: heard at once, and saved once it rests.
+    for (const v of [70, 80]) await p.slide(slider, v);
+    await p.click(p.$("se-hear"));
+    assert.deepEqual([said.textContent, p.loud.at(-1), p.asked("set_widget_volume").length], ["80%", 0.32, 0]);
+    await p.wait(200);
+    assert.deepEqual(p.asked("set_widget_volume"), [{ widget: "status-effects", volume: 80 }]);
+    // Muted: nothing's played, and it says so till it's moved again.
+    await p.slide(slider, 0);
+    slider.fire("change");
+    await flush();
+    const played = p.loud.length;
+    await p.click(p.$("se-hear"));
+    assert.deepEqual([said.textContent, p.loud.length, p.$("se-note").hidden], ["Muted", played, false]);
+    assert.equal(p.$("se-note").textContent, "This widget is muted: its volume is at 0.");
+    await p.slide(slider, 5);
+    slider.fire("change");
+    await flush();
+    assert.ok(p.$("se-note").hidden);
+    // Changed elsewhere: not under the hand, but once it's let go.
+    sounds = { ...sounds, volumes: { "status-effects": 65 } };
+    await p.tell("sounds-changed", null);
+    assert.deepEqual(reads(), ["5", "5%"]);
+    slider.blur();
+    await flush();
+    assert.deepEqual(reads(), ["65", "65%"]);
+    sounds = { ...sounds, volume: 100, volumes: {} };
+    await p.tell("sounds-changed", null);
+    assert.deepEqual(reads(), ["100", "100%"]);
+    await p.click(p.$("se-hear"));
+    assert.equal(p.loud.at(-1), 0.8, "the main volume too");
+    // Alert sound turned off and on elsewhere (which says only timer-settings), and a new file.
+    for (const on of [false, true]) {
+      sounds = { ...sounds, on };
+      await p.tell("timer-settings", {});
+      assert.equal(p.$("se-sound-off").hidden, on);
+    }
+    sounds = { ...sounds, files: [{ name: "Made-up Horn.wav" }] };
+    await p.tell("sounds-changed", null);
+    assert.ok(p.$("se-sound").textContent.includes("Made-up Horn.wav"));
+    assert.equal(p.asked("set_status_effects").length, 0, "the setup isn't sent for any of it");
+    // An app that says nothing of it: 100, and not nothing.
+    const none = await open("statuseffectssettings", { status_effects_setup: SETUP() });
+    assert.equal(none.root.querySelector("[data-volume-for]").textContent, "100%");
   },
 
   async "the settings' tabs, one at a time, with a name on all that's pressed"() {

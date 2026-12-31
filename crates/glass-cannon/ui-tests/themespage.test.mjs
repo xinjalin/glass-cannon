@@ -2,8 +2,8 @@
 // for the app and one for the scene's engine (shellpage.mjs):
 // node crates/glass-cannon/ui-tests/themespage.test.mjs (exits non-zero on a failure).
 //
-// What it holds it to: every scene there is and one that matches the overlay, as one choice;
-// a preset and colours only where a scene has them; a colour being dragged drawn at once and
+// What it holds it to: every scene there is, a guild's preset and one that matches the overlay,
+// as one choice; a preset and colours only where a scene has them; the sides of a picture; a colour being dragged drawn at once and
 // saved now and then; the guard on a light Base; a style each for the artworks and the rest;
 // what can't be chosen is off; and the two small pictures only while the page is seen.
 
@@ -24,29 +24,36 @@ const on = async (more = {}) => {
 };
 
 await run({
-  async "every scene, and the overlay's, is one choice in rows by family"() {
+  async "every scene, and the overlay's, is one choice in four rows under their own headings"() {
     const p = await on();
-    const rows = Object.fromEntries(["th-artwork", "th-colour", "th-plain", "th-generated"].map((id) => [id, p.$(id).querySelectorAll("[role=radio]").map((b) => b.dataset.value)]));
-    const of = (kind) => SCENES.filter((s) => s.kind === kind).map((s) => s.id);
-    assert.deepEqual(rows, { "th-artwork": of("artwork"), "th-colour": of("colour"), "th-plain": ["overlay"], "th-generated": of("generated") });
-    assert.deepEqual([rows["th-artwork"].length, rows["th-colour"].length, rows["th-generated"].length], [11, 3, 8]);
+    const ids = ["th-artwork", "th-generated", "th-themed", "th-plain"];
+    const rows = Object.fromEntries(ids.map((id) => [id, p.$(id).querySelectorAll("[role=radio]").map((b) => b.dataset.value)]));
+    assert.deepEqual(rows, {
+      "th-artwork": ["eclipse", "bloom", "glimmer", "koimaple", "lantern", "cranes", "deer", "koilotus", "peacock", "tiger", "wisteria"],
+      "th-generated": ["flare", "ember", "prism", "dawn", "drift", "maelstrom", "halo", "mirror", "horizon", "current"],
+      "th-themed": ["pond", "tier1", "atreia"],
+      "th-plain": ["overlay"],
+    });
+    assert.deepEqual(ids.flatMap((id) => rows[id]).filter((id) => !["tier1", "overlay"].includes(id)).sort(), SCENES.map((s) => s.id).sort(), "every scene there is, once");
+    assert.deepEqual(p.$("th-scenes").querySelectorAll("h3").map((h) => h.textContent), ["Artwork", "Generated", "Themed", "Plain"]);
+    assert.deepEqual(p.$("th-themed").querySelectorAll(".th-name").map((n) => n.textContent), ["Pond", "Tier 1", "Atreia"]);
     // The first look: Flare, dithered finely and moving.
     assert.deepEqual(["th-scenes", "th-styles", "th-scale", "th-motion"].flatMap(p.chosen), ["flare", "dither", "fine", "full"]);
     for (const s of SCENES) {
       await p.pick("th-scenes", s.id);
       assert.deepEqual([p.chosen("th-scenes"), p.engine.options.scene], [[s.id], s.id]);
       assert.equal(p.$("th-palette").hidden, !s.presets, s.id);
-      assert.equal(p.$("th-presets").querySelectorAll("[role=radio]").length >= (s.presets || []).length, true);
+      if (s.presets) assert.deepEqual(p.$("th-presets").querySelectorAll("[role=radio]").map((b) => b.dataset.value), s.presets.map((x) => x.id).filter((id) => id !== "tier1"), s.id);
     }
     assert.equal(p.saved().length, SCENES.length);
   },
 
   async "the artworks' tiles are their small copies, asked for once, when the page is first seen"() {
     const p = await launcher({ up: true });
-    const all = () => p.$("th-artwork").querySelectorAll("img");
+    const all = () => p.$("th-scenes").querySelectorAll("img");
     assert.deepEqual(all().map((i) => [!!i.src, i.decoding]), all().map(() => [false, "async"]), "nothing yet");
     await p.go("themes");
-    const files = SCENES.filter((s) => s.kind === "artwork").map((s) => `art/tiles/${s.id}.jpg`);
+    const files = [...SCENES.filter((s) => s.kind === "artwork" && !s.presets).map((s) => `art/tiles/${s.id}.jpg`), "art/atreia/tile.jpg"];
     assert.deepEqual(all().map((i) => i.src), files);
     // And not again the next time.
     for (const i of all()) i.src += "?had";
@@ -70,16 +77,27 @@ await run({
     assert.equal(p.engine.options.scene, "current");
     await p.key(null, "ArrowLeft");
     await p.key(null, "ArrowLeft");
-    assert.equal(p.engine.options.scene, "wisteria", "through the rows, one family into the next");
+    assert.equal(p.engine.options.scene, "mirror");
+    // From row to row, and a guild's preset is a stop like any scene.
+    const both = () => [p.engine.options.scene, p.engine.options.preset];
+    p.$("th-scenes").querySelector('[data-value="current"]').focus();
+    await p.key(null, "ArrowRight");
+    assert.equal(p.engine.options.scene, "pond", "through the rows, one into the next");
+    await p.key(null, "ArrowRight");
+    assert.deepEqual(both(), ["horizon", "tier1"]);
+    await p.key(null, "ArrowRight");
+    assert.deepEqual(both(), ["atreia", "daeva"]);
+    await p.key(null, "End");
+    assert.equal(p.engine.options.scene, "none");
     await p.key(null, "Home");
     assert.equal(p.engine.options.scene, "eclipse");
-    // And along all the artworks, one press each, to the first colour scene.
+    // And along all the artworks, one press each, to the first generated scene.
     const row = ["eclipse"];
     while (row.length < 12) {
       await p.key(null, "ArrowRight");
       row.push(p.engine.options.scene);
     }
-    assert.deepEqual(row, ["eclipse", "bloom", "glimmer", "koimaple", "lantern", "cranes", "deer", "koilotus", "peacock", "tiger", "wisteria", "horizon"]);
+    assert.deepEqual(row, ["eclipse", "bloom", "glimmer", "koimaple", "lantern", "cranes", "deer", "koilotus", "peacock", "tiger", "wisteria", "flare"]);
     assert.equal(p.app.page, "themes");
   },
 
@@ -185,7 +203,7 @@ await run({
     assert.deepEqual([p.chosen("th-styles"), p.engine.options.style, says()], [["clean"], "clean", "for the pond"]);
     assert.ok(p.$("th-scale").querySelectorAll("[role=radio]").every((b) => b.disabled));
     await p.pick("th-scenes", "horizon");
-    assert.deepEqual([p.chosen("th-styles"), p.engine.options.style, says()], [["dither"], "dither", "for the other colour and generated scenes"]);
+    assert.deepEqual([p.chosen("th-styles"), p.engine.options.style, says()], [["dither"], "dither", "for the generated scenes and Tier 1"]);
     await p.pick("th-scenes", "pond");
     await p.pick("th-styles", "dither");
     assert.deepEqual([p.chosen("th-styles"), p.engine.options.style, p.saved().at(-1).styles], [["dither"], "dither", { artwork: "clean", colour: "dither", pond: "dither" }]);
@@ -199,7 +217,110 @@ await run({
     const q = await on({ look: p.saved().at(-1) });
     assert.deepEqual([q.chosen("th-scenes"), q.chosen("th-styles"), q.engine.options.style], [["pond"], ["dither"], "dither"]);
     await q.pick("th-scenes", "eclipse");
-    assert.deepEqual([q.chosen("th-styles"), q.$("th-style-for").textContent], [["clean"], "for the artworks"]);
+    assert.deepEqual([q.chosen("th-styles"), q.$("th-style-for").textContent], [["clean"], "for the artworks and Atreia"]);
+  },
+
+  async "Tier 1 is a tile of its own: the scene and its preset in one step, and shown as chosen exactly when that's the look"() {
+    const p = await on();
+    const now = () => [p.chosen("th-scenes"), p.engine.options.scene, p.engine.options.preset];
+    const tile = (id) => p.$("th-scenes").querySelector(`[data-value="${id}"] .th-tile`).style.background;
+    await p.pick("th-scenes", "horizon");
+    await p.pick("th-presets", "solar");
+    const solar = tile("horizon");
+    assert.ok(!p.$("th-presets").querySelector('[data-value="tier1"]'), "not among the scene's others too");
+    assert.equal(p.$("th-presets").querySelectorAll("[role=radio]").length, SCENES.find((s) => s.id === "horizon").presets.length - 1);
+    p.calls.length = 0;
+    await p.pick("th-scenes", "tier1");
+    assert.deepEqual(now(), [["tier1"], "horizon", "tier1"]);
+    assert.deepEqual(p.saved().map((l) => [l.scene, l.presets.horizon]), [["horizon", "tier1"]], "saved once");
+    // Nothing of the scene's others beside it, its own colours to pick, and the scene's tile as it was.
+    assert.deepEqual([p.$("th-palette").hidden, p.$("th-preset-row").hidden, p.$("th-colours-head").hidden, p.inputs().length], [false, true, false, 5]);
+    assert.deepEqual([tile("horizon"), tile("tier1") === solar], [solar, false]);
+    p.type(p.inputs()[1], "#30a0ff");
+    p.inputs()[1].fire("change");
+    assert.equal(p.saved().at(-1).colours.tier1[1], "#30a0ff");
+    assert.match(tile("tier1"), /#30a0ff/);
+    // The scene's tile goes back to the preset it had, by way of another scene or not.
+    await p.pick("th-scenes", "horizon");
+    assert.deepEqual([now(), p.$("th-preset-row").hidden, p.chosen("th-presets")], [[["horizon"], "horizon", "solar"], false, ["solar"]]);
+    await p.pick("th-scenes", "tier1");
+    await p.pick("th-scenes", "flare");
+    assert.deepEqual([p.chosen("th-scenes"), tile("horizon")], [["flare"], solar]);
+    await p.pick("th-scenes", "horizon");
+    assert.deepEqual(now(), [["horizon"], "horizon", "solar"]);
+    // And in a launcher started anew on Tier 1.
+    await p.pick("th-scenes", "tier1");
+    const anew = await on({ look: p.saved().at(-1) });
+    assert.deepEqual([anew.chosen("th-scenes"), anew.engine.options.preset], [["tier1"], "tier1"]);
+    await anew.pick("th-scenes", "horizon");
+    assert.deepEqual([anew.chosen("th-scenes"), anew.engine.options.preset], [["horizon"], "solar"]);
+    // Saved as it always was: a look from before the tile shows as it, and the scene is then in its first.
+    const q = await on({ look: { scene: "horizon", presets: { horizon: "tier1" } } });
+    assert.deepEqual([q.chosen("th-scenes"), q.engine.options.preset], [["tier1"], "tier1"]);
+    await q.pick("th-scenes", "horizon");
+    assert.deepEqual([q.chosen("th-scenes"), q.engine.options.preset], [["horizon"], "rose"]);
+    // And one that comes from a setup while the page isn't seen is remembered too.
+    await q.go("home");
+    await q.emit("launcher-look", { scene: "horizon", presets: { horizon: "violet" } });
+    await q.emit("launcher-look", { scene: "horizon", presets: { horizon: "tier1" } });
+    await q.go("themes");
+    await q.pick("th-scenes", "horizon");
+    assert.equal(q.engine.options.preset, "violet");
+  },
+
+  async "Atreia is one tile, and its three sides a choice under it, each by its small picture and with no colours to pick"() {
+    const p = await on();
+    await p.pick("th-scenes", "pond");
+    assert.deepEqual([p.$("th-presets-name").textContent, p.$("th-presets").querySelectorAll("img").length], ["Preset", 0]);
+    await p.pick("th-scenes", "atreia");
+    assert.deepEqual([p.chosen("th-scenes"), p.chosen("th-presets"), p.engine.options.scene, p.engine.options.preset], [["atreia"], ["daeva"], "atreia", "daeva"], "a first pick is the one for both sides");
+    assert.deepEqual([p.$("th-palette").hidden, p.$("th-preset-row").hidden, p.$("th-presets-name").textContent], [false, false, "Side"]);
+    const chips = p.$("th-presets").querySelectorAll("[role=radio]");
+    assert.deepEqual(chips.map((b) => [b.dataset.value, b.textContent, b.querySelector("img").src]), [["daeva", "Daeva", "art/atreia/tile-daeva.jpg"], ["elyos", "Elyos", "art/atreia/tile-elyos.jpg"], ["asmodian", "Asmodian", "art/atreia/tile-asmodian.jpg"]]);
+    const none = () => [p.$("th-colours-head").hidden, p.$("th-pickers").hidden, p.inputs().length, p.$("th-held").hidden];
+    assert.deepEqual(none(), [true, true, 0, true]);
+    await p.pick("th-presets", "asmodian");
+    assert.deepEqual([p.chosen("th-scenes"), p.chosen("th-presets"), p.engine.options.preset, none()], [["atreia"], ["asmodian"], "asmodian", [true, true, 0, true]]);
+    assert.equal(p.$("th-presets").querySelectorAll("[role=radio]")[0], chips[0], "the chips stay as they were made");
+    assert.deepEqual([p.saved().at(-1).scene, p.saved().at(-1).presets.atreia], ["atreia", "asmodian"]);
+    // Drawn and moving as the artworks are chosen to be.
+    assert.deepEqual([p.$("th-draw").hidden, p.$("th-style-for").textContent, p.chosen("th-styles")], [false, "for the artworks and Atreia", ["clean"]]);
+    // Another scene has its colours back, and this one its side.
+    await p.pick("th-scenes", "current");
+    assert.deepEqual([p.$("th-presets-name").textContent, p.$("th-colours-head").hidden, p.$("th-pickers").hidden, p.inputs().length], ["Preset", false, false, 5]);
+    await p.pick("th-scenes", "atreia");
+    assert.deepEqual(p.chosen("th-presets"), ["asmodian"]);
+    // A faction chosen before there was a third stays the one, from another scene and on a new day.
+    const q = await on({ look: { scene: "flare", presets: { atreia: "elyos" } } });
+    await q.pick("th-scenes", "atreia");
+    assert.deepEqual([q.chosen("th-presets"), q.engine.options.preset], [["elyos"], "elyos"]);
+    const anew = await on({ look: q.saved().at(-1) });
+    assert.deepEqual([anew.chosen("th-scenes"), anew.chosen("th-presets"), anew.engine.options.preset], [["atreia"], ["elyos"], "elyos"]);
+    // The third is kept like the others.
+    await q.pick("th-presets", "daeva");
+    await q.pick("th-scenes", "pond");
+    await q.pick("th-scenes", "atreia");
+    assert.deepEqual([q.chosen("th-presets"), q.engine.options.preset], [["daeva"], "daeva"]);
+  },
+
+  async "a side's two switches say its sigil, Daeva's as its own and no faction's, and a guild's its crest and emblem"() {
+    const p = await on();
+    const says = () => [p.$("th-house").hidden, p.$("th-house-name").textContent, ...p.$("th-house").querySelectorAll("label").map((l) => l.textContent.trim())];
+    const titles = () => p.$("th-house").querySelectorAll("label").map((l) => l.title);
+    const guild = titles();
+    await p.pick("th-scenes", "atreia");
+    assert.deepEqual(says(), [false, "Daeva look", "Sigil on Home", "Sigil by the name"]);
+    for (const t of titles()) assert.ok(/^Daeva's own sigil, .+\. Off: /.test(t) && !/faction|guild|Elyos|Asmodian/.test(t), t);
+    await p.pick("th-presets", "elyos");
+    assert.deepEqual(says(), [false, "Elyos look", "Sigil on Home", "Sigil by the name"]);
+    for (const t of titles()) assert.match(t, /^The Elyos sigil .+\. Off: /);
+    await p.pick("th-presets", "asmodian");
+    assert.deepEqual(says(), [false, "Asmodian look", "Sigil on Home", "Sigil by the name"]);
+    for (const t of titles()) assert.ok(/^The Asmodian sigil /.test(t) && !/guild/.test(t), t);
+    await p.click("th-crest");
+    assert.deepEqual([p.root.dataset.house, p.root.dataset.crest, p.saved().at(-1).crest], ["asmodian", "off", false]);
+    await p.pick("th-scenes", "tier1");
+    assert.deepEqual([says(), titles()], [[false, "Tier 1 look", "Crest on Home", "Emblem by the name"], guild], "as the page is written");
   },
 
   async "a guild's preset has its own two switches, there only while it's the one chosen"() {
@@ -213,7 +334,7 @@ await run({
     assert.deepEqual([shown(), now(), sheets()], [false, [null, null, null], []], "Flare");
     await p.pick("th-scenes", "horizon");
     assert.deepEqual([shown(), now(), sheets()], [false, [null, null, null], []], "Horizon in Rose");
-    await p.pick("th-presets", "tier1");
+    await p.pick("th-scenes", "tier1");
     assert.deepEqual([shown(), now(), states(), sheets()], [true, ["tier1", null, null], ["true", "true"], [["themes/tier1-launcher.css", true]]]);
     assert.deepEqual([p.$("th-house-name").textContent, p.$("th-house").querySelectorAll("label").map((l) => l.textContent.trim())], ["Tier 1 look", ["Crest on Home", "Emblem by the name"]]);
     // One, the other, and the first again: marked on the page at once, and saved as they are.
@@ -226,12 +347,11 @@ await run({
     await p.click("th-crest");
     assert.deepEqual([now(), states(), saved(), p.saved().length - sent], [["tier1", null, "off"], ["true", "false"], [true, false], 3]);
     // Another look has none of it, and coming back it's as it was left.
-    for (const [group, value] of [["th-presets", "violet"], ["th-scenes", "flare"], ["th-scenes", "overlay"]]) {
+    for (const [group, value] of [["th-scenes", "horizon"], ["th-presets", "violet"], ["th-scenes", "flare"], ["th-scenes", "overlay"]]) {
       await p.pick(group, value);
       assert.deepEqual([shown(), now(), sheets()], [false, [null, null, null], [["themes/tier1-launcher.css", false]]], value);
     }
-    await p.pick("th-scenes", "horizon");
-    await p.pick("th-presets", "tier1");
+    await p.pick("th-scenes", "tier1");
     assert.deepEqual([shown(), now(), states(), sheets()], [true, ["tier1", null, "off"], ["true", "false"], [["themes/tier1-launcher.css", true]]], "one sheet, in use again");
     // And so the next time the launcher comes up, on Home.
     const q = await launcher({ up: true, look: p.saved().at(-1) });

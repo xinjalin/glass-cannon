@@ -621,13 +621,14 @@ pub struct Setup {
     /// The widget's settings, for the sound a met alert plays (its switch and its choice):
     /// [favourites] plays the same, once for a list read that meets an alert.
     pins_look: crate::marketpins::PinsLook,
-    /// The alert sound's switch and volume (settings → sound), which the overlay heeds for
+    /// The alert sound's switch and volume (settings → alerts), which the overlay heeds for
     /// the widget and the window heeds for itself.
     sound: AlertSound,
 }
 
-/// The alert sound as the market window plays it: on or off (settings → sound), and how loud
-/// in percent.
+/// The alert sound as the market window plays it: on or off (settings → alerts; off too while
+/// the market pins widget is muted, as this is its sound), and how loud in percent: that
+/// widget's share of the main volume.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct AlertSound {
     on: bool,
@@ -635,7 +636,8 @@ pub struct AlertSound {
 }
 
 fn alert_sound(s: &crate::store::Settings) -> AlertSound {
-    AlertSound { on: s.alert_sound, volume: s.sound_volume.clamp(*crate::sounds::VOLUMES.start(), *crate::sounds::VOLUMES.end()) }
+    let widget = crate::marketpins::WIDGET;
+    AlertSound { on: s.alert_sound && s.volume_of(widget) > 0, volume: crate::sounds::loudness(s, widget) }
 }
 
 #[tauri::command]
@@ -1487,5 +1489,14 @@ mod tests {
         assert_eq!(json, serde_json::json!({ "on": true, "volume": 5 }));
         let look = serde_json::to_value(&s.market_pins_look).unwrap();
         assert_eq!((look["sound"].as_bool(), look["sound_choice"].as_str()), (Some(false), Some("chime")));
+        // As loud as that widget: its share of the main volume, to the nearest percent.
+        s.sound_volume = 75;
+        s.set_volume(crate::marketpins::WIDGET, 50).unwrap();
+        assert_eq!(alert_sound(&s), AlertSound { on: true, volume: 38 });
+        // Another widget's is nothing to it; muted, it's off.
+        s.set_volume("vitals", 0).unwrap();
+        assert_eq!(alert_sound(&s), AlertSound { on: true, volume: 38 });
+        s.set_volume(crate::marketpins::WIDGET, 0).unwrap();
+        assert_eq!(alert_sound(&s), AlertSound { on: false, volume: 0 });
     }
 }

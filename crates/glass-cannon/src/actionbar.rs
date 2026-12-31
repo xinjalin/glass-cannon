@@ -103,6 +103,17 @@ fn add_bar(s: &mut crate::store::Settings, class: u32) -> Result<u8, String> {
     Ok(bar)
 }
 
+/// Takes a bar away from a class (its code), its widget off the overlay and its number's
+/// volume: a bar added there later starts as any other. Whether it had a volume of its own.
+fn remove_bar(s: &mut crate::store::Settings, class: u32, bar: u8) -> bool {
+    if let Some(bars) = s.bars.get_mut(&class.to_string()) {
+        bars.remove(&bar);
+    }
+    let widget = widget_of(bar);
+    s.widgets.retain(|w| *w != widget);
+    s.sound_volumes.remove(&widget).is_some()
+}
+
 /// A skill's base: the specialties picked change its last four digits, not its cooldown,
 /// and a Brawler's Rampage form is its skill (one button in game, so one slot on a bar).
 fn base(skill: u32) -> u32 {
@@ -920,27 +931,26 @@ pub fn add_action_bar(handle: AppHandle, app: State<'_, Arc<AppState>>) -> Resul
     let mut s = lock(&app.settings);
     let bar = add_bar(&mut s, class)?;
     s.save(&app.config_dir);
-    let list = s.widgets.clone();
+    let list = s.shown_widgets();
     drop(s);
     let _ = handle.emit("hud-widgets", list);
     changed(&handle, &app);
     Ok(bar)
 }
 
-/// Takes a bar away from your class (and its widget off the overlay).
+/// Takes a bar away from your class (see [`remove_bar`]).
 #[tauri::command]
 pub fn remove_action_bar(handle: AppHandle, app: State<'_, Arc<AppState>>, bar: u8) -> Result<(), String> {
     let class = class(&app).ok_or("the meter doesn't know your class yet")?;
     let mut s = lock(&app.settings);
-    if let Some(bars) = s.bars.get_mut(&class.to_string()) {
-        bars.remove(&bar);
-    }
-    let widget = widget_of(bar);
-    s.widgets.retain(|w| *w != widget);
+    let had_volume = remove_bar(&mut s, class, bar);
     s.save(&app.config_dir);
-    let list = s.widgets.clone();
+    let list = s.shown_widgets();
     drop(s);
     let _ = handle.emit("hud-widgets", list);
+    if had_volume {
+        let _ = handle.emit("sounds-changed", ());
+    }
     changed(&handle, &app);
     Ok(())
 }
@@ -1229,6 +1239,21 @@ mod tests {
         let full = (s.bars.clone(), s.widgets.clone());
         assert_eq!(add_bar(&mut s, 8), Err("a class can have 6 bars".into()));
         assert_eq!((s.bars, s.widgets), full);
+    }
+
+    #[test]
+    fn a_bar_taken_away_takes_its_volume_along() {
+        let mut s = crate::store::Settings::default();
+        assert_eq!((add_bar(&mut s, 7), add_bar(&mut s, 7)), (Ok(1), Ok(2)));
+        s.set_volume("action-bar", 40).unwrap();
+        s.set_volume("action-bar-2", 60).unwrap();
+        assert!(remove_bar(&mut s, 7, 2));
+        assert_eq!((s.volume_of("action-bar"), s.volume_of("action-bar-2")), (40, 100));
+        assert_eq!(s.bars["7"].keys().copied().collect::<Vec<_>>(), [1]);
+        assert!(!s.widgets.contains(&widget_of(2)));
+        // Added again, it sounds as any other; one with no volume of its own had none to take.
+        assert_eq!((add_bar(&mut s, 7), s.volume_of("action-bar-2")), (Ok(2), 100));
+        assert!(!remove_bar(&mut s, 7, 2));
     }
 }
 

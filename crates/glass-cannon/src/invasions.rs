@@ -73,7 +73,7 @@ pub fn now(app: &AppState, data: &GameData, on: bool) -> (Vec<WorldEventView>, b
     if !on {
         return (Vec::new(), false);
     }
-    let capturing = matches!(lock(&app.engine.status).phase, Phase::Capturing) && app.args.replay.is_none();
+    let capturing = capturing(app);
     let (events, heard_us) = {
         let meter = app.engine.meter();
         (meter.world_events(), meter.latest_us())
@@ -84,9 +84,14 @@ pub fn now(app: &AppState, data: &GameData, on: bool) -> (Vec<WorldEventView>, b
     (views(&events, |p| data.place_name(p), now_us / 1000), listening(capturing, heard_us, now_us))
 }
 
+/// The app is capturing the live game: not a replay, and not waiting for the game to start.
+pub(crate) fn capturing(app: &AppState) -> bool {
+    matches!(lock(&app.engine.status).phase, Phase::Capturing) && app.args.replay.is_none()
+}
+
 /// The meter is capturing and heard the game within [`HEARD_US`] of `now_us`: it would
 /// have heard an invasion open.
-fn listening(capturing: bool, heard_us: u64, now_us: u64) -> bool {
+pub(crate) fn listening(capturing: bool, heard_us: u64, now_us: u64) -> bool {
     capturing && heard_us > 0 && now_us.saturating_sub(heard_us) < HEARD_US
 }
 

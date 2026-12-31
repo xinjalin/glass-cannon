@@ -171,6 +171,7 @@ function drawAppearance(a) {
   sayPicked(document.querySelector("[data-row-style-choice]").parentElement);
   drawOwnGlass(a);
   drawColumns(a);
+  drawNames(a);
 }
 
 // How many widgets have a glass of their own (each beside its settings), and one button that
@@ -234,6 +235,7 @@ async function refresh() {
     setToggle("pet-souls", state.pet_souls);
     setToggle("alert-sound", state.alert_sound);
     setToggle("close-with-game", state.close_with_game);
+    drawStart();
     setToggle("hide-for-menus", state.hide_for_menus);
     setToggle("hide-for-arena", state.hide_for_arena);
     setToggle("hide-for-loading", state.hide_for_loading);
@@ -524,6 +526,52 @@ const PART_CHOICES = [
   ["ornaments", "button[data-ornaments]", "ornaments", "regalia"],
 ];
 const partRows = {};
+// What the ornaments are, in the words of each theme that has them (theme.js, ORNAMENTS): the row's
+// tip and the line under its name, and the tips of the two levels.
+const ORNAMENT_WORDS = {
+  tier1: {
+    tip: "How much of Tier 1's dress, the guild's crest, the widgets wear. None: the theme's colours alone. Trim: a few small details, as cut gems and fine gold corners. Regalia: the full dress, with crowns, frames, swords and the crest itself. The picture here doesn't show them",
+    line: "The guild's crest, on the widgets",
+    trim: "A few small details: cut gems, fine gold corners, a light on what's filled",
+    regalia: "The full dress: crowns, frames, swords and the crest itself (the default)",
+  },
+  elyos: {
+    tip: "How much of the Elyos' dress the widgets wear. None: the theme's colours alone. Trim: a few small details, as plumes and fine gold corners. Regalia: the full dress, with frames, plates, quills, and the winged sword faint in the glass of the meter and the target. The picture here doesn't show them",
+    line: "The Elyos' plumes and winged sword, on the widgets",
+    trim: "A few small details: a plume for your place, fine gold corners, a light on what's filled",
+    regalia: "The full dress: frames, plates, quills and the winged sword itself, faint in the glass (the default)",
+  },
+  asmodian: {
+    tip: "How much of the Asmodians' dress the widgets wear. None: the theme's colours alone. Trim: a few small details, as barbed shards and fine corners. Regalia: the full dress, with frames, plates, spears, and their sign, the crossed spears, faint in the glass of the meter and the target. The picture here doesn't show them",
+    line: "The Asmodians' shards and crossed spears, on the widgets",
+    trim: "A few small details: a barbed shard for your place, fine corners, a light on what's filled",
+    regalia: "The full dress: frames, plates, spears and the crossed spears themselves, faint in the glass (the default)",
+  },
+  daeva: {
+    tip: "How much of the Daevas' dress, one half light and the other dark, the widgets wear. None: the theme's colours alone. Trim: a few small details, as half a plume beside half a shard, and fine corners. Regalia: the full dress, with frames, plates, quills, and their sign, the tower in its ring, faint in the glass of the meter and the target. The picture here doesn't show them",
+    line: "Pale plumes and dark blades, on the widgets",
+    trim: "A few small details: half a plume and half a shard for your place, fine corners, a light on what's filled",
+    regalia: "The full dress: frames, plates, quills and the tower in its ring, faint in the glass (the default)",
+  },
+};
+let ornamentsOf = "";
+
+// The ornaments' row, there only with a theme that has them, and in its words.
+function drawOrnaments(theme) {
+  const now = ORNAMENTS[theme] ? theme : "";
+  if (now === ornamentsOf) return;
+  ornamentsOf = now;
+  const row = $("ornaments-row");
+  row.hidden = !now;
+  const words = ORNAMENT_WORDS[now];
+  if (words) {
+    row.querySelector(".name").title = words.tip;
+    row.querySelector("small").textContent = words.line;
+    for (const level of ["trim", "regalia"]) row.querySelector(`[data-ornaments="${level}"]`).title = words[level];
+  }
+  // (A theme picked among a search's results: the row is found, or not, from now on.)
+  if (searching()) runSearch();
+}
 
 function drawParts(a) {
   for (const [name, field, key, presets] of PARTS) {
@@ -536,14 +584,7 @@ function drawParts(a) {
       b.setAttribute("aria-checked", String(b.dataset[key] === (a[field] || first)));
     }
   }
-  // The ornaments' row is there only with a theme that has them (theme.js).
-  const row = $("ornaments-row");
-  const none = !ORNAMENTS[a.theme];
-  if (row.hidden !== none) {
-    row.hidden = none;
-    // (A theme picked among a search's results: the row is found, or not, from now on.)
-    if (searching()) runSearch();
-  }
+  drawOrnaments(a.theme);
 }
 for (const [key, all] of PART_CHOICES) {
   for (const b of document.querySelectorAll(all)) b.addEventListener("click", () => setAppearance({ [key]: b.dataset[key] }));
@@ -732,12 +773,250 @@ function showMeterTab(name) {
   for (const b of document.querySelectorAll("[data-mt-tab]")) b.setAttribute("aria-selected", String(b.dataset.mtTab === name));
   for (const p of panels) p.hidden = p.dataset.mtPanel !== name;
   if (name === "columns") askMeterWidth();
+  if (name === "names") openNames();
   try {
     localStorage.setItem(MT_TAB_KEY, name);
   } catch {
     // Not remembered, then.
   }
 }
+
+// ---------------------------------------------------------------- the meter's name styles
+
+// A look of their own for the names on the meter, and a border round the class icons. What there
+// is to pick from is namestyles.js's, each one drawn by namestyles.css; what's picked is in the
+// appearance (NameStyles in store.rs), changed one thing at a time by set_name_styles.
+const NO_STYLE = "none";
+const SAMPLE = { code: 15 };
+// Whose name the samples are written in: yours, as the meter last saw it (the app remembers it
+// between runs); till it has seen you once, the app's own.
+const sampleName = () => (state && state.own_name) || "Glass Cannon";
+// The two boxes of tiles: what's picked is `field`, of `all`. `only`: what's listed.
+const NAME_PICKS = [
+  { id: "ns-styles", field: "style", all: NAME_STYLES, none: "The meter's own look", only: "all" },
+  { id: "ns-frames", field: "frame", all: NAME_FRAMES, none: "The class icon as it is", only: "all" },
+];
+const namesOf = (a) => ({ on: false, you: true, party: true, style: NAME_STYLES[0].id, frame: NO_STYLE, by_class: {}, ...(a && a.name_styles) });
+// (One that couldn't be saved isn't shown as if it was: a list has it already by then. But the
+// answer to an earlier one doesn't put a list back that's been changed again since, as by the
+// arrow keys: the lists are left be till every change of them is through.)
+let namesWaiting = 0;
+const setNames = (change) => {
+  namesWaiting += 1;
+  return queueLook("set_name_styles", { change }).then(() => {
+    namesWaiting -= 1;
+    namesDrawn = "";
+    if (state) drawNames(state.appearance);
+  });
+};
+
+// (The attributes go with the style: namestyles.css goes by their being there.)
+function wear(e, name, value) {
+  if (value && value !== NO_STYLE) e.setAttribute(name, value);
+  else e.removeAttribute(name);
+}
+function styledName(text) {
+  const e = el("span", "name", text);
+  e.dataset.n = text;
+  return e;
+}
+// A class's icon in the place of its border. The icons are asked for as the tab is opened, once
+// each; till one has come there's a plain disc.
+const classPictures = new Map();
+function borderedIcon(code) {
+  const icon = el("img", "class-icon");
+  icon.alt = "";
+  icon.dataset.classPicture = code;
+  if (classPictures.get(code)) icon.src = classPictures.get(code);
+  const e = el("span", "cf");
+  e.append(icon);
+  return e;
+}
+function askClassPictures() {
+  for (const [code] of CLASSES) {
+    if (classPictures.has(code)) continue;
+    classPictures.set(code, null);
+    invoke("class_icon", { code })
+      .then((url) => {
+        if (!url) return;
+        classPictures.set(code, url);
+        for (const icon of $("mt-panel-names").querySelectorAll(`[data-class-picture="${code}"]`)) icon.src = url;
+      })
+      // (Asked again the next time the tab's opened.)
+      .catch(() => classPictures.delete(code));
+  }
+}
+
+// One to pick: what it looks like, with its name under it.
+function nameTile(pick, { id, label, kind, says }) {
+  const b = el("button", "gk-tile ns-tile");
+  b.type = "button";
+  b.dataset.value = id;
+  if (kind) b.dataset.kind = kind;
+  b.setAttribute("role", "radio");
+  b.setAttribute("aria-label", kind === "animated" ? `${label}, animated` : label);
+  b.title = says;
+  const face = el("span", "ns-face");
+  const worn = pick.field === "style" ? styledName(sampleName()) : borderedIcon(SAMPLE.code);
+  wear(worn, pick.field === "style" ? "data-name-style" : "data-frame", id);
+  face.append(worn);
+  b.append(face, el("span", "gk-cut", label));
+  b.addEventListener("click", () => setNames({ [pick.field]: id }));
+  return b;
+}
+// The catalogue in its groups, in its order. (The borders have none: those that move are one.)
+function inGroups(all) {
+  const groups = new Map();
+  for (const one of all) {
+    const name = one.group || (one.kind === "animated" ? "Animated" : "Still");
+    groups.set(name, [...(groups.get(name) || []), one]);
+  }
+  return [...groups];
+}
+function nameChoice(pick, label, save) {
+  const s = el("select", "gk-select");
+  s.setAttribute("aria-label", label);
+  const option = (value, text) => Object.assign(el("option", "", text), { value });
+  s.append(option("", "As above"), option(NO_STYLE, "None"));
+  for (const [name, some] of inGroups(pick.all)) {
+    const group = el("optgroup");
+    group.label = name;
+    group.append(...some.map((x) => option(x.id, x.label)));
+    s.append(group);
+  }
+  s.addEventListener("change", () => save(s.value));
+  return s;
+}
+
+// All of it made once, as the tab is first opened, and then only marked: on the meter's own
+// panel alone, as the rest of the page has no use for sixty small drawings.
+let nameParts = null;
+function makeNames() {
+  for (const pick of NAME_PICKS) {
+    pick.tiles = [nameTile(pick, { id: NO_STYLE, label: "None", says: pick.none })];
+    const grid = [...pick.tiles];
+    for (const [name, some] of pick.field === "style" ? inGroups(pick.all) : [["", pick.all]]) {
+      const tiles = some.map((x) => nameTile(pick, x));
+      if (name) grid.push(Object.assign(el("span", "gk-label ns-group", name), { tiles }));
+      pick.tiles.push(...tiles);
+      grid.push(...tiles);
+    }
+    pick.heads = grid.filter((e) => e.tiles);
+    $(pick.id).replaceChildren(...grid);
+  }
+  const icon = borderedIcon(SAMPLE.code);
+  const name = styledName(sampleName());
+  $("ns-sample").replaceChildren(el("span", "ns-place", "1"), icon, name, el("span", "ns-damage", "48.2K"), el("span", "ns-share", "31%"));
+  const classes = CLASSES.map(([code, text]) => {
+    const row = el("div", "line gk-row ns-own ns-class");
+    const who = el("span", "ns-who");
+    const parts = { code, icon: borderedIcon(code), name: styledName(text), row };
+    who.append(parts.icon, parts.name);
+    // (A class's code as the app keys what it has by class: as a word.)
+    parts.style = nameChoice(NAME_PICKS[0], `${text}'s name style`, (v) => setNames({ classCode: String(code), classStyle: v }));
+    parts.frame = nameChoice(NAME_PICKS[1], `${text}'s icon border`, (v) => setNames({ classCode: String(code), classFrame: v }));
+    row.append(who, parts.style, parts.frame);
+    return parts;
+  });
+  $("ns-classes").replaceChildren(...classes.map((c) => c.row));
+  nameParts = { icon, name, classes, written: sampleName() };
+  // What's scrolled out of sight, in its box or with it, stands still meanwhile.
+  if (typeof IntersectionObserver !== "function") return;
+  const sight = new IntersectionObserver((all) => {
+    for (const { target, isIntersecting } of all) target.classList.toggle("ns-away", !isIntersecting);
+  });
+  for (const e of [...NAME_PICKS.flatMap((p) => p.tiles.filter((t) => t.dataset.kind === "animated")), ...classes.map((c) => c.row)]) sight.observe(e);
+}
+
+// What's listed of a box: all of them, those that keep still, or those that move (None always).
+function listNames(pick) {
+  for (const b of document.querySelectorAll(`[data-ns-only="${pick.field}"]`)) b.setAttribute("aria-checked", String(b.dataset.value === pick.only));
+  if (!pick.tiles) return;
+  for (const t of pick.tiles) t.hidden = pick.only !== "all" && !!t.dataset.kind && t.dataset.kind !== pick.only;
+  for (const h of pick.heads) h.hidden = h.tiles.every((t) => t.hidden);
+  // The Tab key stops at a box once, at the picked one: from there it's the arrows.
+  const at = pick.tiles.find((t) => !t.hidden && t.getAttribute("aria-checked") === "true") || pick.tiles[0];
+  for (const t of pick.tiles) t.tabIndex = t === at ? 0 : -1;
+}
+// The picked one of each box in sight. (By how the box itself is scrolled: the page stays.)
+function showPickedNames() {
+  for (const pick of NAME_PICKS) {
+    const at = pick.tiles && pick.tiles.find((t) => t.getAttribute("aria-checked") === "true");
+    if (at && !at.hidden) GCKit.show($(pick.id), at);
+  }
+}
+
+let namesDrawn = "";
+function drawNames(a) {
+  const now = namesOf(a);
+  // (The settings are read again every few seconds.)
+  const key = JSON.stringify([now, a.row_motion, !!nameParts, sampleName()]);
+  if (key === namesDrawn) return;
+  namesDrawn = key;
+  // The meter has seen you meanwhile, or another character of yours: the samples are written anew.
+  // (Both the words and data-n, which a style's coloured layer is drawn from.)
+  if (nameParts && nameParts.written !== sampleName()) {
+    nameParts.written = sampleName();
+    for (const e of [nameParts.name, ...NAME_PICKS[0].tiles.map((t) => t.querySelector(".name"))]) {
+      e.textContent = nameParts.written;
+      e.dataset.n = nameParts.written;
+    }
+  }
+  setToggle("ns-on", now.on);
+  setToggle("ns-you", now.you);
+  setToggle("ns-party", now.party);
+  $("ns-nobody").hidden = !now.on || now.you || now.party;
+  $("ns-still").hidden = a.row_motion !== false;
+  if (nameParts) {
+    for (const pick of NAME_PICKS) {
+      for (const t of pick.tiles) t.setAttribute("aria-checked", String(t.dataset.value === now[pick.field]));
+      listNames(pick);
+    }
+    wear(nameParts.name, "data-name-style", now.style);
+    wear(nameParts.icon, "data-frame", now.frame);
+    // Each class as it will look: its own, or what's picked above.
+    for (const c of nameParts.classes) {
+      const own = (now.by_class || {})[c.code] || {};
+      for (const field of ["style", "frame"]) {
+        const list = c[field];
+        if (!namesWaiting && list.value !== (own[field] || "")) list.value = own[field] || "";
+        // (Beside the overlay there isn't room for the longest.)
+        const at = [...list.querySelectorAll("option")].find((o) => o.value === list.value);
+        list.title = at ? at.textContent : "";
+      }
+      wear(c.name, "data-name-style", own.style || now.style);
+      wear(c.icon, "data-frame", own.frame || now.frame);
+    }
+    if (!nameParts.placed) showPickedNames();
+    nameParts.placed = true;
+  }
+  // Off, none of it does anything. (The two boxes can still be scrolled through.)
+  for (const e of document.querySelectorAll(".ns-own")) {
+    e.classList.toggle("off", !now.on);
+    for (const x of e.tagName === "BUTTON" ? [e] : e.querySelectorAll("button, select")) x.disabled = !now.on;
+  }
+}
+function openNames() {
+  if (typeof FRAME === "undefined" || FRAME !== "meter") return;
+  askClassPictures();
+  if (!nameParts) makeNames();
+  nameParts.placed = false;
+  namesDrawn = "";
+  if (state) drawNames(state.appearance);
+}
+for (const pick of NAME_PICKS) {
+  for (const b of document.querySelectorAll(`[data-ns-only="${pick.field}"]`)) {
+    b.addEventListener("click", () => {
+      pick.only = b.dataset.value;
+      listNames(pick);
+      $(pick.id).scrollTop = 0;
+      showPickedNames();
+    });
+  }
+}
+$("ns-on").addEventListener("click", () => setNames({ on: !namesOf(state && state.appearance).on }));
+$("ns-you").addEventListener("click", () => setNames({ you: !namesOf(state && state.appearance).you }));
+$("ns-party").addEventListener("click", () => setNames({ party: !namesOf(state && state.appearance).party }));
 
 // What the ledger's columns and an open row's can be: each one's name in the app
 // (LEDGER_COLUMNS and SKILL_COLUMNS in store.rs), its name here, and what it is.
@@ -1076,6 +1355,8 @@ for (const b of document.querySelectorAll("[data-widget]")) {
     refresh();
   });
 }
+// Or turned on or off on the Widgets page, or on the overlay: at once here too.
+tauri.event.listen("hud-widgets", () => whenShown(refresh));
 
 // Arrange the overlay; again (or Done on the overlay) saves the layout and stops.
 $("arrange-overlay").addEventListener("click", async () => {
@@ -1333,6 +1614,71 @@ window.addEventListener("blur", () => {
   if (bindingAction) stopPicking();
 });
 
+// Start with Windows, as Windows has it: the app reads it for each settings_status and keeps none of
+// it. What's said under the switch, by how that is (on and off need no words).
+const START_SAYS = {
+  on: "",
+  off: "",
+  disabled: "Turned off in Windows' startup settings",
+  // (The path stands under it. Its exe may be gone as well: this is true of both.)
+  elsewhere: "Windows' startup entry is for another copy",
+  too_long: "Windows takes no startup entry over 260 characters, and this copy's path is too long for one. Move Glass Cannon to a folder with a shorter path",
+  unreadable: "Couldn't read Windows' startup entry, so whether this is on isn't known",
+};
+const startNow = () => {
+  const now = state && state.start_with_windows;
+  return now && now.state in START_SAYS ? now : { state: "unreadable" };
+};
+
+function drawStart() {
+  const { state: now, path } = startNow();
+  const row = $("start-with-windows");
+  // (Not known: neither on nor off.)
+  if (now === "unreadable") row.removeAttribute("aria-pressed");
+  else setToggle("start-with-windows", now === "on");
+  // Where a click here could change nothing. (Another copy's entry it can: it's this one's then.)
+  const stuck = ["disabled", "too_long", "unreadable"].includes(now);
+  row.disabled = stuck;
+  row.classList.toggle("off", stuck);
+  $("start-with-game").hidden = !(now === "on" && state.close_with_game);
+  const where = ["elsewhere", "too_long"].includes(now) && path ? path : "";
+  setText($("start-trouble"), `${START_SAYS[now]}${where && ":"}`);
+  $("start-trouble").hidden = !START_SAYS[now];
+  setText($("start-path"), where);
+  $("start-path").hidden = !where;
+  const ways = [...document.querySelectorAll("[data-start-when]")];
+  for (const b of ways) b.hidden = b.dataset.startWhen !== now;
+  $("start-ways").hidden = ways.every((b) => b.hidden);
+}
+
+// A try of this row's. What Windows refused is said at the foot of the page till a later try works
+// (what was said since by anything else stays).
+let startRefused = "";
+async function tryStart(command, args) {
+  try {
+    await invoke(command, args);
+    if (startRefused && $("message").textContent === startRefused) say("");
+    startRefused = "";
+  } catch (e) {
+    startRefused = cap(String(e));
+    say(startRefused, "error");
+  }
+}
+
+async function setStart(on) {
+  const from = document.activeElement;
+  await tryStart("set_start_with_windows", { on });
+  await refresh();
+  // (A button that did its work is gone, and the page may have let go of it by now: the keys go on
+  // from the switch, unless they're somewhere else already.)
+  const loose = [from, document.body, null].includes(document.activeElement);
+  if (from && from.closest("#start-ways") && from.hidden && loose) $("start-with-windows").focus();
+}
+$("start-with-windows").addEventListener("click", () => setStart(startNow().state !== "on"));
+$("start-use").addEventListener("click", () => setStart(true));
+$("start-remove").addEventListener("click", () => setStart(false));
+$("start-open").addEventListener("click", () => tryStart("open_windows_startup_settings"));
+
 $("close-with-game").addEventListener("click", async () => {
   await invoke("set_close_with_game", { on: !(state && state.close_with_game) });
   refresh();
@@ -1369,7 +1715,8 @@ $("alert-sound").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- sound
 
-// How loud, what each alert plays, the built-in sounds and your sound files (sounds.rs).
+// How loud everything and each widget is, what each alert plays, the built-in sounds and your
+// sound files (sounds.rs).
 let soundsView = null;
 // The alert a sound file is being picked for (none: just added to your sounds), and the
 // sound about to be deleted (it asks once more).
@@ -1383,32 +1730,99 @@ const SOUND_WIDGETS = { "boss-warnings": ["boss", "on_you"], cubes: ["cube"], ti
 function soundNote(text) {
   for (const p of document.querySelectorAll("[data-sound-note]")) p.textContent = cap(text);
 }
+// The widget an alert is of.
+const widgetOfAlert = (alert) => Object.keys(SOUND_WIDGETS).find((w) => SOUND_WIDGETS[w].includes(alert));
+// An alert, or a volume, whose widget's own sound is off: said so, and where that is.
+const OWN_SOUND_OFF = "its widget's own sound is off (in its settings, on the Widgets page or beside it on the overlay)";
+function sayOwnSoundOff(line, muted, why = OWN_SOUND_OFF) {
+  line.classList.toggle("muted", muted);
+  const key = line.querySelector(".key");
+  // (Not `text`: that's the name, for the search.)
+  if (!key.dataset.tip) key.dataset.tip = key.title;
+  const under = line.querySelector(".name small");
+  if (under) {
+    if (!under.dataset.tip) under.dataset.tip = under.textContent;
+    setText(under, muted ? "Its widget's own sound is off" : under.dataset.tip);
+  }
+  key.title = key.dataset.tip + (muted ? ` · ${why}` : "");
+}
+
+// The main volume: everything's. Saved as the widgets' own are (volumeSlider, in theme.js),
+// and heard once it's let go.
+let mainVolumeTimer = 0;
+let mainVolumeSaving = 0;
+const showMainVolume = (percent) => setText($("main-volume-value"), `${percent}%`);
+async function saveMainVolume() {
+  clearTimeout(mainVolumeTimer);
+  mainVolumeTimer = 0;
+  mainVolumeSaving += 1;
+  await invoke("set_sound_volume", { volume: Number($("main-volume").value) }).catch(() => {});
+  mainVolumeSaving -= 1;
+}
+$("main-volume").addEventListener("input", () => {
+  const percent = Number($("main-volume").value);
+  soundVolume = percent / 100;
+  if (soundsView) soundsView.volume = percent;
+  showMainVolume(percent);
+  clearTimeout(mainVolumeTimer);
+  mainVolumeTimer = setTimeout(saveMainVolume, VOLUME_SAVE_MS);
+});
+$("main-volume").addEventListener("change", () => {
+  saveMainVolume();
+  chime();
+});
+function drawMainVolume() {
+  if (mainVolumeTimer || mainVolumeSaving) return;
+  soundVolume = soundsView.volume / 100;
+  if (document.activeElement === $("main-volume")) return;
+  $("main-volume").value = String(soundsView.volume);
+  showMainVolume(soundsView.volume);
+}
+// Each widget's own volume, a share of the main one: all of them in the alerts tab, and one in
+// the widget's own sound box.
+const volumeLines = [...document.querySelectorAll("[data-volume-line]")].map((line) => {
+  const input = line.querySelector("[data-volume]");
+  const widget = input.dataset.volume;
+  const draw = volumeSlider(input, line.querySelector("[data-volume-for]"), widget, (percent) => {
+    // (Its hear button plays at it from now on; and what that said of the one before is over.)
+    if (soundsView) soundsView.volumes = { ...soundsView.volumes, [widget]: percent };
+    soundNote("");
+  });
+  return { line, input, widget, draw };
+});
+function drawVolumes() {
+  if (!soundsView) return;
+  drawMainVolume();
+  for (const v of volumeLines) {
+    v.draw(soundsView);
+    // (The companion is no widget: its switch is in Appearance.)
+    if (v.widget === "companion") {
+      sayOwnSoundOff(v.line, !!mate && !mate.sound, "its own sound is off (in Appearance, under Shugo companion)");
+      continue;
+    }
+    // (The death popup's own switch is in its look.)
+    const off = v.widget === "death-popup" ? !!deathLook && !deathLook.sound : (soundsView.off || []).includes(v.widget);
+    sayOwnSoundOff(v.line, off);
+  }
+}
+// (One changed elsewhere while it had the focus here is drawn as it loses it.)
+for (const input of [$("main-volume"), ...volumeLines.map((v) => v.input)]) input.addEventListener("blur", drawVolumes);
+// A hear button: the choice as its widget plays it.
+async function hearFor(widget, choice, notes) {
+  const share = volumeOf(soundsView, widget) / 100;
+  if (await hearChoice(choice, notes, share)) return;
+  soundNote(share ? `couldn't play ${choice}` : "it's muted: its volume is at 0");
+}
+
 function drawSounds() {
   if (!soundsView) return;
-  soundVolume = soundsView.volume / 100;
-  for (const b of document.querySelectorAll("[data-volume-choice]")) {
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", String(Number(b.dataset.volumeChoice) === soundsView.volume));
-  }
+  drawVolumes();
   const files = soundsView.files.map((f) => f.name);
   const off = soundsView.off || [];
   for (const sel of document.querySelectorAll("select[data-sound-alert]")) {
     // (Not under an open list: it would close.)
     if (document.activeElement !== sel) fillSounds(sel, soundsView.alerts[sel.dataset.soundAlert] || "chime", [["chime", "Chime"], ["none", "None"]], soundsView.built_in, files, true);
-    // An alert whose widget's own sound is off: said so.
-    const widget = Object.keys(SOUND_WIDGETS).find((w) => SOUND_WIDGETS[w].includes(sel.dataset.soundAlert));
-    const muted = off.includes(widget);
-    const line = sel.closest(".line");
-    line.classList.toggle("muted", muted);
-    const key = line.querySelector(".key");
-    // (Not `text`: that's the name, for the search.)
-    if (!key.dataset.tip) key.dataset.tip = key.title;
-    const under = line.querySelector(".name small");
-    if (under) {
-      if (!under.dataset.tip) under.dataset.tip = under.textContent;
-      setText(under, muted ? "Its widget's own sound is off" : under.dataset.tip);
-    }
-    key.title = key.dataset.tip + (muted ? " · its widget's own sound is off (in its settings, on the Widgets page or beside it on the overlay)" : "");
+    sayOwnSoundOff(sel.closest(".line"), off.includes(widgetOfAlert(sel.dataset.soundAlert)));
   }
   // Each widget's own sound, in its panel.
   for (const b of document.querySelectorAll("[data-sound-widget]")) {
@@ -1498,13 +1912,6 @@ for (const b of document.querySelectorAll("[data-sound-widget]")) {
     refreshSounds();
   });
 }
-for (const b of document.querySelectorAll("[data-volume-choice]")) {
-  b.addEventListener("click", async () => {
-    await invoke("set_sound_volume", { volume: Number(b.dataset.volumeChoice) }).catch(() => {});
-    await refreshSounds();
-    chime();
-  });
-}
 for (const sel of document.querySelectorAll("select[data-sound-alert]")) {
   sel.addEventListener("change", async () => {
     const alert = sel.dataset.soundAlert;
@@ -1523,8 +1930,7 @@ for (const sel of document.querySelectorAll("select[data-sound-alert]")) {
 for (const b of document.querySelectorAll("button[data-hear-alert]")) {
   b.addEventListener("click", async () => {
     const alert = b.dataset.hearAlert;
-    const choice = (soundsView && soundsView.alerts[alert]) || "chime";
-    if (!(await hearChoice(choice, CHIMES[alert]))) soundNote(`couldn't play ${choice}`);
+    await hearFor(widgetOfAlert(alert), (soundsView && soundsView.alerts[alert]) || "chime", CHIMES[alert]);
   });
 }
 $("sound-file").addEventListener("change", async () => {
@@ -1860,10 +2266,7 @@ $("vt-rage-sound").addEventListener("change", () => {
   sel.blur();
   if (vitals) setVitals({ rageSound: sel.value });
 });
-$("vt-rage-hear").addEventListener("click", async () => {
-  const choice = (vitals && vitals.rage_sound) || "none";
-  if (!(await hearChoice(choice, CHIMES.rage))) soundNote(`couldn't play ${choice}`);
-});
+$("vt-rage-hear").addEventListener("click", () => hearFor("vitals", (vitals && vitals.rage_sound) || "none", CHIMES.rage));
 for (const b of document.querySelectorAll("[data-vt-arc]")) {
   b.addEventListener("click", () => vitals && setVitals({ arc: b.dataset.vtArc, arcShown: b.getAttribute("aria-checked") !== "true" }));
 }
@@ -2535,6 +2938,9 @@ function searchItems() {
         row,
         key,
         panel,
+        // The words it's asked for by, if there are any: without one of them it counts for half, and
+        // another setting is the better match (Alert sound for "sound", not the companion's own).
+        askedBy: ((row.closest("[data-asked-by]") || { dataset: {} }).dataset.askedBy || "").split(" ").filter(Boolean),
         name,
         nameWords: name.split(/[^a-z0-9]+/).filter(Boolean),
         more,
@@ -2611,6 +3017,7 @@ function runSearch() {
     markKey(item.key, on && hit ? pos : []);
     if (on && hit) {
       shown++;
+      if (item.askedBy.length && !tokens.some((t) => item.askedBy.some((w) => w.startsWith(t)))) score /= 2;
       if (score > bestScore) {
         bestScore = score;
         bestRow = item.row;
@@ -2779,6 +3186,7 @@ function drawDeathLook() {
   setToggle("dp-effects", l.effects);
   setToggle("dp-sound", l.sound);
   drawDeathSound();
+  drawVolumes();
 }
 
 // The sound its cards play: the chime (a low one of its own), a built-in sound or one of
@@ -2814,10 +3222,7 @@ $("dp-sound-choice").addEventListener("change", () => {
   sel.blur();
   setDeathLook({ sound_choice: sel.value });
 });
-$("dp-hear").addEventListener("click", async () => {
-  const choice = (deathLook && deathLook.sound_choice) || "chime";
-  if (!(await hearChoice(choice, CHIMES.death))) soundNote(`couldn't play ${choice}`);
-});
+$("dp-hear").addEventListener("click", () => hearFor("death-popup", (deathLook && deathLook.sound_choice) || "chime", CHIMES.death));
 tauri.event.listen("death-popup-look", (e) => {
   if (e.payload) deathLook = e.payload;
   drawDeathLook();
@@ -2830,6 +3235,59 @@ const loadDeathLook = () =>
     })
     .catch(() => {});
 loadDeathLook();
+
+// ---------------------------------------------------------------- the shugo companion
+
+// Where it lives, who it is and how it behaves (companion.rs). The launcher and the overlay take
+// each change at once; so does this page what's changed by its own menu, there.
+let mate = null;
+const MATE_SWITCHES = { "mate-sound": ["sound", "sound"], "mate-quiet": ["quiet", "quiet"], "mate-play": ["play_touch", "playTouch"] };
+
+function drawMate() {
+  if (!mate) return;
+  for (const b of document.querySelectorAll("[data-mate]")) {
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(mate[b.dataset.mate] === b.dataset.mateValue));
+  }
+  for (const [id, [key]] of Object.entries(MATE_SWITCHES)) setToggle(id, !!mate[key]);
+  // In the launcher it can always be clicked.
+  const elsewhere = mate.home !== "overlay";
+  $("mate-play").disabled = elsewhere;
+  $("mate-play").classList.toggle("off", elsewhere);
+  // Silent, it never speaks; put to stay, it roams nowhere.
+  for (const [what, off] of [["speaks", !mate.sound], ["roams", mate.quiet]]) {
+    const row = document.querySelector(`[data-mate-row="${what}"]`);
+    row.classList.toggle("off", off);
+    for (const b of row.querySelectorAll("button")) b.disabled = off;
+  }
+  drawVolumes();
+}
+
+async function setMate(change) {
+  try {
+    mate = await invoke("set_companion", { change });
+  } catch (e) {
+    say(String(e), "error");
+  }
+  drawMate();
+}
+
+for (const b of document.querySelectorAll("[data-mate]")) b.addEventListener("click", () => setMate({ [b.dataset.mate]: b.dataset.mateValue }));
+for (const [id, [key, change]] of Object.entries(MATE_SWITCHES)) $(id).addEventListener("click", () => mate && setMate({ [change]: !mate[key] }));
+
+// (None of it in a widget's panel.)
+if (!(typeof FRAME !== "undefined" && FRAME)) {
+  follow("companion-setup", (m) => {
+    mate = m;
+    drawMate();
+  });
+  invoke("companion_setup")
+    .then((m) => {
+      mate = m;
+      drawMate();
+    })
+    .catch(() => {});
+}
 
 // The world timers' block of your faction's Abyss artifacts.
 $("faction-artifacts").addEventListener("click", async () => {

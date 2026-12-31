@@ -210,6 +210,10 @@ RowStyles.define(
     // At most five characters with its sign ("−999", "−1.6K", "−36K", "−1.2M", "−12M"),
     // so the column never needs more room than a share does.
     const short = (g) => {
+      if (g >= 9.95e12) return `${Math.min(999, Math.round(g / 1e12))}T`;
+      if (g >= 999.5e9) return `${(g / 1e12).toFixed(1)}T`;
+      if (g >= 9.95e9) return `${Math.round(g / 1e9)}B`;
+      if (g >= 999.5e6) return `${(g / 1e9).toFixed(1)}B`;
       if (g >= 9.95e6) return `${Math.round(g / 1e6)}M`;
       if (g >= 999500) return `${(g / 1e6).toFixed(1)}M`;
       if (g >= 9950) return `${Math.round(g / 1e3)}K`;
@@ -639,10 +643,19 @@ RowStyles.define(
 // not one outcome) is left empty, never shown as 0%.
 // Rows change places at once: this style has no motion.
 {
-  // A number in five characters at most, and a count in four (nothing for one that isn't
-  // a number at all).
-  const wide = (n) => (!n || !Number.isFinite(n) ? "" : n >= 99950000 ? `${Math.round(n / 1e6)}M` : n >= 9995000 ? `${(n / 1e6).toFixed(1)}M` : n >= 999500 ? `${(n / 1e6).toFixed(2)}M` : n >= 99950 ? `${Math.round(n / 1e3)}K` : n >= 10000 ? `${(n / 1e3).toFixed(1)}K` : Math.round(n).toLocaleString("en-US"));
-  const count = (n) => (!Number.isFinite(n) ? "" : n >= 9950000 ? `${Math.round(n / 1e6)}M` : n >= 999500 ? `${(n / 1e6).toFixed(1)}M` : n >= 10000 ? `${Math.round(n / 1e3)}K` : String(Math.round(n)));
+  // A number in five characters at most, and a count in four, however large (nothing for one
+  // that isn't a number at all). From a thousand on in three figures: 1.23M, 12.3M, 123M, 1.23B.
+  const SIGNS = [[999.5e9, 1e12, "T"], [999.5e6, 1e9, "B"], [999500, 1e6, "M"]];
+  const wide = (n) => {
+    if (!n || !Number.isFinite(n)) return "";
+    for (const [from, one, sign] of SIGNS) if (n >= from) return (n / one).toFixed(n >= 99.95 * one ? 0 : n >= 9.995 * one ? 1 : 2) + sign;
+    return n >= 99950 ? `${Math.round(n / 1e3)}K` : n >= 10000 ? `${(n / 1e3).toFixed(1)}K` : Math.round(n).toLocaleString("en-US");
+  };
+  const count = (n) => {
+    if (!Number.isFinite(n)) return "";
+    for (const [from, one, sign] of SIGNS) if (n >= from) return (n / one).toFixed(n >= 9.95 * one ? 0 : 1) + sign;
+    return n >= 10000 ? `${Math.round(n / 1e3)}K` : String(Math.round(n));
+  };
   const rate = (x) => (!Number.isFinite(x) ? "" : `${Math.round(x * 100)}%`);
   // How many of a row's hits (or casts) were something; null when the fight doesn't say.
   const told = (p, key) => {
@@ -675,6 +688,9 @@ RowStyles.define(
   const TOTAL = ["total", (p) => p.damage, wide, "wide"];
   const flow = { healing: [TOTAL, FIGURES.max, ["ticks", FIGURES.hits[1], count, "count"]], taken: [TOTAL, FIGURES.max, FIGURES.hits] };
   const USUAL = "crit,back,max";
+  // The most each kind can be. A number past it, or under nothing, is a fault somewhere: it is
+  // left out, or it would be the column's highest and what every other bar is measured by.
+  const MOST = { rate: 9.995, count: 999.5e12, wide: 999.5e12 };
 
   RowStyles.define("ledger", {
     write(ctx) {
@@ -690,7 +706,12 @@ RowStyles.define(
       const upTo = cols.map((_, i) => cols.slice(0, i + 1).filter((c) => c[3] === "wide").length);
       // The rate column's name: what it is a rate of.
       const unit = { damage: "dps", healing: "hps", taken: "dtps" }[ctx.view] || "dps";
-      const values = ctx.rows.map((p) => cols.map(([, get]) => get(p, ctx)));
+      const values = ctx.rows.map((p) =>
+        cols.map(([, get, , kind]) => {
+          const n = get(p, ctx);
+          return n >= 0 && n < MOST[kind] ? n : null;
+        }),
+      );
       const most = cols.map((_, i) => Math.max(0, ...values.map((v) => v[i] || 0)));
       const best = cols.map(([, , show], i) => show(most[i]));
       ctx.rows.forEach((p, n) => {

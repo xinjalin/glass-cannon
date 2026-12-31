@@ -31,7 +31,11 @@
 //
 // Or none of that: in one spot, the newest number stands in the middle of the box, the ones
 // before it a step along, smaller and fainter, as many as are set, and then away together.
-// That's a way of its own, beside the columns (toSpot and what follows it).
+// That's a way of its own, beside the columns (toSpot and what follows it). How they go is the
+// area's to choose (goes), and a big hit (setup.big: a list of rules, bigRule) sets off at once,
+// the way its rule says, and takes some seconds over it, to be read as it goes (setOff).
+//
+// A kind of hit, and a big one of each kind, can have a sound (sound): none has at first.
 //
 // The app sends each event as it reads it (combattext.rs → push), so a number is up as
 // soon as its hit is known; the widget asks only as it loads and now and then after, for
@@ -42,8 +46,12 @@
 // the browser goes on with them by itself.) A number is one element with one animation for
 // its way, its arc, its pop and its fade: the overlay's widgets share one page, which sorts
 // all its layers again for every frame any of them changes, and with an element for each
-// job, three layers a number, that took longer than anything else in the overlay. Names come
-// from the game data and are set with textContent, never innerHTML.
+// job, three layers a number, that took longer than anything else in the overlay. (One more
+// thing moves by itself, for half a second: the streaks behind a double hit in the pixel
+// style, burst.) That style's figures are drawings (combatpixel.js), a canvas a number, shown at
+// whole multiples of their own pixels: there a number at rest is at its own size and on whole
+// pixels of the screen, and one that's smaller has smaller cells, not a scale. Names come from the
+// game data and are set with textContent, never innerHTML.
 
 // How often it asks for what it may have missed (ms); what's sent to it comes by itself.
 const POLL_MS = 1000;
@@ -91,6 +99,10 @@ const CLOSEST_CRIT = 0.7;
 // (On one line a critical hit is behind another number, not beside it, and this bit more keeps
 // its digits off a plain one's. It costs nothing: at the column's fastest it's as many ticks.)
 const CLOSEST_CRIT_LINE = 0.73;
+// (In the pixel style, wherever they go: its star would be over the figures next to it. And any
+// other there: its figures fill their row, where a font's leave a third of it empty.)
+const CLOSEST_CRIT_PIXEL = 0.85;
+const CLOSEST_PIXEL = 0.95;
 const CLOSE_BY_MS = 200;
 const RUSH_TICK_MS = 50;
 // In one column, twice as often (every other one of its ticks is one of those): with one line
@@ -131,6 +143,18 @@ const ARC_PIECES = 24;
 // The text's size at 100 (px), and a row's height in text sizes.
 const TEXT_PX = 20;
 const ROW = 1.35;
+// In the pixel style (cells of its drawings): a row, and one of a list, where a star takes two; how
+// far up a star is reckoned to go from a number's middle (but for its highest points) with the number
+// not known yet, and a number without one; how many of the screen's pixels a cell is at size 100 (at
+// a scale of 1); and how far to the side each older number of a trail is.
+const ROW_CELLS = 19;
+const LIST_ROW_CELLS = 21.5;
+const STAR_UP = 22;
+const FIGURES_UP = 12;
+const CELL_PX = 2;
+const ASIDE_CELLS = 11;
+// …and how much taller than a row a critical hit is there, where numbers scroll.
+const CRIT_TALLER_PIXEL = 1.8;
 // While the overlay's arranged: a sample number this often (ms), and in a busy spell; and how
 // long an area has kept its size before they begin again (dragged by a corner, it has another
 // at every frame).
@@ -145,6 +169,56 @@ const SLOT_SIZES = [1, 0.8, 0.7, 0.62, 0.56, 0.5];
 const SLOT_OPACITIES = [1, 0.85, 0.72, 0.6, 0.5, 0];
 const STEP_MS = 110;
 const LEAVE_MS = 180;
+// The other ways a number goes (setup.leave) take longer (ms): they're to be seen. Each as the
+// moments of its way: [share of the time, rows across, rows down, its size, how solid].
+const LEAVING_MS = 480;
+const TOSS_MS = 720;
+const leavingMs = () => (setup.leave.startsWith("arc") ? TOSS_MS : LEAVING_MS);
+const drift = (x, y) => [[0.25, 0.44 * x, 0.44 * y, 1, 1], [0.5, 0.75 * x, 0.75 * y, 1, 0.75], [0.75, 0.94 * x, 0.94 * y, 1, 0.35], [1, x, y, 1, 0]];
+// (Tossed: up by two rows at its highest, over to the side, and just turning down as it's gone;
+// smaller all the way, and solid for the first of it.)
+const TOSS_ACROSS = 3;
+const thrown = (t) => 4.1 * t * t - 5.75 * t;
+const toss = (x) => Array.from({ length: 12 }, (_, i) => (i + 1) / 12).map((t) => [t, x * t, thrown(t), 1 - 0.55 * t, Math.min(1, (1 - t) / 0.6)]);
+const LEAVES = {
+  up: drift(0, -2.4),
+  down: drift(0, 2.4),
+  left: drift(-3.2, 0),
+  right: drift(3.2, 0),
+  "arc-left": toss(-TOSS_ACROSS),
+  "arc-right": toss(TOSS_ACROSS),
+  shrink: [[0.6, 0, 0, 0.4, 1], [1, 0, 0, 0.02, 0]],
+};
+// A big hit goes the same ways, further and for seconds (setup.stay_s): the path of each, as
+// shares of how far it goes. (The fade and the shrink have none: it stands still till its end.)
+const PATHS = {
+  up: (u) => [0, -u],
+  down: (u) => [0, u],
+  left: (u) => [-u, 0],
+  right: (u) => [u, 0],
+  "arc-left": (u) => [-u, thrown(u) / TOSS_ACROSS],
+  "arc-right": (u) => [u, thrown(u) / TOSS_ACROSS],
+};
+// How far that is at most: so many rows, and no more than this far (px) past the box's edge with
+// all of it, which is as far as there's anything to see on the overlay (hud.js, bleed; the settings'
+// preview has more round it, and shows the same way). It's soon out of the newest number's way
+// (SET_OFF_MS: how soon, two thirds of it by then), on no more than this share of its path nor less
+// than the next one, and
+// has the rest of its time for the rest of it, at one speed. From this share of its time on it
+// fades, or shrinks.
+const FAR_ROWS = 9;
+const PAST_BOX = 120;
+const SET_OFF_MS = 130;
+const SET_OFF_MOST = 0.75;
+const SET_OFF_LEAST = 0.4;
+const LAST_FROM = 0.75;
+// The most of them on their way at once: one more, and the oldest fades there and then.
+const MOST_BIG = 12;
+// The kinds of hit that can have a sound (setup.sound_perfect and the like), the first that's set
+// before the rest; and how soon after its last start (ms) the same sound may start again: closer
+// than that, a busy fight's would run into one noise.
+const SOUND_KINDS = ["perfect", "double", "crit", "back"];
+const SOUND_GAP_MS = 200;
 // How tall a number, its tags and the DPS line are there, in rows.
 const SPOT_ROW = 1.2;
 const TAG_ROW = 0.5;
@@ -152,12 +226,34 @@ const DPS_ROW = 0.68;
 
 // The share of the text's size a digit is reckoned at, by style (combatstyles.css; measured:
 // BESIDE of all that's reckoned, the icon's part too, is no less than a number like 137,905 or
-// 888.8K takes in its face with its icon), and for the fonts the overlay's text is likely to
-// be in; and a letter of a tag.
+// 888.8K takes in its face with its icon; the pixel style's is only for words, its figures being
+// known to the cell: wideOf), and for the fonts the overlay's text is likely to be in; and a letter
+// of a tag.
 const DIGIT = 0.6;
-const FIGURES = { outline: 0.67, ember: 0.65, heavy: 0.72, slab: 0.66, serif: 0.79, console: 0.74, neon: 0.65 };
+const FIGURES = { outline: 0.67, ember: 0.65, heavy: 0.72, slab: 0.66, serif: 0.79, console: 0.74, neon: 0.65, pixel: 0.94 };
 const digit = () => FIGURES[setup.style] || DIGIT;
 const TAG_LETTER = 0.36;
+const pixel = () => setup.style === "pixel";
+const starry = (l) => pixel() && !!l.crit && !l.miss;
+// The size of the pixel style's cells, in the screen's own pixels: always a whole number. A number
+// is `share` as big as set, at least a cell a pixel. And one of its px rounded to the screen's.
+const ratio = () => window.devicePixelRatio || 1;
+const cellAt = (share = 1) => Math.max(1, share === 1 ? Math.round((CELL_PX * setup.size * ratio()) / 100) : Math.floor(cellAt() * share + 1e-6));
+const cells = (n, share) => (n * cellAt(share)) / ratio();
+const whole = (px) => (pixel() ? Math.round(px * ratio()) / ratio() : px);
+// Has a number's cells that size: once as it starts, and as it goes a step along. One that would be
+// wider than the frame is a share of it, `fit` (fitOf).
+function sized(l, share) {
+  l.share = share;
+  if (pixel()) l.line.style.setProperty("--p", `${cells(1, share * l.fit)}px`);
+}
+const setShare = (l) => (l.tick && !l.crit && !l.miss ? 0.75 : 1);
+const shareOf = (l) => setShare(l) * l.fit;
+
+// The streaks behind a double hit in the pixel style: the look they have (setup.line_look), and the
+// most numbers with them at once where numbers scroll (each is a layer more for half a second).
+const streaks = () => LINE_LOOKS[lineLook(setup.line_look)];
+const MOST_LINED = 3;
 
 const MISSES = { evaded: "evaded", resisted: "resisted", immune: "immune" };
 // What a hit can be, in the order it's said. (Only what the game said: a hit it gave no side
@@ -170,7 +266,7 @@ const box = $("ct");
 box.dataset.area = AREA;
 
 // The area's settings (combattext.rs → AreaSetup), as it is at first until they come.
-let setup = { motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 100, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 0, who: false, colour: null, crit_colour: null, style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false };
+let setup = { motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 100, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 0, who: false, colour: null, crit_colour: null, style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false, lines: 60, line_look: "fine", leave: "fade", big: [], stay_s: 4, sound_crit: "none", sound_perfect: "none", sound_double: "none", sound_back: "none", sound_big_normal: "none", sound_big_crit: "none", sound_big_perfect: "none", sound_big_double: "none" };
 let editing = false;
 // The last event seen (its number); none yet: from now on.
 let last = null;
@@ -204,18 +300,22 @@ const oneSpot = () => setup.motion === "spot";
 // for each and puts none beside another: there's nothing to choose there.)
 const inLine = () => setup.busy === "column" && !still();
 const textPx = () => (TEXT_PX * setup.size) / 100;
-const rowPx = () => textPx() * ROW;
+const rowPx = () => (pixel() ? cells(ROW_CELLS) : textPx() * ROW);
 
 // The box's size, read as it changes. (Reading it for a number just after another was put
 // in the page has the page laid out there and then.)
+// (And how far the frame goes past it all round.)
 let boxW = 0;
 let boxH = 0;
+let bleed = 0;
 function measure() {
   boxW = box.clientWidth;
   boxH = box.clientHeight;
+  bleed = box.offsetLeft;
 }
 
 function applySetup() {
+  sounding = SOUNDS.some((k) => soundSet(k));
   box.dataset.align = setup.align;
   box.dataset.style = setup.style;
   if (oneSpot()) box.dataset.spot = setup.direction;
@@ -227,13 +327,32 @@ function applySetup() {
     if (v) s.setProperty(k, v);
     else s.removeProperty(k);
   }
+  if (pixel()) {
+    // (What's up is drawn again in a new colour: a drawing doesn't take it from the sheet.)
+    const css = getComputedStyle(box);
+    colours = { plain: css.getPropertyValue("--ct-colour").trim(), crit: css.getPropertyValue("--ct-crit").trim() };
+    for (const l of [...all(), ...spotted.live]) fill(l);
+  }
   measure();
   hint();
 }
 
-// The settings that only colour what shows; any other changes where a number goes, how wide
-// it is or whether it's there at all.
-const LOOKS = ["opacity", "colour", "crit_colour"];
+// The pixel style's two colours, the area's or one's own, and a number's: a perfect hit's yellow is
+// over both.
+let colours = { plain: "#ffffff", crit: "#ffffff" };
+const inkOf = (l) => (l.perfect ? YELLOW : l.crit ? colours.crit : colours.plain);
+// Text as the pixel style's drawing of it, in `span`.
+function figures(span, text, l, star) {
+  span.classList.add("ct-figs");
+  span.style.setProperty("--wide", String(figuresWide(text)));
+  span.append(pixelNumber(text, inkOf(l), star));
+  return span;
+}
+
+// The settings that only colour what shows, or are only heard; any other changes where a number
+// goes, how wide it is or whether it's there at all.
+const SOUNDS = Object.keys(setup).filter((k) => k.startsWith("sound_"));
+const LOOKS = ["opacity", "colour", "crit_colour", ...SOUNDS];
 
 // The settings changed. What's up takes a new colour as it is; with any other change it's
 // taken away, so that no number goes the old way among those going the new one, and while
@@ -241,7 +360,9 @@ const LOOKS = ["opacity", "colour", "crit_colour"];
 function change(to) {
   const was = setup;
   setup = { ...setup, ...to };
-  const anew = Object.keys(was).some((k) => setup[k] !== was[k] && !LOOKS.includes(k));
+  // (The big hits' rules come as another list every time: it's what they say that counts.)
+  const same = (k) => setup[k] === was[k] || (k === "big" && JSON.stringify(setup[k]) === JSON.stringify(was[k]));
+  const anew = Object.keys(was).some((k) => !same(k) && !LOOKS.includes(k));
   if (anew) clear();
   applySetup();
   if (anew) preview();
@@ -274,6 +395,10 @@ const tagsOf = (l) => (setup.tags && !l.miss ? TAGS.filter(([k]) => l[k]) : []);
 // stands for, the skill's name, who, and its tags.
 function fill(l) {
   const kids = [];
+  // (Counted into, it can get wider than the frame while it's up.)
+  l.fit = Math.min(l.fit, fitOf(l));
+  l.wide = wideOf(l);
+  if (l.share) sized(l, l.share);
   if (setup.icon && l.icon_key != null) {
     const url = icons.get(l.icon_key);
     if (url) {
@@ -289,8 +414,15 @@ function fill(l) {
   const num = el("span", "ct-num", l.miss ? MISSES[l.miss] || "missed" : amountText(l.amount));
   // (Once more for the styles that shade it: combatstyles.css.)
   if (setup.style !== "plain") num.dataset.n = num.textContent;
+  if (pixel() && !l.miss) figures(num, num.textContent, l, starry(l));
+  if (lined(l)) num.append(pixelLines(lineLook(setup.line_look), Math.min(1, setup.lines / 100), figuresWide(num.dataset.n), starry(l), cellAt(shareOf(l)), roomRound(l)));
   kids.push(num);
-  if (!l.miss && l.hits > 1) kids.push(el("span", "ct-x", `×${l.hits}`));
+  if (!l.miss && l.hits > 1) {
+    const x = el("span", "ct-x", `×${l.hits}`);
+    // (A figure, as the number is; the words in its place aren't.)
+    if (pixel()) figures(x, x.textContent, l, false);
+    kids.push(x);
+  }
   // Damage that bounced back: yours on you, or another's off you.
   if (l.reflected) kids.push(el("span", "ct-x", "reflected"));
   if (setup.name && l.name) kids.push(el("span", "ct-name", l.name));
@@ -302,10 +434,22 @@ function fill(l) {
     kids.push(t);
   }
   morph(l.line, kids);
-  l.wide = wideOf(l);
   l.line.classList.toggle("crit", !!l.crit && !l.miss);
   l.line.classList.toggle("tick", !!l.tick && !l.crit && !l.miss);
   l.line.classList.toggle("miss", !!l.miss);
+  if (pixel()) l.line.classList.toggle("perfect", !!l.perfect && !l.miss);
+}
+
+// Whether a number has streaks behind it; and has them burst out from under it as it appears:
+// drawn already, they only grow and fade.
+const lined = (l) => pixel() && setup.lines > 0 && l.double && !l.miss;
+function burst(l, now) {
+  if (!lined(l)) return;
+  const lines = l.line.querySelector(".ct-num").querySelector(".ct-lines");
+  const { most, ms, way } = streaks();
+  const solid = most(Math.min(1, setup.lines / 100));
+  l.burst = lines.animate(way.map(([offset, size, share]) => ({ offset, transform: `scale(${size})`, opacity: solid * share })), { duration: ms });
+  l.burst.startTime = now;
 }
 
 // What merges with what: the same skill, the same kind of thing. A critical hit only with
@@ -314,7 +458,7 @@ function fill(l) {
 const keyOf = (e) => `${e.skill}|${e.miss || ""}|${e.tick ? "t" : ""}|${e.crit ? "c" : ""}|${e.fall ? "f" : ""}|${e.who || ""}|${e.reflected ? "r" : ""}`;
 
 function make(e, now) {
-  const l = { key: keyOf(e), at: now, line: el("div", "ct-line"), wide: 0, amount: e.amount, hits: e.hits || 1, crit: e.crit, tick: e.tick, miss: e.miss, name: e.name, who: e.who, icon_key: e.icon_key, started: 0, from: 0, fades: 0, ends: 0, going: null, zero: 0, spot: null, nudge: null, hush: null, hurried: false, reflected: !!e.reflected };
+  const l = { key: keyOf(e), at: now, line: el("div", "ct-line"), wide: 0, fit: 1, share: null, amount: e.amount, hits: e.hits || 1, crit: e.crit, tick: e.tick, miss: e.miss, name: e.name, who: e.who, icon_key: e.icon_key, started: 0, from: 0, fades: 0, ends: 0, going: null, zero: 0, spot: null, nudge: null, hush: null, burst: null, hurried: false, reflected: !!e.reflected, big: bigOf(e) };
   for (const k of FLAGS) l[k] = !!e[k];
   fill(l);
   return l;
@@ -326,7 +470,12 @@ function countIn(l, amount, hits, from) {
   l.amount += amount;
   l.hits += hits;
   for (const k of FLAGS) l[k] = l[k] && !!from[k];
+  // (A big hit counted in makes it one: by that hit's rule, or, still waiting, the higher one's.)
+  const its = from.line ? from.big : bigOf(from);
+  const grown = its && (!l.big || (!l.started && its.from > l.big.from));
+  if (grown) l.big = its;
   fill(l);
+  if (grown && l.started && oneSpot()) growBig(l);
   // A nudge, so the count is seen going up.
   const num = l.started && l.line.querySelector(".ct-num");
   if (!num) return;
@@ -334,12 +483,59 @@ function countIn(l, amount, hits, from) {
   l.nudge = num.animate([{ transform: "scale(1.22)" }, { transform: "scale(1)" }], { duration: 140, easing: "ease-out" });
 }
 
+// What makes a hit a big one, in the area's settings `setup`: the first of its rules (setup.big)
+// with the highest amount among those that fit, one that lists any of the kinds it's of and whose
+// amount it comes to; null: none does. Each hit by itself: small ones counted together aren't a
+// big one. (The settings page asks for a hit of a rule, sampleBig, and has none of this itself.)
+const bigKinds = (hit) => {
+  const kinds = AREA === "healed" || AREA === "heals" ? [] : ["crit", "perfect", "double"].filter((k) => hit[k]);
+  return kinds.length ? kinds : ["normal"];
+};
+function bigRule(setup, hit) {
+  if (hit.miss) return null;
+  const kinds = bigKinds(hit);
+  const fit = (setup.big || []).filter((r) => hit.amount >= r.from && r.kinds.some((k) => kinds.includes(k)));
+  return fit.reduce((best, r) => (best && best.from >= r.from ? best : r), null);
+}
+// (A sample has the rule it's to show.)
+const bigOf = (e) => e.rule || bigRule(setup, e);
+
+// The sound a hit has: for a big one (however the numbers move) what's set for the kind it's big
+// for, the first that's set where its rule lists more of them; else the first that's set of the
+// kinds it's of; null: none.
+const soundSet = (k) => (setup[k] && setup[k] !== "none" ? setup[k] : null);
+function soundOf(e) {
+  if (e.miss) return null;
+  const rule = bigRule(setup, e);
+  for (const k of rule ? bigKinds(e).filter((one) => rule.kinds.includes(one)) : []) {
+    const choice = soundSet(`sound_big_${k}`);
+    if (choice) return choice;
+  }
+  for (const k of SOUND_KINDS) {
+    const choice = e[k] && soundSet(`sound_${k}`);
+    if (choice) return choice;
+  }
+  return null;
+}
+// Whether any is set at all (applySetup), and when each choice last started. Played by the
+// overlay (hud.js), as the status effects' is.
+let sounding = false;
+const soundedAt = new Map();
+function sound(e, now) {
+  const choice = soundOf(e);
+  if (!choice || now - (soundedAt.get(choice) ?? -Infinity) < SOUND_GAP_MS) return;
+  soundedAt.set(choice, now);
+  window.parent.postMessage({ type: "gc-sound", choice, chime: "gained" }, "*");
+}
+
 // Takes an event: left out, counted into a number that's waiting or has just started, or a
-// number of its own.
-function take(e) {
+// number of its own. A hit of the app's (`real`; a sample isn't) has its sound here, whatever
+// becomes of its number.
+function take(e, real = false) {
   if (e.miss ? !setup.misses : e.amount < setup.minimum) return;
   if (e.tick && !setup.ticks) return;
   const now = performance.now();
+  if (real && sounding) sound(e, now);
   if (oneSpot()) return toSpot(e, now);
   if (setup.merge) {
     const key = keyOf(e);
@@ -379,6 +575,7 @@ function gone(c, l) {
   if (l.going) l.going.cancel();
   if (l.nudge) l.nudge.cancel();
   if (l.hush) l.hush.cancel();
+  if (l.burst) l.burst.cancel();
 }
 
 // Takes away every number, on its way or waiting, with whatever was to come of it.
@@ -520,7 +717,8 @@ const ANCHOR = { left: "0%", center: "-50%", right: "-100%" };
 const startX = ([from, to]) => (setup.align === "left" ? from : setup.align === "right" ? to : (from + to) / 2);
 
 // How tall a number is: a row, a crit more, a tick or a miss less.
-const heightOf = (l) => rowPx() * (l.crit && !l.miss ? CRIT_TALLER : l.tick || l.miss ? 0.8 : 1);
+const critTaller = () => (pixel() ? CRIT_TALLER_PIXEL : CRIT_TALLER);
+const heightOf = (l) => rowPx() * (l.crit && !l.miss ? critTaller() : l.tick || l.miss ? 0.8 : 1);
 
 // How far a number goes (px), and how long it takes (ms): at a steady speed, the same in
 // every area and for every number; otherwise the same time whatever the distance (a
@@ -541,10 +739,55 @@ function travelMs(l) {
 function wideOf(l) {
   const small = (text) => (text ? 0.3 + Math.min(11, text.length * DIGIT) * 0.62 : 0);
   const said = l.miss ? MISSES[l.miss] || "missed" : amountText(l.amount);
+  if (pixel() && !l.miss) {
+    const [figs, star, after, words] = drawnOf(l);
+    return cells(Math.max(figs, star) + (setup.icon ? 22 : 0) + after, shareOf(l)) / BESIDE + words;
+  }
   const em = (setup.icon ? 1.45 : 0) + said.length * digit() + (!l.miss && l.hits > 1 ? 0.3 + `×${l.hits}`.length * digit() * 0.72 : 0) + (l.reflected ? 4.2 : 0) + small(setup.name && l.name) + small(setup.who && l.who);
-  // (The tags are one size, whatever the number's.)
+  return em * textPx() * (l.miss ? 0.8 : l.crit ? 1.35 : l.tick ? 0.75 : 1) + tagsWide(l);
+}
+// (The tags are one size, whatever the number's.)
+function tagsWide(l) {
   const tags = tagsOf(l).reduce((sum, [, word]) => sum + 0.2 + word.length * TAG_LETTER, 0);
-  return em * textPx() * (l.miss ? 0.8 : l.crit ? 1.35 : l.tick ? 0.75 : 1) + (tags && (tags + 0.3) * textPx());
+  return tags && (tags + 0.3) * textPx();
+}
+
+// …in the pixel style, where it's known to the cell: its figures and its star (either may be the
+// wider), what's after them, and the words there (px).
+function drawnOf(l) {
+  const small = (text) => (text ? 0.3 + Math.min(11, text.length * DIGIT) * 0.62 : 0);
+  const figs = figuresWide(amountText(l.amount));
+  // (In one spot the tags are under it.)
+  const tags = oneSpot() ? [] : tagsOf(l);
+  const after = (l.hits > 1 ? 4 + figuresWide(`×${l.hits}`) : 0) + 4 * [l.reflected, setup.name && l.name, setup.who && l.who, tags.length].filter(Boolean).length;
+  const words = (l.reflected ? 4.2 : 0) + small(setup.name && l.name) + small(setup.who && l.who) + tags.reduce((sum, [, word]) => sum + 0.2 + word.length * TAG_LETTER, 0);
+  return [figs, starry(l) ? starFor(figs)[0] : 0, after, words * textPx()];
+}
+
+// The share of its size a number has to be there for its ends to be in the frame: the largest whole
+// cell with which they are, and no less than half of it (what the words beside it take isn't its own).
+function fitOf(l) {
+  if (!pixel() || l.miss || !boxW) return 1;
+  const [figs, star, after, words] = drawnOf(l);
+  const n = Math.max(figs, star) + (setup.icon ? 22 : 0) + after;
+  const room = boxW + (setup.align === "center" ? 2 : 1) * bleed;
+  const set = cellAt(setShare(l));
+  let cell = set;
+  while (cell > 1 && cell > set / 2 && (n * cell) / ratio() + words * BESIDE > room) cell -= 1;
+  return cell / set;
+}
+
+// How many of its cells there are from the middle of a number's figures to the nearest edge of the
+// frame, across and down, where it starts: its streaks burst there.
+function roomRound(l) {
+  if (!boxW) return [Infinity, Infinity];
+  const cell = cells(1, shareOf(l));
+  const [figs, , after, words] = drawnOf(l);
+  const before = (setup.icon && icons.get(l.icon_key) ? 22 : 0) + figs / 2;
+  const long = (before + figs / 2 + after) * cell + words * BESIDE;
+  const x = startX(oneSpot() ? [0, boxW] : spanOf(columnOf(l))) - leftShare() * long + before * cell;
+  const y = oneSpot() ? boxH / 2 : Math.min(boxH, still() ? listRow() : heightOf(l)) / 2;
+  return [(Math.min(x, boxW - x) + bleed) / cell, (y + bleed) / cell];
 }
 
 // How far an arc swings out, to the left (less than 0) or the right. With critical hits in
@@ -562,7 +805,7 @@ function bowOf(c) {
 const leftShare = () => (setup.align === "left" ? 0 : setup.align === "right" ? 1 : 0.5);
 // The width a number needs (px), and a critical hit's of the usual length.
 const needs = (l) => l.wide * BESIDE;
-const critNeeds = () => ((setup.icon ? 1.45 : 0) + 5 * digit()) * textPx() * 1.35 * BESIDE;
+const critNeeds = () => (pixel() ? cells(72 + (setup.icon ? 22 : 0)) : ((setup.icon ? 1.45 : 0) + 5 * digit()) * textPx() * 1.35 * BESIDE);
 
 // How far from its column's place `l` can go (px, left and right of it) with all of it, and
 // a "×2" it may yet get, on the page (the box and its bleed) wherever its arc takes it. With
@@ -609,7 +852,12 @@ function go(c, l, ms, x, from, to, bow, fadeFrom) {
   const rushing = c.crowded != null;
   const before = c.recent.at(-1);
   const close = inLine() && before && clearAt(before, l, 0) > l.from + 4;
-  const pop = !(l.crit && !l.miss && setup.crit_pop) || close ? POP : rushing ? POP_RUSH : POP_CRIT;
+  const usual = !(l.crit && !l.miss && setup.crit_pop) || close ? POP : rushing ? POP_RUSH : POP_CRIT;
+  // (Drawn cell by cell: twice its size or its own, and from there on whole pixels.)
+  const pop = pixel() ? (usual === POP_CRIT ? 2 : 1) : usual;
+  // (Its figures in the middle of the room it's reckoned to take, as a star is.)
+  const sink = pixel() && !l.miss ? ((still() ? l.rows * listRow() : heightOf(l)) - cells(FIGURE_TALL, shareOf(l))) / 2 : 0;
+  [x, from, to] = [x, from + sink, to + sink].map(whole);
   const settled = Math.min(0.2, (POP_MS * c.rate) / ms);
   const at = [0, settled];
   if (bow) for (let i = 1; i < ARC_PIECES; i++) if (i / ARC_PIECES > settled) at.push(i / ARC_PIECES);
@@ -638,6 +886,7 @@ function start(c, l, now, lane) {
   if (staying.length >= MOST_LIVE) hurry(c, staying[0], now);
   const x = startX(spanOf(c)) + lane;
   const up = setup.direction === "up";
+  sized(l, setShare(l));
   box.append(l.line);
   c.live.push(l);
   l.started = now;
@@ -647,12 +896,13 @@ function start(c, l, now, lane) {
   let fadeFrom;
   if (still()) {
     // A list: the next row, from the edge the list grows from.
-    const at = nextRow(c);
-    c.row = at + 1;
+    const at = nextRow(c, l);
     // Whatever still stands in that row makes way.
-    for (const other of c.live.filter((o) => o !== l && o.row === at)) gone(c, other);
+    for (const other of standing(c, l).filter((o) => o !== l)) gone(c, other);
     l.row = at;
-    const y = up ? boxH - rowPx() * (at + 1) : rowPx() * at;
+    l.rows = rowsOf(l);
+    c.row = at + l.rows;
+    const y = up ? boxH - listRow() * c.row : listRow() * at;
     whole = (STAY_MS * 100) / setup.speed;
     fadeFrom = FADE_FROM_LIST;
     go(c, l, whole, x, y, y, 0, fadeFrom);
@@ -662,6 +912,7 @@ function start(c, l, now, lane) {
     fadeFrom = FADE_FROM;
     go(c, l, whole, x, up ? far : 0, up ? 0 : far, bowOf(c), fadeFrom);
   }
+  if (c.live.filter((o) => o.burst && now - o.started < streaks().ms).length < MOST_LINED) burst(l, now);
   l.fades = clock + whole * fadeFrom;
   l.ends = clock + whole;
   c.recent = c.recent.filter((o) => clock - o.at < MOST_GAP_MS);
@@ -670,8 +921,20 @@ function start(c, l, now, lane) {
   sweep();
 }
 
-// The row a list's next number goes in.
-const nextRow = (c) => c.row % Math.max(1, Math.floor(boxH / rowPx()));
+// A list's rows: how high, how many there are, and how many a number takes: two with a star, which
+// is over what's beside it in one (and one that's as high as the list has no more).
+const listRow = () => (pixel() ? cells(LIST_ROW_CELLS) : rowPx());
+const listRows = () => Math.max(1, Math.floor(boxH / listRow() + 1e-6));
+const rowsOf = (l) => Math.min(listRows(), starry(l) ? 2 : 1);
+// The row a list's next number goes in (the first of them), and what stands there still.
+function nextRow(c, l) {
+  const at = c.row % listRows();
+  return at + rowsOf(l) > listRows() ? 0 : at;
+}
+function standing(c, l) {
+  const at = nextRow(c, l);
+  return c.live.filter((o) => o.row < at + rowsOf(l) && o.row + o.rows > at);
+}
 
 // How long `l` takes over so many px of its way, by its column's clock.
 function gapMs(room, l) {
@@ -685,8 +948,7 @@ function gapMs(room, l) {
 // to be read.
 function roomAt(c, l, lane, rushing, clock) {
   if (still()) {
-    const there = c.live.find((o) => o.row === nextRow(c));
-    return there ? there.from + STAND_MS : 0;
+    return Math.max(0, ...standing(c, l).map((o) => o.from + STAND_MS));
   }
   const bow = bowOf(c);
   let at = 0;
@@ -703,14 +965,16 @@ function roomAt(c, l, lane, rushing, clock) {
 // one's height, or, in a rush, down to the closest share of it.
 function clearAt(o, l, rushing) {
   const crit = (n) => n.crit && !n.miss;
-  const closest = !split() && (crit(o.l) || crit(l)) ? (inLine() ? CLOSEST_CRIT_LINE : CLOSEST_CRIT) : CLOSEST;
+  const beside = crit(o.l) || crit(l);
+  const plain = pixel() ? CLOSEST_PIXEL : CLOSEST;
+  const closest = beside && pixel() ? CLOSEST_CRIT_PIXEL : beside && !split() ? (inLine() ? CLOSEST_CRIT_LINE : CLOSEST_CRIT) : plain;
   const gap = Math.min(MOST_GAP_MS, gapMs((o.tall + heightOf(l)) / 2, l)) * (1 - (1 - closest) * rushing);
   if (!inLine()) return o.at + gap;
   // On one line there's no more to it than that they never get closer: neither when a gap
   // would take longer than the most (large text, a low speed), nor, their middles, than the
   // closest share of a plain row (a taller one's middle is further on as it starts).
   const tall = heightOf(l);
-  return o.at + Math.max(gap, gapMs(((o.tall + tall) / 2) * closest, l), gapMs(CLOSEST * rowPx() + (tall - o.tall) / 2, l));
+  return o.at + Math.max(gap, gapMs(((o.tall + tall) / 2) * closest, l), gapMs(plain * rowPx() + (tall - o.tall) / 2, l));
 }
 
 // Where in a rush there's room for `l` now (px from the column's place; null: nowhere): at
@@ -815,10 +1079,11 @@ function rush(c, now) {
 
 // ---- one spot
 
-// The numbers up, the newest first, and those fading out of it; the one that's next and the
-// timer that has it start; when the last one did; the timer that takes away what's done, and
-// when; and the DPS line and its figure (what the meter has on your row).
-const place = () => ({ live: [], next: null, pump: null, last: -Infinity, sweeper: null, sweepAt: 0, dps: null, figure: null });
+// The numbers up, the newest first, those fading out of it and the big hits on their way; the
+// one that's next, the big hits that are, and the timer that has them start; when the last one
+// did; the timer that takes away what's done, and when; and the DPS line and its figure (what the
+// meter has on your row).
+const place = () => ({ live: [], next: null, big: [], pump: null, last: -Infinity, sweeper: null, sweepAt: 0, dps: null, figure: null });
 let spotted = place();
 
 function clearSpot() {
@@ -832,25 +1097,40 @@ function clearSpot() {
 // Takes an event for the spot: counted into a number of its kind that's next or up, or next
 // itself. At most one starts a tick: of several, a critical hit before the rest, then the
 // biggest. (There's one place to be read in: the others are counted into their kind's number
-// if that's still up, or go unseen.)
+// if that's still up, or go unseen.) Not the big hits: they don't stay in it, and all of them go.
 function toSpot(e, now) {
   if (setup.merge) {
     const key = keyOf(e);
-    const next = spotted.next && spotted.next.key === key && spotted.next;
-    const into = next || spotted.live.find((l) => l.key === key && !l.leaving && now - l.started < MERGE_MS);
-    if (into) return countIn(into, e.amount, e.hits || 1, e);
+    const next = [spotted.next, ...spotted.big].find((l) => l && l.key === key);
+    // (Nor a big hit into one that's on its way by a rule of a lower amount: it has its own to go by.)
+    const its = bigOf(e);
+    const into = next || spotted.live.find((l) => l.key === key && !l.leaving && now - l.started < MERGE_MS && !(l.big && its && its.from > l.big.from));
+    if (into) {
+      countIn(into, e.amount, e.hits || 1, e);
+      if (into === spotted.next && into.big) {
+        spotted.next = null;
+        spotted.big.push(into);
+      }
+      return;
+    }
   }
   const l = make(e, now);
+  // (With nothing just before it, as soon as what came together with it has been taken.)
+  spotted.pump ??= setTimeout(nextUp, spotWait(now));
+  if (l.big) {
+    spotted.big.push(l);
+    if (spotted.big.length > MOST_BIG) spotted.big.shift();
+    return;
+  }
   if (!spotted.next) {
     spotted.next = l;
-    // (With nothing just before it, as soon as what came together with it has been taken.)
-    spotted.pump = setTimeout(nextUp, spotWait(now));
     return;
   }
   const weight = (n) => (n.miss ? -1 : n.amount) + (n.crit && !n.miss ? 1e12 : 0);
   const without = weight(l) >= weight(spotted.next) ? spotted.next : l;
   if (without !== l) spotted.next = l;
-  const into = setup.merge && spotted.live.find((o) => o.key === without.key && !o.leaving);
+  // (Not into a big hit: it's there for the hit it was.)
+  const into = setup.merge && spotted.live.find((o) => o.key === without.key && !o.leaving && !o.big);
   if (into) countIn(into, without.amount, without.hits, without);
 }
 
@@ -883,6 +1163,7 @@ function slotPose(slot) {
   const row = rowPx();
   const tags = setup.tags ? TAG_ROW : 0;
   let y = 0;
+  if (slot && pixel()) return pixelSlot(slot, tags * row);
   if (slot) {
     const up = setup.direction === "up";
     // (From the middle of the newest, a critical hit's height, to the edge the first begins at.)
@@ -892,6 +1173,303 @@ function slotPose(slot) {
     if (up) y = -y;
   }
   return pose(0, y * row, SLOT_SIZES[slot], SLOT_SIZES[slot], slot && setup.spot_hits > 1 ? SLOT_OPACITIES[slot] : 1);
+}
+
+// …in the pixel style: over the newest's star if it has one, each a little more to the side they
+// leave by. Smaller by its cells (sized), not by a scale.
+const aside = () => (["left", "arc-left"].includes(setup.leave) ? -1 : 1);
+function pixelSlot(slot, tags, past = pastPx) {
+  const up = setup.direction === "up";
+  // (Clear of the star of the one before it, if that has one; and, going down, of its tags and the
+  // DPS line, which are over that star.)
+  const clear = (i) => (up ? past(i) + tags : Math.max(past(i), cells(FIGURE_TALL / 2, SLOT_SIZES[i]) + tags, i || !showsDps() ? 0 : (CRIT_TALLER / 2 + DPS_ROW) * rowPx() + tags));
+  let y = clear(0) + cells(ROW_CELLS / 2, SLOT_SIZES[1]);
+  let x = cells(ASIDE_CELLS);
+  for (let i = 2; i <= slot; i++) {
+    y += clear(i - 1) + cells(FIGURE_TALL / 2, SLOT_SIZES[i]);
+    x += cells(ASIDE_CELLS, SLOT_SIZES[i]);
+  }
+  return pose(aside() * x, up ? -y : y, 1, 1, setup.spot_hits > 1 ? SLOT_OPACITIES[slot] : 1);
+}
+// From the middle of the trail's number `i` (0: the newest) to what's past it: its star's end, if it
+// has one. (That goes further down than up, by its thickness.)
+function pastPx(i) {
+  const l = spotted.live.find((o) => o.slot === i && !o.big && !o.leaving);
+  const far = l && starry(l) ? starFor(figuresWide(amountText(l.amount)))[1] / 2 + (setup.direction === "up" ? 0 : DEEP) : FIGURES_UP;
+  return cells(far, SLOT_SIZES[i] * (l ? l.fit : 1));
+}
+// Whether a trail's number would be cut through by the frame's edge there, or be past it (its tags
+// too, under it).
+const cutOff = (l, [, y]) => Math.abs(y) + cells(FIGURE_TALL / 2, SLOT_SIZES[l.slot] * l.fit) + (y > 0 && tagsOf(l).length ? cells(1) + 0.7 * textPx() : 0) > boxH / 2 + bleed;
+
+// How a number goes (setup.leave) from where it is, in `ms`, `after` so long: the moments of it.
+function goes(how, ms, after = 0) {
+  const steps = LEAVES[setup.leave];
+  if (!steps) return [[after + ms, [...how.slice(0, 4), 0]]];
+  const [x, y, w, h, o] = how;
+  // (One that's still popping goes at its own size.)
+  const size = Math.min(1, Math.max(w, h));
+  const row = rowPx();
+  return steps.map(([t, across, down, share, solid]) => [after + ms * t, pose(x + across * row, y + down * row, size * share, size * share, o * solid)]);
+}
+
+// How a big hit goes: its rule's way, or ("same") the area's.
+const bigLeave = (l) => (l.big.leave === "same" ? setup.leave : l.big.leave);
+
+// What's drawn of a number, from the point it's placed by (px): how far left and right of it, up
+// and down, with its star, or its tags where they reach further; what of that hides whatever is
+// under it (between a star's points there's more to see than star: so much of it); and its figures
+// and icon alone. (In one spot its tags are under it, and count for its width only where they're
+// the wider.)
+const STAR_SOLID = 0.75;
+const figuresHalf = () => cells(setup.icon ? 10 : FIGURE_TALL / 2);
+function boundsOf(l) {
+  const tags = tagsWide(l) * BESIDE;
+  const under = tags && TAG_ROW * rowPx();
+  const own = heightOf(l) / 2;
+  let [wide, up, down, half, solid] = [Math.max(needs(l) - tags, tags), own, own + under, own, 1];
+  if (pixel() && !l.miss) {
+    const [figs, points] = drawnOf(l);
+    const tall = (n) => cells(n, shareOf(l));
+    half = figuresHalf() * shareOf(l);
+    // (Without an icon, none of its room.)
+    wide = Math.max(needs(l) - (setup.icon && l.icon_key == null ? tall(22) : 0), tags);
+    up = tall(points ? starFor(figs)[1] / 2 : FIGURES_UP);
+    down = Math.max(up + (points ? tall(DEEP) : 0), under && half + under);
+    if (points) solid = STAR_SOLID;
+  }
+  const share = leftShare();
+  const across = [-share * wide, (1 - share) * wide];
+  return { all: [...across, -up, down], cover: [...across, -Math.max(half, up * solid), Math.max(half + under, down * solid)], figures: [...across, -half, half] };
+}
+// Rectangles, as [left, right, top, bottom] (px from the spot): one of those where a number is at
+// a moment (`how`: its pose), how much of two is on each other, and the room big hits have.
+const boxAt = ([left, right, top, bottom], [x, y, w, h]) => [x + left * w, x + right * w, y + top * h, y + bottom * h];
+const areaOf = ([left, right, top, bottom]) => Math.max(0, right - left) * Math.max(0, bottom - top);
+const shared = (a, b) => areaOf([Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])]);
+function frameRound() {
+  const at = startX([0, boxW]);
+  const past = Math.min(bleed, PAST_BOX);
+  return [-at - past, boxW - at + past, -boxH / 2 - past, boxH / 2 + past];
+}
+
+// Where the spot's other numbers are: the newest, as large as a critical hit, with its tags and the
+// DPS line, and those before it, each as boundsOf has it; and the figures of all of these on
+// their way out.
+function spotRooms() {
+  const row = rowPx();
+  const tags = setup.tags ? TAG_ROW * row : 0;
+  const share = leftShare();
+  const across = [-share * critNeeds(), (1 - share) * critNeeds()];
+  const half = pixel() ? figuresHalf() : (CRIT_TALLER / 2) * row;
+  const figures = [...across, -half, half + tags];
+  const cover = pixel() ? [...across, -cells(STAR_UP * STAR_SOLID), Math.max(half + tags, cells((STAR_UP + DEEP) * STAR_SOLID))] : figures;
+  const small = pixel() ? { figures, cover } : { figures: [...across, (-SPOT_ROW / 2) * row, (SPOT_ROW / 2) * row + tags] };
+  small.cover ??= small.figures;
+  // (In the pixel style a number's smaller by its cells, and there may be a star on each.)
+  const past = (i) => cells(STAR_UP + (setup.direction === "up" ? 0 : DEEP), SLOT_SIZES[i]);
+  const slotAt = (i) => {
+    if (!i) return slotPose(0);
+    const at = pixel() ? pixelSlot(i, tags, past) : slotPose(i);
+    return pose(at[0], at[1], SLOT_SIZES[i], SLOT_SIZES[i], 1);
+  };
+  const slots = Array.from({ length: setup.spot_hits }, (_, i) => slotAt(i));
+  const there = (its, at) => ({ figures: boxAt(its.figures, at), cover: boxAt(its.cover, at) });
+  const newest = there({ figures, cover }, slots[0]);
+  if (showsDps()) for (const its of [newest.figures, newest.cover]) its[3] = Math.max(its[3], (CRIT_TALLER / 2 + DPS_ROW) * row + tags);
+  const older = slots.slice(1).map((at) => there(small, at));
+  // (Fading, the last of them goes a step further.)
+  const steps = LEAVES[setup.leave];
+  const leaving = steps ? [slots[0], slots.at(-1)].flatMap((at) => steps.map(([, x, y]) => boxAt((at === slots[0] ? { figures } : small).figures, pose(at[0] + x * row, at[1] + y * row, at[2], at[3], 1)))) : [boxAt(small.figures, slotAt(setup.spot_hits))];
+  return { newest, older, leaving };
+}
+
+// How far a big hit goes along `path` from its lane (px): FAR_ROWS, or as far as all of it is
+// in the frame.
+function farFor(path, [left, right, top, bottom], frame, [x, y]) {
+  let far = FAR_ROWS * rowPx();
+  for (let i = 1; i <= 12; i++) {
+    const [across, down] = path(i / 12);
+    const room = [across < 0 ? (frame[0] - left - x) / across : across > 0 ? (frame[1] - right - x) / across : Infinity, down < 0 ? (frame[2] - top - y) / down : down > 0 ? (frame[3] - bottom - y) / down : Infinity];
+    far = Math.min(far, ...room);
+  }
+  return Math.max(0, far);
+}
+
+// The places a big hit may take: where its lane is (px from the spot), how far along its path it
+// goes from there, and what it costs to take it (in shares of the number itself being hidden). One
+// with a path has the way straight from the spot first; then, where that's taken or a number in the
+// spot would be in it, others beside it, over and under it. One without stands still, and so has a
+// place clear of the spot, where the next numbers come: the nearest first. (All with the figures
+// within `frame`, as far as it's large enough.)
+const LEAST_ROWS = 3;
+function placesFor(l, { all, cover, figures }, { newest, older }, frame) {
+  const row = rowPx();
+  const how = bigLeave(l);
+  const path = PATHS[how];
+  const wide = Math.max(all[1] - all[0], critNeeds()) + 0.2 * row;
+  const half = figures[3];
+  // (Two over each other: what's drawn of the one is off the other's figures.)
+  const tall = Math.max(-cover[2], cover[3]) + half;
+  const inside = ([x, y]) => [Math.max(Math.min(0, frame[0] - all[0]), Math.min(Math.max(0, frame[1] - all[1]), x)), Math.max(Math.min(0, frame[2] + half), Math.min(Math.max(0, frame[3] - half), y))];
+  const up = Math.min(newest.cover[2] - half, newest.figures[2] - cover[3]);
+  const down = Math.max(newest.cover[3] + half, newest.figures[3] - cover[2]);
+  const over = Math.min(up, ...older.map((r) => r.cover[2] - cover[3]));
+  const under = Math.max(down, ...older.map((r) => r.cover[3] - cover[2]));
+  const ups = [0, 1, 2].flatMap((n) => [up - n * tall, over - n * tall]);
+  const downs = [0, 1, 2].flatMap((n) => [down + n * tall, under + n * tall]);
+  if (!path) {
+    const off = ([x, y]) => Math.abs(x) + Math.abs(y);
+    const at = [...[...ups, ...downs].flatMap((y) => [0, -wide, wide].map((x) => [x, y])), [-wide, 0], [wide, 0]].map(inside);
+    return { up, down, places: at.sort((a, b) => Math.round(off(a)) - Math.round(off(b))).map((lane, i) => ({ lane, far: 0, price: 0.01 * i })) };
+  }
+  const places = [];
+  // (How high its way takes it, in shares of how far it goes: tossed, up and down again.)
+  const climb = how.startsWith("arc") ? -Math.min(...Array.from({ length: 13 }, (_, i) => path(i / 12)[1])) : 0;
+  const add = (x, y, price, most = Infinity) => {
+    const lane = inside([x, y]);
+    let far = farFor(path, all, frame, lane);
+    // (Hardly any way to the side: it begins further back, as far as there's room for.)
+    const [side] = path(1);
+    const more = side ? Math.max(0, Math.min(LEAST_ROWS * row - far, side > 0 ? lane[0] + all[0] - frame[0] : frame[1] - lane[0] - all[1])) : 0;
+    // (It's to be seen to go, however little room.)
+    far = Math.max(Math.min(far + more, most), 0.5 * row);
+    // (At its highest its figures are in the frame still.)
+    places.push({ lane: [lane[0] - side * more, climb ? Math.max(lane[1], Math.min(0, frame[2] + half + climb * far)) : lane[1]], far, price });
+  };
+  if (how === "up" || how === "down") {
+    const way = path(1)[1];
+    const far = farFor(path, all, frame, [0, 0]);
+    // The other side of the spot, as near as it may come: from the frame's edge, or, with room for
+    // two there, from as far as leaves the other its place.
+    const [edge, to] = way < 0 ? [frame[3] - half, down] : [frame[2] + half, up];
+    const room = Math.max(0, (to - edge) * way);
+    for (const [i, x] of [0, wide, -wide, 2 * wide, -2 * wide].entries()) {
+      const aside = 0.05 * Math.ceil(i / 2);
+      for (const n of [0, 1, 2]) if (!n || far - n * tall > Math.abs(way < 0 ? up : down)) add(x, 0, aside + 0.1 * n, far - n * tall);
+      add(x, room > tall ? edge + way * tall : edge, 0.9 + aside, room > tall ? room - tall : room);
+      if (room > tall) add(x, edge, 0.95 + aside, tall / 2);
+    }
+  } else {
+    add(0, 0, 0);
+    ups.forEach((y, i) => add(0, y, 0.1 + 0.03 * i));
+    // (Tossed, it's to come no higher than that.)
+    downs.forEach((y, i) => add(0, y + climb * Math.max(LEAST_ROWS * row, farFor(path, all, frame, [0, 0])), (climb ? 0.6 : 0.12) + 0.03 * i));
+    // (…and one may be over another that's in the same arc.)
+    if (climb) for (const n of [1, 2, 3]) add(0, -n * tall, 0.1 + 0.05 * n);
+  }
+  return { up, down, places };
+}
+
+// Where a big hit is `t` ms after it has set off from `start`, on its way over to `place` and on
+// along its path: out of the newest number's way at once, and then slowly.
+function courseOf(l, { all }, { lane, far }, { up, down }, start, ms) {
+  const path = PATHS[bigLeave(l)];
+  const over = (t) => Math.exp(-t / SET_OFF_MS);
+  if (!path) return (t) => [0, 1].map((i) => lane[i] + (start[i] - lane[i]) * over(t));
+  // (Clear of a number in the spot, to the side of it or above or below.)
+  const aside = (all[1] - all[0] + critNeeds()) / 2;
+  const clear = ([x, y]) => Math.abs(lane[0] + x * far) >= aside || lane[1] + y * far <= up || lane[1] + y * far >= down;
+  let off = SET_OFF_LEAST;
+  while (off < SET_OFF_MOST && !clear(path(off))) off += 0.02;
+  return (t) => {
+    const at = path(Math.min(1, off * (1 - over(t)) + ((1 - off) * t) / ms));
+    return [0, 1].map((i) => lane[i] + (start[i] - lane[i]) * over(t) + at[i] * far);
+  };
+}
+
+// The whole of a big hit's way, `ms` long: where its course has it, at its full strength till the
+// last quarter. `pop` is how it appears on the way.
+function bigWay(l, course, ms, pop) {
+  const how = bigLeave(l);
+  // How it ends: as the short way does, but in the last quarter.
+  const last = (t) => ms * (LAST_FROM + (1 - LAST_FROM) * t);
+  const steps = how === "shrink" ? LEAVES.shrink : LEAVES[how] ? LEAVES[how].slice(-1) : [[1, 0, 0, 1, 0]];
+  const end = { zero: 0, way: [[last(0), pose(0, 0, 1, 1, 1)], ...steps.map(([t, , , size, solid]) => [last(t), pose(0, 0, size, size, solid)])] };
+  const popping = { zero: 0, way: [...pop, [pop.length ? pop.at(-1)[0] + 0.01 : 0, pose(0, 0, 1, 1, 1)]] };
+  // (Straight on at one speed there's nothing between: only an arc has more to say.)
+  const moments = [0, ms, ...pop.map(([t]) => t), ...end.way.map(([t]) => t)];
+  if (course(0).some((v, i) => v !== course(ms)[i])) moments.push(40, 80, 130, 190, 260, 350, 480, 700);
+  if (how.startsWith("arc")) for (let i = 1; i < ARC_PIECES; i++) moments.push((ms * i) / ARC_PIECES);
+  return [...new Set(moments)].sort((a, b) => a - b).filter((t, i, list) => !i || t - list[i - 1] > 1).map((t) => {
+    const [x, y] = course(t);
+    const [px, py, pw, ph, po] = poseAt(popping, t);
+    const [, , size, , solid] = poseAt(end, t);
+    return [t, pose(x + px, y + py, size * pw, size * ph, solid * po)];
+  });
+}
+
+// How much of two numbers is lost with `a` and `b` where they are: figures on figures most of all,
+// and what the one has round its own on the other's.
+const lost = (a, b) => 2 * shared(a.figures, b.figures) + shared(a.cover, b.figures) + shared(a.figures, b.cover);
+// Sends a big hit off, at once, for all of its time (setup.stay_s), to the place where the least of
+// it is lost to another that's on its way, to the numbers in the spot and those leaving it, or past
+// the frame: over all of the time till it fades, and at the worst moment of it, or two that cross
+// would count for little. Of those as good, the first. (Whatever's still in its way passes under
+// it: combattext.css, big. `from`: it's up already, and goes from there.)
+const BIG_LOOKS = [250, 450, 700];
+function setOff(l, now, pop, from = null) {
+  const ms = setup.stay_s * 1000;
+  const stands = !PATHS[bigLeave(l)];
+  const rooms = spotRooms();
+  // (One that only fades is soon behind a big hit on its way.)
+  const leaving = stands || LEAVES[setup.leave] ? rooms.leaving : [];
+  const frame = frameRound();
+  const others = spotted.live.filter((o) => o !== l && o.big && o.fades > now).map((o) => [o, boundsOf(o)]);
+  const placed = (its, at) => ({ figures: boxAt(its.figures, at), cover: boxAt(its.cover, at) });
+  // (Where those are at each moment that's looked at.)
+  const looks = [...BIG_LOOKS, ...Array.from({ length: 12 }, (_, i) => 800 + ((ms * 0.8 - 800) * (i + 1)) / 12)]
+    .map((t) => [t, others.filter(([o]) => now + t < o.fades + 200).map(([o, its]) => placed(its, poseAt(o, now + t)))]);
+  const choose = () => {
+    const bounds = boundsOf(l);
+    const size = areaOf(bounds.figures);
+    const whole = areaOf(bounds.all);
+    const { places, ...clear } = placesFor(l, bounds, rooms, frame);
+    let best = null;
+    for (const place of places) {
+      if (best && place.price >= best.cost) continue;
+      const course = courseOf(l, bounds, place, clear, from || (stands ? place.lane : [0, 0]), ms);
+      let [sum, worst] = [0, 0];
+      for (const [t, there] of looks) {
+        const at = [...course(t), 1, 1];
+        const its = placed(bounds, at);
+        const all = boxAt(bounds.all, at);
+        // (It's still on its way out of the spot at first.)
+        const spot = t < 400 && !stands ? [] : [rooms.newest, ...rooms.older];
+        const gone = 1.5 * Math.max(0, ...leaving.map((r) => shared(its.figures, r)));
+        const cost = ([...spot, ...there].reduce((n, r) => n + lost(its, r), gone) + 2 * (size - shared(its.figures, frame))) / size + (0.5 * (whole - shared(all, frame))) / whole;
+        sum += cost;
+        worst = Math.max(worst, cost);
+        // (Worse than the best already: no need to look on.)
+        if (best && place.price + worst + sum / looks.length > best.cost) break;
+      }
+      const cost = place.price + worst + sum / looks.length;
+      if (!best || cost < best.cost - 0.001) best = { course, cost, lane: place.lane };
+    }
+    const figures = boxAt(bounds.figures, [...best.lane, 1, 1]);
+    return { ...best, cut: stands && areaOf(figures) - shared(figures, frame) > 0.05 * areaOf(figures) };
+  };
+  let best = choose();
+  // (In the pixel style one that's cut off wherever it stands, very large in a low area, is
+  // smaller, by up to half.)
+  for (let cell = cellAt(l.fit); pixel() && best.cut && cell > 1 && cell > cellAt() / 2; best = choose()) {
+    l.fit = (cell -= 1) / cellAt();
+    l.wide = wideOf(l);
+  }
+  sized(l, setShare(l));
+  l.slot = null;
+  l.line.classList.add("big");
+  send(l, bigWay(l, best.course, ms, pop), now);
+  l.fades = now + ms * LAST_FROM;
+}
+
+// A number that's up turned out big (a big hit was counted into it): it sets off from where it is.
+function growBig(l) {
+  const now = performance.now();
+  const from = poseAt(l, now);
+  if (l.leaving || now > l.fades) return;
+  setOff(l, now, pixel() ? [] : [[0, pose(0, 0, ...from.slice(2))], [STEP_MS, pose(0, 0, 1, 1, 1)]], from);
+  sweepSpot();
 }
 
 // How a number appears (setup.pop): the moments before it stands still, as [ms, how it is].
@@ -908,6 +1486,18 @@ const POPS = {
   none: () => [],
 };
 const POP_MORE = 1.5;
+// In the pixel style a number that starts bigger starts a whole number of times its size (at least
+// twice), and one that hardly does, doesn't: the browser draws a layer for the biggest it will be,
+// and shown at a part of that which isn't a whole one, its cells were blurred for as long as it was up.
+function wholePop(pop) {
+  const most = Math.max(1, ...pop.map(([, [, , w, h]]) => Math.max(w, h)));
+  if (!pixel() || most === 1) return pop;
+  const to = most < 1.3 ? 1 : Math.max(2, Math.round(most));
+  const size = (s) => (s > 1 ? 1 + ((s - 1) * (to - 1)) / (most - 1) : s);
+  return pop.map(([ms, [x, y, w, h, o]]) => [ms, pose(x, y, size(w), size(h), o)]);
+}
+// …and a critical hit stands on its star this much longer (ms) before it's tossed or drifts away.
+const STAR_HOLD_MS = 250;
 // A number's tags are as much bigger as it is while it pops, and so further down: over the DPS
 // line, for some. How long they aren't shown for it (ms): until the first moment of its `pop`
 // from which they stay clear of its letters (OVER of a row, with their own foot's room).
@@ -929,7 +1519,7 @@ function send(l, way, now) {
   l.ends = now + ms;
   const across = `calc(${ANCHOR[setup.align]} + `;
   const at = startX([0, boxW]);
-  const looks = ([x, y, w, h, o]) => ({ transform: `translate(${across}${(at + x).toFixed(2)}px), calc(-50% + ${(boxH / 2 + y).toFixed(2)}px)) scale(${w.toFixed(3)}, ${h.toFixed(3)})`, opacity: Number(o.toFixed(3)) });
+  const looks = ([x, y, w, h, o]) => ({ transform: `translate(${across}${whole(at + x).toFixed(2)}px), calc(-50% + ${whole(boxH / 2 + y).toFixed(2)}px)) scale(${w.toFixed(3)}, ${h.toFixed(3)})`, opacity: Number(o.toFixed(3)) });
   const frames = way.map(([t, how]) => ({ offset: t / (ms + HOLD_MS), ...looks(how) }));
   frames.push({ offset: 1, ...looks(way.at(-1)[1]) });
   if (l.going) l.going.cancel();
@@ -938,49 +1528,108 @@ function send(l, way, now) {
   l.going.startTime = now;
 }
 
-// The next number's turn: it's the newest, and each before it goes a step along, or, past as
-// many as are kept, away.
+// The next number's turn: the big hits that are waiting set off, and it's the newest.
 function nextUp() {
-  const l = spotted.next;
+  const { next: l, big } = spotted;
   spotted.next = spotted.pump = null;
-  if (!l) return;
+  spotted.big = [];
+  if (!l && !big.length) return;
   // (The box can have had no size when it was last read: the page starts hidden.)
   if (!boxH) measure();
   const now = performance.now();
   spotAway(now);
   spotted.last = now;
-  // They all stay as long as the newest does, and fade together.
-  const stay = (STAY_MS * 100) / setup.speed;
-  const fades = stay * FADE_FROM_LIST;
-  const then = (how) => [[fades, how], [stay, [...how.slice(0, 4), 0]]];
-  for (const o of spotted.live) {
-    if (o.leaving) continue;
-    const from = poseAt(o, now);
-    o.slot += 1;
-    const to = slotPose(o.slot);
-    // (One that has begun to fade doesn't come back.)
-    o.leaving = o.slot >= setup.spot_hits || now > o.fades;
-    if (o.leaving) send(o, [[0, from], [LEAVE_MS, [...to.slice(0, 4), 0]]], now);
-    else send(o, [[0, from], [STEP_MS * 0.4, between(from, to, 0.7)], [STEP_MS, to], ...then(to)], now);
-    o.fades = now + fades;
+  // (One that sets off from the spot sends the others along as any number does; one that stands
+  // beside it is nothing to them.)
+  for (const b of big) {
+    const pop = appear(b, now);
+    setOff(b, now, pop);
+    burst(b, now);
+    hushTags(b, now, pop);
+    // (The one after it keeps clear of it.)
+    spotted.live.unshift(b);
   }
-  box.append(l.line);
-  spotted.live.unshift(l);
-  l.started = now;
-  l.slot = 0;
-  l.leaving = false;
-  l.fades = now + fades;
-  const more = l.crit && !l.miss && setup.crit_pop ? POP_MORE : 1;
-  const pop = (POPS[setup.pop] || POPS.punch)(more, rowPx());
-  send(l, [...(pop.length ? pop : [[0, slotPose(0)]]), ...then(slotPose(0))], now);
-  const tags = showsDps() && l.line.querySelector(".ct-tags");
-  const wait = tags ? tagsWait(l, pop) : 0;
-  if (wait) {
-    l.hush = tags.animate([{ opacity: 0 }, { opacity: 0 }], { duration: wait });
-    l.hush.startTime = now;
+  if (l) {
+    l.slot = 0;
+    l.leaving = false;
+  }
+  if (l || big.some((b) => PATHS[bigLeave(b)])) moveOn(l, now);
+  const going = spotted.live.filter((o) => o.big && !o.leaving);
+  for (const o of going.sort((a, b) => b.started - a.started).slice(MOST_BIG)) {
+    const from = poseAt(o, now);
+    o.leaving = true;
+    o.fades = now;
+    send(o, [[0, from], [HURRY_MS, [...from.slice(0, 4), 0]]], now);
+  }
+  if (l) {
+    const { fades, then } = spotTimes();
+    const pop = appear(l, now);
+    const longer = LEAVES[setup.leave] && starry(l) ? STAR_HOLD_MS : 0;
+    l.fades = now + fades + longer;
+    send(l, [...(pop.length ? pop : [[0, slotPose(0)]]), ...then(slotPose(0)).map(([ms, how]) => [ms + longer, how])], now);
+    burst(l, now);
+    hushTags(l, now, pop);
   }
   drawDps(now);
   sweepSpot();
+}
+
+// How long the spot's numbers are up before they go, and what's then: they all stay as long as
+// the newest does, and fade together.
+function spotTimes() {
+  const stay = (STAY_MS * 100) / setup.speed;
+  const fades = stay * FADE_FROM_LIST;
+  const then = (how) => [[fades, how], ...(LEAVES[setup.leave] ? goes(how, leavingMs(), fades) : [[stay, [...how.slice(0, 4), 0]]])];
+  return { fades, then };
+}
+
+// Puts a number in the page, and says how it appears: the moments of it.
+function appear(l, now) {
+  sized(l, setShare(l));
+  box.append(l.line);
+  l.started = now;
+  l.leaving = false;
+  const more = l.crit && !l.miss && setup.crit_pop ? POP_MORE : 1;
+  return wholePop((POPS[setup.pop] || POPS.punch)(more, rowPx()));
+}
+function hushTags(l, now, pop) {
+  const tags = showsDps() && l.line.querySelector(".ct-tags");
+  const wait = tags ? tagsWait(l, pop) : 0;
+  if (!wait) return;
+  l.hush = tags.animate([{ opacity: 0 }, { opacity: 0 }], { duration: wait });
+  l.hush.startTime = now;
+}
+
+// Each number before the newest (`l`; none: a big hit came and went) goes a step along, or, past
+// as many as are kept, away.
+function moveOn(l, now) {
+  const { fades, then } = spotTimes();
+  const fading = !LEAVES[setup.leave];
+  let slot = 0;
+  // (The newest already, for how far off the others keep.)
+  const older = [...spotted.live];
+  if (l) spotted.live.unshift(l);
+  for (const o of older) {
+    // A big hit is on its own way, for its own time, and so has no place among these.
+    if (o.big) continue;
+    // (The streaks are the newest one's.)
+    if (o.burst) o.burst.cancel();
+    if (o.leaving) continue;
+    const from = poseAt(o, now);
+    // (Its own size at once, if it was still popping: see wholePop.)
+    if (pixel()) from[2] = from[3] = 1;
+    o.slot = slot += 1;
+    const to = slotPose(o.slot);
+    // (One that has begun to fade doesn't come back.)
+    const going = now > o.fades;
+    o.leaving = o.slot >= setup.spot_hits || going || (pixel() && cutOff(o, to));
+    if (!o.leaving) sized(o, SLOT_SIZES[o.slot]);
+    if (!o.leaving) send(o, [[0, from], [STEP_MS * 0.4, between(from, to, 0.7)], [STEP_MS, to], ...then(to)], now);
+    else if (fading) send(o, [[0, from], [LEAVE_MS, [...to.slice(0, 4), 0]]], now);
+    // (Or it's on its way already.)
+    else if (!going) send(o, [[0, from], ...goes(from, leavingMs())], now);
+    o.fades = now + fades;
+  }
 }
 
 function spotAway(now) {
@@ -993,8 +1642,7 @@ function sweepSpot() {
   if (!spotted.live.length) return;
   const now = performance.now();
   const at = spotted.live.map((l) => l.ends);
-  const newest = spotted.live[0];
-  if (showsDps() && now < newest.fades) at.push(newest.fades);
+  if (showsDps() && now < lastFades()) at.push(lastFades());
   const tick = Math.ceil((Date.now() + Math.max(0, Math.min(...at) - now)) / SWEEP_MS) * SWEEP_MS;
   if (spotted.sweeper) {
     if (spotted.sweepAt <= tick) return;
@@ -1012,9 +1660,10 @@ function sweepSpot() {
 
 // Your DPS under the number, for as long as one's up.
 const showsDps = () => setup.dps && oneSpot() && AREA === "dealt";
+// When the last of the numbers up begins to fade: the newest, or a big hit on its long way.
+const lastFades = () => Math.max(...spotted.live.map((l) => l.fades));
 function drawDps(now) {
-  const newest = spotted.live[0];
-  const up = showsDps() && spotted.figure != null && !!newest && now < newest.fades;
+  const up = showsDps() && spotted.figure != null && now < lastFades();
   if (!spotted.dps) {
     if (!up) return;
     spotted.dps = el("div", "ct-dps");
@@ -1054,10 +1703,17 @@ const SAMPLE_TAGS = [["back"], ["front"], ["back", "perfect"], [], ["back", "dou
 const SAMPLE_DPS = 1_234_567;
 icons.set(SAMPLE_ICON, `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#5b6472"/><path d="M32 14 50 32 32 50 14 32z" fill="#aeb6c2"/></svg>')}`);
 
+// With big hits (setup.big), a sample of one of them beside the rest at these of the spell's
+// steps: as it begins, and twice in the slow fight. Each rule in turn, the last of the list first,
+// so that one just added is seen at once.
+const BIG_STEPS = [0, 19, 23];
+
 let sampler = null;
 let step = 0;
 let skill = 0;
 let hitsShown = 0;
+let bigTurn = 0;
+let bigShown = 0;
 
 // Has the sample numbers begin (again), at once or in `ms`, or, when it isn't being
 // arranged, end.
@@ -1066,6 +1722,7 @@ function preview(ms = 0) {
   sampler = null;
   step = 0;
   hitsShown = 0;
+  bigTurn = 0;
   if (!editing) return;
   if (ms) sampler = setTimeout(samples, ms);
   else samples();
@@ -1086,6 +1743,8 @@ function samples() {
   // (Hidden, nothing runs; the poll's tick has them begin again.)
   if (document.hidden) return;
   const [kind, ms] = SPELL[step];
+  const rules = (setup.big || []).length;
+  if (rules && BIG_STEPS.includes(step)) sampleBig((rules - 1 + bigTurn++) % rules);
   step = (step + 1) % SPELL.length;
   sample(kind);
   // (At one of the ticks a rush goes by, so what the two change lands in one frame.)
@@ -1127,6 +1786,34 @@ function sample(kind) {
   });
 }
 
+// A made-up big hit of the rule at `index` of the list, going its way: among the samples now and
+// then, and when the settings page asks for one (the play button beside the rule). Of the rule's
+// kinds, another each time; a little over its amount, and, where it can be, under that of a higher
+// rule, by which it would go in play.
+function sampleBig(index) {
+  const rule = (setup.big || [])[index];
+  if (!editing || !oneSpot() || !rule) return;
+  const kind = rule.kinds[bigShown % rule.kinds.length];
+  const least = Math.max(rule.from, setup.minimum);
+  const higher = setup.big.filter((r) => r.from > least && r.kinds.includes(kind)).map((r) => r.from - 1);
+  bigShown += 1;
+  take({
+    amount: Math.min(Math.round(least * (1 + 0.15 * Math.random())), ...higher),
+    // (A skill of its own each time, or two soon after each other would be counted together.)
+    skill: `big ${bigShown}`,
+    rule,
+    crit: kind === "crit",
+    perfect: kind === "perfect",
+    double: kind === "double",
+    tick: false,
+    miss: null,
+    hits: 1,
+    name: SAMPLE_SKILLS.at(-1)[0],
+    who: AREA === "heals" ? "Player" : null,
+    icon_key: SAMPLE_ICON,
+  });
+}
+
 // Arranging the overlay, or done with it: the numbers of the one don't go on into the other.
 function arrange(on) {
   if (on === editing) return;
@@ -1142,7 +1829,7 @@ function taken(events) {
     if (e.area && e.area !== AREA) continue;
     if (last != null && e.seq <= last) continue;
     last = e.seq;
-    if (!editing && !document.hidden) take(e);
+    if (!editing && !document.hidden) take(e, true);
   }
 }
 
@@ -1170,6 +1857,8 @@ async function ask() {
 
 window.addEventListener("message", (e) => {
   if (e.data && e.data.type === "gc-editing") arrange(!!e.data.on);
+  // (The settings page's: ui/combattextsettings.js.)
+  if (e.data && e.data.type === "gc-sample-big") sampleBig(e.data.rule);
 });
 tauri.event.listen("combat-text", (e) => {
   // (Before the first answer there's no numbering to go by: from this one on.)

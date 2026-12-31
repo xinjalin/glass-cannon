@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="window.css">
   <link rel="stylesheet" href="pagekit.css">
+  <link rel="stylesheet" href="namestyles.css">
   <link rel="stylesheet" href="settings.css">
   <script src="inshell.js"></script>
 </head>
@@ -63,7 +64,7 @@
             <fieldset class="box gk-part">
               <legend>theme</legend>
               <p class="hint gk-note st-beside" data-keywords="launcher scene background themes colours">These are the overlay's own. <span id="to-themes" hidden>The launcher's are in <button id="open-themes" type="button" class="gk-link" title="The launcher's Themes page">Themes</button>.</span></p>
-              <div class="line st-theme-line" data-keywords="color colour accent skin">
+              <div class="line st-theme-line" data-keywords="color colour accent skin faction">
                 <span class="key st-in-search">Theme</span>
                 <span id="themes" class="st-theme-pick" role="radiogroup" aria-label="Theme">
                   <span class="gk-tiles">
@@ -80,17 +81,20 @@
                     <button type="button" class="gk-tile" data-theme-choice="teal" title="Teal: ash grey and beige over ink black"><span class="art st-art" data-theme="teal" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Teal</span></button>
                     <button type="button" class="gk-tile" data-theme-choice="indigo" title="Indigo: periwinkle and ghost white over space indigo"><span class="art st-art" data-theme="indigo" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Indigo</span></button>
                     <button type="button" class="gk-tile" data-theme-choice="tier1" title="Tier 1: crest gold and crystal blue over midnight, with ornaments of its own"><span class="art st-art" data-theme="tier1" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Tier 1</span></button>
+                    <button type="button" class="gk-tile" data-theme-choice="elyos" title="Elyos, of Atreia: pale gold and clear water over deep teal, with ornaments of its own"><span class="art st-art" data-theme="elyos" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Elyos</span></button>
+                    <button type="button" class="gk-tile" data-theme-choice="asmodian" title="Asmodian, of Atreia: violet and magenta over the dark of night, with ornaments of its own"><span class="art st-art" data-theme="asmodian" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Asmodian</span></button>
+                    <button type="button" class="gk-tile" data-theme-choice="daeva" title="Daeva, of Atreia, for both factions or neither: rose pearl, silver and the sky's blue over dusk, with ornaments of its own"><span class="art st-art" data-theme="daeva" aria-hidden="true"><i></i><i></i><i></i></span><span class="gk-cut">Daeva</span></button>
                   </span>
                   <button type="button" class="gk-tile st-own" data-theme-custom title="Pick any colour"><span class="art" aria-hidden="true"></span><span class="gk-cut">Your own</span><input type="color" tabindex="-1" aria-label="Theme colour"></button>
                 </span>
               </div>
-              <!-- A guild's theme only (settings.js, drawParts): it's gone with any other. -->
-              <div id="ornaments-row" class="line gk-row st-ornaments" data-keywords="ornaments ornament none trim regalia crest emblem guild tier 1 gems crown swords frame corners decoration" hidden>
-                <span class="name" title="How much of the guild's crest the widgets wear. None: the theme's colours alone. Trim: a few small details, as cut gems and fine gold corners. Regalia: the full dress, with crowns, frames, swords and the crest itself. The picture here doesn't show them"><span class="key">Ornaments</span><small class="st-roomy">The guild's crest, on the widgets</small></span>
+              <!-- Only with a theme that has ornaments (settings.js, drawParts), which says them in that theme's words: it's gone with any other. -->
+              <div id="ornaments-row" class="line gk-row st-ornaments" data-keywords="ornaments ornament none trim regalia emblem sigil frame corners decoration" hidden>
+                <span class="name"><span class="key">Ornaments</span><small class="st-roomy"></small></span>
                 <span class="choice gk-seg" role="radiogroup" aria-label="Ornaments">
                   <button type="button" data-ornaments="none" title="The theme's colours alone">None</button>
-                  <button type="button" data-ornaments="trim" title="A few small details: cut gems, fine gold corners, a light on what's filled">Trim</button>
-                  <button type="button" data-ornaments="regalia" title="The full dress: crowns, frames, swords and the crest itself (the default)">Regalia</button>
+                  <button type="button" data-ornaments="trim">Trim</button>
+                  <button type="button" data-ornaments="regalia">Regalia</button>
                 </span>
               </div>
             </fieldset>
@@ -240,6 +244,67 @@
               <!-- (Each widget's own is beside its settings.) -->
               <p id="own-glass" class="hint gk-note st-end" hidden><span id="own-glass-count"></span>. <button id="own-glass-reset" type="button" class="gk-link" title="Those widgets follow the style above again">Use the overall one everywhere</button></p>
             </fieldset>
+            <!-- The companion (mate.js): no widget, and its volume is in Alerts with theirs. -->
+            <fieldset class="box gk-part st-mate" data-asked-by="shugo companion mate nyerk">
+              <legend>shugo companion</legend>
+              <p class="hint gk-note st-beside">Click it and it nyerks, drag it to move it; in the launcher, right-click it for a short menu.</p>
+              <div class="line gk-row" data-keywords="shugo companion mate pet character mascot launcher overlay home off on show hide">
+                <span class="name"><span class="key" title="Where the companion lives: it walks and sits on the edges of what's there">Lives</span></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="Where the companion lives">
+                  <button type="button" data-mate="home" data-mate-value="off" title="No companion">Off</button>
+                  <button type="button" data-mate="home" data-mate-value="launcher" title="On the launcher's panels, whichever page is open">In the launcher</button>
+                  <button type="button" data-mate="home" data-mate-value="overlay" title="Over the game, on the overlay's widgets">On the overlay</button>
+                </span>
+              </div>
+              <!-- (Each character's picture is the first frame it stands in, 160 by 200: its sheet is far too big a file for a tile.) -->
+              <div class="line gk-row" data-keywords="shugo companion mate character who scholar merchant look">
+                <span class="name"><span class="key">Character</span></span>
+                <span id="mate-who" class="choice gk-tiles st-mates" role="radiogroup" aria-label="The companion's character">
+                  <button type="button" class="gk-tile" data-mate="who" data-mate-value="scholar" title="The scholar"><img class="art" alt="" draggable="false" src="data:image/webp;base64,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"><span class="gk-cut">Scholar</span></button>
+                  <button type="button" class="gk-tile" data-mate="who" data-mate-value="merchant" title="The merchant"><img class="art" alt="" draggable="false" src="data:image/webp;base64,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"><span class="gk-cut">Merchant</span></button>
+                </span>
+              </div>
+              <div class="line gk-row" data-keywords="shugo companion mate bigger smaller big scale">
+                <span class="name"><span class="key">Size</span></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="The companion's size">
+                  <button type="button" data-mate="size" data-mate-value="small" title="96 pixels wide">Small</button>
+                  <button type="button" data-mate="size" data-mate-value="medium" title="128 pixels wide (the default)">Medium</button>
+                  <button type="button" data-mate="size" data-mate-value="large" title="176 pixels wide">Large</button>
+                </span>
+              </div>
+              <button id="mate-sound" type="button" class="opt gk-row" data-keywords="shugo companion mate nyerk noise mute quiet click" title="Its nyerks, its laugh and its lines, aloud. When it's heard is in Speaks, under this; how loud is in Alerts, last of the list there. The alert sound's own switch doesn't silence it">
+                <span class="name"><span class="key">Sound</span><small class="st-roomy">Its nyerks and its lines, aloud</small></span>
+                <span class="state gk-switch"></span>
+              </button>
+              <div class="line gk-row st-mate-when" data-mate-row="speaks" data-keywords="shugo companion mate voice voices speak talk talks say says line lines laugh nyerk often frequency chatty silent touched click">
+                <span class="name"><span class="key">Speaks</span><small>Its Sound is off</small></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="When the companion speaks">
+                  <button type="button" data-mate="speaks" data-mate-value="touch" title="Never by itself: only when you click it or pick it up (the default)">Only when touched</button>
+                  <button type="button" data-mate="speaks" data-mate-value="rarely" title="By itself too, once in a long while">Rarely</button>
+                  <button type="button" data-mate="speaks" data-mate-value="sometimes" title="By itself too, now and then">Sometimes</button>
+                  <button type="button" data-mate="speaks" data-mate-value="often" title="By itself too, and it has a lot to say">Often</button>
+                </span>
+              </div>
+              <p class="hint gk-note">By itself, it says a line now and then; touched, only when you click it or pick it up.</p>
+              <button id="mate-quiet" type="button" class="opt gk-row" data-keywords="shugo companion mate still wander walk move stay here" title="It doesn't wander about by itself. It still drops down when what it stands on goes away, and is back on it once that's there again">
+                <span class="name"><span class="key">Stays where you put it</span><small class="st-roomy">It doesn't wander about by itself</small></span>
+                <span class="state gk-switch"></span>
+              </button>
+              <div class="line gk-row st-mate-when" data-mate-row="roams" data-keywords="shugo companion mate wander walk run jump door leave travel move far distance explore">
+                <span class="name"><span class="key">Roams</span><small>Not while it stays where you put it</small></span>
+                <span class="choice gk-seg" role="radiogroup" aria-label="How far the companion roams">
+                  <button type="button" data-mate="roams" data-mate-value="little" title="Mostly about where it is">A little</button>
+                  <button type="button" data-mate="roams" data-mate-value="some" title="From one panel to another at times (the default)">Some</button>
+                  <button type="button" data-mate="roams" data-mate-value="much" title="All over, and often on its way">A lot</button>
+                </span>
+              </div>
+              <p class="hint gk-note">How far it wanders: walking, running, jumping between panels and leaving by its door.</p>
+              <button id="mate-play" type="button" class="opt gk-row st-mate-play" data-keywords="shugo companion mate mouse touch pick up drag overlay arrange game" title="On the overlay, it can be clicked and picked up at any time, not only while you arrange the overlay. With the overlay's Click-through on, it never takes a click in play">
+                <span class="name"><span class="key">Can be clicked while you play</span><small>Only when it lives on the overlay</small></span>
+                <span class="state gk-switch"></span>
+              </button>
+              <p class="hint gk-note">On, it can take a click meant for the game when the click lands on it. Off, you can click and move it while arranging the overlay.</p>
+            </fieldset>
             </div>
           </div>
         </section>
@@ -264,6 +329,10 @@
               </button>
               <button id="quiet-notes" type="button" class="opt gk-row" data-keywords="hide empty notes messages not in a party all your skills are ready no target waiting" title="The widgets&#39; notes (&quot;not in a party&quot;, &quot;all your skills are ready&quot;, &quot;no target&quot;…) don&#39;t show: a widget with something else to show keeps that, and one with nothing but its note goes until it has something (it shows while you arrange the overlay)">
                 <span class="name"><span class="key">Hide empty notes</span><small class="st-roomy">“No target”, “not in a party” and the like</small></span>
+                <span class="state gk-switch"></span>
+              </button>
+              <button type="button" class="opt gk-row" data-widget="character-notice" data-keywords="character notice unknown not known detected detect who you are kibelisk login system warning" title="A small notice over the game while Glass Cannon reads it but doesn't know which character is yours: the game says so when you enter it and with every map load, so started after that, the widgets about you (your row, vitals, action bars, combat text, cooldowns) have nothing to show until the next one. Take a Kibelisk, or go to the character screen and enter the game again, and it goes">
+                <span class="name"><span class="key">Character notice</span><small>Says what to do while your character isn't known</small></span>
                 <span class="state gk-switch"></span>
               </button>
               <button id="click-through" type="button" class="opt gk-row" data-keywords="click through mouse pass input interact" title="Every click goes through the widgets to the game, the meter's, the world timers' and the pet tracker's too (the other widgets always let them through). Arranging the widgets still takes the mouse">
@@ -369,19 +438,19 @@
               </fieldset>
               <fieldset class="box gk-part">
                 <legend>combat text</legend>
-                <button type="button" class="opt gk-row" data-widget="combat-text" data-keywords="scrolling combat text floating damage numbers sct msbt battle text dealt outgoing crit" title="Scrolling combat text: each hit you (and your summons) deal as a number scrolling past, crits bigger. Place and size it while arranging the overlay, and set it up from its settings button there (arc, straight or a list; icons, names, merging, colours)">
+                <button type="button" class="opt gk-row" data-widget="combat-text" data-keywords="scrolling combat text floating damage numbers sct msbt battle text dealt outgoing crit big hits threshold" title="Scrolling combat text: each hit you (and your summons) deal as a number scrolling past, crits bigger. Place and size it while arranging the overlay, and set it up from its settings button there (arc, straight or a list; icons, names, merging, colours)">
                   <span class="name"><span class="key">Damage dealt</span><small class="st-roomy">Each hit you deal, scrolling past</small></span>
                   <span class="state gk-switch"></span>
                 </button>
-                <button type="button" class="opt gk-row" data-widget="combat-text-taken" data-keywords="scrolling combat text floating damage numbers sct msbt battle text taken incoming" title="Scrolling combat text: each hit you take as a number scrolling past, with what hit you. Set up from its settings button while arranging the overlay">
+                <button type="button" class="opt gk-row" data-widget="combat-text-taken" data-keywords="scrolling combat text floating damage numbers sct msbt battle text taken incoming big hits threshold" title="Scrolling combat text: each hit you take as a number scrolling past, with what hit you. Set up from its settings button while arranging the overlay">
                   <span class="name"><span class="key">Damage taken</span><small class="st-roomy">Each hit you take</small></span>
                   <span class="state gk-switch"></span>
                 </button>
-                <button type="button" class="opt gk-row" data-widget="combat-text-healed" data-keywords="scrolling combat text floating damage numbers sct msbt battle text healing received heals incoming" title="Scrolling combat text: the healing you get, your own and other players', by what it restored. Set up from its settings button while arranging the overlay">
+                <button type="button" class="opt gk-row" data-widget="combat-text-healed" data-keywords="scrolling combat text floating damage numbers sct msbt battle text healing received heals incoming big hits threshold" title="Scrolling combat text: the healing you get, your own and other players', by what it restored. Set up from its settings button while arranging the overlay">
                   <span class="name"><span class="key">Healing received</span><small class="st-roomy">The healing you get</small></span>
                   <span class="state gk-switch"></span>
                 </button>
-                <button type="button" class="opt gk-row" data-widget="combat-text-heals" data-keywords="scrolling combat text floating damage numbers sct msbt battle text healing done heals outgoing healer cleric chanter" title="Scrolling combat text: the healing you give other players, by what it restored, with who got it. Set up from its settings button while arranging the overlay">
+                <button type="button" class="opt gk-row" data-widget="combat-text-heals" data-keywords="scrolling combat text floating damage numbers sct msbt battle text healing done heals outgoing healer cleric chanter big hits threshold" title="Scrolling combat text: the healing you give other players, by what it restored, with who got it. Set up from its settings button while arranging the overlay">
                   <span class="name"><span class="key">Healing done</span><small class="st-roomy">The healing you give</small></span>
                   <span class="state gk-switch"></span>
                 </button>
@@ -705,10 +774,12 @@
               <button id="vt-rage-fight" type="button" class="opt gk-row" data-keywords="brawler rage full alert fight combat" title="The pulse and the sound only in a fight: out of one, Rage fills up by itself">
                 <span class="name"><span class="key">Only in a fight</span></span><span class="state gk-switch"></span>
               </button>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute brawler rage sound"><span class="name"><span class="key" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts">Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="vitals" aria-label="Volume of this widget's sounds"><span class="gk-value" data-volume-for="vitals"></span></div>
               <div class="line gk-row" data-keywords="brawler rage full sound chime built in custom file alert">
                 <span class="name"><span class="key" title="Played once as your Rage becomes full (again after it drops under 90% or a Rampage), and as a fight starts with it full when kept to fights">Sound when full</span></span>
                 <span class="choice st-hear"><select id="vt-rage-sound" class="sound-select gk-select" aria-label="The sound when your Rage is full"></select><button id="vt-rage-hear" type="button" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span>
               </div>
+              <p class="hint gk-note" data-sound-note></p>
               <p class="hint gk-note warn" data-sound-master hidden>Alert sound is off for everything, so nothing here sounds. It's in Settings, Alerts.</p>
               <p class="hint gk-note">The game hasn't been seen sending your max Rage: until it does, the highest Rage seen (1,250 at least) fills the arc. Only your Rage shows by it, never a max.</p>
             </div>
@@ -952,6 +1023,7 @@
             <button id="dp-sound" type="button" class="opt gk-row" data-keywords="death popup sound chime alert" title="A sound with each card (deaths together: one), as chosen below">
               <span class="name"><span class="key">Sound</span></span><span class="state gk-switch"></span>
             </button>
+            <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute death popup sound"><span class="name"><span class="key" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts">Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="death-popup" aria-label="Volume of this widget's sounds"><span class="gk-value" data-volume-for="death-popup"></span></div>
             <div class="line gk-row" data-keywords="death popup sound chime built in custom file">
               <span class="name"><span class="key" title="What a card plays, with its sound on: a low chime at first">Sound to play</span></span>
               <span class="choice st-hear"><select id="dp-sound-choice" class="sound-select gk-select" aria-label="The sound with each card"></select><button id="dp-hear" type="button" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span>
@@ -970,20 +1042,10 @@
           <div class="gk-panel gk-pad st-sound">
             <fieldset class="box gk-part">
               <legend>sound</legend>
-              <button id="alert-sound" type="button" class="opt gk-row" data-keywords="audio chime volume beep mute noise sounds" title="Everything that sounds: each boss warning, the boss turning to you, each hidden cube that comes into view, each world timer alert (the bell), the action bars' sounds, a crowd control landing on you (status effects), the Rage alert, the price alerts and the death popup. Each widget's own sound can be turned off by itself in the panel its settings button opens on the overlay">
+              <button id="alert-sound" type="button" class="opt gk-row" data-keywords="audio chime volume beep mute noise sounds" title="Everything that sounds: each boss warning, the boss turning to you, each hidden cube that comes into view, each world timer alert (the bell), the action bars' sounds, a crowd control landing on you (status effects), the combat text's hits, the Rage alert, the price alerts, the death popup and the shugo companion. Each widget has a volume of its own, under Volume here and in its own settings; and there its own sound can be turned off by itself">
                 <span class="name"><span class="key">Alert sound</span><small>For every alert, and each widget's own sound</small></span>
                 <span class="state gk-switch"></span>
               </button>
-              <div class="line gk-row" data-keywords="volume loud quiet louder quieter sound audio">
-                <span class="name"><span class="key">Volume</span></span>
-                <span class="choice gk-seg" role="radiogroup" aria-label="How loud the alerts are">
-                  <button type="button" data-volume-choice="10" title="A tenth as loud">10%</button>
-                  <button type="button" data-volume-choice="25" title="A quarter as loud">25%</button>
-                  <button type="button" data-volume-choice="50" title="Half as loud">50%</button>
-                  <button type="button" data-volume-choice="75" title="Three quarters as loud">75%</button>
-                  <button type="button" data-volume-choice="100" title="As loud as it goes (default)">100%</button>
-                </span>
-              </div>
             </fieldset>
             <fieldset class="box gk-part">
               <legend>what each alert plays</legend>
@@ -1003,6 +1065,33 @@
                 <span class="name"><span class="key" title="A world timer's alert (the bell)">World timer</span><small>An event you rang the bell on</small></span>
                 <span class="choice st-hear"><select class="sound-select gk-select" data-sound-alert="timer" aria-label="The world timers' sound"></select><button type="button" class="gk-btn square" data-hear-alert="timer" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span>
               </div>
+            </fieldset>
+          </div>
+          <!-- How loud: the main volume, then a share of it for each widget that sounds, the same
+               slider as in the widget's own settings (its data-volume: the widget, sounds.rs). -->
+          <div class="gk-panel gk-pad st-volume">
+            <fieldset class="box gk-part">
+              <legend>volume</legend>
+              <p class="hint gk-note st-beside">Each widget's is a share of the main one, and in its settings too.</p>
+              <div class="line gk-row slide" data-keywords="volume loud quiet louder quieter sound audio master all everything"><span class="name"><span class="key" title="How loud everything that sounds is. Each widget's own volume is a share of it">Main volume</span></span><input id="main-volume" type="range" min="5" max="100" step="5" class="gk-slider" aria-label="Main volume, for everything that sounds"><span id="main-volume-value" class="gk-value"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound cast mechanic aggro on you"><span class="name"><span class="key" title="Every boss warning, the boss turning to you, and a boss cast's own sound">Boss warnings</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="boss-warnings" aria-label="Volume of the boss warnings"><span class="gk-value" data-volume-for="boss-warnings"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound chest treasure"><span class="name"><span class="key" title="A hidden cube coming into view">Hidden cubes</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="cubes" aria-label="Volume of the hidden cubes"><span class="gk-value" data-volume-for="cubes"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound event field boss bell"><span class="name"><span class="key" title="The world timers' alerts (the bell)">World timers</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="timers" aria-label="Volume of the world timers"><span class="gk-value" data-volume-for="timers"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound skills cooldowns buffs hotbar"><span class="name"><span class="key" title="Your first action bar's sounds, whatever class you're on">Action bar 1</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="action-bar" aria-label="Volume of action bar 1"><span class="gk-value" data-volume-for="action-bar"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound skills cooldowns buffs hotbar"><span class="name"><span class="key" title="Its sounds, whatever class you're on, once you've added this bar">Action bar 2</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="action-bar-2" aria-label="Volume of action bar 2"><span class="gk-value" data-volume-for="action-bar-2"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound skills cooldowns buffs hotbar"><span class="name"><span class="key" title="Its sounds, whatever class you're on, once you've added this bar">Action bar 3</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="action-bar-3" aria-label="Volume of action bar 3"><span class="gk-value" data-volume-for="action-bar-3"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound skills cooldowns buffs hotbar"><span class="name"><span class="key" title="Its sounds, whatever class you're on, once you've added this bar">Action bar 4</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="action-bar-4" aria-label="Volume of action bar 4"><span class="gk-value" data-volume-for="action-bar-4"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound skills cooldowns buffs hotbar"><span class="name"><span class="key" title="Its sounds, whatever class you're on, once you've added this bar">Action bar 5</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="action-bar-5" aria-label="Volume of action bar 5"><span class="gk-value" data-volume-for="action-bar-5"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound skills cooldowns buffs hotbar"><span class="name"><span class="key" title="Its sounds, whatever class you're on, once you've added this bar">Action bar 6</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="action-bar-6" aria-label="Volume of action bar 6"><span class="gk-value" data-volume-for="action-bar-6"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound brawler rage full"><span class="name"><span class="key" title="The Rage alert">Vitals arcs</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="vitals" aria-label="Volume of the vitals arcs"><span class="gk-value" data-volume-for="vitals"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound debuffs crowd control cc stun"><span class="name"><span class="key" title="A crowd control landing on you">Status effects</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="status-effects" aria-label="Volume of the status effects"><span class="gk-value" data-volume-for="status-effects"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound scrolling floating numbers hit crit outgoing"><span class="name"><span class="key" title="The sounds of the hits you deal">Combat text: damage dealt</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="combat-text" aria-label="Volume of the combat text's damage dealt"><span class="gk-value" data-volume-for="combat-text"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound scrolling floating numbers hit incoming"><span class="name"><span class="key" title="The sounds of the hits you take">Combat text: damage taken</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="combat-text-taken" aria-label="Volume of the combat text's damage taken"><span class="gk-value" data-volume-for="combat-text-taken"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound scrolling floating numbers heals incoming"><span class="name"><span class="key" title="The sounds of the healing you get">Combat text: healing received</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="combat-text-healed" aria-label="Volume of the combat text's healing received"><span class="gk-value" data-volume-for="combat-text-healed"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound scrolling floating numbers heals given outgoing"><span class="name"><span class="key" title="The sounds of the healing you give">Combat text: healing done</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="combat-text-heals" aria-label="Volume of the combat text's healing done"><span class="gk-value" data-volume-for="combat-text-heals"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound price prices alert"><span class="name"><span class="key" title="The price alerts, the Market page's too">Market pins</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="market-pins" aria-label="Volume of the market pins"><span class="gk-value" data-volume-for="market-pins"></span></div>
+              <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute sound died killed"><span class="name"><span class="key" title="The sound with each death's card">Death popup</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="death-popup" aria-label="Volume of the death popup"><span class="gk-value" data-volume-for="death-popup"></span></div>
+              <div class="line gk-row slide" data-volume-line data-asked-by="shugo companion mate nyerk" data-keywords="volume loud quiet mute sound nyerk voice mate click"><span class="name"><span class="key" title="Its nyerks and its lines">Shugo companion</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="companion" aria-label="Volume of the shugo companion"><span class="gk-value" data-volume-for="companion"></span></div>
             </fieldset>
           </div>
           <div class="gk-panel gk-pad st-yours">
@@ -1026,7 +1115,7 @@
             </fieldset>
             <div class="gk-part st-not-found">
               <h4 class="gk-label">sounds of their own</h4>
-              <p class="gk-text">Each widget that sounds has its own sound on or off, and its own sounds, in its settings: on the launcher's Widgets page, or beside it on the overlay.</p>
+              <p class="gk-text">Each widget that sounds has its own sound on or off, its own volume and its own sounds, in its settings: on the launcher's Widgets page, or beside it on the overlay.</p>
               <p class="gk-text">A boss cast can have a sound of its own, on the Boss casts page. An action bar can have one for a skill ready, or an effect coming, about to end or going: in its Preferences.</p>
             </div>
           </div>
@@ -1056,6 +1145,7 @@
             <button type="button" class="opt gk-row" data-sound-widget="boss-warnings" title="The boss warnings' own sound, on or off: everything else that sounds stays as it is">
               <span class="name"><span class="key">Sound</span></span><span class="state gk-switch"></span>
             </button>
+            <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute boss warning sound"><span class="name"><span class="key" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts">Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="boss-warnings" aria-label="Volume of this widget's sounds"><span class="gk-value" data-volume-for="boss-warnings"></span></div>
             <div class="line gk-row" data-keywords="boss warning cast mechanic sound chime built in custom file">
               <span class="name"><span class="key" title="A boss warning: a cast or a mechanic. A cast can have a sound of its own in the boss casts page">Boss warning</span></span>
               <span class="choice st-hear"><select class="sound-select gk-select" data-sound-alert="boss" aria-label="The boss warnings' sound"></select><button type="button" data-hear-alert="boss" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span>
@@ -1066,7 +1156,7 @@
             </div>
             <p class="hint gk-note" data-sound-note></p>
             <p class="hint gk-note warn" data-sound-master hidden>Alert sound is off for everything, so nothing here sounds. It's in Settings, Alerts.</p>
-            <p class="hint gk-note">Your sound files, the volume and every alert's sound are in Settings, Alerts.</p>
+            <p class="hint gk-note">Your sound files, the main volume, and every widget's volume and alert's sound are in Settings, Alerts.</p>
           </fieldset>
           <!-- The hidden cubes' own sound: in its panel on the overlay. -->
           <fieldset class="box gk-part" data-for="cubes">
@@ -1074,13 +1164,14 @@
             <button type="button" class="opt gk-row" data-sound-widget="cubes" title="The hidden cubes' own sound, on or off: everything else that sounds stays as it is">
               <span class="name"><span class="key">Sound</span></span><span class="state gk-switch"></span>
             </button>
+            <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute hidden cube sound"><span class="name"><span class="key" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts">Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="cubes" aria-label="Volume of this widget's sounds"><span class="gk-value" data-volume-for="cubes"></span></div>
             <div class="line gk-row" data-keywords="hidden cube sound chime built in custom file">
               <span class="name"><span class="key" title="A hidden cube comes into view">Hidden cube</span></span>
               <span class="choice st-hear"><select class="sound-select gk-select" data-sound-alert="cube" aria-label="The hidden cubes' sound"></select><button type="button" data-hear-alert="cube" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span>
             </div>
             <p class="hint gk-note" data-sound-note></p>
             <p class="hint gk-note warn" data-sound-master hidden>Alert sound is off for everything, so nothing here sounds. It's in Settings, Alerts.</p>
-            <p class="hint gk-note">Your sound files, the volume and every alert's sound are in Settings, Alerts.</p>
+            <p class="hint gk-note">Your sound files, the main volume, and every widget's volume and alert's sound are in Settings, Alerts.</p>
           </fieldset>
           <fieldset class="box gk-part" data-for="timers timer-pins">
             <legend data-over="timers">world timers</legend>
@@ -1118,13 +1209,14 @@
             <button type="button" class="opt gk-row" data-sound-widget="timers" title="The world timers' own sound, on or off: everything else that sounds stays as it is">
               <span class="name"><span class="key">Sound</span></span><span class="state gk-switch"></span>
             </button>
+            <div class="line gk-row slide" data-volume-line data-keywords="volume loud quiet mute world timer sound"><span class="name"><span class="key" title="How loud this widget's sounds are, as a share of the main volume in Settings, Alerts">Volume</span></span><input type="range" min="0" max="100" step="5" class="gk-slider" data-volume="timers" aria-label="Volume of this widget's sounds"><span class="gk-value" data-volume-for="timers"></span></div>
             <div class="line gk-row" data-keywords="world timer event field boss bell sound chime built in custom file">
               <span class="name"><span class="key" title="A world timer's alert (the bell)">World timer</span></span>
               <span class="choice st-hear"><select class="sound-select gk-select" data-sound-alert="timer" aria-label="The world timers' sound"></select><button type="button" data-hear-alert="timer" class="gk-btn square" title="Hear it" aria-label="Hear it"><span class="gk-i i-sound" aria-hidden="true"></span></button></span>
             </div>
             <p class="hint gk-note" data-sound-note></p>
             <p class="hint gk-note warn" data-sound-master hidden>Alert sound is off for everything, so nothing here sounds. It's in Settings, Alerts.</p>
-            <p class="hint gk-note">Your sound files, the volume and every alert's sound are in Settings, Alerts.</p>
+            <p class="hint gk-note">Your sound files, the main volume, and every widget's volume and alert's sound are in Settings, Alerts.</p>
           </fieldset>
           </div>
         </section>
@@ -1136,6 +1228,7 @@
           <div id="mt-tabs" class="vt-tabs gk-seg wide" role="tablist" aria-label="The meter's settings">
             <button type="button" role="tab" id="mt-tab-meter" data-mt-tab="meter" aria-controls="mt-panel-meter" title="What counts, and what stands on the meter beside its rows">Meter</button>
             <button type="button" role="tab" id="mt-tab-rows" data-mt-tab="rows" aria-controls="mt-panel-rows" title="The rows' style, colours and order">Rows</button>
+            <button type="button" role="tab" id="mt-tab-names" data-mt-tab="names" aria-controls="mt-panel-names" title="Name styles: a look of their own for the names, and a border round the class icons">Names</button>
             <button type="button" role="tab" id="mt-tab-columns" data-mt-tab="columns" aria-controls="mt-panel-columns" title="The Ledger style's looks and columns, and what an opened row says of each skill">Columns</button>
           </div>
           <div class="mt-panel" role="tabpanel" id="mt-panel-meter" aria-labelledby="mt-tab-meter" data-mt-panel="meter">
@@ -1220,8 +1313,8 @@
                 <button type="button" data-row-style-choice="ladder" class="gk-tile" title="The name on a line of its own, a strip of twelve lights as wide as the row under it">Ladder</button>
                 <button type="button" data-row-style-choice="stigma" class="gk-tile" title="Six stone sockets beside each name that fill with gems the closer they are to the leader">Stones</button>
                 <button type="button" data-row-style-choice="pulse" class="gk-tile" title="The blocks become a small chart of each player's last minute">Pulse</button>
-                <button type="button" data-row-style-choice="ledger" class="gk-tile" title="A tight table with nothing moving: crit rate, back-attack rate and biggest hit beside the damage, or the columns you pick (Columns)">Ledger</button>
-                <button type="button" data-row-style-choice="terminal" class="gk-tile" title="A plain text readout with a gauge made of characters; nothing ever moves">Terminal</button>
+                <button type="button" data-row-style-choice="ledger" class="gk-tile" title="A tight table whose rows never slide: crit rate, back-attack rate and biggest hit beside the damage, or the columns you pick (Columns)">Ledger</button>
+                <button type="button" data-row-style-choice="terminal" class="gk-tile" title="A plain text readout with a gauge made of characters; its rows never slide">Terminal</button>
               </span>
               <small class="gk-note st-picked"></small>
               <button id="to-columns" type="button" class="gk-link st-to" title="The Columns tab" hidden>Its looks and columns</button>
@@ -1229,7 +1322,7 @@
             <button id="fill-tint" data-keywords="highlight opacity transparent see-through fill" type="button" class="opt gk-row" title="The rows' fill as see-through as the tint (Appearance, Glass), not solid">
               <span class="name"><span class="key">See-through highlight</span></span><span class="state gk-switch"></span>
             </button>
-            <button id="row-motion" data-keywords="rows move slide animate animation motion places rank" type="button" class="opt gk-row" title="In the row styles that have it (cards, tower, podium and the ones whose rows settle), rows move to their new places when places change. Off: they change place at once, as blocks and bars always do. Windows' own setting for less animation turns it off too">
+            <button id="row-motion" data-keywords="rows move slide animate animation motion places rank" type="button" class="opt gk-row" title="In the row styles that have it (cards, tower, podium and the ones whose rows settle), rows move to their new places when places change. Off: they change place at once, as blocks and bars always do, and animated name styles and icon borders (Names) keep still. Windows' own setting for less animation turns it off too">
               <span class="name"><span class="key">Rows move when places change</span></span><span class="state gk-switch"></span>
             </button>
             <div class="line gk-row" data-keywords="party expedition sort order combat power cp gear score gs ascending descending">
@@ -1245,6 +1338,63 @@
             <button id="show-cp" data-keywords="combat power cp players names" type="button" class="opt gk-row" title="Each player's combat power by their name: your party's from its roster, others' from when they came into view">
               <span class="name"><span class="key">Combat power</span></span><span class="state gk-switch"></span>
             </button>
+          </fieldset>
+          </div>
+          <!-- The sample, the tiles and the classes are drawn by settings.js (`openNames`), the
+               styles themselves by namestyles.css. -->
+          <div class="mt-panel" role="tabpanel" id="mt-panel-names" aria-labelledby="mt-tab-names" data-mt-panel="names" hidden>
+          <fieldset class="box gk-part" data-for="meter">
+            <legend>name styles</legend>
+            <button id="ns-on" data-keywords="name names font style styles look colour gradient fancy icon border frame" type="button" class="opt gk-row" title="Off, the meter's names and class icons are as they always were">
+              <span class="name"><span class="key">Name styles</span></span><span class="state gk-switch"></span>
+            </button>
+            <p class="hint gk-note">Give names on the meter a look of their own: a font, colours and an icon border, apart from the rest of the overlay.</p>
+          </fieldset>
+          <fieldset class="box gk-part" data-for="meter">
+            <legend>applies to</legend>
+            <button id="ns-you" data-keywords="name style self me mine own row" type="button" class="opt gk-row ns-own" title="Your own row on the meter">
+              <span class="name"><span class="key">You</span></span><span class="state gk-switch"></span>
+            </button>
+            <button id="ns-party" data-keywords="name style party expedition members others" type="button" class="opt gk-row ns-own" title="The rows of the players in your party or expedition. Anyone else keeps the plain look">
+              <span class="name"><span class="key">Party</span></span><span class="state gk-switch"></span>
+            </button>
+            <p class="hint gk-note warn" id="ns-nobody" hidden>Neither is on, so no name has a style.</p>
+          </fieldset>
+          <!-- (In no group, so that it stays in sight over all of them.) -->
+          <div id="ns-sample" class="ns-sample ns-own" role="img" aria-label="A row of the meter in what's picked"></div>
+          <fieldset class="box gk-part" data-for="meter">
+            <legend>style</legend>
+            <div class="line gk-row ns-own" data-keywords="name style still static animated moving">
+              <span class="name"><span class="key">Show</span></span>
+              <span class="choice gk-seg" role="radiogroup" aria-label="Which name styles are listed">
+                <button type="button" data-ns-only="style" data-value="all" role="radio" aria-checked="true" title="Every style">All</button>
+                <button type="button" data-ns-only="style" data-value="static" role="radio" aria-checked="false" title="Those in which nothing moves">Still</button>
+                <button type="button" data-ns-only="style" data-value="animated" role="radio" aria-checked="false" title="Those in which something moves">Animated</button>
+              </span>
+            </div>
+            <div class="line gk-row under ns-own">
+              <span id="ns-styles" class="choice gk-tiles gk-thin ns-tiles" role="radiogroup" aria-label="Name style" data-arrows="go"></span>
+            </div>
+            <p class="hint gk-note" id="ns-still" hidden>Rows move when places change is off (in Rows), so nothing moves here or on the meter.</p>
+          </fieldset>
+          <fieldset class="box gk-part" data-for="meter">
+            <legend>icon border</legend>
+            <div class="line gk-row ns-own" data-keywords="class icon border frame still static animated moving">
+              <span class="name"><span class="key">Show</span></span>
+              <span class="choice gk-seg" role="radiogroup" aria-label="Which borders are listed">
+                <button type="button" data-ns-only="frame" data-value="all" role="radio" aria-checked="true" title="Every border">All</button>
+                <button type="button" data-ns-only="frame" data-value="static" role="radio" aria-checked="false" title="Those in which nothing moves">Still</button>
+                <button type="button" data-ns-only="frame" data-value="animated" role="radio" aria-checked="false" title="Those in which something moves">Animated</button>
+              </span>
+            </div>
+            <div class="line gk-row under ns-own">
+              <span id="ns-frames" class="choice gk-tiles gk-thin ns-tiles" role="radiogroup" aria-label="Icon border" data-arrows="go"></span>
+            </div>
+          </fieldset>
+          <fieldset class="box gk-part" data-for="meter">
+            <legend>by class</legend>
+            <p class="hint gk-note st-beside">As above: what's picked there.</p>
+            <div id="ns-classes" class="ns-classes"></div>
           </fieldset>
           </div>
           <!-- The lists of columns are drawn by settings.js (`COLUMN_LISTS`). -->
@@ -1381,6 +1531,22 @@
                   <button type="button" data-launcher-close="end" title="Ends Glass Cannon, the overlay with it">Ends it</button>
                 </span>
               </div>
+              <button id="start-with-windows" type="button" class="opt gk-row" aria-describedby="start-note" data-keywords="start startup windows boot sign in signin login logon autostart auto launch automatically minimised minimized taskbar pc" title="Windows starts Glass Cannon when you sign in: its launcher waits minimised on the taskbar and takes no focus, and the overlay comes up with the game as always. On, it adds one entry to your own list of startup apps in Windows (no administrator rights needed); off, it takes that out again. Moved Glass Cannon to another folder? Turn it on again from there">
+                <span class="name"><span class="key">Start with Windows</span></span>
+                <span class="state gk-switch"></span>
+              </button>
+              <!-- What Windows has (settings.js, drawStart): it's asked each time, and kept nowhere here. -->
+              <div id="start-note" class="hint gk-note st-start">
+                <span>Glass Cannon starts minimised when you sign in to Windows.</span>
+                <span id="start-with-game" hidden>With Close with the game on, it closes after your first game session and is not there for the next until you start it.</span>
+                <span id="start-trouble" class="gk-warn" role="status" hidden></span>
+                <span id="start-path" class="gk-n" hidden></span>
+                <span id="start-ways" class="choice gk-chips" hidden>
+                  <button id="start-open" type="button" class="gk-btn small" data-start-when="disabled" title="Opens Windows' own list of startup apps: turn Glass Cannon on there">Open startup settings</button>
+                  <button id="start-use" type="button" class="gk-btn small" data-start-when="elsewhere" title="Windows starts the copy that's running now, in place of that one">Use this copy</button>
+                  <button id="start-remove" type="button" class="gk-btn small" data-start-when="elsewhere" title="Takes the entry out of Windows' startup apps: no copy starts by itself (no file is deleted)">Remove</button>
+                </span>
+              </div>
               <button id="close-with-game" type="button" class="opt gk-row" data-keywords="exit quit auto-close" title="Close Glass Cannon a few seconds after the game closes">
                 <span class="name"><span class="key">Close with the game</span><small class="st-roomy">A few seconds after it closes</small></span>
                 <span class="state gk-switch"></span>
@@ -1474,11 +1640,11 @@
             </fieldset>
             <fieldset class="box gk-part">
               <legend>reset</legend>
-              <button id="reset" type="button" class="opt gk-row" data-keywords="default restore" title="Theme, font, colours and background back to the defaults (not the launcher's scene; the overlay's layout resets while arranging it)">
+              <button id="reset" type="button" class="opt gk-row" data-keywords="default restore" title="Theme, font, colours and background back to the defaults (not the launcher's scene or the shugo companion; the overlay's layout resets while arranging it)">
                 <span class="name"><span class="key">Reset appearance</span><small class="st-roomy">Theme, colours, font and glass</small></span>
                 <span class="state gk-btn small danger">Reset</span>
               </button>
-              <button id="reset-all" type="button" class="opt gk-row" data-keywords="default restore factory hotkeys" title="Every setting and keybind back to the defaults, the appearance too. Kept: the pets you track, starred, alerted and pinned events, the items starred and pinned in the market page, your price alerts and the prices you typed in, each class's action bars, skills for the party cooldowns and Arcana plan, boss skills you marked, the dummy label, and whether the overlay is on. The overlay's layout and the history stay">
+              <button id="reset-all" type="button" class="opt gk-row" data-keywords="default restore factory hotkeys" title="Every setting and keybind back to the defaults, the appearance too, and Start with Windows off. Kept: the pets you track, starred, alerted and pinned events, the items starred and pinned in the market page, your price alerts and the prices you typed in, each class's action bars, skills for the party cooldowns and Arcana plan, boss skills you marked, the dummy label, and whether the overlay is on. The overlay's layout and the history stay">
                 <span class="name"><span class="key">Reset settings &amp; keybinds</span><small class="st-roomy">The appearance too. Your layout and history stay</small></span>
                 <span class="state gk-btn small danger">Reset</span>
               </button>
@@ -1507,6 +1673,7 @@
   <script src="theme.js"></script>
   <script src="window.js"></script>
   <script src="pagekit.js"></script>
+  <script src="namestyles.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

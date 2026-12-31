@@ -105,7 +105,8 @@ await test("what the app says while it's left is taken in as it's shown again, o
   document.turned(true);
   assert.deepEqual(did, []);
   // Every event that has the page ask goes by it.
-  for (const [, body] of js.matchAll(/tauri\.event\.listen\("(?:sounds-changed|setup-imported)", (.*)\n/g)) assert.ok(body.includes("whenShown("), body);
+  for (const [, body] of js.matchAll(/tauri\.event\.listen\("(?:sounds-changed|setup-imported|hud-widgets)", (.*)\n/g)) assert.ok(body.includes("whenShown("), body);
+  assert.ok(js.includes('tauri.event.listen("hud-widgets", '), "a widget turned on or off elsewhere is heard of");
 });
 
 await test("Esc: an open font menu first, then a search, then back (the app's hide_settings)", () => {

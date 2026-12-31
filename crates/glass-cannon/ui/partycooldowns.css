@@ -30,6 +30,9 @@
 }
 .pc-who.self { font-weight: 700; }
 .pc-mark { flex: none; align-self: center; color: var(--accent-2); font-size: 0.8em; }
+/* A block or immunity of the player's own, among those picked: a small shield, quieter than the
+   party's mark. */
+.pc-mark.own { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 4.5 5.8v5.7c0 4.6 3 7.8 7.5 9.5 4.5-1.7 7.5-4.9 7.5-9.5V5.8z'/%3E%3C/svg%3E"); color: var(--muted); }
 .pc-time { flex: none; color: var(--accent-2); font-variant-numeric: tabular-nums; text-align: right; }
 .ready > .pc-time, .ready > .pc-over > .pc-time { color: var(--ok); }
 
@@ -85,6 +88,12 @@
 /* It affects the party: rimmed. */
 .pc-chip.party::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--accent-2); }
 
+/* The player's own: the shield in its corner, white on a dark corner on every theme. */
+.pc-chip.own::before { content: ""; position: absolute; z-index: 1; top: 0; right: 0; width: 0.58em; height: 0.58em; border-radius: 0 0 0 0.2em; background: rgb(14 16 20 / 0.75); }
+/* (The time left is drawn over the mark's corner, not under it: "12" and "2m" reach that far.) */
+.pc-chip.own .pc-on { z-index: 2; }
+.pc-chip.own::after { content: ""; position: absolute; z-index: 1; top: 0.06em; right: 0.06em; width: 0.46em; height: 0.46em; background: #fff; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 4.5 5.8v5.7c0 4.6 3 7.8 7.5 9.5 4.5-1.7 7.5-4.9 7.5-9.5V5.8z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3 4.5 5.8v5.7c0 4.6 3 7.8 7.5 9.5 4.5-1.7 7.5-4.9 7.5-9.5V5.8z'/%3E%3C/svg%3E") center / contain no-repeat; }
+
 /* By class: a skill, and who has it. */
 .pc-owners { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; font-size: 0.9em; }
 .pc-owner { display: flex; gap: 0.35em; min-width: 0; max-width: 100%; padding: 0 0.35em; border-radius: 0.2em; background: var(--line-faint); }
@@ -106,3 +115,4 @@
 .pc-chip.unseen { background: rgb(14 16 20 / 0.75); }
 .pc-chip.unseen > .pc-sweep { display: none; }
 .pc-chip.unseen.party::after { opacity: 0.4; }
+.pc-chip.unseen.own::after { opacity: 0.6; }

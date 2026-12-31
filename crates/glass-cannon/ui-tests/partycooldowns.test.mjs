@@ -8,8 +8,10 @@
 // that only the times that changed written, by the whole second; auto's layout by how many
 // there are and by the screen's height; and nothing ever cut off without a word: smaller
 // first, then the last ones left out and counted. A picked skill nobody's been seen using is
-// never called ready. And the settings' Skills tab: a class's skills asked for once, picked,
-// moved and taken off, each change sent as the whole look.
+// never called ready. A picked block or immunity of the player's own is told apart by a small
+// shield. And the settings' Skills tab: a class's skills asked for once, the party's and the
+// personal ones each in their group, picked, moved and taken off, each change sent as the
+// whole look.
 
 import vm from "node:vm";
 import assert from "node:assert/strict";
@@ -127,8 +129,9 @@ async function open(page, answers, { height = 1080, tall = () => 100 } = {}) {
 const widget = (members, look = {}, at = {}, more = {}) =>
   open("party-cooldowns", { party_cooldowns: { by_class: false, people: members.length, members }, party_cooldowns_look: { ...LOOK, ...look }, ...more }, at);
 const give = (p, members, people = members.length) => (p.answers.party_cooldowns = { by_class: false, people, members });
-// A class's skills as the app lists them: ten of its own, four stigmas.
-const classSkills = (c) => Array.from({ length: 14 }, (_, i) => ({ id: c * 1_000_000 + (i + 1) * 10_000, name: `Made-up Skill ${c * 1_000_000 + (i + 1) * 10_000}`, icon_key: null, stigma: i >= 10, cooldown_s: 30 * (i + 1), party: i === 1, auto: i === 1 }));
+// A class's skills as the app lists them: ten of its own, four stigmas; the third for the party
+// by a specialty, the tenth and the last personal, the last for the party too by a specialty.
+const classSkills = (c) => Array.from({ length: 14 }, (_, i) => ({ id: c * 1_000_000 + (i + 1) * 10_000, name: `Made-up Skill ${c * 1_000_000 + (i + 1) * 10_000}`, icon_key: null, stigma: i >= 10, cooldown_s: 30 * (i + 1), personal: i === 9 || i === 13, by_specialty: i === 2 || i === 13, auto: i === 1 }));
 // The settings page, on its Skills tab.
 async function skillsTab({ mine = 17, tracked = { 12: [12010000, 12020000] }, skills = ({ class: c }) => classSkills(c), open: opened = true } = {}) {
   let saved = { ...LOOK, size: 120, tracked };
@@ -183,6 +186,23 @@ await run({
       const marked = p.all(".pc-skill").filter((s) => s.querySelector(".pc-mark"));
       assert.deepEqual(marked.map((s) => s.children.map((c) => [c.className, c.textContent])), [[["pc-name", "Made-up Skill 18020000"], ["w-i i-party pc-mark", ""]]]);
     }
+  },
+
+  async "a personal pick has a small shield, after the party's, and nothing else has"() {
+    const own = [skill(12320000, 0, 60_000, { party: true, place: 0 }), skill(12260000, 30_000, 60_000, { personal: true, place: 1 })];
+    for (const look of ALL_LOOKS) {
+      const p = await widget([member(2, "Kaelvar", 12, own)], { ...look, tracked: { 12: [12320000, 12260000] } });
+      const what = `${look.layout} by ${look.group}`;
+      if (look.group === "player" && look.layout !== "list") {
+        assert.deepEqual(p.all(".pc-chip").map((c) => c.className), ["pc-chip party ready", "pc-chip own cooling"], what);
+        continue;
+      }
+      assert.deepEqual(p.all(".pc-skill").map((s) => s.children.map((c) => c.className)), [["pc-name", "w-i i-party pc-mark"], ["pc-name", "w-i pc-mark own"]], what);
+    }
+    const p = await widget(PARTY(), { layout: "rows" });
+    assert.equal(p.all(".own").length, 0);
+    // Its sign is drawn by the page itself.
+    assert.match(read("partycooldowns.css"), /\.pc-mark\.own \{ --i: url\("data:image\/svg/);
   },
 
   async "one with many more skills than the rest has a row of the grid"() {
@@ -474,11 +494,11 @@ await run({
     assert.equal(p.q('#pc-classes [aria-pressed="true"]').textContent, "Cleric");
     assert.deepEqual([p.$("pc-on-head").textContent, p.$("pc-state").textContent, p.$("pc-auto").hidden], ["Shown for a Cleric", "Automatic", true]);
     assert.match(p.$("pc-hint").textContent, /up to 12/);
-    assert.deepEqual([p.$("pc-active").children.length, p.$("pc-stigma").children.length], [10, 4]);
+    assert.deepEqual([p.$("pc-for-party").children.length, p.$("pc-personal").children.length], [12, 2]);
     // What it takes on automatic is told on its tile.
-    assert.deepEqual(texts(p.$("pc-active"), "small").slice(0, 3), ["30 s", "1 min, party, auto", "90 s"]);
+    assert.deepEqual(texts(p.$("pc-for-party"), "small").slice(0, 3), ["30 s", "1 min, auto", "90 s, by specialty"]);
     await p.chip("Templar");
-    assert.deepEqual(texts(p.$("pc-active"), "small").slice(0, 3), ["30 s", "1 min, party", "90 s"]);
+    assert.deepEqual(texts(p.$("pc-for-party"), "small").slice(0, 3), ["30 s", "1 min", "90 s, by specialty"]);
     assert.deepEqual([p.$("pc-state").textContent, p.$("pc-auto").hidden], ["2 of 12 picked", false]);
     assert.deepEqual(p.ticked(), [12010000, 12020000]);
     await p.chip("Cleric");
@@ -489,6 +509,51 @@ await run({
     const other = await skillsTab({ mine: null });
     assert.equal(other.q('#pc-classes [aria-pressed="true"]').textContent, "Templar2");
     assert.equal(other.chips()[0], "Gladiator");
+  },
+
+  async "two groups: the party's skills and the personal ones, and none that's neither"() {
+    const p = await skillsTab();
+    const ids = (id) => p.$(id).children.map((t) => Number(t.dataset.key) % 1_000_000 / 10_000);
+    assert.deepEqual([p.$("pc-for-party-head").textContent, p.$("pc-personal-head").textContent], ["Party", "Personal"]);
+    assert.deepEqual(ids("pc-for-party"), [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13]);
+    assert.deepEqual(ids("pc-personal"), [10, 14]);
+    assert.deepEqual(texts(p.$("pc-personal"), "small"), ["5 min", "7 min, stigma, party by specialty"]);
+    assert.match(p.all(".pc-tile")[2].title, /only with one of its specialties/);
+    const own2 = p.$("pc-personal").children.map((t) => t.title);
+    assert.ok(!/specialt/.test(own2[0]) && /\nWith one of its specialties it reaches another party member too$/.test(own2[1]) && !/only with/.test(own2[1]));
+    // Just what the app lists: with one of its skills left out there (no party skill, and not
+    // personal), it's nowhere on the page.
+    const fewer = await skillsTab({ skills: ({ class: c }) => classSkills(c).filter((s) => s.id % 1_000_000 !== 50_000) });
+    assert.ok(!fewer.all(".pc-tile").some((t) => t.dataset.key === "17050000") && !/17050000/.test(fewer.q('.bs-tab[data-tab="skills"]').textContent));
+    // Fewer than can be picked: it says how many there are, and no more of a limit.
+    const few = await skillsTab({ tracked: { 17: [17010000] }, skills: ({ class: c }) => classSkills(c).slice(8, 11) });
+    assert.equal(few.$("pc-state").textContent, "1 of 3 picked");
+    await few.chip("Templar");
+    assert.equal(few.$("pc-hint").textContent, "Click skills below to show just those instead.");
+    // Personal ones alone: the party's group says there's none; not while searching.
+    const own = await skillsTab({ mine: 14, skills: ({ class: c }) => classSkills(c).slice(9, 10) });
+    assert.ok(!own.$("pc-for-party-part").hidden && !own.$("pc-no-party").hidden);
+    assert.equal(own.$("pc-no-party").textContent, "None of a Ranger's skills is known to reach the party.");
+    own.$("pc-search").value = "14100000";
+    own.$("pc-search").fire("input");
+    await flush();
+    assert.ok(own.$("pc-for-party-part").hidden && !own.$("pc-personal-part").hidden);
+  },
+
+  async "a personal pick goes after the party's, however it's put, and says when it's hidden"() {
+    const p = await skillsTab({ tracked: {} });
+    await p.pick(17100000);
+    await p.pick(17030000);
+    assert.deepEqual(p.sent().at(-1).tracked, { 17: [17030000, 17100000] });
+    const n = p.sent().length;
+    const on = p.$("pc-on").querySelectorAll(".bs-pick");
+    on[1].focus();
+    on[1].fire("keydown", { key: "ArrowLeft" });
+    await flush();
+    assert.equal(p.sent().length, n, "it can't go before them");
+    assert.equal(p.$("pc-personal-says").textContent, "The player's own blocks and immunities");
+    await p.tell("party-cooldowns-look", { ...LOOK, party_only: true, tracked: { 17: [17030000, 17100000] } });
+    assert.match(p.$("pc-personal-says").textContent, /Only party skills is on/);
   },
 
   async "a pick, one taken off, and back to automatic: the whole look sent, the other classes' lists as they were"() {
@@ -516,9 +581,9 @@ await run({
     assert.deepEqual(p.ticked(), [12050000]);
     // On the first tab, what a pick makes of the other settings.
     await p.tab("general");
-    assert.ok(!p.$("pc-most").hidden && /only for classes on automatic/.test(p.$("pc-party").textContent));
+    assert.ok(!p.$("pc-most").hidden && /all but the personal/.test(p.$("pc-party").textContent));
     await p.tell("party-cooldowns-look", LOOK);
-    assert.ok(p.$("pc-most").hidden && !/automatic/.test(p.$("pc-party").textContent));
+    assert.ok(p.$("pc-most").hidden && !/personal/.test(p.$("pc-party").textContent));
   },
 
   async "the picked ones: moved by the arrow keys and the pointer, taken off by either"() {
@@ -566,7 +631,7 @@ await run({
     assert.ok(p.doc.activeElement === p.$("pc-search"), "a click leaves the keyboard where it was");
   },
 
-  async "twelve at the most, and it says so"() {
+  async "twelve at the most, of both groups together, and it says so"() {
     const twelve = [...Array(10)].map((_, i) => 17010000 + i * 10_000).concat(17110000, 17120000);
     const p = await skillsTab({ tracked: { 17: twelve.slice(0, 11) } });
     assert.ok(p.all(".pc-tile").every((t) => !t.disabled));
@@ -589,7 +654,7 @@ await run({
     const asked = p.calls.length;
     await type(" SKILL 1711");
     assert.deepEqual(p.all(".pc-tile").map((t) => Number(t.dataset.key)), [17110000]);
-    assert.ok(p.$("pc-active-part").hidden && !p.$("pc-stigma-part").hidden && p.$("pc-none").hidden);
+    assert.ok(!p.$("pc-for-party-part").hidden && p.$("pc-personal-part").hidden && p.$("pc-none").hidden);
     await type("nothing of the kind");
     assert.equal(p.all(".pc-tile").length, 0);
     assert.equal(p.$("pc-none").textContent, "No skill of a Cleric's has that in its name.");
@@ -602,6 +667,11 @@ await run({
     const p = await skillsTab({ skills: () => Promise.reject("made-up refusal") });
     assert.equal(p.$("pc-none").textContent, "Its skills couldn't be read: made-up refusal");
     assert.ok(!p.$("pc-none").hidden && p.$("pc-search").disabled);
+    // What's picked can still be taken off.
+    await p.chip("Templar");
+    p.$("pc-on").querySelectorAll(".bs-pick")[0].fire("keydown", { key: "Delete" });
+    await flush();
+    assert.deepEqual(p.sent().at(-1).tracked, { 12: [12020000] });
     p.answers.class_skills = ({ class: c }) => classSkills(c);
     await p.chip("Cleric");
     assert.ok(p.$("pc-none").hidden && !p.$("pc-search").disabled);

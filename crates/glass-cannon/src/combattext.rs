@@ -5,7 +5,8 @@
 //! the overlay. After the scrolling battle text addons of other games: separate areas, an
 //! arc or a straight line or a list, crits that pop, quick hits of one skill merged into
 //! one number, small numbers left out. Or one spot instead: the newest number in one place,
-//! with your DPS under it if you like.
+//! with your DPS under it if you like. Each kind of hit, and a big one of each kind, can
+//! have a sound of its own.
 //!
 //! The events are the meter's ([`meter_core::combattext`]); here are each area's settings,
 //! and the events with their skills' names and icons for the widgets, which ask for what
@@ -14,29 +15,59 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 use tauri::{AppHandle, Emitter, State};
 
 use meter_core::combattext::{Kind, TextEvent};
 
+use crate::sounds::{check_choice, is_choice, NONE};
 use crate::{lock, AppState};
 
 /// The areas: the damage you deal, the damage you take, the healing you get, and the
 /// healing you give others.
 pub const AREAS: [&str; 4] = ["dealt", "taken", "healed", "heals"];
+/// The widget an area is ("dealt" the plain one, as its page has it).
+pub fn widget_of(area: &str) -> String {
+    if area == AREAS[0] {
+        "combat-text".into()
+    } else {
+        format!("combat-text-{area}")
+    }
+}
 /// How a number moves: along an arc, in a straight line, not at all (a list), or in one
 /// spot, where the newest takes the place of the one before it (see [`SPOT_HITS`]).
 pub const MOTIONS: [&str; 4] = ["arc", "straight", "static", "spot"];
 /// How the numbers are drawn: as they always were, or a face with an outline, a gradient
-/// or a glow of its own.
-pub const STYLES: [&str; 8] = ["plain", "outline", "ember", "heavy", "slab", "serif", "console", "neon"];
+/// or a glow of its own, or chunky pixels.
+pub const STYLES: [&str; 9] = ["plain", "outline", "ember", "heavy", "slab", "serif", "console", "neon", "pixel"];
 /// How a number appears in one spot.
 pub const POPS: [&str; 9] = ["punch", "rise", "drop", "slam", "slide", "flip", "shake", "fade", "none"];
 /// In one spot: how many numbers show at once, the newest and those before it.
 pub const SPOT_HITS: RangeInclusive<u16> = 1..=5;
+/// How a number goes from the one spot: fading where it stands, drifting off to a side,
+/// thrown up and to a side and falling, or shrinking to nothing.
+pub const LEAVES: [&str; 8] = ["fade", "up", "down", "left", "right", "arc-left", "arc-right", "shrink"];
+/// How a big hit goes: as the others do, or one of [`LEAVES`] of its own.
+pub const BIG_LEAVES: [&str; 9] = ["same", "fade", "up", "down", "left", "right", "arc-left", "arc-right", "shrink"];
+/// In the pixel style: how many, long and strong the streaks behind a double hit are; 0:
+/// none.
+pub const LINES: RangeInclusive<u16> = 0..=100;
+/// What those streaks look like: thin ones, ones in the digits' own pixels, or brush strokes.
+pub const LINE_LOOKS: [&str; 3] = ["fine", "blocky", "smooth"];
+/// In one spot: how long (s) a big hit takes to go, and the most the amount that makes a
+/// hit a big one can be.
+pub const STAYS: RangeInclusive<u16> = 2..=15;
+pub const STAY_MOST: u32 = 100_000_000;
+/// The kinds of hit a big hits' rule can be for, in the order it keeps them: one that's
+/// neither critical, perfect nor double, and one that's each of those.
+pub const BIG_KINDS: [&str; 4] = ["normal", "crit", "perfect", "double"];
+/// How many big hits' rules an area has, at most.
+pub const BIG_MOST: usize = 8;
 /// Which way it goes (a list: which way it grows).
 pub const DIRECTIONS: [&str; 2] = ["up", "down"];
 /// Which way an arc bows.
@@ -63,6 +94,91 @@ pub const MINIMUM_MOST: u32 = 1_000_000;
 const MOST: usize = 40;
 /// How often your DPS is worked out for the line under the numbers, at most.
 const DPS_EVERY: Duration = Duration::from_millis(250);
+
+/// Which hits are big ones, and how those go: a hit that's one of `kinds`, of at least
+/// `from`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BigRule {
+    /// One or more of [`BIG_KINDS`], each once and in that order.
+    pub kinds: Vec<String>,
+    /// 1 to [`STAY_MOST`].
+    pub from: u32,
+    /// See [`BIG_LEAVES`].
+    pub leave: String,
+}
+
+/// Those of [`BIG_KINDS`] that are named, each once and in their order.
+fn big_kinds(named: &[&str]) -> Vec<String> {
+    BIG_KINDS.iter().filter(|k| named.contains(k)).map(|k| (*k).to_string()).collect()
+}
+
+impl BigRule {
+    /// A rule from a file, repaired: kinds there aren't are left out, an amount too large is
+    /// the most, a way to go there isn't is as the others go. None without a kind or an
+    /// amount.
+    fn read(kinds: &[&str], from: &Value, leave: &Value) -> Option<Self> {
+        let kinds = big_kinds(kinds);
+        let from = from.as_u64().filter(|from| *from > 0)?.min(u64::from(STAY_MOST)) as u32;
+        let leave = leave.as_str().filter(|l| BIG_LEAVES.contains(l)).unwrap_or(BIG_LEAVES[0]).into();
+        (!kinds.is_empty()).then_some(BigRule { kinds, from, leave })
+    }
+}
+
+/// Reads an area's big hits' rules leniently: one that can't be repaired is left out (a
+/// hand-edited file loses that rule, not every setting), as is one that's there already and
+/// what's past [`BIG_MOST`].
+///
+/// An area saved before there were rules has an amount and a way to go for each kind
+/// instead: a rule for each kind with an amount. That's done here, not in
+/// [`AreaSetup::sanitized`]: a setup taken in is saved before it's repaired, and only the
+/// rules are written.
+fn rules_read<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<BigRule>, D::Error> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Saved {
+        big: Option<Value>,
+        stay_normal: Value,
+        stay_crit: Value,
+        stay_perfect: Value,
+        stay_double: Value,
+        leave_normal: Value,
+        leave_crit: Value,
+        leave_perfect: Value,
+        leave_double: Value,
+    }
+    let s = Saved::deserialize(d)?;
+    let read: Vec<BigRule> = match &s.big {
+        Some(big) => big
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                let kinds: Vec<&str> = r["kinds"].as_array()?.iter().filter_map(Value::as_str).collect();
+                BigRule::read(&kinds, &r["from"], &r["leave"])
+            })
+            .collect(),
+        None => {
+            let each = [(&s.stay_normal, &s.leave_normal), (&s.stay_crit, &s.leave_crit), (&s.stay_perfect, &s.leave_perfect), (&s.stay_double, &s.leave_double)];
+            BIG_KINDS.iter().zip(each).filter_map(|(kind, (from, leave))| BigRule::read(&[kind], from, leave)).collect()
+        }
+    };
+    let mut big = Vec::new();
+    for rule in read {
+        if big.len() < BIG_MOST && !big.contains(&rule) {
+            big.push(rule);
+        }
+    }
+    Ok(big)
+}
+
+/// Writes them, under the one name they have now.
+fn rules_written<S: Serializer>(big: &[BigRule], s: S) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct Saved<'a> {
+        big: &'a [BigRule],
+    }
+    Saved { big }.serialize(s)
+}
 
 /// One area's settings.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -120,6 +236,32 @@ pub struct AreaSetup {
     pub pop: String,
     /// In one spot, for the damage you deal: your DPS under the number.
     pub dps: bool,
+    /// See [`LINES`].
+    pub lines: u16,
+    /// See [`LINE_LOOKS`].
+    pub line_look: String,
+    /// See [`LEAVES`].
+    pub leave: String,
+    /// The big hits: in one spot, a hit one of these fits sets off at once, the way the rule
+    /// has it, and takes `stay_s` seconds over it. Of the rules that fit a hit, the one with
+    /// the largest amount says; of two with the same, the first. (Flattened so that what was
+    /// saved before there were rules is read too: see [`rules_read`].)
+    #[serde(flatten, deserialize_with = "rules_read", serialize_with = "rules_written")]
+    pub big: Vec<BigRule>,
+    /// See [`STAYS`].
+    pub stay_s: u16,
+    /// What plays for each kind of hit, as it comes in: "none", "chime", a built-in sound or
+    /// one of your sound files.
+    pub sound_crit: String,
+    pub sound_perfect: String,
+    pub sound_double: String,
+    pub sound_back: String,
+    /// And for a big hit (one that a rule of `big` fits, however the numbers move), in place
+    /// of those, by the kind it is.
+    pub sound_big_normal: String,
+    pub sound_big_crit: String,
+    pub sound_big_perfect: String,
+    pub sound_big_double: String,
 }
 
 impl Default for AreaSetup {
@@ -165,10 +307,56 @@ impl AreaSetup {
             spot_hits: 1,
             pop: POPS[0].into(),
             dps: false,
+            lines: 60,
+            line_look: LINE_LOOKS[0].into(),
+            leave: LEAVES[0].into(),
+            big: Vec::new(),
+            stay_s: 4,
+            sound_crit: NONE.into(),
+            sound_perfect: NONE.into(),
+            sound_double: NONE.into(),
+            sound_back: NONE.into(),
+            sound_big_normal: NONE.into(),
+            sound_big_crit: NONE.into(),
+            sound_big_perfect: NONE.into(),
+            sound_big_double: NONE.into(),
         }
     }
 
+    /// Every sound choice of the area.
+    pub fn sounds(&self) -> [&String; 8] {
+        [
+            &self.sound_crit,
+            &self.sound_perfect,
+            &self.sound_double,
+            &self.sound_back,
+            &self.sound_big_normal,
+            &self.sound_big_crit,
+            &self.sound_big_perfect,
+            &self.sound_big_double,
+        ]
+    }
+
+    /// The same, to change.
+    pub fn sounds_mut(&mut self) -> [&mut String; 8] {
+        [
+            &mut self.sound_crit,
+            &mut self.sound_perfect,
+            &mut self.sound_double,
+            &mut self.sound_back,
+            &mut self.sound_big_normal,
+            &mut self.sound_big_crit,
+            &mut self.sound_big_perfect,
+            &mut self.sound_big_double,
+        ]
+    }
+
     pub fn update(&mut self, c: AreaChange) {
+        for (v, now) in c.sounds().into_iter().zip(self.sounds_mut()) {
+            if let Some(v) = v.as_ref().filter(|v| is_choice(v)) {
+                now.clone_from(v);
+            }
+        }
         pick(&MOTIONS, c.motion, &mut self.motion);
         pick(&DIRECTIONS, c.direction, &mut self.direction);
         pick(&SIDES, c.side, &mut self.side);
@@ -177,12 +365,16 @@ impl AreaSetup {
         pick(&BUSY, c.busy, &mut self.busy);
         pick(&STYLES, c.style, &mut self.style);
         pick(&POPS, c.pop, &mut self.pop);
+        pick(&LINE_LOOKS, c.line_look, &mut self.line_look);
+        pick(&LEAVES, c.leave, &mut self.leave);
         for (range, v, now) in [
             (&SIZES, c.size, &mut self.size),
             (&SPEEDS, c.speed, &mut self.speed),
             (&OPACITIES, c.opacity, &mut self.opacity),
             (&CRIT_GAPS, c.crit_gap, &mut self.crit_gap),
             (&SPOT_HITS, c.spot_hits, &mut self.spot_hits),
+            (&LINES, c.lines, &mut self.lines),
+            (&STAYS, c.stay_s, &mut self.stay_s),
         ] {
             if let Some(v) = v {
                 *now = v.clamp(i64::from(*range.start()), i64::from(*range.end())) as u16;
@@ -208,6 +400,9 @@ impl AreaSetup {
         if let Some(v) = c.minimum {
             self.minimum = v.clamp(0, i64::from(MINIMUM_MOST)) as u32;
         }
+        if let Some(Ok(big)) = c.big.as_deref().map(rules_checked) {
+            self.big = big;
+        }
         for (v, now) in [(c.colour, &mut self.colour), (c.crit_colour, &mut self.crit_colour)] {
             match v {
                 Some(colour) if colour.is_empty() => *now = None,
@@ -217,7 +412,8 @@ impl AreaSetup {
         }
     }
 
-    /// Repairs values from a hand-edited settings file (or someone's setup).
+    /// Repairs values from a hand-edited settings file (or someone's setup); the big hits'
+    /// rules were as they were read ([`rules_read`]).
     pub fn sanitized(mut self, area: &str) -> Self {
         let fixed = Self::of(area);
         let keep = |choices: &[&str], v: String, d: String| if choices.contains(&v.as_str()) { v } else { d };
@@ -229,22 +425,75 @@ impl AreaSetup {
         self.busy = keep(&BUSY, self.busy, fixed.busy);
         self.style = keep(&STYLES, self.style, fixed.style);
         self.pop = keep(&POPS, self.pop, fixed.pop);
+        self.line_look = keep(&LINE_LOOKS, self.line_look, fixed.line_look);
+        self.leave = keep(&LEAVES, self.leave, fixed.leave);
         for (range, now, d) in [
             (&SIZES, &mut self.size, fixed.size),
             (&SPEEDS, &mut self.speed, fixed.speed),
             (&OPACITIES, &mut self.opacity, fixed.opacity),
             (&CRIT_GAPS, &mut self.crit_gap, fixed.crit_gap),
             (&SPOT_HITS, &mut self.spot_hits, fixed.spot_hits),
+            (&LINES, &mut self.lines, fixed.lines),
+            (&STAYS, &mut self.stay_s, fixed.stay_s),
         ] {
             if !range.contains(now) {
                 *now = d;
             }
         }
         self.minimum = self.minimum.min(MINIMUM_MOST);
+        for sound in self.sounds_mut() {
+            if !is_choice(sound) {
+                *sound = NONE.into();
+            }
+        }
         self.colour = self.colour.filter(|c| is_hex_colour(c)).map(|c| c.to_ascii_lowercase());
         self.crit_colour = self.crit_colour.filter(|c| is_hex_colour(c)).map(|c| c.to_ascii_lowercase());
         self
     }
+}
+
+/// A big hits' rule as the panel sends it, to be checked ([`rules_checked`]).
+#[derive(Debug, Clone, Deserialize)]
+pub struct RuleChange {
+    pub kinds: Vec<String>,
+    pub from: i64,
+    pub leave: String,
+}
+
+impl RuleChange {
+    fn checked(&self) -> Result<BigRule, String> {
+        let named: Vec<&str> = self.kinds.iter().map(String::as_str).collect();
+        if let Some(kind) = named.iter().find(|k| !BIG_KINDS.contains(k)) {
+            return Err(format!("no kind of hit called {kind}"));
+        }
+        if named.is_empty() {
+            return Err("pick at least one kind of hit for a big hit".into());
+        }
+        if !(1..=i64::from(STAY_MOST)).contains(&self.from) {
+            return Err(format!("a big hit's amount is from 1 to {STAY_MOST}"));
+        }
+        if !BIG_LEAVES.contains(&self.leave.as_str()) {
+            return Err(format!("no way for a big hit to leave called {}", self.leave));
+        }
+        Ok(BigRule { kinds: big_kinds(&named), from: self.from as u32, leave: self.leave.clone() })
+    }
+}
+
+/// The big hits' rules as they'd be kept: one that's there already isn't added again. A bad
+/// one, or more than [`BIG_MOST`], and none of them are taken.
+fn rules_checked(sent: &[RuleChange]) -> Result<Vec<BigRule>, String> {
+    let mut big = Vec::new();
+    for rule in sent {
+        let rule = rule.checked()?;
+        if big.contains(&rule) {
+            continue;
+        }
+        if big.len() == BIG_MOST {
+            return Err(format!("that's more than {BIG_MOST} big hits, the most an area has: take one off first"));
+        }
+        big.push(rule);
+    }
+    Ok(big)
 }
 
 /// Changes to make; `None` leaves a setting as it is.
@@ -280,6 +529,47 @@ pub struct AreaChange {
     pub spot_hits: Option<i64>,
     pub pop: Option<String>,
     pub dps: Option<bool>,
+    pub lines: Option<i64>,
+    pub line_look: Option<String>,
+    pub leave: Option<String>,
+    /// The whole list as it should be now; one that isn't good is ignored.
+    pub big: Option<Vec<RuleChange>>,
+    pub stay_s: Option<i64>,
+    /// Sound choices (see [`is_choice`]); anything else is ignored.
+    pub sound_crit: Option<String>,
+    pub sound_perfect: Option<String>,
+    pub sound_double: Option<String>,
+    pub sound_back: Option<String>,
+    pub sound_big_normal: Option<String>,
+    pub sound_big_crit: Option<String>,
+    pub sound_big_perfect: Option<String>,
+    pub sound_big_double: Option<String>,
+}
+
+impl AreaChange {
+    /// The sounds named, in the order [`AreaSetup::sounds`] has them.
+    fn sounds(&self) -> [&Option<String>; 8] {
+        [
+            &self.sound_crit,
+            &self.sound_perfect,
+            &self.sound_double,
+            &self.sound_back,
+            &self.sound_big_normal,
+            &self.sound_big_crit,
+            &self.sound_big_perfect,
+            &self.sound_big_double,
+        ]
+    }
+
+    /// Whether every sound it names is there to play (or is none, or the chime).
+    fn check_sounds(&self, config_dir: &Path) -> Result<(), String> {
+        self.sounds().into_iter().flatten().try_for_each(|sound| check_choice(config_dir, sound))
+    }
+
+    /// Whether the big hits' rules it has, if any, can be kept.
+    fn check_big(&self) -> Result<(), String> {
+        self.big.as_deref().map_or(Ok(()), |big| rules_checked(big).map(|_| ()))
+    }
 }
 
 fn is_hex_colour(c: &str) -> bool {
@@ -336,10 +626,13 @@ fn save(handle: &AppHandle, app: &AppState, area: String, change: impl FnOnce(&m
     v
 }
 
-/// Changes an area's settings; saved, and sent to its widget.
+/// Changes an area's settings; saved, and sent to its widget. (One that names a sound there
+/// isn't, or has a bad rule for the big hits, changes nothing.)
 #[tauri::command]
 pub fn set_combat_text(handle: AppHandle, app: State<'_, Arc<AppState>>, area: String, change: AreaChange) -> Result<AreaView, String> {
     known(&area)?;
+    change.check_sounds(&app.config_dir)?;
+    change.check_big()?;
     Ok(save(&handle, &app, area, |s| s.update(change)))
 }
 
@@ -511,6 +804,13 @@ pub fn push(handle: &AppHandle, app: &AppState, sent: &mut u64) {
 mod tests {
     use super::*;
 
+    fn rule(kinds: &[&str], from: u32, leave: &str) -> BigRule {
+        BigRule { kinds: kinds.iter().map(|k| (*k).to_string()).collect(), from, leave: leave.into() }
+    }
+
+    /// The names an area's big hits were saved under before there were rules.
+    const BEFORE_RULES: [&str; 8] = ["stay_normal", "stay_crit", "stay_perfect", "stay_double", "leave_normal", "leave_crit", "leave_perfect", "leave_double"];
+
     #[test]
     fn each_area_starts_its_own_way() {
         let (dealt, taken, healed, heals) = (AreaSetup::of("dealt"), AreaSetup::of("taken"), AreaSetup::of("healed"), AreaSetup::of("heals"));
@@ -520,9 +820,9 @@ mod tests {
         assert_eq!((heals.motion.as_str(), heals.side.as_str(), heals.who), ("arc", "left", true));
         assert_eq!([dealt.minimum, taken.minimum, healed.minimum, heals.minimum], [0, 0, 100, 100]);
         assert_eq!(AreaSetup::default(), dealt);
-        // Each area is a widget of the overlay ("dealt" the plain one, as its page has it).
+        // Each area is a widget of the overlay.
         for area in AREAS {
-            let widget = if area == "dealt" { "combat-text".to_string() } else { format!("combat-text-{area}") };
+            let widget = widget_of(area);
             assert!(crate::widgets::WIDGETS.contains(&widget.as_str()), "{widget}");
         }
         assert_eq!([Kind::Dealt, Kind::Taken, Kind::Healed, Kind::Heal].map(area_of), AREAS);
@@ -530,6 +830,9 @@ mod tests {
         // numbers always were.
         for a in [dealt, taken, healed, heals] {
             assert_eq!((a.style.as_str(), a.tags, a.spot_hits, a.pop.as_str(), a.dps), ("plain", false, 1, "punch", false));
+            assert_eq!((a.lines, a.line_look.as_str(), a.leave.as_str(), a.big.len(), a.stay_s), (60, "fine", "fade", 0, 4));
+            // Silent until a sound is picked.
+            assert_eq!(a.sounds(), ["none"; 8]);
         }
     }
 
@@ -569,7 +872,7 @@ mod tests {
         }
         a.update(AreaChange { pop: Some("none".into()), motion: Some("spot".into()), ..Default::default() });
         a.update(AreaChange { style: Some("comic".into()), pop: Some("explode".into()), ..Default::default() });
-        assert_eq!((a.style.as_str(), a.pop.as_str(), a.motion.as_str()), ("neon", "none", "spot"));
+        assert_eq!((a.style.as_str(), a.pop.as_str(), a.motion.as_str()), ("pixel", "none", "spot"));
         // One to five numbers in the one spot; the words and the DPS line, as the panel
         // sends them.
         for (hits, kept) in [(3, 3), (0, 1), (-7, 1), (9000, 5)] {
@@ -578,6 +881,249 @@ mod tests {
         }
         a.update(serde_json::from_str(r#"{ "spotHits": 2, "tags": true, "dps": true }"#).unwrap());
         assert_eq!((a.spot_hits, a.tags, a.dps), (2, true, true));
+    }
+
+    #[test]
+    fn the_streaks_and_the_way_out_stay_valid() {
+        let mut a = AreaSetup::of("dealt");
+        for leave in LEAVES {
+            a.update(AreaChange { leave: Some(leave.into()), ..Default::default() });
+            assert_eq!(a.leave, leave);
+        }
+        a.update(AreaChange { leave: Some("explode".into()), ..Default::default() });
+        assert_eq!(a.leave, "shrink");
+        for look in LINE_LOOKS {
+            a.update(AreaChange { line_look: Some(look.into()), ..Default::default() });
+            assert_eq!(a.line_look, look);
+        }
+        a.update(AreaChange { line_look: Some("scribble".into()), ..Default::default() });
+        assert_eq!(a.line_look, "smooth");
+        for (v, lines, stay_s) in [(35, 35, 15), (0, 0, 2), (-7, 0, 2), (9000, 100, 15), (8, 8, 8)] {
+            a.update(AreaChange { lines: Some(v), stay_s: Some(v), ..Default::default() });
+            assert_eq!((a.lines, a.stay_s), (lines, stay_s), "{v}");
+        }
+        // As the panel sends them, and nothing else with them.
+        let was = AreaSetup::of("dealt");
+        let mut a = was.clone();
+        a.update(serde_json::from_str(r#"{ "stayS": 7, "lines": 20, "lineLook": "blocky", "leave": "arc-left" }"#).unwrap());
+        assert_eq!(a, AreaSetup { stay_s: 7, lines: 20, line_look: "blocky".into(), leave: "arc-left".into(), ..was });
+        // A big hit can go any of the ways, or as the others go.
+        assert_eq!(BIG_LEAVES[1..], LEAVES);
+    }
+
+    #[test]
+    fn the_big_hits_are_a_list_of_rules() {
+        let send = |big: Value| serde_json::from_value::<AreaChange>(serde_json::json!({ "big": big }));
+        let was = AreaSetup::of("dealt");
+        let mut a = was.clone();
+        // The whole list as the panel sends it, one kind or all; the kinds are put in order,
+        // one named twice is there once.
+        let sent = serde_json::json!([
+            { "kinds": ["perfect", "crit"], "from": 150_000, "leave": "arc-right" },
+            { "kinds": ["double", "perfect", "double", "crit", "normal"], "from": 1, "leave": "same" },
+            { "kinds": ["normal"], "from": 100_000_000, "leave": "shrink" },
+        ]);
+        let change = send(sent).unwrap();
+        assert_eq!(change.check_big(), Ok(()));
+        a.update(change);
+        let three = vec![rule(&["crit", "perfect"], 150_000, "arc-right"), rule(&BIG_KINDS, 1, "same"), rule(&["normal"], 100_000_000, "shrink")];
+        assert_eq!(a, AreaSetup { big: three.clone(), ..was.clone() });
+        // As the pages are given it, and read back.
+        let view = serde_json::to_value(AreaView { area: "dealt".into(), setup: a.clone() }).unwrap();
+        assert_eq!(view["big"][0], serde_json::json!({ "kinds": ["crit", "perfect"], "from": 150_000, "leave": "arc-right" }));
+        assert_eq!((view["big"].as_array().unwrap().len(), view["stay_s"].as_u64()), (3, Some(4)));
+        for name in BEFORE_RULES {
+            assert!(view.get(name).is_none(), "{name}");
+        }
+        assert_eq!(serde_json::from_value::<AreaSetup>(serde_json::to_value(&a).unwrap()).unwrap().sanitized("dealt"), a);
+        // Another setting changed leaves the list as it is, and an empty list is one.
+        a.update(AreaChange { size: Some(120), ..Default::default() });
+        assert_eq!(a.big, three);
+        assert_eq!(AreaChange { size: Some(120), ..Default::default() }.check_big(), Ok(()));
+        a.update(send(serde_json::json!([])).unwrap());
+        assert_eq!(a, AreaSetup { size: 120, ..was });
+
+        // One bad rule and none of the list is taken, the good one beside it neither.
+        a.big = three.clone();
+        let good = serde_json::json!({ "kinds": ["crit"], "from": 5, "leave": "up" });
+        for (bad, why) in [
+            (serde_json::json!({ "kinds": ["crit", "back"], "from": 5, "leave": "up" }), "no kind of hit called back"),
+            (serde_json::json!({ "kinds": [], "from": 5, "leave": "up" }), "at least one kind"),
+            (serde_json::json!({ "kinds": ["crit"], "from": 0, "leave": "up" }), "from 1 to 100000000"),
+            (serde_json::json!({ "kinds": ["crit"], "from": -5, "leave": "up" }), "from 1 to 100000000"),
+            (serde_json::json!({ "kinds": ["crit"], "from": 100_000_001, "leave": "up" }), "from 1 to 100000000"),
+            (serde_json::json!({ "kinds": ["crit"], "from": 5, "leave": "explode" }), "leave called explode"),
+            (serde_json::json!({ "kinds": ["crit"], "from": 5, "leave": "" }), "leave called "),
+        ] {
+            let change = send(serde_json::json!([good, bad])).unwrap();
+            let said = change.check_big().unwrap_err();
+            assert!(said.contains(why), "{said}");
+            a.update(change);
+            assert_eq!(a.big, three, "{bad}");
+        }
+        // What isn't a rule at all doesn't get as far.
+        for not in [serde_json::json!([{ "kinds": ["crit"], "from": 5 }]), serde_json::json!(["crit"]), serde_json::json!([{ "kinds": "crit", "from": 5, "leave": "up" }]), serde_json::json!("crit")] {
+            assert!(send(not.clone()).is_err(), "{not}");
+        }
+        // The same rule again (its kinds in whatever order) isn't added; one that differs in
+        // any of the three is.
+        let again = serde_json::json!([
+            { "kinds": ["crit", "double"], "from": 5, "leave": "up" },
+            { "kinds": ["double", "crit"], "from": 5, "leave": "up" },
+            { "kinds": ["crit", "double"], "from": 5, "leave": "down" },
+            { "kinds": ["crit", "double"], "from": 6, "leave": "up" },
+            { "kinds": ["crit"], "from": 5, "leave": "up" },
+        ]);
+        a.update(send(again).unwrap());
+        assert_eq!(a.big, [rule(&["crit", "double"], 5, "up"), rule(&["crit", "double"], 5, "down"), rule(&["crit", "double"], 6, "up"), rule(&["crit"], 5, "up")]);
+        // Eight at most: a ninth is refused, the eighth said twice isn't a ninth.
+        let some = |from: std::ops::RangeInclusive<u32>| from.map(|from| serde_json::json!({ "kinds": ["crit"], "from": from, "leave": "same" })).collect::<Vec<_>>();
+        let mut eight = some(1..=8);
+        eight.push(eight[7].clone());
+        a.update(send(eight.into()).unwrap());
+        assert_eq!(a.big.iter().map(|r| r.from).collect::<Vec<_>>(), (1..=8).collect::<Vec<_>>());
+        let nine = send(some(11..=19).into()).unwrap();
+        assert!(nine.check_big().unwrap_err().contains("more than 8"));
+        a.update(nine);
+        assert_eq!((a.big.len(), a.big[0].from), (8, 1));
+    }
+
+    #[test]
+    fn big_hits_saved_before_the_rules_open_as_rules() {
+        let read = |saved: Value| serde_json::from_value::<AreaSetup>(saved).unwrap().sanitized("dealt").big;
+        let kept = |saved: Value| read(saved).into_iter().map(|r| (r.kinds.join(" "), r.from, r.leave)).collect::<Vec<_>>();
+        // Each kind by itself: with an amount it's a rule, with none (however it goes) it isn't.
+        for kind in BIG_KINDS {
+            let (stay, leave) = (format!("stay_{kind}"), format!("leave_{kind}"));
+            assert_eq!(read(serde_json::json!({ &stay: 25_000, &leave: "arc-left" })), [rule(&[kind], 25_000, "arc-left")]);
+            assert_eq!(read(serde_json::json!({ &stay: 25_000 })), [rule(&[kind], 25_000, "same")]);
+            assert_eq!(read(serde_json::json!({ &stay: 0, &leave: "arc-left" })), []);
+            assert_eq!(read(serde_json::json!({ &leave: "arc-left" })), []);
+        }
+        // All four, in the kinds' order whatever the file's; and none.
+        let all = serde_json::json!({
+            "stay_double": 40, "stay_perfect": 30, "stay_crit": 20, "stay_normal": 10,
+            "leave_double": "shrink", "leave_perfect": "same", "leave_crit": "up", "leave_normal": "fade",
+        });
+        let four = [("normal", 10, "fade"), ("crit", 20, "up"), ("perfect", 30, "same"), ("double", 40, "shrink")].map(|(k, from, leave)| (k.to_string(), from, leave.to_string()));
+        assert_eq!(kept(all.clone()), four);
+        assert_eq!(read(serde_json::json!({ "stay_normal": 0, "stay_crit": 0, "stay_perfect": 0, "stay_double": 0, "leave_crit": "up" })), []);
+        assert_eq!(read(serde_json::json!({})), []);
+        // The rest of the area is as it was saved.
+        let area: AreaSetup = serde_json::from_value(serde_json::json!({ "motion": "spot", "stay_s": 9, "leave": "down", "stay_crit": 20, "icon": false })).unwrap();
+        assert_eq!(area, AreaSetup { motion: "spot".into(), stay_s: 9, leave: "down".into(), icon: false, big: vec![rule(&["crit"], 20, "same")], ..AreaSetup::of("dealt") });
+        // Where there's a list the list says, an empty one too.
+        for (big, want) in [(serde_json::json!([]), vec![]), (serde_json::json!([{ "kinds": ["double"], "from": 7, "leave": "up" }]), vec![rule(&["double"], 7, "up")])] {
+            let mut both = all.clone();
+            both["big"] = big;
+            assert_eq!(read(both), want);
+        }
+        // A setup someone shared from then: rules as soon as it's taken in, and the old names
+        // aren't written again.
+        let file: crate::setup::SharedSetup = serde_json::from_value(serde_json::json!({ "settings": { "combat_text": { "dealt": all } } })).unwrap();
+        let (s, _, _) = crate::setup::merged(&crate::store::Settings::default(), &file, &["settings".into()], None).unwrap();
+        assert_eq!(s.combat_text["dealt"].big.len(), 4);
+        let text = serde_json::to_string(&s).unwrap();
+        for name in BEFORE_RULES {
+            assert!(!text.contains(&format!("\"{name}\"")), "{name}");
+        }
+        assert_eq!(serde_json::from_str::<crate::store::Settings>(&text).unwrap().combat_text, s.combat_text);
+    }
+
+    #[test]
+    fn a_bad_big_hits_list_loses_its_bad_rules_and_no_other_setting() {
+        let dir = std::env::temp_dir().join(format!("gc-combat-text-big-hits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let load = |big: &Value| {
+            let saved = serde_json::json!({ "refresh_ms": 2000, "combat_text": { "taken": { "size": 140, "big": big }, "dealt": { "big": [{ "kinds": ["crit"], "from": 9, "leave": "up" }] } } });
+            std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+            let s = crate::store::Settings::load(&dir);
+            assert!(path.exists() && !dir.join("settings.json.bad").exists(), "{big}");
+            assert_eq!((s.refresh_ms, s.combat_text["taken"].size), (2000, 140), "{big}");
+            assert_eq!(s.combat_text["dealt"].big, [rule(&["crit"], 9, "up")]);
+            s.combat_text["taken"].big.clone()
+        };
+        // Not a list, and entries that aren't rules or can't be made one.
+        for not in [serde_json::json!("crit"), 7.into(), Value::Null, serde_json::json!({ "kinds": ["crit"], "from": 5, "leave": "up" })] {
+            assert_eq!(load(&not), [], "{not}");
+        }
+        let mixed = serde_json::json!([
+            5, null, "crit", [], {},
+            { "kinds": [], "from": 5, "leave": "up" },
+            { "kinds": ["back"], "from": 5, "leave": "up" },
+            { "kinds": "crit", "from": 5, "leave": "up" },
+            { "kinds": ["crit"], "from": 0, "leave": "up" },
+            { "kinds": ["crit"], "from": -5, "leave": "up" },
+            { "kinds": ["crit"], "from": "5", "leave": "up" },
+            { "kinds": ["crit"], "leave": "up" },
+            // And what can be put right: the kinds, an amount too large, a way there isn't.
+            { "kinds": ["double", "back", 3, "normal", "double"], "from": 5, "leave": "up" },
+            { "kinds": ["crit"], "from": 5_000_000_000u64, "leave": "explode" },
+            { "kinds": ["perfect"], "from": 5 },
+            // There already, as repaired.
+            { "kinds": ["normal", "double"], "from": 5, "leave": "up" },
+        ]);
+        assert_eq!(load(&mixed), [rule(&["normal", "double"], 5, "up"), rule(&["crit"], 100_000_000, "same"), rule(&["perfect"], 5, "same")]);
+        // More than there can be: the first eight.
+        let many: Vec<Value> = (1..=12).map(|from| serde_json::json!({ "kinds": ["crit"], "from": from, "leave": "same" })).collect();
+        assert_eq!(load(&many.into()).iter().map(|r| r.from).collect::<Vec<_>>(), (1..=8).collect::<Vec<_>>());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The sounds' settings, as the panel sends them and as they're saved, in the order
+    /// [`AreaSetup::sounds`] has them.
+    const SOUND_KEYS: [(&str, &str); 8] = [
+        ("soundCrit", "sound_crit"),
+        ("soundPerfect", "sound_perfect"),
+        ("soundDouble", "sound_double"),
+        ("soundBack", "sound_back"),
+        ("soundBigNormal", "sound_big_normal"),
+        ("soundBigCrit", "sound_big_crit"),
+        ("soundBigPerfect", "sound_big_perfect"),
+        ("soundBigDouble", "sound_big_double"),
+    ];
+
+    #[test]
+    fn a_sound_for_each_kind_of_hit() {
+        let sounds = |a: &AreaSetup| a.sounds().map(String::clone);
+        let mut a = AreaSetup::of("dealt");
+        for (i, (sent, saved)) in SOUND_KEYS.into_iter().enumerate() {
+            // Any sound choice, each its own; what doesn't read as one changes nothing.
+            let mut now = sounds(&a);
+            for (choice, taken) in [("chime", true), ("builtin:sound-07", true), ("none", true), ("Air Horn.wav", true), ("", false), ("../settings.json", false), ("builtin:no-such", false)] {
+                a.update(serde_json::from_value(serde_json::json!({ sent: choice })).unwrap());
+                if taken {
+                    now[i] = choice.into();
+                }
+                assert_eq!(sounds(&a), now, "{sent}: {choice}");
+            }
+            assert_eq!(serde_json::to_value(&a).unwrap()[saved], "Air Horn.wav");
+            // A sound there isn't is refused before anything is saved, whichever setting
+            // names it; no sound, the chime and the built-in ones are always there.
+            let nowhere = std::env::temp_dir().join("gc-combat-text-no-sounds-here");
+            let check = |choice: &str| serde_json::from_value::<AreaChange>(serde_json::json!({ "size": 120, sent: choice })).unwrap().check_sounds(&nowhere);
+            for there in ["none", "chime", "builtin:sound-07"] {
+                assert_eq!(check(there), Ok(()), "{sent}: {there}");
+            }
+            for not in ["gone.wav", "", "../settings.json", "builtin:no-such"] {
+                assert!(check(not).is_err(), "{sent}: {not}");
+            }
+        }
+        // Nothing else changed with them, and a change that names none is fine as it is.
+        let mut silent = a.clone();
+        silent.sounds_mut().into_iter().for_each(|c| *c = NONE.into());
+        assert_eq!(silent, AreaSetup::of("dealt"));
+        assert_eq!(AreaChange { size: Some(120), ..Default::default() }.check_sounds(Path::new("nowhere")), Ok(()));
+        // From a file: what isn't a sound choice is none, the rest stay.
+        for (i, (_, key)) in SOUND_KEYS.into_iter().enumerate() {
+            for (saved, kept) in [("..\\evil.mp3", "none"), ("builtin:no-such", "none"), ("chime", "chime"), ("builtin:sound-07", "builtin:sound-07"), ("Air Horn.wav", "Air Horn.wav")] {
+                let read: AreaSetup = serde_json::from_value(serde_json::json!({ key: saved })).unwrap();
+                let mut want = ["none"; 8];
+                want[i] = kept;
+                assert_eq!(read.sanitized("taken").sounds(), want, "{key}: {saved}");
+            }
+        }
     }
 
     #[test]
@@ -607,24 +1153,46 @@ mod tests {
         assert!(fixed["heals"].tags && fixed["heals"].dps);
         assert_eq!(look("dealt"), ("spot", "ember", "slam", 5));
         assert_eq!(fixed["taken"].spot_hits, 1);
+        // The streaks, the way out and the big hits too (as saved before the rules): what's
+        // fine stays as it is.
+        let saved = r#"{ "dealt": { "style": "pixel", "lines": 0, "line_look": "smooth", "leave": "arc-right", "stay_normal": 25000, "stay_double": 100000000, "stay_s": 15, "leave_crit": "up", "leave_double": "same" },
+                          "taken": { "lines": 101, "line_look": "scribble", "leave": "explode", "stay_crit": 4000000000, "stay_perfect": 1200000, "stay_s": 1, "leave_normal": "explode", "leave_perfect": "shrink" }, "heals": { "stay_s": 16 } }"#;
+        let fixed = sanitized(serde_json::from_str(saved).unwrap());
+        let of = |area: &str| (fixed[area].style.as_str(), fixed[area].lines, fixed[area].line_look.as_str(), fixed[area].leave.as_str(), fixed[area].stay_s);
+        assert_eq!(of("dealt"), ("pixel", 0, "smooth", "arc-right", 15));
+        assert_eq!(of("taken"), ("plain", 60, "fine", "fade", 4));
+        assert_eq!(of("heals"), ("plain", 60, "fine", "fade", 4));
+        assert_eq!(fixed["dealt"].big, [rule(&["normal"], 25_000, "same"), rule(&["double"], 100_000_000, "same")]);
+        assert_eq!(fixed["taken"].big, [rule(&["crit"], 100_000_000, "same"), rule(&["perfect"], 1_200_000, "shrink")]);
+        assert_eq!(fixed["heals"].big, []);
+        let again: BTreeMap<String, AreaSetup> = serde_json::from_str(&serde_json::to_string(&fixed).unwrap()).unwrap();
+        assert_eq!(sanitized(again), fixed);
     }
 
     #[test]
     fn a_setup_from_before_the_styles_looks_as_it_did() {
         // Each area as an older version saved it: everything but the new settings.
         let new = ["style", "tags", "spot_hits", "pop", "dps"];
+        // And as v1.1.1 did, which had those.
+        let newer = ["lines", "line_look", "leave", "big", "stay_s"];
+        // And as one did before the sounds.
+        let newest = SOUND_KEYS.map(|(_, saved)| saved);
         for area in AREAS {
             let was = AreaSetup { size: 140, ..AreaSetup::of(area) };
             let mut saved = serde_json::to_value(&was).unwrap();
-            for key in new {
-                assert!(saved.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+            for keys in [&newest[..], &newer[..], &new[..]] {
+                for key in keys {
+                    assert!(saved.as_object_mut().unwrap().remove(*key).is_some(), "{key}");
+                }
+                let read: AreaSetup = serde_json::from_value(saved.clone()).unwrap();
+                assert_eq!(read.sanitized(area), was);
             }
-            let read: AreaSetup = serde_json::from_value(saved).unwrap();
-            assert_eq!(read.sanitized(area), was);
         }
         // And as the widget and the panel are given it.
         let view = serde_json::to_value(AreaView { area: "taken".into(), setup: AreaSetup::of("taken") }).unwrap();
         assert_eq!(new.map(|key| view[key].clone()), [serde_json::json!("plain"), false.into(), 1.into(), "punch".into(), false.into()]);
+        assert_eq!(newer.map(|key| view[key].clone()), [serde_json::json!(60), "fine".into(), "fade".into(), serde_json::json!([]), 4.into()]);
+        assert_eq!(newest.map(|key| view[key].clone()), ["none"; 8].map(serde_json::Value::from));
     }
 
     #[test]

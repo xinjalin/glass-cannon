@@ -2721,12 +2721,15 @@ function favouritesLanded(L) {
 }
 
 // The alert sound, once: the widget's choice (its own switch on) under the alert sound's
-// switch and volume (settings → sound); never while the window is hidden. Whether it played.
+// switch, at the volume the app gives (settings → sound, times the market pins widget's own:
+// 0 is muted); never while the window is hidden. Whether it played.
 function alertSound() {
   const choice = priceAlertSound(setup && setup.pins_look);
   const s = setup && setup.sound;
   if (!choice || !s || !s.on || !canAsk() || typeof hearChoice !== "function") return false;
-  if (typeof soundVolume !== "undefined") soundVolume = Math.max(0.05, Math.min(1, (Number(s.volume) || 100) / 100));
+  const volume = Math.max(0, Math.min(1, Number(s.volume ?? 100) / 100));
+  if (!(volume > 0)) return false;
+  if (typeof soundVolume !== "undefined") soundVolume = volume;
   hearChoice(choice, typeof CHIMES !== "undefined" ? CHIMES.price : undefined);
   return true;
 }

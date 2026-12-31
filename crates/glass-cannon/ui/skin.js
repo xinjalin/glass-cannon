@@ -5,7 +5,7 @@
 //
 //   Skin.start(invoke, listen)  how to ask the app and hear from it. The look and the overlay's
 //                               appearance are asked for as the window first shows, not here
-//   Skin.stands(up)             the window's state changed ({ showing }): draw, or rest
+//   Skin.stands(up)             the window's state changed ({ showing, focused }): draw, or rest
 //   Skin.resize()               the window's size or the screen's scale did
 //   Skin.change(change, slowly) a change to the look (looks.js): drawn at once, and saved,
 //                               in a moment if `slowly` (a colour being dragged in its picker)
@@ -69,6 +69,7 @@ const Skin = (() => {
     // Out of sight nothing is drawn: what changes meanwhile is caught up with as it shows.
     if (!showing) {
       if (engine) engine.rest(true);
+      waits();
       return;
     }
     // (Not known yet, the look or the appearance: the plain gradient under the scene shows until
@@ -89,7 +90,7 @@ const Skin = (() => {
       }
       if (resized) engine.resize();
       resized = false;
-      engine.rest(matching());
+      engine.rest(matching() || waits());
     }
     const c = GCLooks.colours(look, scenes, accents(), saved);
     const fresh = JSON.stringify(c) !== JSON.stringify(colours);
@@ -103,19 +104,51 @@ const Skin = (() => {
     for (const f of followers) f();
   }
 
-  // A guild's preset has ornaments of its own: a sheet more, linked the first time it's drawn and
-  // out of use in any other look. data-house says which, and data-crest and data-emblem, "off",
+  // A clip costs about twice what a still picture does: while the overlay is over the game and the
+  // launcher isn't the window you're in, it waits where it is, and goes on as you come back. Where
+  // the overlay stands isn't said, so it's asked, and only then: with that scene on and moving, and
+  // the window in sight without the focus.
+  const ASK_MS = 1000;
+  let focused = true;
+  let over = false;
+  let asking = null;
+  function waits() {
+    const scene = GCLooks.sceneOf(look, scenes);
+    const aside = showing && !focused && !!scene && !!scene.clip && look.motion !== "still" && !still.matches;
+    if (!aside) {
+      if (asking) clearInterval(asking);
+      asking = null;
+      over = false;
+    } else if (!asking) {
+      asking = setInterval(askOver, ASK_MS);
+      askOver();
+    }
+    return aside && over;
+  }
+  async function askOver() {
+    const mine = asking;
+    const s = await invoke("launcher_state").catch(() => null);
+    if (!s || asking !== mine) return;
+    over = !!s.overlay_showing;
+    if (engine) engine.rest(over);
+  }
+
+  // A guild's preset has ornaments of its own, and so has each of Atreia's three: a sheet more,
+  // linked the first time one is drawn, another's in its place with that one's house, and out of
+  // use in any other look. data-house says which, and data-crest and data-emblem, "off",
   // what of it you've left out; a page in a frame has the house from here (inshell.js), and
   // neither of those two. (Not in arrangelook.html, which nobody sees: it has no pages.)
   let dressing = null;
+  let dressed = null;
   function wear(house) {
     if (!document.getElementById("pages")) return;
-    if (house && !dressing) {
+    const first = !dressing;
+    if (house && first) {
       dressing = document.createElement("link");
       dressing.rel = "stylesheet";
-      dressing.href = `themes/${house}-launcher.css`;
-      document.head.append(dressing);
     }
+    if (house && dressed !== house) dressing.href = `themes/${(dressed = house)}-launcher.css`;
+    if (house && first) document.head.append(dressing);
     const put = (name, value) => (value ? (root.dataset[name] = value) : delete root.dataset[name]);
     put("house", house);
     put("crest", house && !look.crest && "off");
@@ -183,6 +216,7 @@ const Skin = (() => {
     },
     async stands(up) {
       showing = up.showing;
+      focused = up.focused !== false;
       if (showing && !asked) {
         asked = true;
         const [l, a] = await Promise.all([invoke("launcher_look").catch(() => null), invoke("appearance").catch(() => null)]);

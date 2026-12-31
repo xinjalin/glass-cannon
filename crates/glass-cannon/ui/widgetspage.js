@@ -46,10 +46,13 @@ const WIDGET_LIST = [
     ["farm", "Farming", "What you've gained, and how fast", "farmsettings.html"],
     ["market-pins", "Market pins", "The market items you pin, with their asks", "marketpinssettings.html"],
   ]],
+  ["System", [
+    ["character-notice", "Character notice", "What to do while the app doesn't know your character"],
+  ]],
 ];
 // The widgets with a panel, which can have a glass of their own (hud.js's hasGlass), and those
 // of them that are never frosted (its DRAWN_HERE; ui-tests/glass.test.mjs holds both to it).
-const GLASS_WIDGETS = ["meter", "target", "player", "cooldowns", "party", "party-cooldowns", "boss-warnings", "boss-timers", "timers", "cubes", "pets", "farm", "market-pins"];
+const GLASS_WIDGETS = ["meter", "target", "player", "cooldowns", "party", "party-cooldowns", "boss-warnings", "boss-timers", "timers", "cubes", "pets", "farm", "market-pins", "character-notice"];
 const NEVER_FROSTED = ["boss-warnings", "boss-timers", "cubes"];
 
 (() => {

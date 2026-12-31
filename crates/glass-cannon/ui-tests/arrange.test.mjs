@@ -422,7 +422,7 @@ const boxOf = (el) => ["left", "top", "width", "height"].map((k) => Math.round(p
 
 const LABELS = new Function(`${source.match(/^const LABELS = \[[\s\S]*?^\];$/m)[0]} return LABELS;`)();
 const ALL = LABELS.map(([id]) => id);
-const NAMES = ["meter and fight", "your character", "combat text", "action bars", "party", "bosses", "world"];
+const NAMES = ["meter and fight", "your character", "combat text", "action bars", "party", "bosses", "world", "system"];
 
 let passed = 0;
 async function test(name, fn) {
@@ -453,6 +453,7 @@ await test("every widget is in one group, in the menu's order", async () => {
     ["party", "party-cooldowns"],
     ["boss-warnings", "boss-timers"],
     ["timers", "timer-pins", "cubes", "pets", "farm", "market-pins"],
+    ["character-notice"],
   ]);
   assert.deepEqual(listed.flat().sort(), [...ALL].sort(), "each once, and none left out");
   assert.deepEqual(p.group("combat text").rows.map((r) => r.name), ["damage dealt", "damage taken", "healing received", "healing done"]);
@@ -476,8 +477,8 @@ await test("a header says how many of its widgets are on", async () => {
   const p = await overlay({ on: ["meter", "combat-text", "combat-text-taken", "action-bar-3"] });
   p.arrange();
   const counts = () => Object.fromEntries(p.groups().map((g) => [g.name, g.count]));
-  assert.deepEqual(counts(), { "meter and fight": "1 of 5 on", "your character": "none on", "combat text": "2 of 4 on", "action bars": "1 of 2 on", party: "none on", bosses: "none on", world: "none on" });
-  assert.deepEqual(p.groups().filter((g) => g.dim).map((g) => g.name), ["your character", "party", "bosses", "world"]);
+  assert.deepEqual(counts(), { "meter and fight": "1 of 5 on", "your character": "none on", "combat text": "2 of 4 on", "action bars": "1 of 2 on", party: "none on", bosses: "none on", world: "none on", system: "none on" });
+  assert.deepEqual(p.groups().filter((g) => g.dim).map((g) => g.name), ["your character", "party", "bosses", "world", "system"]);
   p.show(["meter", "target", "party"]);
   assert.equal(p.group("meter and fight").count, "2 of 5 on");
   assert.equal(p.group("combat text").count, "none on");
@@ -543,7 +544,7 @@ await test("what you fold stays folded, redrawn or started again", async () => {
   p.arrange(false);
   p.arrange();
   assert.deepEqual(p.open(), left);
-  assert.deepEqual(JSON.parse(p.localStorage.kept["arrange-folded"]).sort(), ["action-bars", "bosses", "character", "combat-text", "party"]);
+  assert.deepEqual(JSON.parse(p.localStorage.kept["arrange-folded"]).sort(), ["action-bars", "bosses", "character", "combat-text", "party", "system"]);
 
   const again = await overlay({ on: [...on, "player"], localStorage: storage(p.localStorage.kept) });
   again.arrange();

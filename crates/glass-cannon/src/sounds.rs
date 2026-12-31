@@ -3,16 +3,20 @@
 //! app's built-in sounds ([`BUILT_IN`]) or a sound file of yours in its place, or nothing.
 //! So can a boss cast's warning (the boss casts window), an action bar (a skill ready again,
 //! an effect coming on you, about to end or ending), the vitals arcs' Rage alert, the status
-//! effects (a crowd control on you), the market pins widget's price alerts and the death popup.
+//! effects (a crowd control on you), the scrolling combat text (each kind of hit, and a big
+//! one of each), the market pins widget's price alerts and the death popup.
 //!
 //! The built-in sounds are in the program itself (`data/sounds`; whose they are is in
 //! THIRD_PARTY.md): everyone has them, so a setup taken in from someone else keeps them.
 //!
 //! A sound file you pick (settings → sound) is copied to the `sounds` folder beside the
 //! settings under a cleaned-up name, and anything that sounds can use it. The files are
-//! yours alone: no export carries them. All of it is under one switch (alert sound) and one
-//! volume; and each widget that sounds can be turned off by itself, in its own settings
-//! beside it on the overlay, where its own sounds are chosen too.
+//! yours alone: no export carries them. All of it is under one switch (alert sound) and the
+//! main volume. Each widget that sounds has a volume of its own too, a share of that one
+//! ([`volume_widgets`]: in settings → alerts, all together, and in the widget's own settings),
+//! and can be turned off by itself in its own settings beside it on the overlay, where its own
+//! sounds are chosen. The shugo companion has such a volume too ([`volume_ids`]), though it's no
+//! widget; what it plays is the page's own.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -36,8 +40,41 @@ pub const ALERTS: [&str; 4] = ["boss", "on_you", "cube", "timer"];
 /// The widgets with alerts of their own, and which: each can be turned off by itself.
 /// (An action bar's sounds are its own setup's: `actionbar::BarSounds`.)
 pub const SOUND_WIDGETS: [(&str, &[&str]); 3] = [("boss-warnings", &["boss", "on_you"]), ("cubes", &["cube"]), ("timers", &["timer"])];
-/// How loud, in percent of full.
+/// The main volume, in percent of full.
 pub const VOLUMES: RangeInclusive<u16> = 5..=100;
+/// A widget's own volume, in percent of the main one: 0 is muted (nothing's played at all),
+/// 100 what it is until set. It goes in steps.
+pub const WIDGET_VOLUMES: RangeInclusive<u16> = 0..=100;
+pub const VOLUME_STEP: u16 = 5;
+/// The widgets with a volume that aren't in [`SOUND_WIDGETS`], an action bar or a combat text.
+const OTHER_VOLUMES: [&str; 4] = ["vitals", "status-effects", "death-popup", crate::marketpins::WIDGET];
+
+/// Every widget that sounds, by its name on the overlay: each has a volume of its own. (An
+/// action bar's is its number's, whatever class you're on; the boss warnings' is every boss
+/// cast's sound's too, and the market pins' the Market page's own alerts'.)
+pub fn volume_widgets() -> impl Iterator<Item = String> {
+    let alerts = SOUND_WIDGETS.iter().map(|(widget, _)| widget.to_string());
+    let texts = crate::combattext::AREAS.iter().map(|area| crate::combattext::widget_of(area));
+    let bars = (1..=crate::actionbar::BARS).map(crate::actionbar::widget_of);
+    alerts.chain(texts).chain(bars).chain(OTHER_VOLUMES.map(String::from))
+}
+
+/// Everything with a volume of its own: those widgets, and the shugo companion, which isn't
+/// one (it lives in the launcher as well).
+pub fn volume_ids() -> impl Iterator<Item = String> {
+    volume_widgets().chain([crate::companion::VOLUME.to_string()])
+}
+
+/// The main volume, whatever the settings file has.
+fn main_volume(s: &Settings) -> u16 {
+    s.sound_volume.clamp(*VOLUMES.start(), *VOLUMES.end())
+}
+
+/// How loud a widget's sounds play, in percent of full: its share of the main volume (0:
+/// it's muted, or as good as).
+pub fn loudness(s: &Settings, widget: &str) -> u16 {
+    (main_volume(s) * s.volume_of(widget) + 50) / 100
+}
 
 /// The sound files taken in: what the overlay's browser decodes.
 const SOUND_TYPES: [&str; 5] = ["wav", "mp3", "ogg", "flac", "m4a"];
@@ -194,7 +231,7 @@ pub fn sound_path(config_dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// A choice that can be saved: nothing, the chime, a built-in sound, or a sound file that's
 /// there.
-fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
+pub fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
     if choice == NONE || choice == CHIME || is_sound(config_dir, choice) {
         Ok(())
     } else {
@@ -204,13 +241,15 @@ fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
 
 /// Every sound choice in the settings that isn't nothing or a chime: the alerts', the boss
 /// casts', every class's action bars', the vitals arcs' Rage alert's, the status effects'
-/// (a crowd control on you), the market pins widget's and the death popup's.
+/// (a crowd control on you), every combat text area's for its kinds of hit, the market pins
+/// widget's and the death popup's.
 fn sound_choices(s: &Settings) -> impl Iterator<Item = &String> {
     let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ending, &b.sounds.ended]);
     s.sounds
         .values()
         .chain(s.boss_skill_sounds.values())
         .chain(bars)
+        .chain(s.combat_text.values().flat_map(|area| area.sounds()))
         .chain([&s.vitals.rage_sound, &s.status_effects.sound, &s.market_pins_look.sound_choice, &s.death_popup.sound_choice])
         .filter(|c| *c != NONE && *c != CHIME)
 }
@@ -230,8 +269,8 @@ fn uses(s: &Settings) -> BTreeMap<String, u32> {
 }
 
 /// Takes a sound file out of every choice: an alert plays its chime again, a boss cast
-/// its warning's sound, and an action bar, the Rage alert and the status effects nothing.
-/// Whether anything used it.
+/// its warning's sound, and an action bar, the Rage alert, the status effects and the
+/// combat text nothing. Whether anything used it.
 fn forget(s: &mut Settings, name: &str) -> bool {
     let before = uses(s).get(name).copied().unwrap_or(0);
     s.sounds.retain(|_, c| c != name);
@@ -243,7 +282,8 @@ fn forget(s: &mut Settings, name: &str) -> bool {
             }
         }
     }
-    for c in [&mut s.vitals.rage_sound, &mut s.status_effects.sound] {
+    let areas = s.combat_text.values_mut().flat_map(|area| area.sounds_mut());
+    for c in areas.chain([&mut s.vitals.rage_sound, &mut s.status_effects.sound]) {
         if c == name {
             *c = NONE.into();
         }
@@ -258,14 +298,33 @@ fn forget(s: &mut Settings, name: &str) -> bool {
     before > 0
 }
 
-/// Forgets a deleted sound file (see [`forget`]): whether anything used it, and the vitals
-/// arcs' setup when its Rage alert did, and the status effects' when theirs did. Those
-/// widgets read their setup as they start and when told, not on every poll as the action
-/// bars do theirs: untold, they would go on asking for the deleted file, and the chime would
-/// play in its place.
-fn forget_deleted(s: &mut Settings, name: &str) -> (bool, Option<crate::vitals::VitalsSetup>, Option<crate::statuseffects::StatusSetup>) {
+/// What a deleted sound file was used by (see [`forget_deleted`]).
+#[derive(Debug, Default, PartialEq)]
+struct Forgotten {
+    /// Anything at all.
+    used: bool,
+    /// The vitals arcs' setup as it is now, when its Rage alert did.
+    vitals: Option<crate::vitals::VitalsSetup>,
+    /// The status effects', when theirs did.
+    status: Option<crate::statuseffects::StatusSetup>,
+    /// Each combat text area's that did.
+    combat_text: Vec<crate::combattext::AreaView>,
+}
+
+/// Forgets a deleted sound file (see [`forget`]): whether anything used it, and the setups
+/// of the vitals arcs, the status effects and the combat text areas that did. Those widgets
+/// read their setup as they start and when told, not on every poll as the action bars do
+/// theirs: untold, they would go on asking for the deleted file, and the chime would play in
+/// its place.
+fn forget_deleted(s: &mut Settings, name: &str) -> Forgotten {
     let (rage, status) = (s.vitals.rage_sound == name, s.status_effects.sound == name);
-    (forget(s, name), rage.then(|| s.vitals.clone()), status.then(|| s.status_effects.clone()))
+    let areas: Vec<String> = s.combat_text.iter().filter(|(_, a)| a.sounds().into_iter().any(|c| c == name)).map(|(area, _)| area.clone()).collect();
+    Forgotten {
+        used: forget(s, name),
+        vitals: rage.then(|| s.vitals.clone()),
+        status: status.then(|| s.status_effects.clone()),
+        combat_text: areas.into_iter().map(|area| crate::combattext::AreaView { setup: s.combat_text[&area].clone(), area }).collect(),
+    }
 }
 
 /// Takes out every choice of a sound file that isn't in the folder (a setup taken in from
@@ -284,8 +343,11 @@ pub fn drop_missing(s: &mut Settings, config_dir: &Path) -> bool {
 pub struct SoundSetup {
     /// Alerts sound at all (settings → alert sound).
     pub on: bool,
-    /// In percent.
+    /// The main volume, in percent.
     pub volume: u16,
+    /// The widgets' own volumes and the companion's, in percent of that one: only those that
+    /// aren't at 100.
+    pub volumes: BTreeMap<String, u16>,
     /// The alerts set to something other than their chime ([`ALERTS`]).
     pub alerts: BTreeMap<String, String>,
     /// The boss casts with a sound of their own.
@@ -306,7 +368,8 @@ impl SoundSetup {
 pub fn setup(s: &Settings) -> SoundSetup {
     SoundSetup {
         on: s.alert_sound,
-        volume: s.sound_volume.clamp(*VOLUMES.start(), *VOLUMES.end()),
+        volume: main_volume(s),
+        volumes: s.sound_volumes.clone(),
         alerts: s.sounds.iter().filter(|(k, _)| ALERTS.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect(),
         casts: s.boss_skill_sounds.clone(),
         muted: SOUND_WIDGETS.iter().filter(|(widget, _)| s.sounds_off.contains(*widget)).flat_map(|(_, alerts)| alerts.iter().map(|a| a.to_string())).collect(),
@@ -325,7 +388,9 @@ pub struct SoundFile {
 #[derive(Debug, Serialize, PartialEq)]
 pub struct SoundsView {
     pub on: bool,
+    /// The main volume, and the widgets' own that aren't at 100 (as [`SoundSetup`] has them).
     pub volume: u16,
+    pub volumes: BTreeMap<String, u16>,
     pub alerts: BTreeMap<String, String>,
     /// The widgets whose own sounds are off.
     pub off: Vec<String>,
@@ -343,6 +408,7 @@ pub fn sounds(app: State<'_, Arc<AppState>>) -> SoundsView {
     SoundsView {
         on: setup.on,
         volume: setup.volume,
+        volumes: setup.volumes,
         alerts: setup.alerts,
         off: SOUND_WIDGETS.iter().map(|(widget, _)| widget.to_string()).filter(|w| s.sounds_off.contains(w)).collect(),
         built_in: built_in_names(),
@@ -359,24 +425,27 @@ pub fn add_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, name: String,
     Ok(kept)
 }
 
-/// Deletes a sound you added; what used it goes back to its chime (an action bar: to
-/// nothing).
+/// Deletes a sound you added; what used it goes back to its chime (an action bar, the
+/// combat text: to nothing; see [`forget`]).
 #[tauri::command]
 pub fn delete_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, name: String) -> Result<(), String> {
     let path = sound_path(&app.config_dir, &name).ok_or("no such sound")?;
     std::fs::remove_file(&path).map_err(|e| format!("couldn't delete {}: {e}", path.display()))?;
     let mut s = lock(&app.settings);
-    let (used, vitals, status) = forget_deleted(&mut s, &name);
-    if used {
+    let forgotten = forget_deleted(&mut s, &name);
+    if forgotten.used {
         s.save(&app.config_dir);
     }
     drop(s);
     let _ = handle.emit("sounds-changed", ());
-    if let Some(vitals) = vitals {
+    if let Some(vitals) = forgotten.vitals {
         let _ = handle.emit("vitals-setup", &vitals);
     }
-    if let Some(status) = status {
+    if let Some(status) = forgotten.status {
         let _ = handle.emit("status-effects-setup", &status);
+    }
+    for area in &forgotten.combat_text {
+        let _ = handle.emit("combat-text-setup", area);
     }
     Ok(())
 }
@@ -435,7 +504,7 @@ pub fn set_widget_sound(handle: AppHandle, app: State<'_, Arc<AppState>>, widget
     Ok(())
 }
 
-/// Sets how loud the alerts are, in percent.
+/// Sets the main volume, in percent.
 #[tauri::command]
 pub fn set_sound_volume(handle: AppHandle, app: State<'_, Arc<AppState>>, volume: u16) {
     let mut s = lock(&app.settings);
@@ -443,6 +512,19 @@ pub fn set_sound_volume(handle: AppHandle, app: State<'_, Arc<AppState>>, volume
     s.save(&app.config_dir);
     drop(s);
     let _ = handle.emit("sounds-changed", ());
+}
+
+/// Sets how loud a widget's sounds are, or the companion's ([`volume_ids`]), in percent of the
+/// main volume. One at a time, so that the launcher and the overlay, both there to change them, can't undo
+/// each other's.
+#[tauri::command]
+pub fn set_widget_volume(handle: AppHandle, app: State<'_, Arc<AppState>>, widget: String, volume: i64) -> Result<(), String> {
+    let mut s = lock(&app.settings);
+    s.set_volume(&widget, volume)?;
+    s.save(&app.config_dir);
+    drop(s);
+    let _ = handle.emit("sounds-changed", ());
+    Ok(())
 }
 
 /// Sets a boss cast's warning sound: the chime, a built-in one, one of yours, or as the boss
@@ -563,25 +645,26 @@ mod tests {
         // Deleted, the vitals widget is sent its setup with the Rage alert's sound gone (it
         // doesn't read it again by itself); a file it doesn't play sends nothing.
         s.boss_skill_sounds.insert(1_803_010, "horn.wav".into());
-        assert_eq!(forget_deleted(&mut s, "horn.wav"), (true, None, None));
-        let (used, vitals, status) = forget_deleted(&mut s, "run.mp3");
-        assert!(used && status.is_none());
-        assert_eq!(vitals.map(|v| v.rage_sound), Some(NONE.to_string()));
+        let only_used = || Forgotten { used: true, ..Default::default() };
+        assert_eq!(forget_deleted(&mut s, "horn.wav"), only_used());
+        let gone = forget_deleted(&mut s, "run.mp3");
+        assert!(gone.used && gone.status.is_none() && gone.combat_text.is_empty());
+        assert_eq!(gone.vitals.map(|v| v.rage_sound), Some(NONE.to_string()));
         assert_eq!(s.vitals.rage_sound, NONE);
-        assert_eq!(forget_deleted(&mut s, "run.mp3"), (false, None, None));
+        assert_eq!(forget_deleted(&mut s, "run.mp3"), Forgotten::default());
         // The status effects' the same.
         s.status_effects.sound = "held.ogg".into();
         assert_eq!(uses(&s)["held.ogg"], 1);
         assert!(setup(&s).files.contains(&"held.ogg".to_string()));
-        let (used, vitals, status) = forget_deleted(&mut s, "held.ogg");
-        assert!(used && vitals.is_none());
-        assert_eq!((status.map(|v| v.sound), s.status_effects.sound.as_str()), (Some(NONE.to_string()), NONE));
+        let gone = forget_deleted(&mut s, "held.ogg");
+        assert!(gone.used && gone.vitals.is_none() && gone.combat_text.is_empty());
+        assert_eq!((gone.status.map(|v| v.sound), s.status_effects.sound.as_str()), (Some(NONE.to_string()), NONE));
         // The market pins widget's alert sound: a file in use, and the chime again once it's
         // deleted (the widget has a switch of its own for no sound).
         s.market_pins_look.sound_choice = "bell.ogg".into();
         assert_eq!(uses(&s)["bell.ogg"], 1);
         assert!(setup(&s).files.contains(&"bell.ogg".to_string()));
-        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None, None));
+        assert_eq!(forget_deleted(&mut s, "bell.ogg"), only_used());
         assert_eq!(s.market_pins_look.sound_choice, CHIME);
         assert!(!uses(&s).contains_key("bell.ogg"));
         // The death popup's the same way; its switch stays as it was.
@@ -589,8 +672,116 @@ mod tests {
         s.death_popup.sound_choice = "bell.ogg".into();
         assert_eq!(uses(&s)["bell.ogg"], 1);
         assert!(setup(&s).files.contains(&"bell.ogg".to_string()));
-        assert_eq!(forget_deleted(&mut s, "bell.ogg"), (true, None, None));
+        assert_eq!(forget_deleted(&mut s, "bell.ogg"), only_used());
         assert_eq!((s.death_popup.sound, s.death_popup.sound_choice.as_str()), (true, CHIME));
+    }
+
+    #[test]
+    fn each_widget_that_sounds_has_a_share_of_the_main_volume() {
+        // Each a widget of the overlay, once.
+        let all: Vec<String> = volume_widgets().collect();
+        assert_eq!(
+            all,
+            [
+                "boss-warnings", "cubes", "timers", "combat-text", "combat-text-taken", "combat-text-healed", "combat-text-heals", "action-bar", "action-bar-2",
+                "action-bar-3", "action-bar-4", "action-bar-5", "action-bar-6", "vitals", "status-effects", "death-popup", "market-pins"
+            ]
+        );
+        for w in &all {
+            assert!(crate::widgets::WIDGETS.contains(&w.as_str()), "{w}");
+        }
+        // At 100 until set, and then with nothing kept: a player's settings from before it
+        // sound as they did.
+        let mut s = Settings::default();
+        assert!(all.iter().all(|w| s.volume_of(w) == 100 && loudness(&s, w) == 100) && s.sound_volumes.is_empty());
+        // Put in range, on the nearest step; 100 is as not set.
+        for (set, kept) in [(50, 50), (52, 50), (53, 55), (0, 0), (2, 0), (3, 5), (-40, 0), (97, 95), (98, 100), (100, 100), (i64::MAX, 100), (i64::MIN, 0)] {
+            s.set_volume("vitals", set).unwrap();
+            assert_eq!((s.volume_of("vitals"), s.sound_volumes.contains_key("vitals")), (kept, kept != 100), "{set}");
+        }
+        // One with no sounds (or that isn't there) has none, and changes nothing.
+        let before = s.sound_volumes.clone();
+        assert!(s.set_volume("stagger", 50).is_err() && s.set_volume("nonsense", 50).is_err() && s.set_volume("", 50).is_err());
+        assert_eq!(s.sound_volumes, before);
+        // They multiply, to the nearest percent, below the main volume's least too; the main
+        // volume alone is kept to its range.
+        for (main, own, heard) in [(100, 40, 40), (50, 50, 25), (75, 50, 38), (5, 10, 1), (250, 40, 40), (0, 100, 5), (100, 0, 0)] {
+            s.sound_volume = main;
+            s.set_volume("cubes", own).unwrap();
+            assert_eq!(loudness(&s, "cubes"), heard, "{main} x {own}");
+        }
+        // The overlay and the settings pages are sent the main volume and only those set.
+        s.sound_volume = 60;
+        s.sound_volumes.clear();
+        s.set_volume("cubes", 35).unwrap();
+        s.set_volume("action-bar-3", 0).unwrap();
+        let sent = serde_json::to_value(setup(&s)).unwrap();
+        assert_eq!((&sent["volume"], &sent["volumes"]), (&serde_json::json!(60), &serde_json::json!({ "action-bar-3": 0, "cubes": 35 })));
+        assert_eq!(serde_json::to_value(setup(&Settings::default())).unwrap()["volumes"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn the_companion_has_a_volume_and_is_no_widget() {
+        use crate::companion::VOLUME;
+        // One more than the widgets that sound, at the end.
+        assert!(volume_ids().eq(volume_widgets().chain(["companion".to_string()])));
+        assert!(!crate::widgets::WIDGETS.contains(&VOLUME) && !volume_widgets().any(|w| w == VOLUME));
+        // Kept, sent and heard as theirs are; at 100 it has no entry.
+        let mut s = Settings::default();
+        assert_eq!((s.volume_of(VOLUME), loudness(&s, VOLUME)), (100, 100));
+        s.sound_volume = 50;
+        s.set_volume(VOLUME, 42).unwrap();
+        assert_eq!((s.volume_of(VOLUME), loudness(&s, VOLUME)), (40, 20));
+        assert_eq!(serde_json::to_value(setup(&s)).unwrap()["volumes"], serde_json::json!({ "companion": 40 }));
+        // Read back as a start does, it's still there.
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gc-sounds-companion-{}-{n}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        s.save(&dir);
+        assert_eq!(Settings::load(&dir).sound_volumes, s.sound_volumes);
+        fs::remove_dir_all(dir).ok();
+        s.set_volume(VOLUME, 100).unwrap();
+        assert!(s.sound_volumes.is_empty());
+    }
+
+    #[test]
+    fn every_combat_text_sound_is_counted_and_forgotten() {
+        use crate::combattext::{AreaSetup, AREAS};
+        let mut s = Settings::default();
+        s.combat_text = AREAS.map(|area| (area.to_string(), AreaSetup::of(area))).into();
+        assert!(setup(&s).files.is_empty() && uses(&s).is_empty());
+        // Each of an area's eight, in every area: a file to have ready, and nothing once it's
+        // deleted. That area alone is sent its setup, with only that sound gone.
+        for area in AREAS {
+            for i in 0..8 {
+                let was = s.combat_text.clone();
+                *s.combat_text.get_mut(area).unwrap().sounds_mut()[i] = "smash.ogg".into();
+                assert_eq!((setup(&s).files, uses(&s)["smash.ogg"]), (vec!["smash.ogg".to_string()], 1), "{area} {i}");
+                let gone = forget_deleted(&mut s, "smash.ogg");
+                assert!(gone.used && gone.vitals.is_none() && gone.status.is_none());
+                assert_eq!(gone.combat_text.iter().map(|v| (v.area.as_str(), &v.setup)).collect::<Vec<_>>(), [(area, &was[area])], "{area} {i}");
+                assert_eq!(s.combat_text, was);
+            }
+        }
+        // One file for several things: each counts, and each area that had it is told. The
+        // others' sounds stay.
+        let dealt = s.combat_text.get_mut("dealt").unwrap();
+        (dealt.sound_crit, dealt.sound_big_crit, dealt.sound_back) = ("smash.ogg".into(), "smash.ogg".into(), CHIME.into());
+        dealt.sound_perfect = "builtin:sound-05".into();
+        s.combat_text.get_mut("taken").unwrap().sound_big_normal = "smash.ogg".into();
+        s.combat_text.get_mut("heals").unwrap().sound_big_normal = "soft.ogg".into();
+        assert_eq!(uses(&s), [("smash.ogg".to_string(), 3), ("soft.ogg".to_string(), 1)].into());
+        assert_eq!(setup(&s).files, ["builtin:sound-05", "smash.ogg", "soft.ogg"]);
+        let gone = forget_deleted(&mut s, "smash.ogg");
+        assert_eq!(gone.combat_text.iter().map(|v| v.area.as_str()).collect::<Vec<_>>(), ["dealt", "taken"]);
+        assert_eq!(s.combat_text["dealt"].sounds(), [NONE, "builtin:sound-05", NONE, CHIME, NONE, NONE, NONE, NONE]);
+        // A setup taken in: a file that isn't here goes, a built-in sound stays.
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gc-sounds-combat-text-{}-{n}", std::process::id()));
+        assert!(drop_missing(&mut s, &dir) && !drop_missing(&mut s, &dir));
+        assert_eq!((s.combat_text["heals"].sound_big_normal.as_str(), s.combat_text["dealt"].sound_perfect.as_str()), (NONE, "builtin:sound-05"));
     }
 
     #[test]

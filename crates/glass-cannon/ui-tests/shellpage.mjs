@@ -141,7 +141,7 @@ export class Node {
     if (type === "keydown") for (const fn of this.doc.on.keydown || []) fn(e);
     return e;
   }
-  getContext() { return {}; }
+  getContext() { return { createImageData: (w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }), putImageData() {}, drawImage() {} }; }
   getBoundingClientRect() { return { width: 100, height: 76 }; }
   all() { return this.children.flatMap((k) => [k, ...k.all()]); }
 }
@@ -183,7 +183,8 @@ export const flush = async () => {
   for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r));
 };
 
-export async function launcher({ reduced = false, scene = true, refuse = {}, meanwhile = null, page = "home", look = null, up = false, release = null } = {}) {
+// (`answers`: what the app says to commands it doesn't know below, each a function.)
+export async function launcher({ answers = {}, reduced = false, scene = true, refuse = {}, meanwhile = null, page = "home", look = null, up = false, release = null } = {}) {
   const doc = {
     on: {}, activeElement: null, focused: true,
     hasFocus: () => doc.focused,
@@ -372,6 +373,7 @@ export async function launcher({ reduced = false, scene = true, refuse = {}, mea
     },
     toggle_widget: ({ name }) => p.emit("hud-widgets", (p.widgets = p.widgets.includes(name) ? p.widgets.filter((w) => w !== name) : [...p.widgets, name])),
     toggle_widget_fade: ({ name }) => p.emit("hud-fading", (p.fading = p.fading.includes(name) ? p.fading.filter((w) => w !== name) : [...p.fading, name])),
+    ...answers,
   };
 
   // What a window has to ask the app with (Tauri tells the app which it was), noted in `calls`.

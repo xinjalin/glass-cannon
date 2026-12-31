@@ -6,7 +6,7 @@
 // draw isn't tested here; that they're handed work, and when, is.
 
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
@@ -14,7 +14,7 @@ const require = createRequire(import.meta.url);
 // The page: time goes on only in run(). The screen shows a frame every 1000 / hz ms. A frame
 // asked for between two of them comes with the next, or, as browsers may do it, at once with
 // the time of the one before (eager).
-const page = { now: 0, hz: 60, eager: false, waiting: new Map(), id: 0, asked: 0, ratio: 1, webgl: true, soft: false, down: false, slow: 0, images: [] };
+const page = { now: 0, hz: 60, eager: false, waiting: new Map(), id: 0, asked: 0, ratio: 1, webgl: true, soft: false, down: false, slow: 0, images: [], videos: [], decodes: {} };
 const later = (at, fn) => {
   page.waiting.set(++page.id, { at, fn });
   return page.id;
@@ -49,7 +49,7 @@ const COUNTED = ["Texture", "Framebuffer", "Program", "Buffer", "VertexArray"];
 class Sheet {
   static all = [];
   constructor(width, height) {
-    Object.assign(this, { width, height, heard: {}, passes: 0, sprites: [], sent: {}, alive: Object.fromEntries(COUNTED.map((k) => [k, 0])) });
+    Object.assign(this, { width, height, heard: {}, passes: 0, sprites: [], shares: [], sent: {}, alive: Object.fromEntries(COUNTED.map((k) => [k, 0])) });
     if (width === 1) Sheet.last = this;
     Sheet.all.push(this);
   }
@@ -59,6 +59,7 @@ class Sheet {
   // How often each call was made.
   calls = {};
   strips = [];
+  frames = [];
   getContext(kind, how = {}) {
     if (kind === "webgl2" && (!page.webgl || (page.soft && how.failIfMajorPerformanceCaveat))) return null;
     this.kind = kind;
@@ -85,7 +86,14 @@ class Sheet {
       bufferData: () => { this.calls.bufferData = (this.calls.bufferData || 0) + 1; },
       // A picture's strips: which rows, how wide, and when.
       texStorage2D: (to, levels, format, w, h) => { this.made = [w, h]; },
-      texSubImage2D: (to, level, x, y, w, h) => { this.strips.push([x, y, w, h, page.now]); },
+      // (Or a clip's frame, all of it: kept apart, by how far on in the clip it is.)
+      texSubImage2D: (to, level, x, y, w, h, format, type, from) => {
+        if (!(from instanceof Video)) this.strips.push([x, y, w, h, page.now]);
+        else if (page.refused) throw new Error("the frame can't be had");
+        else this.frames.push([w, h, from.currentTime]);
+      },
+      // How much of what's drawn next goes over what's there.
+      blendColor: (r, g, b, a) => { this.shares.push(a); },
       getProgramInfoLog: () => "no good",
       getAttachedShaders: () => [],
       isContextLost: () => page.lost,
@@ -101,13 +109,52 @@ class Sheet {
     return new Proxy(known, { get: (t, k) => (k in t ? t[k] : /^uniform\d/.test(String(k)) ? tell : /^[A-Z_0-9]+$/.test(String(k)) ? k : () => ({})), set: () => true });
   }
 }
+// A clip's player. It loads when it's told to (page.videos, come()), and while it plays it has a new
+// frame 30 times a second of its own time, and says so to whoever asked since the last.
+class Video {
+  constructor() {
+    Object.assign(this, { paused: true, playbackRate: 1, currentTime: 0, readyState: 0, heard: {}, plays: 0, asked: new Map(), due: 0 });
+    page.videos.push(this);
+  }
+  addEventListener(name, fn) { this.heard[name] = fn; }
+  removeAttribute(name) { delete this[name]; }
+  load() { this.readyState = 0; }
+  get videoWidth() { return this.readyState ? 2560 : 0; }
+  get videoHeight() { return this.readyState ? 1440 : 0; }
+  come() { this.readyState = 4; this.go(); }
+  go() { if (!this.paused && this.readyState && !this.due) this.due = later(page.now + 1000 / 30 / this.playbackRate, () => this.frame()); }
+  frame() {
+    this.due = 0;
+    this.currentTime += 1 / 30;
+    this.go();
+    const asked = [...this.asked.values()];
+    this.asked.clear();
+    for (const fn of asked) fn(page.now);
+  }
+  play() {
+    this.plays += 1;
+    this.paused = false;
+    this.go();
+    return page.unplayed ? Promise.reject(Object.assign(new Error("no"), { name: page.unplayed })) : Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+    page.waiting.delete(this.due);
+    this.due = 0;
+  }
+  get requestVideoFrameCallback() { return page.silent ? undefined : (fn) => { this.asked.set(++page.id, fn); return page.id; }; }
+  cancelVideoFrameCallback(id) { this.asked.delete(id); }
+}
+globalThis.document = { createElement: (tag) => (assert.equal(tag, "video"), new Video()) };
+const CAN = { supported: true, smooth: true, powerEfficient: true };
+Object.defineProperty(globalThis, "navigator", { value: { get mediaCapabilities() { return page.decodes && { decodingInfo: async (what) => { page.wanted = what; await page.thinks; return { ...CAN, ...page.decodes }; } }; } }, configurable: true });
 globalThis.OffscreenCanvas = Sheet;
-// Pictures come when they're told to: an artwork's strips (the last has 16 rows less), or, in
-// any other file, one of 1000 x 2000.
+// Pictures come when they're told to: an artwork's strips (the last has 16 rows less), a clip's
+// still, or, in any other file, one of 1000 x 2000.
 globalThis.Image = class {
   constructor() { page.images.push(this); }
-  get naturalWidth() { return this.src.startsWith("art/") ? 3840 : 1000; }
-  get naturalHeight() { return !this.src.startsWith("art/") ? 2000 : this.src.endsWith("-3.jpg") ? 528 : 544; }
+  get naturalWidth() { return this.src.startsWith("art/atreia/") ? 2560 : this.src.startsWith("art/") ? 3840 : 1000; }
+  get naturalHeight() { return this.src.startsWith("art/atreia/") ? 1440 : !this.src.startsWith("art/") ? 2000 : this.src.endsWith("-3.jpg") ? 528 : 544; }
 };
 console.warn = () => {};
 
@@ -125,12 +172,12 @@ function canvas(width = 1280, height = 780) {
 function fresh(set = {}) {
   page.waiting.clear();
   Sheet.all = [];
-  Object.assign(page, { now: 5000, hz: 60, eager: false, asked: 0, ratio: 1, webgl: true, soft: false, down: false, slow: 0, broken: false, parallel: false, made: true, lost: false, images: [] }, set);
+  Object.assign(page, { now: 5000, hz: 60, eager: false, asked: 0, ratio: 1, webgl: true, soft: false, down: false, slow: 0, broken: false, parallel: false, made: true, lost: false, images: [], videos: [], decodes: {}, wanted: null, thinks: null, silent: false, refused: false, unplayed: "" }, set);
 }
 
 const Scene = require("../ui/scene.js");
 const {
-  settle, presetOf, patternOf, paletteOf, accentsOf, lift, plainStops, ditherLevel, sizesFor, pacer,
+  settle, presetOf, pictureOf, patternOf, paletteOf, accentsOf, lift, plainStops, ditherLevel, sizesFor, pacer,
   cover, sprites, lightAt, currentTurns, hazeDiscs, emberShapes, koiPond,
   FIELDS, GENERATED, PICTURES, DEFAULTS, BAYER, SPRITE, MOST_SPRITES,
 } = Scene.parts;
@@ -146,13 +193,14 @@ test("one global, with the scenes, and all the Themes page needs of them", () =>
   assert.deepEqual(Object.keys(window), ["devicePixelRatio", "GCScene"]);
   const list = window.GCScene.list();
   const family = (kind) => list.filter((s) => s.kind === kind).map((s) => (s.presets ? `${s.name}: ${s.presets.map((p) => p.name).join(" ")}` : s.name));
-  assert.deepEqual(family("artwork"), ["Eclipse", "Bloom", "Glimmer", "Koi maple", "Lantern", "Cranes", "Deer", "Koi lotus", "Peacock", "Tiger", "Wisteria"]);
+  assert.deepEqual(family("artwork"), ["Eclipse", "Bloom", "Glimmer", "Koi maple", "Lantern", "Cranes", "Deer", "Koi lotus", "Peacock", "Tiger", "Wisteria", "Atreia: Daeva Elyos Asmodian"]);
   assert.deepEqual(family("colour"), ["Horizon: Rose Solar Cinder Violet Aurora Tier 1", "Current: Cobalt Jade Orchid Ash", "Pond: Orange koi White koi Golden lotus Black gold Opal Silver moon Slate blossom Trio White scarlet Yin yang"]);
   assert.deepEqual(family("generated"), ["Flare", "Ember", "Refraction", "Daybreak", "Drift", "Maelstrom", "Halo", "Mirror"]);
-  assert.equal(list.length, 22, "and no other family");
-  assert.equal(new Set(list.map((s) => s.id)).size, 22, "each id once");
+  assert.equal(list.length, 23, "and no other family");
+  assert.equal(new Set(list.map((s) => s.id)).size, 23, "each id once");
+  assert.deepEqual(list.filter((s) => s.clip).map((s) => s.id), ["atreia"], "one is a clip");
   const presets = list.flatMap((s) => s.presets || []);
-  assert.equal(new Set(presets.map((p) => p.id)).size, 20, "and each preset's, over all the scenes");
+  assert.equal(new Set(presets.map((p) => p.id)).size, 23, "and each preset's, over all the scenes");
   for (const p of [...presets, ...list.filter((s) => !s.presets)]) for (const c of Object.values(p.accents)) assert.match(c, /^#[0-9a-f]{6}$/, p.id);
   for (const p of presets) {
     assert.equal(p.labels.length, p.colours.length, p.id);
@@ -249,7 +297,7 @@ test("the picture fills the window round the height it's about", () => {
   assert.equal(cover(1280, 780, 1000, 2000, 0).y, 0);
   near(cover(1280, 780, 1000, 2000, 1).y, 780 - 2560);
   // The app's own are 16:9: all of one shows on a 16:9 screen, and next to all in the window.
-  for (const { focus } of Object.values(PICTURES)) {
+  for (const { focus } of Object.values(PICTURES).filter((p) => !p.clip)) {
     assert.deepEqual(cover(3840, 2160, 3840, 2160, focus), { x: 0, y: 0, w: 3840, h: 2160 });
     const small = cover(1280, 780, 3840, 2160, focus);
     assert.deepEqual([Math.round(small.x), small.y, small.h], [-53, 0, 780]);
@@ -526,13 +574,14 @@ test("a canvas with no size waits for one", () => {
 });
 
 const settled = () => new Promise((r) => real.setTimeout(r, 0));
-// What was asked for comes, and goes onto the graphics card a strip a turn.
+// What was asked for comes, and goes onto the graphics card a strip a turn; and a clip, if there's one.
 async function arrive(images = page.images) {
   for (const i of images.splice(0)) i.onload();
   for (let n = 0; n < 5; n++) {
     await settled();
     run(0);
   }
+  if (page.videos.length && page.videos.at(-1).src) page.videos.at(-1).come();
 }
 
 test("the picture: dark until it's there, then it moves; the latest choice counts", async () => {
@@ -911,8 +960,8 @@ test("the artworks: each has its picture in the app, its accents and its plain c
     for (let i = 2; i < file.length; i += 2 + file.readUInt16BE(i + 2)) if (file[i + 1] === 0xc0) return [file.readUInt16BE(i + 7), file.readUInt16BE(i + 5)];
     return null;
   };
-  assert.deepEqual(Object.keys(PICTURES), Object.keys(accents));
-  for (const [id, pic] of Object.entries(PICTURES)) {
+  assert.deepEqual(Object.keys(PICTURES), [...Object.keys(accents), "atreia"]);
+  for (const [id, pic] of Object.entries(PICTURES).filter(([, p]) => !p.clip)) {
     assert.ok(Scene.list().some((s) => s.id === id && s.kind === "artwork"), id);
     assert.equal(settle({ scene: id }, DEFAULTS).scene, id);
     assert.deepEqual(Object.values(accentsOf({ scene: id })), accents[id]);
@@ -931,6 +980,60 @@ test("the artworks: each has its picture in the app, its accents and its plain c
     const stops = plainStops({ scene: id });
     assert.ok(light(stops[0][1]) < 0.08 && light(stops.at(-1)[1]) < 0.08, `${id}: dark where the text is`);
   }
+});
+
+test("Atreia: a clip and its still in the app, and each preset's view of the one picture", () => {
+  const ui = (name) => readFileSync(new URL(`../ui/${name}`, import.meta.url));
+  const { still, clip } = PICTURES.atreia;
+  assert.deepEqual([still, clip.file, DEFAULTS.art.atreia], ["art/atreia/atreia.jpg", "art/atreia/atreia.webm", [still]]);
+  // (Matroska's first four bytes; and a file as large as an artwork's, not as the first clip was.)
+  assert.deepEqual([...ui(clip.file).subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
+  assert.ok(ui(clip.file).length < 4e6);
+  const sizeOf = (file) => {
+    for (let i = 2; i < file.length; i += 2 + file.readUInt16BE(i + 2)) if ([0xc0, 0xc2].includes(file[i + 1])) return [file.readUInt16BE(i + 7), file.readUInt16BE(i + 5)];
+    return null;
+  };
+  assert.deepEqual(sizeOf(ui(still)), [clip.width, clip.height], "the still is as large as the clip, or it'd jump as that starts");
+  assert.ok(!ui(still).includes("prompt"), "nothing in the still but the picture");
+  for (const name of ["tile", "tile-daeva", "tile-elyos", "tile-asmodian"]) assert.deepEqual(sizeOf(ui(`art/atreia/${name}.jpg`)), [256, 144], name);
+  const atreia = Scene.list().find((s) => s.id === "atreia");
+  assert.deepEqual(atreia.presets.map((p) => [p.id, p.accents.acc, p.accents.acc2]), [["daeva", "#e6e4ef", "#bcd3ff"], ["elyos", "#eedba8", "#9deef0"], ["asmodian", "#b08cff", "#ffb8ee"]]);
+  // The first is what the scene has before one's picked.
+  assert.deepEqual(pictureOf({ scene: "atreia", preset: "rose" }), pictureOf({ scene: "atreia", preset: "daeva" }));
+  // The Elyos' is turned round, and nothing else is.
+  const views = atreia.presets.map((p) => pictureOf({ scene: "atreia", preset: p.id }));
+  assert.deepEqual(views.map((v) => !!v.mirror), [false, true, false]);
+  assert.ok(!Object.values(PICTURES).some((p) => p.mirror || p.zoom));
+  for (const [i, v] of views.entries()) {
+    assert.equal(v.plain.length, 5);
+    const stops = plainStops({ scene: "atreia", preset: atreia.presets[i].id });
+    assert.ok(light(stops[0][1]) < 0.08 && light(stops.at(-1)[1]) < 0.08, "dark where the text is");
+    for (const [w, h] of [[1280, 780], [1920, 1040], [2560, 1440], [3440, 1440], [900, 1400]]) {
+      const b = cover(w, h, 2560, 1440, v.focus, v.across, v.zoom, v.top);
+      assert.deepEqual(b, cover(w, h, 2560, 1440, v.focus, v.across, v.zoom), "a window has it about the middle");
+      near(b.w / b.h, 16 / 9);
+      if (i) near(b.x + b.w, w, 1e-6);
+      assert.ok(b.x <= 0 && b.x + b.w >= w - 1e-6 && b.y <= 0 && b.y + b.h >= h - 1e-6 && b.w >= w * v.zoom - 1e-6, "it fills the window, a faction's with its right edge on the window's");
+      // Her head (a third down the picture, at its middle in height) is in it.
+      assert.ok(b.y + 0.2 * b.h > 0 && b.y + 0.42 * b.h < h * 0.75, `${w} x ${h}`);
+    }
+    // And in the Themes page's two small ones, as flat as they get in a large window (their sizes at
+    // 1280, 1920 and 2560 wide), and in a window twice as wide as a screen: from the hair to the chin.
+    for (const [w, h] of [[216, 76], [376, 76], [536, 76], [5120, 1440]]) {
+      const b = cover(w, h, 2560, 1440, v.focus, v.across, v.zoom, v.top);
+      assert.ok(b.y + 0.21 * b.h >= 0 && b.y + 0.37 * b.h <= h, `heads in ${w} x ${h}`);
+    }
+  }
+  // Daeva's is both women, from her silver hair (0.345 of the way across) to the dark one's (0.68), right of
+  // the open menu in every window from the launcher's smallest to a screen's half stood on end.
+  const [both] = views;
+  for (const [w, h] of [[1280, 780], [1920, 1040], [1920, 1080], [2560, 1440], [3440, 1440], [1280, 1100], [1280, 1440]]) {
+    const b = cover(w, h, 2560, 1440, both.focus, both.across, both.zoom, both.top);
+    assert.ok(b.x + 0.345 * b.w > 224 && b.x + 0.68 * b.w < w, `both in ${w} x ${h}`);
+  }
+  assert.equal(cover(1280, 780, 2560, 1440, both.focus, both.across, both.zoom).x, 0, "at the smallest, its left edge on the window's");
+  assert.equal(pictureOf({ scene: "eclipse" }), PICTURES.eclipse);
+  assert.equal(pictureOf({ scene: "horizon", preset: "rose" }), undefined);
 });
 
 test("each artwork has only the light it's to have, and there's room for it", () => {
@@ -958,7 +1061,7 @@ test("each artwork has only the light it's to have, and there's room for it", ()
     const bare = sprites({ ...pic, motes: null, sparkles: null }, box, 30, 1, 780, out);
     assert.equal(bare, flare, `${id}: flare`);
   }
-  assert.deepEqual(Object.keys(PICTURES).filter((id) => !PICTURES[id].sparkles), ["eclipse", "koimaple", "lantern", "cranes", "peacock", "tiger", "wisteria"], "a star on a koi's nose, a lantern's edge or a painted feather looks wrong");
+  assert.deepEqual(Object.keys(PICTURES).filter((id) => !PICTURES[id].sparkles), ["eclipse", "koimaple", "lantern", "cranes", "peacock", "tiger", "wisteria", "atreia"], "a star on a koi's nose, a lantern's edge or a painted feather looks wrong");
   // The painted ones stand still: no part of the picture itself is moved.
   assert.deepEqual(Object.keys(PICTURES).filter((id) => ["ripple", "sway", "shade"].some((k) => PICTURES[id][k])), ["bloom", "glimmer", "koimaple", "lantern"], "the birds, beasts and flowers of the others are painted");
 });
@@ -1088,6 +1191,248 @@ test("from one artwork to another: the new picture is fitted, also when it came 
   e.destroy();
 });
 
+// --- the clip -----------------------------------------------------------------------------
+
+const theClip = () => page.videos.at(-1);
+async function clipped(options = {}, set = {}) {
+  fresh(set);
+  const c = canvas();
+  const e = Scene.create(c, { scene: "atreia", preset: "elyos", style: "clean", motion: "full", ...options });
+  const card = Sheet.all.find((s) => s.kind === "webgl2");
+  return { c, e, card };
+}
+
+test("a clip: its still first, then each of its frames as it comes, up over the still", async () => {
+  const { e, card, c } = await clipped();
+  assert.deepEqual([page.images.map((i) => i.src), page.videos.length], [["art/atreia/atreia.jpg"], 0], "nothing of the clip till its still is there");
+  for (const i of page.images.splice(0)) i.onload();
+  for (let n = 0; n < 3; n++) { await settled(); run(0); }
+  const v = theClip();
+  assert.deepEqual([page.videos.length, v.src, v.muted, v.loop, v.playsInline, !!v.controls, v.paused, v.playbackRate], [1, "art/atreia/atreia.webm", true, true, true, false, false, 1]);
+  assert.deepEqual(page.wanted, { type: "file", video: { contentType: 'video/webm; codecs="vp09.02.50.10"', width: 2560, height: 1440, bitrate: 1350000, framerate: 30 } });
+  // Slow to load: the still stands there, and nothing's drawn again for it.
+  const { frames } = e.stats();
+  run(3000);
+  assert.deepEqual([e.stats().frames, card.frames.length, c.shown.at(-1).by], [frames, 0, "webgl2"]);
+  // It has a frame: that's drawn, once each, and no loop runs beside it.
+  v.come();
+  page.asked = 0;
+  run(1000);
+  assert.ok(card.frames.length >= 29 && card.frames.length <= 30, `${card.frames.length}`);
+  assert.deepEqual([e.stats().frames - frames, page.asked, e.stats().running], [card.frames.length, 0, true]);
+  assert.deepEqual(card.frames[0].slice(0, 2), [2560, 1440]);
+  assert.equal(new Set(card.frames.map((f) => f[2])).size, card.frames.length);
+  // By twelve of them it has come up evenly over the still, and from then on it's all there is.
+  assert.equal(card.shares.length, 11);
+  let there = 0;
+  card.shares.forEach((s, i) => { there += s * (1 - there); near(there, (i + 1) / 12); });
+  e.destroy();
+});
+
+test("a clip rests, goes on from there, and is let go with its scene or in Still", async () => {
+  const { e, card, c } = await clipped();
+  await arrive();
+  run(1000);
+  const v = theClip();
+  e.rest(true);
+  const at = v.currentTime;
+  assert.deepEqual([v.paused, page.waiting.size, v.asked.size, e.stats().running], [true, 0, 0, false]);
+  run(5000);
+  assert.equal(v.currentTime, at);
+  // A change meanwhile is drawn, with the frame it stopped at.
+  const had = card.frames.length;
+  e.set({ preset: "asmodian" });
+  assert.deepEqual([card.frames.length, v.paused, page.videos.length], [had, true, 1]);
+  e.rest(false);
+  run(1000);
+  assert.ok(!v.paused && v.currentTime > at + 0.9 && page.videos.length === 1, "the same one, on from there");
+  // A canvas that isn't laid out has nothing to show it on.
+  c.box = { width: 0, height: 0 };
+  e.resize();
+  assert.equal(v.paused, true);
+  c.box = { width: 1280, height: 780 };
+  e.resize();
+  assert.equal(v.paused, false);
+  e.set({ motion: "subtle" });
+  assert.deepEqual([v.playbackRate, page.videos.length], [0.6, 1]);
+  // Still, or the PC's own wish for none: the still picture, and nothing kept of the clip.
+  e.set({ motion: "still" });
+  assert.deepEqual([v.paused, v.src, card.alive.Texture, page.waiting.size, e.stats().running, e.stats().note], [true, undefined, 2, 0, false, ""]);
+  e.set({ motion: "full" });
+  await arrive();
+  run(500);
+  assert.deepEqual([page.videos.length, theClip().paused, card.alive.Texture], [2, false, 3]);
+  for (const leave of [{ scene: "eclipse" }, { scene: "horizon" }, { scene: "none" }]) {
+    e.set({ scene: "atreia" });
+    await arrive();
+    run(100);
+    const mine = theClip();
+    assert.equal(mine.paused, false);
+    e.set(leave);
+    assert.deepEqual([mine.paused, mine.src], [true, undefined], leave.scene);
+  }
+  e.set({ scene: "atreia" });
+  await arrive();
+  run(100);
+  e.destroy();
+  assert.deepEqual([theClip().paused, theClip().src, page.waiting.size], [true, undefined, 0]);
+  for (const [what, n] of Object.entries(card.alive)) assert.equal(n, 0, what);
+});
+
+test("where the clip isn't played its still stands: no graphics card for it, no word of that, an error, a refusal", async () => {
+  const stands = (e, card, why) => {
+    assert.deepEqual([e.stats().running, e.stats().webgl, page.waiting.size, card.alive.Texture], [false, true, 0, 2], why);
+    assert.match(e.stats().note, /^its still is shown: /, why);
+  };
+  for (const decodes of [{ powerEfficient: false }, { supported: false }, null]) {
+    const { e, card } = await clipped({}, { decodes });
+    await arrive();
+    assert.equal(page.videos.length, 0, "it isn't even asked for");
+    stands(e, card, JSON.stringify(decodes));
+    // Another faction doesn't ask again; the scene picked anew does.
+    e.set({ preset: "asmodian" });
+    await arrive();
+    assert.equal(page.videos.length, 0);
+    page.decodes = {};
+    e.set({ scene: "horizon" });
+    e.set({ scene: "atreia" });
+    await arrive();
+    assert.deepEqual([page.videos.length, e.stats().running, e.stats().note], [1, true, ""]);
+    e.destroy();
+  }
+  // It doesn't load, or breaks off in the middle; the browser won't play it; a frame can't be had.
+  for (const [why, go] of Object.entries({
+    load: () => theClip().heard.error(),
+    middle: () => { run(500); theClip().heard.error(); },
+    frame: () => { run(500); page.refused = true; run(100); },
+  })) {
+    const { e, card } = await clipped();
+    await arrive();
+    go();
+    assert.deepEqual([theClip().paused, theClip().src], [true, undefined], why);
+    stands(e, card, why);
+    e.destroy();
+  }
+  const { e, card } = await clipped({}, { unplayed: "NotAllowedError" });
+  await arrive();
+  stands(e, card, "refused");
+  e.destroy();
+  // Paused before it got going, it says it was broken off: that's no error.
+  const other = await clipped({}, { unplayed: "AbortError" });
+  await arrive();
+  run(500);
+  assert.deepEqual([other.e.stats().running, other.e.stats().note], [true, ""]);
+  other.e.destroy();
+  // In Still, or drawn by the processor, there's never one.
+  for (const [options, set] of [[{ motion: "still" }, {}], [{}, { soft: true }]]) {
+    const { e: calm } = await clipped(options, set);
+    await arrive();
+    run(1000);
+    assert.deepEqual([page.videos.length, page.wanted, calm.stats().running], [0, null, false]);
+    calm.destroy();
+  }
+  // The engine ended while the browser was still thinking about it: nothing comes of that.
+  let said;
+  const gone = await clipped({}, { thinks: new Promise((r) => { said = r; }) });
+  await arrive();
+  assert.ok(page.wanted);
+  gone.e.destroy();
+  said();
+  await arrive();
+  assert.equal(page.videos.length, 0);
+});
+
+test("a clip plays by what the graphics card can do, not by how it went before", async () => {
+  // Chrome's `smooth` is its own record of past playback: frames dropped once, on a busy PC, and it's
+  // false from then on, also after a restart, till such a clip has played well again.
+  const { e } = await clipped({}, { decodes: { smooth: false } });
+  await arrive();
+  run(500);
+  assert.deepEqual([page.videos.length, theClip().paused, e.stats().running, e.stats().note], [1, false, true, ""]);
+  e.destroy();
+});
+
+test("the faction's view: the same frame lies elsewhere, or turned round, at once and with nothing made anew", async () => {
+  const { e, card } = await clipped();
+  await arrive();
+  run(1000);
+  const lies = () => card.sent.uBox.map((v) => Math.round(v * 100) / 100);
+  const [x, y, w, h] = lies();
+  const wide = 780 * (16 / 9) * 1.12;
+  near(x, 1280, 0.01);
+  near(w, -wide, 0.01);
+  const made = { ...card.calls };
+  const [passes, videos] = [card.passes, page.videos.length];
+  e.set({ preset: "asmodian" });
+  // The Elyos goes from the window's right edge to its left; the Asmodian is as it's painted.
+  assert.deepEqual(lies(), [Math.round((1280 - wide) * 100) / 100, y, -w, h]);
+  assert.equal(card.passes - passes, 2, "fitted anew, and drawn: not a frame later");
+  assert.deepEqual([card.calls.Texture, card.calls.Framebuffer, page.videos.length], [made.Texture, made.Framebuffer, videos]);
+  e.destroy();
+});
+
+test("the clip in Dither, in the small pictures, and by the loop where the browser doesn't say when a frame's there", async () => {
+  const { e, card } = await clipped({ style: "dither" });
+  await arrive();
+  const others = [small(), small()];
+  e.previews([{ canvas: others[0], style: "clean" }, { canvas: others[1], style: "dither" }]);
+  for (const c of others) c.copies = [];
+  e.statsReset();
+  run(3000);
+  const { frames } = e.stats();
+  assert.ok(frames >= 88 && frames <= 91, `${frames}`);
+  for (const c of others) assert.ok(Math.abs(c.copies.length - frames / 3) <= 1, `${c.copies.length} of ${frames}`);
+  e.previews([]);
+  assert.equal(card.alive.Texture, 4, "the still, the clip, the same fitted to the window, and Dither's small drawing");
+  e.destroy();
+
+  const old = await clipped({}, { silent: true });
+  await arrive();
+  run(1000);
+  assert.ok(old.card.frames.length >= 25 && old.card.frames.length <= 31, `${old.card.frames.length}`);
+  assert.equal(new Set(old.card.frames.map((f) => f[2])).size, old.card.frames.length, "no frame twice");
+  old.e.rest(true);
+  assert.equal(page.waiting.size, 0);
+  old.e.destroy();
+});
+
+test("Dither picked while the clip plays: what's there stays till its shader is made", async () => {
+  const { e, c } = await clipped({}, { parallel: true });
+  await arrive();
+  run(1000);
+  page.made = false;
+  e.set({ style: "dither" });
+  const shown = c.shown.length;
+  run(300);
+  assert.equal(c.shown.length, shown);
+  page.made = true;
+  run(500);
+  assert.ok(c.shown.length > shown && c.shown.slice(shown).every((s) => s.by === "webgl2"));
+  e.destroy();
+});
+
+test("the graphics card drops out under a clip: it's let go, and comes again with the card", async () => {
+  const { e, card } = await clipped();
+  await arrive();
+  run(500);
+  const v = theClip();
+  page.lost = true;
+  card.heard.webglcontextlost({ preventDefault() {} });
+  assert.deepEqual([v.paused, v.src, page.waiting.size], [true, undefined, 0]);
+  page.lost = false;
+  card.heard.webglcontextrestored();
+  await arrive();
+  run(500);
+  assert.deepEqual([page.videos.length, theClip().paused, e.stats().running, e.stats().note], [2, false, true, ""]);
+  e.destroy();
+});
+
+test("the clip is asked for by nothing but the scene, and so never over the game", () => {
+  const dir = new URL("../ui/", import.meta.url);
+  const naming = readdirSync(dir, { recursive: true }).filter((f) => /\.(js|css|html)$/.test(f)).filter((f) => /atreia\.webm|<video/.test(readFileSync(new URL(f.replace(/\\/g, "/"), dir), "utf8").replace(/^\s*\/\/.*$/gm, "")));
+  assert.deepEqual(naming, ["scene.js"]);
+});
+
 // --- the generated scenes ---------------------------------------------------------------
 
 const MADE = [
@@ -1163,7 +1508,7 @@ const EVERY = Scene.list().flatMap((s) => (s.presets ? s.presets.map((p) => ({ s
 const named = (o) => (o.preset ? `${o.scene}/${o.preset}` : o.scene);
 
 test("each scene has all its parts", () => {
-  assert.equal(EVERY.length, 39);
+  assert.equal(EVERY.length, 42);
   for (const o of EVERY) {
     const opts = choose(o);
     assert.equal(opts.scene, o.scene);
@@ -1189,7 +1534,7 @@ test("one engine through all of them: each moves, rests, goes on, stands still",
   for (const style of ["clean", "dither"]) {
     for (const o of EVERY) {
       e.set({ ...o, style, motion: "full" });
-      if (page.images.length) await arrive();
+      if (page.images.length || o.scene === "atreia") await arrive();
       const say = `${named(o)} ${style}`;
       assert.deepEqual([e.stats().running, e.stats().webgl, e.stats().note], [true, true, ""], say);
       let n = during(2000);
@@ -1202,7 +1547,8 @@ test("one engine through all of them: each moves, rests, goes on, stands still",
       n = during(1000);
       assert.ok(n >= 28 && n <= 31, `${say} after a rest: ${n}`);
       e.set({ motion: "subtle" });
-      assert.ok(during(1000) >= 28, `${say} subtle`);
+      // (A clip plays slower, and has fewer frames for it.)
+      assert.ok(during(1000) >= (o.scene === "atreia" ? 17 : 28), `${say} subtle`);
       e.set({ motion: "still" });
       assert.deepEqual([page.waiting.size, during(5000), e.stats().running], [0, 0, false], `${say} still`);
     }
@@ -1221,7 +1567,7 @@ test("going round them again and again piles nothing up on the graphics card", a
     for (const o of EVERY) {
       for (const style of ["clean", "dither"]) {
         e.set({ ...o, style });
-        if (page.images.length) await arrive();
+        if (page.images.length || o.scene === "atreia") await arrive();
         run(100);
         most = Math.max(most, card.alive.Texture);
       }
@@ -1231,8 +1577,8 @@ test("going round them again and again piles nothing up on the graphics card", a
     // (No canvas is left behind either.)
     assert.equal(Sheet.all.filter((s) => s.kind === "2d" && s.width > 1).length, 0);
   }
-  // A picture, the same fitted to the window, and Dither's small drawing.
-  assert.equal(most, 3);
+  // A picture, a clip's frame, the same fitted to the window, and Dither's small drawing.
+  assert.equal(most, 4);
   assert.deepEqual(held[1], held[0]);
   assert.deepEqual(held[2], held[0]);
   assert.deepEqual([held[0].Texture, held[0].Framebuffer], [0, 0], "with no scene there's nothing kept but the programs");

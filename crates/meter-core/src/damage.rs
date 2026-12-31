@@ -79,7 +79,8 @@ pub struct DamageEvent {
     /// 1, 2, 3… within a multi-hit skill. Not every skill starts at 1, so count casts with
     /// `cast_id` instead.
     pub hit: u32,
-    /// `None` for events without a damage value (buffs, ticks, effects).
+    /// `None` for events without a damage value (buffs, ticks, effects), and for an amount
+    /// below zero (see `real_amount`): no hit, no miss, no heal.
     pub damage: Option<u64>,
     /// The pieces of a multi-hit, listed after the damage when bit 0x20 is set. Two or
     /// more pieces make this a multi-hit (see [`DamageEvent::hit_count`]).
@@ -196,6 +197,16 @@ impl DamageEvent {
 /// A mob's effect and level as a tick carries it (see [`DamageEvent::is_mob_effect_tick`]).
 const MOB_EFFECTS: std::ops::Range<u32> = 100_000_000..1_000_000_000;
 
+/// An amount of damage or healing as the game means it: signed. `None` for one below zero,
+/// which only heals have been (a heal something on its target cuts by more than all of it:
+/// -32, -1,313): read as unsigned it's just under 2^64, and it was a player's biggest hit
+/// (2026-12-31). HP doesn't move by it: 48 HP updates after such a hit fit the other hits
+/// alone, and none fits it taken as damage. Any amount above zero is kept, however large
+/// (kill hits of five times a target's health, a scripted 500,000,000).
+fn real_amount(v: u64) -> Option<u64> {
+    i64::try_from(v).is_ok().then_some(v)
+}
+
 /// Parses the payload of an opcode 0x3804 message (the bytes after the opcode).
 pub fn parse(p: &[u8]) -> Option<DamageEvent> {
     let mut i = 0;
@@ -219,7 +230,7 @@ pub fn parse(p: &[u8]) -> Option<DamageEvent> {
     let hit = u32_at(p, &mut i)?;
     let unknown_b = read_varint(p, &mut i)?;
     let damage = if flags & 0x04 != 0 {
-        Some(read_varint(p, &mut i)?)
+        real_amount(read_varint(p, &mut i)?)
     } else {
         None
     };
@@ -263,21 +274,28 @@ pub const OPCODE_FALL: u16 = 0x3817;
 pub fn parse_fall(p: &[u8]) -> Option<(u64, u64)> {
     let mut i = 0;
     let entity = read_varint(p, &mut i)?;
-    let amount = read_varint(p, &mut i)?;
+    let amount = real_amount(read_varint(p, &mut i)?)?;
     (i == p.len()).then_some((entity, amount))
 }
+
+/// What's left of an effect that redirects damage (Command: Proxy, Comrade in Arms), which
+/// has no end: it counts down from 2^31 - 1. The most any other had left was 34,861.
+const REDIRECTED: std::ops::Range<u64> = 1 << 30..1 << 31;
 
 /// Parses the payload of an opcode 0x3805 message: one damage-over-time or heal-over-time tick.
 ///
 /// ```text
 /// varint target, u8 flags, varint attacker, varint instance, u32 unknown_a,
-/// [flags & 0x02: varint amount], [flags & 0x01: varint unknown],
+/// [flags & 0x01: varint amount left], [flags & 0x02: varint amount],
 /// u32 skill (absent on some self-effects), [flags & 0x40: u32 reflecting skill]
 /// ```
 ///
-/// Flag 0x02 means an amount is present; flag 0x01 marks a heal (Recuperation's ticks are
-/// 0x09 then 0x0b; damage ticks are 0x0a/0x08). `instance` is the effect's instance ID from
-/// the buff messages. Worked out from our own captures (997 of 998 parse exactly).
+/// Flag 0x02 means an amount is present; flag 0x01, what's left of the effect, marks a heal
+/// or a shield (Recuperation's ticks are 0x09 then 0x0b; damage ticks are 0x0a/0x08).
+/// `instance` is the effect's instance ID from the buff messages. Worked out from our own
+/// captures (997 of 998 parse exactly). With both numbers the HP moves by the second: in
+/// 38,677 ticks alone before an HP update, to 2026-12-31, against 1 by the first. (Until
+/// then the first was read as the amount healed.)
 ///
 /// Flag 0x40 is a reflect's (0x4a): `skill` is then the skill of the hit that bounced and
 /// the last u32 the skill that reflected it. In 128,970 ticks to 2026-12-18 it was on 50,
@@ -290,14 +308,11 @@ pub fn parse_dot(p: &[u8]) -> Option<DamageEvent> {
     let attacker = read_varint(p, &mut i)?;
     let instance = read_varint(p, &mut i)?;
     let unknown_a = u32_at(p, &mut i)?;
-    let damage = if flags & 0x02 != 0 {
-        Some(read_varint(p, &mut i)?)
-    } else {
-        None
-    };
-    if flags & 0x01 != 0 {
-        read_varint(p, &mut i)?;
-    }
+    // What's left of the effect comes first, then what this tick did.
+    let left = if flags & 0x01 != 0 { Some(read_varint(p, &mut i)?) } else { None };
+    let damage = if flags & 0x02 != 0 { real_amount(read_varint(p, &mut i)?) } else { None };
+    // The caster's share of a hit on someone else: no heal (their HP falls by it).
+    let damage = damage.filter(|_| !left.is_some_and(|l| REDIRECTED.contains(&l)));
     let skill = if p.len() - i >= 4 { u32_at(p, &mut i)? } else { 0 };
     let reflect_skill = if flags & TICK_REFLECT != 0 && p.len() - i >= 4 { Some(u32_at(p, &mut i)?) } else { None };
     Some(DamageEvent {
@@ -359,7 +374,7 @@ fn parse_trailer(p: &[u8], mut i: usize, flags: u16, parts: &mut Vec<u64>, heale
         let mut back = 0;
         for bit in [0x200, 0x400] {
             if flags & bit != 0 {
-                back += read_varint(p, &mut i)?;
+                back += real_amount(read_varint(p, &mut i)?).unwrap_or(0);
             }
         }
         for (bit, n) in [(0x800, 4), (0x1000, 1), (0x2000, 4)] {
@@ -531,10 +546,10 @@ mod tests {
 
     #[test]
     fn dot_with_extra_field() {
-        // Flag 0x01 adds a varint after the damage.
+        // Flag 0x01 adds a varint before the amount: what's left.
         let ev = parse_dot(&hex("ff 18 0b f5 a1 02 e3 0c 13 b7 a3 6f 8f 06 01 12 cc 1d 01")).unwrap();
         assert_eq!((ev.target, ev.attacker), (3199, 37109));
-        assert_eq!(ev.damage, Some(783));
+        assert_eq!(ev.damage, Some(1));
         assert_eq!(ev.skill, 18_730_002);
         assert!(ev.fully_parsed);
     }
@@ -631,15 +646,45 @@ mod tests {
 
     #[test]
     fn heal_tick() {
-        // Recuperation (18120120) healing you for 976; 2093 is the buff's instance ID.
+        // Recuperation (18120120) healing you for 325, 976 still to come; 2093 is the buff's
+        // instance ID.
         let ev = parse_dot(&hex("90 5c 0b 90 5c ad 10 f3 f0 00 6c d0 07 c5 02 b8 7d 14 01")).unwrap();
         assert!(ev.is_heal());
         assert_eq!((ev.target, ev.attacker, ev.skill), (11792, 11792, 18_120_120));
-        assert_eq!((ev.damage, ev.instance), (Some(976), Some(2093)));
+        assert_eq!((ev.damage, ev.instance), (Some(325), Some(2093)));
         assert!(ev.fully_parsed);
         // A damage tick isn't a heal.
         let dot = parse_dot(&hex("9c c0 02 0a e1 79 02 0b 4b b6 67 a0 03 c0 80 09 01")).unwrap();
         assert!(!dot.is_heal());
+    }
+
+    #[test]
+    fn a_heal_ticks_amount_is_its_second_number() {
+        use crate::protocol::tests::encode_varint;
+        let below = |n: i64| (-n) as u64;
+        let tick = |left: u64, amount: u64| {
+            let mut p = encode_varint(9000);
+            p.push(0x0b);
+            p.extend(encode_varint(4000));
+            p.extend(encode_varint(77));
+            p.extend(1_709_023_011u32.to_le_bytes());
+            p.extend(encode_varint(left));
+            p.extend(encode_varint(amount));
+            p.extend(17_090_230u32.to_le_bytes());
+            let ev = parse_dot(&p).unwrap();
+            assert!(ev.fully_parsed && ev.is_heal());
+            assert_eq!(ev.skill, 17_090_230);
+            ev.damage
+        };
+        // The HP rose by the second (5,426 left: 542).
+        assert_eq!(tick(5426, 542), Some(542));
+        // Under something that cuts healing, what's left goes below zero and the tick heals
+        // 1; or it's below zero itself, and is no heal at all.
+        assert_eq!(tick(below(5596), 1), Some(1));
+        assert_eq!(tick(below(1875), below(375)), None);
+        // A Templar's share of a hit on a party member: what's left has no end, their HP falls
+        // by the second. It isn't healing (it was read as 2,147,483,260 of it).
+        assert_eq!(tick(2_147_483_260, 194), None);
     }
 
     #[test]
@@ -727,6 +772,30 @@ mod tests {
         assert!(!resisted.is_parried());
         // An evade isn't a resisted effect.
         assert!(!parse(&made_up_hit(0x02, 1, 0, 2, 0, &[])).unwrap().is_cc_resisted());
+    }
+
+    #[test]
+    fn an_amount_below_zero_is_no_amount() {
+        use crate::protocol::tests::encode_varint;
+        let below = |n: i64| (-n) as u64;
+        // Open world, 2026-12-31: an Elementalist's Spirit Communion on a spirit, for -32
+        // (its IDs, skill and effect zeroed). The row's biggest hit read 18446744073710M.
+        let cut = parse(&hex("80 80 00 04 00 80 00 00 00 00 00 fa 02 00 00 00 00 01 00 00 00 de 82 01 e0 ff ff ff ff ff ff ff ff 01 01 00")).unwrap();
+        assert_eq!((cut.flags, cut.result, cut.damage), (0x04, 2, None));
+        assert!(cut.fully_parsed && !cut.is_avoided(), "read to its last byte, and not a miss");
+
+        // HP given back to the attacker: the hit keeps its damage and gives back nothing.
+        let mut p = made_up_hit(0x404, 2, 0, 0, 1500, &[]);
+        p.extend(encode_varint(below(42)));
+        let hit = parse(&p).unwrap();
+        assert_eq!((hit.damage, hit.healed, hit.fully_parsed), (Some(1500), 0, true));
+
+        // A fall; and real amounts stay, however large: a kill hit of five times a player's
+        // health, the largest in our recordings (scripted), and the largest there can be.
+        assert_eq!(parse_fall(&[encode_varint(9000), encode_varint(below(1))].concat()), None);
+        for most in [240_000, 500_000_000, i64::MAX as u64] {
+            assert_eq!(parse(&made_up_hit(0x04, 2, 0, 0, most, &[])).unwrap().damage, Some(most));
+        }
     }
 
     #[test]

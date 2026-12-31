@@ -9,9 +9,10 @@
    dealt only: what you take stays red and healing green in any of them.
 
    Everything here is drawn once, into the number's own layer, and only moved from then on:
-   nothing in this sheet is animated but the DPS line's opacity. No bundled font: only faces
-   Windows has, each with one to fall back on. A face's widest digit has to be in FIGURES
-   (combattext.js), which reckons with it. */
+   nothing in this sheet is animated but the DPS line's opacity. The faces are ones Windows has,
+   each with one to fall back on; but for the pixel style, whose figures are drawn
+   (combatpixel.js). A face's widest digit has to be in FIGURES (combattext.js), which reckons
+   with it. */
 .ct[data-style="outline"], .ct[data-style="ember"] { --face: Bahnschrift, "Segoe UI", sans-serif; --heft: 700; }
 .ct[data-style="heavy"] { --face: "Segoe UI Black", "Arial Black", "Segoe UI", sans-serif; --heft: 900; }
 .ct[data-style="slab"] { --face: Impact, "Arial Narrow", "Segoe UI", sans-serif; --heft: 400; }
@@ -59,6 +60,28 @@
 .ct[data-style="heavy"] .ct-num { --shades: linear-gradient(#fff 30%, currentColor 78%); }
 .ct[data-style="serif"] .ct-num { --shades: linear-gradient(color-mix(in srgb, currentColor 35%, #fff) 25%, currentColor 55%, color-mix(in srgb, currentColor 72%, #4a2f10) 82%); }
 
+/* Pixels: figures drawn cell by cell (combatpixel.js) in the number's colour, yellow for a perfect
+   hit, on a star for a critical one. A cell is --p, a whole number of the screen's pixels, and
+   nothing is smoothed. Only figures are drawn: words (a miss, the names, the tags, the DPS line)
+   stay in the widget's font. White for a critical hit wherever it is, as the star is red; what you
+   take and heal keep their colour otherwise. */
+.ct[data-style="pixel"] { --heft: 700; --p: 2px; --ct-crit: #ffffff; isolation: isolate; }
+.ct[data-style="pixel"][data-area="dealt"] { --ct-colour: #ffffff; --ct-crit: #ffffff; }
+.ct[data-style="pixel"] .ct-line { isolation: isolate; --under: calc(100% + var(--p)); }
+.ct[data-style="pixel"] .ct-line:not(.miss) { gap: calc(4 * var(--p)); }
+.ct[data-style="pixel"] .ct-line:not(.miss) .ct-icon { width: calc(18 * var(--p)); height: calc(18 * var(--p)); border-radius: 0; box-shadow: 0 0 0 var(--p) #0c080a; }
+/* The text itself is there, unseen, under its drawing. */
+.ct[data-style="pixel"] .ct-figs { position: relative; flex: none; width: calc(var(--wide) * var(--p)); height: calc(18 * var(--p)); font-size: 0; opacity: 1; }
+.ct-fig, .ct-lines { position: absolute; left: calc(var(--x) * var(--p)); top: calc(var(--y) * var(--p)); width: calc(var(--w) * var(--p)); height: calc(var(--h) * var(--p)); image-rendering: pixelated; }
+/* The star's under whatever's beside the figures. Where numbers scroll a critical hit is under the
+   others, or its star would be over their figures. */
+.ct-fig { z-index: -1; }
+.ct[data-style="pixel"]:not([data-spot]) .ct-line.crit { z-index: -1; }
+/* The streaks behind a double hit. Not there but while they burst. (Two of their looks aren't drawn
+   in cells.) */
+.ct-lines { z-index: -2; opacity: 0; }
+.ct-lines:not([data-look="blocky"]) { image-rendering: auto; }
+
 /* What kind of hit it was, in small coloured words: after the number where numbers scroll,
    under it in one spot. As tall in a critical hit as in any other. */
 .ct-tags { display: flex; gap: 0.35em; font: 700 calc(11px * var(--ct-size)) / 1.25 Bahnschrift, "Segoe UI", sans-serif; text-shadow: 0 0 2px #000, 0 0 3px rgba(0, 0, 0, 0.9), 0 1px 1px #000; }
@@ -69,9 +92,15 @@
 .ct-tag.back { color: #ffab6b; }
 .ct-tag.front { color: #9fe6b4; }
 .ct-tag.drain { color: #ff9fb8; }
-.ct[data-spot] .ct-tags { position: absolute; top: calc(100% - 0.15em); left: 50%; transform: translateX(-50%); }
+.ct[data-spot] .ct-tags { position: absolute; top: var(--under, calc(100% - 0.15em)); left: 50%; transform: translateX(-50%); }
 .ct[data-spot][data-align="left"] .ct-tags { left: 0; transform: none; }
 .ct[data-spot][data-align="right"] .ct-tags { right: 0; left: auto; transform: none; }
+
+/* In the pixel style they and the DPS line are over the star's points, or beside them: with the
+   figures' own hard edge, which a shadow isn't enough for there. */
+.ct[data-style="pixel"] :is(.ct-tags, .ct-dps) { -webkit-text-stroke: 0.32em #0c080a; paint-order: stroke fill; text-shadow: none; }
+/* (The line is in the page before all the numbers but the first.) */
+.ct[data-style="pixel"] .ct-dps { z-index: 1; }
 
 /* One spot's DPS line. It stands still, there as long as a number is (combattext.js), and
    where the number does by the justification, however much wider than the box it is. */

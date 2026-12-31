@@ -295,6 +295,11 @@ svg {
 .rank { color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; }
 .who { display: flex; align-items: center; gap: 0.5em; min-width: 0; }
 .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* (On a meter so narrow there's no name left, the class icon gives way too, or it would stand on the
+   next column. The ledger's has room for it there: only its party rows haven't.) */
+.who > :is(.who-text, .name) { flex-shrink: 99999; }
+.who > .class-icon { flex: 0 1 auto; min-width: 0; object-fit: contain; }
+[data-row-style="ledger"] .row:not(.party-row) .who > .class-icon { flex: none; }
 .ready-mark { flex: none; color: var(--faint); }
 .ready-mark.ready { color: var(--ok); }
 .leader-mark { flex: none; color: var(--star); }
@@ -303,6 +308,13 @@ svg {
 [data-row-style="blocks"]:not(.thin-fill)[data-highlight="all"] .row :is(.ready-mark, .leader-mark) { color: var(--row-ink); filter: none; }
 .dps { text-align: right; font-variant-numeric: tabular-nums; color: var(--accent-2); }
 .share { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* No figure is ever drawn over the next column, whatever it says and in whatever font: past its
+   own it has part of the gap (for its shadow, and a wide font's last letter), and no more. (Up
+   and down it's left alone: the ledger's column names hang over its first row's cells. The
+   figures are written to fit, app.js's fmtCell, so nothing is cut in the app's own fonts. In the
+   meter's letters: a cell whose own words are hidden has some of no size.) */
+.line > :is(.dps, .share) { clip-path: inset(calc(var(--fs) * -2) calc(var(--fs) * -0.3)); white-space: nowrap; }
+.party-row .line > :is(.dps, .share) { clip-path: inset(calc(var(--fs) * -2) calc(var(--fs) * -0.5)); }
 /* (In the launcher's fonts the rows' figures are a step smaller, widgets.css. Not the ledger's:
    its columns have room for them, and its column names hang from their size.) */
 [data-font="launcher"][data-row-style="ledger"] :is(.dps, .share) { font-size: 1em; }
@@ -387,12 +399,33 @@ svg {
 .who-text { display: flex; align-items: baseline; gap: 0.5em; min-width: 0; }
 .cp { display: none; flex: none; font-size: 0.78em; color: var(--muted); font-variant-numeric: tabular-nums; }
 .show-cp .cp:not(:empty) { display: inline; }
+/* (Blocks, and bars on a narrow meter: where a name and its combat power don't both fit, the
+   combat power goes to a second line, which isn't shown, and the name has the room: as the
+   other styles do. It never shrinks, so it stood on the next column.) */
+[data-row-style="blocks"] .who-text { flex-wrap: wrap; row-gap: 1.5em; max-height: 1.35em; overflow: clip; overflow-clip-margin: 0.35em; }
+[data-row-style="fill"] #rows { container: bars / inline-size; }
+@container bars (max-width: 22em) {
+  [data-row-style="fill"] .who-text { flex-wrap: wrap; row-gap: 1.5em; max-height: 1.35em; overflow: clip; overflow-clip-margin: 0.35em; }
+}
+/* (And where the blocks would leave a row no more than its class icon, they go before the name.) */
+[data-row-style="blocks"] #rows { container: blocks / inline-size; }
+@container blocks (max-width: 17em) {
+  [data-row-style="blocks"] #rows .row:not(.party-row) { --meter-w: 0px; }
+  [data-row-style="blocks"] #rows .row:not(.party-row) .meter { visibility: hidden; overflow: hidden; }
+}
+@container blocks (max-width: 21.5em) {
+  [data-row-style="blocks"] #rows .party-row { --meter-w: 0px; }
+  [data-row-style="blocks"] #rows .party-row .meter { visibility: hidden; overflow: hidden; }
+}
 .cp::after { content: " cp"; font-size: 0.85em; opacity: 0.7; }
 [data-highlight="self"] .row.self .cp,
 [data-highlight="all"] .row .cp { color: var(--row-ink); opacity: 0.85; }
-/* (Midnight on Tier 1's gold: the small word came to 3.9 to 1.) */
+/* (Midnight on Tier 1's gold: the small word came to 3.9 to 1. On the Elyos' pearl and the Asmodians'
+   enamel it's as near.) */
 [data-theme="tier1"][data-highlight="self"] .row.self .cp::after,
-[data-theme="tier1"][data-highlight="all"] .row .cp::after { opacity: 0.9; }
+[data-theme="tier1"][data-highlight="all"] .row .cp::after,
+:is([data-theme="elyos"], [data-theme="asmodian"])[data-highlight="self"] .row.self .cp::after,
+:is([data-theme="elyos"], [data-theme="asmodian"])[data-highlight="all"] .row .cp::after { opacity: 0.9; }
 
 /* See-through highlight (settings → see-through highlight): the filled rows as see-through
    as the tint. Below half, the text on them is the usual light text. */
@@ -454,12 +487,86 @@ svg {
    whose fill goes under them they're most of the way to the text's silver. Not a numbers colour
    of your own, nor Quiet's, which is the text's already. */
 [data-theme="tier1"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row { --accent-2: color-mix(in srgb, #7fc4ff 35%, var(--text)); }
+/* The Elyos' pearl is as pale as the words over it in those styles, and in the Ledger under your own
+   row: their cast bar's deeper gold there (theme.css). */
+@supports (color: oklch(from red l c h)) {
+  [data-theme="elyos"][data-bars="theme"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="turned"]) #rows .row,
+  [data-theme="elyos"][data-bars="theme"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="turned"]) #rows .row.self { --row: oklch(from var(--accent-fill) clamp(0.55, l, 0.62) calc(c * 1.45) h); }
+}
+/* In the Ledger that's the plate's alone, for both: the strip and your mark stand on the glass (theme.css,
+   --fill-lit), as dark as the plate they were the faintest in the list. (On a pale glass they're better so.) */
+@supports (color: oklch(from red l c h)) {
+  :is([data-theme="elyos"], [data-theme="asmodian"])[data-bars="theme"][data-row-style="ledger"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row::before,
+  :is([data-theme="elyos"], [data-theme="asmodian"])[data-bars="theme"][data-row-style="ledger"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows :is(.rank, .class-icon.blank) { --lg-spine: oklch(from var(--fill-lit) clamp(0.62, l, 1) c h); }
+}
+/* The Asmodians' enamel is made to lie under words. Where a row's colour has none on it, it's their paler
+   violet: the blocks and what else goes by --lit (but a tile's fill, which is under words); all of Hairline;
+   Rival's mark of yours; and, in the three styles that fill a row whole, the rows that aren't.
+   (Not on a pale glass, where the bar is the darker part.) */
+@supports (color: oklch(from red l c h)) {
+  [data-theme="asmodian"][data-bars="theme"]:not([data-row-style="tiles"], [data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row { --lit: oklch(from var(--fill-lit) max(l, var(--lit-lo)) c h); }
+}
+[data-theme="asmodian"][data-bars="theme"]:is([data-row-style="hairline"], [data-highlight="off"]:is([data-row-style="stigma"], [data-row-style="pulse"], [data-row-style="terminal"])):not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row,
+[data-theme="asmodian"][data-bars="theme"][data-highlight="self"]:is([data-row-style="stigma"], [data-row-style="pulse"], [data-row-style="terminal"]):not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row:not(.self) { --row: var(--fill-lit); }
+[data-theme="asmodian"][data-bars="theme"][data-row-style="rival"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row .rank { --rv-ink: color-mix(in srgb, var(--fill-lit) 55%, var(--text)); }
+/* And the Elyos' clear water on it, the Asmodians' magenta on their violet. */
+[data-theme="elyos"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row { --accent-2: color-mix(in srgb, #86e6ea 30%, var(--text)); }
+[data-theme="asmodian"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row { --accent-2: color-mix(in srgb, #ffa0e6 30%, var(--text)); }
 /* The same for Seafoam's pale blue ones on its mint, where that's at its strongest: on the
    highlighted rows. (Not the light theme's: its figures are dark.) */
 [data-theme="seafoam"][data-highlight="self"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row.self,
 [data-theme="seafoam"][data-highlight="all"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="numbers"], [data-amount="quiet"]) #rows .row { --accent-2: color-mix(in srgb, #9fc3dd 20%, var(--text)); }
 /* The Ledger has such a plate under your own row alone. */
 [data-theme="tier1"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="numbers"], [data-amount="quiet"]) #rows .row.self { --accent-2: color-mix(in srgb, #7fc4ff 35%, var(--text)); }
+[data-theme="elyos"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="numbers"], [data-amount="quiet"]) #rows .row.self { --accent-2: color-mix(in srgb, #86e6ea 30%, var(--text)); }
+[data-theme="asmodian"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="numbers"], [data-amount="quiet"]) #rows .row.self { --accent-2: color-mix(in srgb, #ffa0e6 30%, var(--text)); }
+
+/* ---------------------------------------------------------------- styled names */
+
+/* Names and class icons in a style of their own (settings → name styles) are namestyles.css's.
+   Here is what's the meter's own about them. Nothing below matches a row without one. */
+
+/* Their font: the launcher's Sora at its heaviest, cut down to the letters a name has, 15 KB
+   (the full one is no file for a widget's page: widgets.css). Fetched once a styled name shows.
+   Other letters come from the system's font. */
+@font-face {
+  font-family: "Sora";
+  src: url("fonts/widgets/glass-cannon-names.woff2") format("woff2");
+  font-weight: 800;
+  font-display: swap;
+  ascent-override: 104%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+
+/* A styled name draws with both its ::before and ::after, so the deaths stand beside it, in an
+   element of their own. (Where a row has a line for the name that wraps, a long name leaves
+   the mark its room, or it would go to the next line, which isn't shown: the gap and the mark,
+   less what the name's margins give back. So the mark is of one width in every font, by how many
+   figures its count has. And the skull's own font mustn't push the line down: its row's name
+   would stand lower than the others.) */
+.name-deaths { flex: none; width: 1em; color: var(--bad); line-height: 0.8; white-space: nowrap; }
+.name-deaths[data-digits="1"] { width: 1.62em; }
+.name-deaths[data-digits="2"] { width: 2.2em; }
+[data-font="launcher"] .name-deaths { font-size: 0.9em; }
+.who-text:has(> .name-deaths) { flex: 1 1 auto; }
+[data-row-style="ledger"] .name-deaths { align-self: center; }
+/* (In its sheet, clear of the cell's edge.) */
+[data-row-style="ledger"][data-ledger="sheet"] .row[data-figures] .name-deaths { margin-right: var(--lg-pad); }
+.name[data-name-style]:not(#ns#ns):has(+ .name-deaths) { --kept: 0.87em; max-width: calc(100% - var(--kept)); }
+.name[data-name-style]:not(#ns#ns):has(+ .name-deaths[data-digits="1"]) { --kept: 1.49em; }
+.name[data-name-style]:not(#ns#ns):has(+ .name-deaths[data-digits="2"]) { --kept: 2.07em; }
+/* (With room for a letter or two, the name has it.) */
+@container ns-who (max-width: 5em) {
+  .name-deaths { display: none; }
+  .name[data-name-style]:not(#ns#ns):has(+ .name-deaths) { max-width: calc(100% + 0.7em); }
+}
+:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"], [data-row-style="terminal"]):not(.thin-fill)[data-highlight="self"] .row.self .name-deaths,
+:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"], [data-row-style="terminal"]):not(.thin-fill)[data-highlight="all"] .row .name-deaths { color: var(--row-ink); }
+
+/* None moves while nobody sees the overlay (app.js, restUnseen). */
+html.names-unseen :is(.name[data-name-style], .cf[data-frame])::before,
+html.names-unseen :is(.name[data-name-style], .cf[data-frame])::after { animation: none; }
 
 /* ---------------------------------------------------------------- skill breakdown */
 
@@ -479,6 +586,7 @@ svg {
   line-height: 1.6;
 }
 .skill > span:not(:first-child) { text-align: right; }
+.skill > span:not(:first-child, .skill-figures) { clip-path: inset(-1em -0.3em); white-space: nowrap; }
 .skill.head { color: var(--faint); }
 /* With columns of the player's choosing (settings → columns): one strip of figures. Each
    is as wide as it needs (--w), or of no width when it would end (--end) past what the name,

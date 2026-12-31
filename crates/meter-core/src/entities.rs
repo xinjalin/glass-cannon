@@ -12,7 +12,10 @@ use crate::hp::{parse_party_vitals, OPCODE_PARTY_VITALS};
 use crate::protocol::read_varint;
 
 pub const OPCODE_SELF_SPAWN: u16 = 0x3633;
-/// Your character's stats (varint entity, a list of stats, max HP); names your entity.
+/// Your character's stats (varint entity, a list of stats, max HP); names your entity. Every
+/// second at times, and at others not for minutes (in December 2026's recordings, 194 s from
+/// a start in the middle of the game): only [`OPCODE_SELF_SPAWN`], sent at login and with
+/// every map load, a teleport within a map too, is sure to say who you are.
 pub const OPCODE_SELF_STATS: u16 = 0x364a;
 pub const OPCODE_MOB_SPAWN: u16 = 0x3641;
 pub const OPCODE_PLAYER_SPAWN: u16 = 0x3645;

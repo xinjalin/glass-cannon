@@ -243,14 +243,30 @@ let soundsView = { on: true, volume: 100, built_in: [], files: [] };
 // Each sound, and what the bar must track to have it.
 const BAR_SOUNDS = { ready: ["cooldowns", "both"], gained: ["buffs", "both", "debuffs"], ending: ["buffs", "both", "debuffs"], ended: ["buffs", "both", "debuffs"] };
 
+// This bar's own volume, a share of the one everything plays at: kept by the app beside that
+// one, by the bar's number, and not with the bar's setup (no data-key).
+const volume = document.querySelector("input[data-volume]");
+const volumeSaid = document.querySelector("[data-volume-for]");
+volume.dataset.volume = volumeSaid.dataset.volumeFor = WIDGET_NAME;
+// What's heard here plays as loud as on the overlay.
+const hearAt = (percent) => (soundVolume = (soundsView.volume / 100) * (percent / 100));
+const volumeFrom = volumeSlider(volume, volumeSaid, WIDGET_NAME, hearAt);
+function drawVolume() {
+  volumeFrom(soundsView);
+  // (By the slider: while it's in hand, it's newer than what was read.)
+  hearAt(Number(volume.value));
+}
+
 function drawPrefs() {
   for (const b of $("bs-show").children) pickOne(b, b.dataset.v === view.setup.show);
   toggle($("bs-idle"), view.setup.hide_idle);
   const files = soundsView.files.map((f) => f.name);
   const mine = view.setup.sounds || {};
   toggle($("bs-sounds-on"), !mine.off);
+  const quiet = mine.off ? ["this bar's sounds are off"] : [""];
+  grey(volume.closest(".bs-line"), ...quiet);
   // Why a sound has no effect as the bar is; "" when it has.
-  const whyNot = (k) => (mine.off ? ["this bar's sounds are off"] : BAR_SOUNDS[k].includes(view.setup.tracks) ? [""] : k === "ready" ? ["this bar tracks effects, not skills", "For skills only"] : ["this bar tracks skills' cooldowns, not effects", "For effects only"]);
+  const whyNot = (k) => (quiet[0] ? quiet : BAR_SOUNDS[k].includes(view.setup.tracks) ? [""] : k === "ready" ? ["this bar tracks effects, not skills", "For skills only"] : ["this bar tracks skills' cooldowns, not effects", "For effects only"]);
   for (const sel of document.querySelectorAll("select[data-sound]")) {
     const k = sel.dataset.sound;
     // (Not under an open list: it would close.)
@@ -312,9 +328,10 @@ async function load() {
     if (view) toggle($("bs-shown"), shown);
     if (snd && JSON.stringify(snd) !== JSON.stringify(soundsView)) {
       soundsView = snd;
-      soundVolume = snd.volume / 100;
       lastLoaded = "";
     }
+    // (Each time: it's left be while it's in hand, and catches up here.)
+    drawVolume();
     // Not while a list's being dragged, or just after a change.
     if (SkillPicks.dragging() || Date.now() - changedAt < 1500) return;
     const key = JSON.stringify([v, onOverlay]);
@@ -352,7 +369,8 @@ for (const b of document.querySelectorAll("button[data-hear]")) {
   b.addEventListener("click", async () => {
     const k = b.dataset.hear;
     const choice = (view && view.setup.sounds && view.setup.sounds[k]) || "none";
-    if (!(await hearChoice(choice, CHIMES[k]))) note(`Couldn't play ${choice}.`, "warn");
+    if (await hearChoice(choice, CHIMES[k])) return;
+    note(soundVolume > 0 ? `Couldn't play ${choice}.` : "This bar's sounds are muted: their volume is at 0.", "warn");
   });
 }
 $("bs-unequipped").addEventListener("click", () => view && change({ hide_unequipped: !view.setup.hide_unequipped }));
@@ -402,8 +420,11 @@ $("bs-remove").addEventListener("click", async () => {
   window.parent.postMessage({ type: "gc-close-settings" }, "*");
 });
 
+const loadIfSeen = () => {
+  if (!document.hidden) load();
+};
 load();
 // What's been on you lately changes the choices.
-setInterval(() => {
-  if (!document.hidden) load();
-}, 2000);
+setInterval(loadIfSeen, 2000);
+// A volume or a sound changed elsewhere (settings → sound): at once.
+tauri.event.listen("sounds-changed", loadIfSeen);

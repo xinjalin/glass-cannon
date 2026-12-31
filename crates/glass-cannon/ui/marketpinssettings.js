@@ -9,7 +9,27 @@ let builtIn = [];
 let files = [];
 // Whether any alert sounds at all (Settings, Alerts).
 let soundOn = true;
+// How loud all of them are, and each widget's share, in percent: the app's last answer.
+let loud = { volume: 100 };
 let tab = "show";
+
+// The widget's own volume, a share of the main one (theme.js saves it): a sound heard here is as
+// loud as both make it, by what the slider says.
+const volumes = [...document.querySelectorAll("input[data-volume]")].map((slider) => {
+  const widget = slider.dataset.volume;
+  const loudness = () => (soundVolume = (loud.volume / 100) * (Number(slider.value) / 100));
+  const show = volumeSlider(slider, document.querySelector(`[data-volume-for="${widget}"]`), widget, () => {
+    $("mps-unheard").hidden = true;
+    loudness();
+  });
+  const drawVolume = () => {
+    show(loud);
+    loudness();
+  };
+  // (Changed elsewhere while it had the focus: as it is now.)
+  slider.addEventListener("blur", drawVolume);
+  return { slider, drawVolume };
+});
 
 async function setLook(part) {
   if (!view) return;
@@ -71,13 +91,15 @@ function drawSound() {
   // (Not under an open list: it would close.)
   if (document.activeElement !== sel) fillSounds(sel, view.look.sound_choice || "chime", [["chime", "Chime"]], builtIn, files, false);
   sel.title = soundName();
-  // Without the sound, which one does nothing.
+  // Without the sound, which one and how loud do nothing.
   const off = !view.look.sound;
   sel.disabled = off;
   $("mps-hear").disabled = off;
-  const line = sel.closest(".bs-line");
-  line.classList.toggle("off", off);
-  line.title = off ? "No effect: the alerts' sound is off" : "";
+  for (const { slider } of volumes) slider.disabled = off;
+  for (const line of [sel, ...volumes.map((v) => v.slider)].map((c) => c.closest(".bs-line"))) {
+    line.classList.toggle("off", off);
+    line.title = off ? "No effect: the alerts' sound is off" : "";
+  }
   $("mps-sound-off").hidden = soundOn;
 }
 
@@ -117,7 +139,9 @@ async function load() {
     if (snd && Array.isArray(snd.files)) {
       builtIn = snd.built_in || [];
       files = snd.files.map((f) => f.name);
+      loud = snd;
       soundVolume = snd.volume / 100;
+      for (const v of volumes) v.drawVolume();
       soundOn = snd.on !== false;
     }
   } catch {
@@ -145,7 +169,7 @@ $("mps-sound").addEventListener("change", () => {
 $("mps-hear").addEventListener("click", async () => {
   const heard = await hearChoice((view && view.look.sound_choice) || "chime", CHIMES.price);
   $("mps-unheard").hidden = !!heard;
-  if (!heard) setText($("mps-unheard-said"), `Couldn't play ${soundName() || "it"}.`);
+  if (!heard) setText($("mps-unheard-said"), soundVolume ? `Couldn't play ${soundName() || "it"}.` : "This widget is muted: its volume is at 0.");
 });
 $("mps-link").addEventListener("click", () => view && invoke("open_market_link", { url: view.link }).catch(() => {}));
 

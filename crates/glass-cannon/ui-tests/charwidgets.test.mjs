@@ -1,13 +1,13 @@
 // The widgets about you and your target in the overlay's look: the target frame's lines, made of
 // labels, names, figures and a drawn sign (ui/target.html, target.js), and what the pages of all
 // of them (stagger, player, vitals, cast bar, cooldowns, action bars, attack direction, combat
-// text) have in common. node charwidgets.test.mjs (exits non-zero on a failure). Made-up names only.
+// text, the character notice) have in common. node charwidgets.test.mjs (exits non-zero on a failure). Made-up names only.
 
 import vm from "node:vm";
 import assert from "node:assert/strict";
 import { Node, flush, parse, read, run } from "./shellpage.mjs";
 
-const PAGES = ["target", "stagger", "player", "vitals", "castbar", "cooldowns", "actionbar", "attackdirection", "combattext"];
+const PAGES = ["target", "stagger", "player", "vitals", "castbar", "cooldowns", "actionbar", "attackdirection", "combattext", "characternotice"];
 
 // The page's own helpers, out of the files that have them.
 const helper = (file, name) => {

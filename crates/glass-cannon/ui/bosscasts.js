@@ -131,7 +131,9 @@ function hearButton(key, name) {
   b.addEventListener("click", async () => {
     // With no sound of its own: what the boss warnings play.
     const choice = name() || data.default_sound || "chime";
-    if (!(await hearChoice(choice, CHIMES.boss))) shareNote(`Couldn't play ${soundName(choice)}`, "bad");
+    if (await hearChoice(choice, CHIMES.boss)) return;
+    if (soundVolume > 0) shareNote(`Couldn't play ${soundName(choice)}`, "bad");
+    else shareNote("Boss warnings are muted: their volume is at 0");
   });
   return b;
 }
@@ -491,7 +493,8 @@ async function load(force) {
     return;
   }
   data = got;
-  soundVolume = (data.volume || 100) / 100;
+  // (The boss warnings' own volume is in it already: 0 is muted.)
+  soundVolume = (data.volume ?? 100) / 100;
   GCKit.redraw(force ? drawAnew : redraw);
 }
 

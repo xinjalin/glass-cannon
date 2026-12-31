@@ -25,6 +25,9 @@ html:not(.widget)[data-theme="scarlet"] { --win-rgb: 25, 23, 22; --raised: #2320
 html:not(.widget)[data-theme="teal"] { --win-rgb: 1, 22, 30; --raised: #082531; }
 html:not(.widget)[data-theme="indigo"] { --win-rgb: 30, 39, 73; --raised: #283363; }
 html:not(.widget)[data-theme="tier1"] { --win-rgb: 7, 11, 24; --raised: #0f1630; }
+html:not(.widget)[data-theme="elyos"] { --win-rgb: 6, 27, 36; --raised: #0d3340; }
+html:not(.widget)[data-theme="asmodian"] { --win-rgb: 11, 6, 22; --raised: #1a1033; }
+html:not(.widget)[data-theme="daeva"] { --win-rgb: 13, 17, 34; --raised: #1c2340; }
 
 #panel { padding-left: var(--frame-x); padding-right: var(--frame-x); }
 

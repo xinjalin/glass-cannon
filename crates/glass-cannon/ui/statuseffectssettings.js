@@ -9,6 +9,14 @@ let timer = null;
 let saving = 0;
 // The built-in sounds, your sound files and whether anything sounds (settings → sound).
 let sounds = { on: true, volume: 100, built_in: [], files: [] };
+// This widget's own volume, a share of the one everything plays at: kept by the app beside
+// that one, not with the setup (no data-key). What's heard here plays as loud as on the overlay.
+const volume = document.querySelector("input[data-volume]");
+const hearAt = (percent) => (soundVolume = (sounds.volume / 100) * (percent / 100));
+const volumeFrom = volumeSlider(volume, document.querySelector("[data-volume-for]"), volume.dataset.volume, (percent) => {
+  note("");
+  hearAt(percent);
+});
 
 const CONTROL = ["stun", "root", "knock", "silence", "fear"];
 
@@ -83,6 +91,7 @@ function drawSound() {
   // (A long name is cut in it.)
   sel.title = sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "";
   const why = CONTROL.every((k) => setup.hidden_kinds.includes(k)) ? ["every kind of crowd control is turned off", "Every kind of it is off"] : [""];
+  grey(volume.closest(".bs-line"), ...why);
   grey($("se-sound-line"), ...why);
   if (!why[0]) $("se-hear").disabled = (setup.sound || "none") === "none";
   $("se-sound-off").hidden = sounds.on !== false;
@@ -122,7 +131,8 @@ $("se-sound").addEventListener("change", () => {
 });
 $("se-hear").addEventListener("click", async () => {
   const choice = (setup && setup.sound) || "none";
-  note((await hearChoice(choice, CHIMES.gained)) ? "" : `Couldn't play ${choice}.`);
+  if (await hearChoice(choice, CHIMES.gained)) note("");
+  else note(soundVolume > 0 ? `Couldn't play ${choice}.` : "This widget is muted: its volume is at 0.");
 });
 $("se-reset").addEventListener("click", async () => {
   clearTimeout(timer);
@@ -139,12 +149,26 @@ tauri.event.listen("status-effects-setup", (e) => {
   setup = e.payload;
   GCKit.redraw(draw);
 });
+// The sounds there are, how loud, and whether they're on: again when a sound file is added or
+// deleted or a volume changes, and (timer-settings) when alert sound is turned on or off.
+function takeSounds(heard) {
+  if (heard) sounds = heard;
+  volumeFrom(sounds);
+  // (By the slider: while it's in hand, it's newer than what was read.)
+  hearAt(Number(volume.value));
+}
+async function loadSounds() {
+  const heard = await invoke("sounds").catch(() => null);
+  if (!heard) return;
+  takeSounds(heard);
+  GCKit.redraw(draw);
+}
+for (const event of ["sounds-changed", "timer-settings"]) tauri.event.listen(event, loadSounds);
+// (The slider's left be while it's in hand: what changed elsewhere meanwhile, once it's let go.)
+volume.addEventListener("blur", loadSounds);
 Promise.all([invoke("status_effects_setup"), invoke("sounds").catch(() => null)])
   .then(([s, heard]) => {
-    if (heard) {
-      sounds = heard;
-      soundVolume = heard.volume / 100;
-    }
+    takeSounds(heard);
     setup = s;
     draw();
   })

@@ -18,6 +18,8 @@ html.widget:not(.kit), html.widget:not(.kit) body { background: transparent; ove
 .ct[data-align="left"] .ct-line { transform-origin: left center; }
 .ct[data-align="right"] .ct-line { transform-origin: right center; }
 .ct-line.crit { color: var(--ct-crit); font-size: calc(27px * var(--ct-size)); }
+/* (A big hit on its way, in one spot: whatever passes it, passes under it.) */
+.ct-line.big { z-index: 1; }
 .ct-line.tick { font-size: calc(15px * var(--ct-size)); font-weight: 600; }
 .ct-line.miss { font-size: calc(16px * var(--ct-size)); font-weight: 600; font-style: italic; color: color-mix(in srgb, var(--ct-colour) 70%, #9aa0aa); }
 .ct-icon { width: 1.15em; height: 1.15em; border-radius: 0.18em; object-fit: cover; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7); flex: none; }

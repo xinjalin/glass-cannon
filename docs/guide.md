@@ -42,7 +42,9 @@ it asks first: **Minimise** (the overlay and the meter go on), **End Glass Canno
 **Cancel**. Tick **Don't ask again: do this every time** to have it keep to your answer;
 Settings → General → **Closing the launcher** changes that. The launcher opens where you left
 it, at the size you gave it, on the page you left it on (on Home instead of a page that goes
-online: Inspect, Arcana, Legions, Battles, Market).
+online: Inspect, Arcana, Legions, Battles, Market). Only one Glass Cannon runs at a time: start it
+again while it's running, and the launcher that's there comes up instead. Windows can start it for
+you as you sign in ([Starting with Windows](#starting-with-windows)).
 
 **Home** says whether the overlay is running (and if it isn't to be seen, why), the status
 (capturing, waiting…) with the game's ping, and whether the game is running. **Launch
@@ -66,27 +68,30 @@ on the widget at once. Over them, a widget with a panel has **Glass**: what's be
 whatever the others have (see **Glass** under [The meter](#the-meter)).
 
 **Themes** has the launcher's scene and colours; the overlay keeps its own theme (Settings →
-Appearance). The scenes are in four rows:
+Appearance). The scenes are in four groups:
 
 - **Artwork**: eleven still pictures, with a little motion over them: **Eclipse**, **Bloom**,
   **Glimmer**, **Koi maple**, **Lantern**, **Cranes**, **Deer**, **Koi lotus**, **Peacock**,
   **Tiger** and **Wisteria**.
-- **Colour**: scenes drawn by the app in colours you can change: **Horizon**, **Current** and
-  the **Pond**, koi seen from above. Each comes in several presets. Horizon's are **Rose**,
-  **Solar**, **Cinder**, **Violet**, **Aurora** and **Tier 1** (a guild's colours: crest gold and
-  crystal blue in a midnight sky, with its crest; see below). The Pond's are **Orange koi**,
-  **White koi**, **Golden lotus**, **Black gold**, **Opal**, **Silver moon**, **Slate
-  blossom**, **Trio**, **White scarlet** and **Yin yang**, each with its own fish and water.
-  Under **Colours**, click one to pick another in its place; they're kept for each preset, and
-  **Reset colours** puts the preset's own back. The darkest (**Base**, or **Depth** in the
-  Pond) is drawn darker than you picked it when white text wouldn't read on it, and the page
-  says so.
-- **Plain**: **Match my overlay**, a plain ground in the colours of the overlay's theme, with
-  nothing moving.
-- **Generated**: scenes drawn by the app in colours of their own.
+- **Generated**: scenes drawn by the app. **Flare**, **Ember**, **Refraction**, **Daybreak**,
+  **Drift**, **Maelstrom**, **Halo** and **Mirror** have colours of their own; **Horizon** and
+  **Current**, at the end of the line, have colours you can change.
+- **Themed**: **Pond**, koi seen from above, also in colours you can change; **Tier 1**, a guild's
+  look; and **Atreia**, the Elyos and the Asmodians in a picture that moves (both below).
+- **Plain**, at the right of Themed: **Match my overlay**, a plain ground in the colours of the
+  overlay's theme, with nothing moving.
 
-**Tier 1** was made for the guild of that name, and dresses the whole launcher, not only its
-background:
+Horizon, Current and the Pond come in several presets, in a row under the scenes while one of
+them is picked. Horizon's are **Rose**, **Solar**, **Cinder**, **Violet** and **Aurora**. The
+Pond's are **Orange koi**, **White koi**, **Golden lotus**, **Black gold**, **Opal**, **Silver
+moon**, **Slate blossom**, **Trio**, **White scarlet** and **Yin yang**, each with its own fish
+and water. Under **Colours**, click one to pick another in its place; they're kept for each
+preset, and **Reset colours** puts the preset's own back. The darkest (**Base**, or **Depth** in
+the Pond) is drawn darker than you picked it when white text wouldn't read on it, and the page
+says so.
+
+**Tier 1** was made for the guild of that name: Horizon in the guild's colours, crest gold and
+crystal blue in a midnight sky. It dresses the whole launcher, not only its background:
 
 - the guild's crest stands on Home, over the scene. It takes the room above the status, so it's
   smaller in a small window or over a long message, and never lies on anything you can click;
@@ -96,12 +101,49 @@ background:
   scene. Where History, Themes or Widgets have room to spare, the emblem is there too, very faint.
 
 Under its **Colours**, **Tier 1 look** has a switch for the first two: **Crest on Home** and
-**Emblem by the name** (off, the diamond is back). They're there only while Tier 1 is the preset
-that's on, and stay as you left them when you pick another look and come back. Colours of your own
-go for the edges, gems, buttons and stars as well; the crest and the emblem are pictures and keep
-theirs. Pages in windows of their own are dressed the same way. The overlay isn't: it has a Tier 1
-theme and **Ornaments** of its own (Settings → Appearance), and **Match my overlay** takes that
-theme's colours but none of this.
+**Emblem by the name** (off, the diamond is back). They're there only while Tier 1 is picked, and
+stay as you left them when you pick another look and come back. Colours of your own go for the
+edges, gems, buttons and stars as well; the crest and the emblem are pictures and keep theirs.
+Pages in windows of their own are dressed the same way. The overlay isn't: it has a Tier 1 theme
+and **Ornaments** of its own (Settings → Appearance), and **Match my overlay** takes that theme's
+colours but none of this.
+
+**Atreia** is one picture of two winged women, an Elyos and an Asmodian. While it's picked,
+**Side**, under the scenes, says whose launcher it is:
+
+- **Daeva**, the one you get first, takes neither side: it's the game's word for the winged people of
+  both. You see the whole picture, both women clear of the menu;
+- **Elyos** or **Asmodian** comes closer: the one you choose stands clear of the menu with her wing
+  open, and the other is by the menu.
+
+The choice dresses the whole launcher too:
+
+- **Daeva** is pearl and silver with a touch of rose over a dusk blue, **Elyos** pearl and pale gold
+  over the sky's deep teal, **Asmodian** violet and dark steel with a touch of magenta, on panels,
+  headings, the main buttons and what's good, soon or wrong;
+- your side's sigil is at the right of Home's status card and beside **GLASS CANNON**, in place of the
+  diamond: the winged sword, the crossed spears, or for Daeva a ring of one light wing and one dark.
+  The same two switches as Tier 1's turn these off: **Sigil on Home** and **Sigil by the name**. Where
+  History, Themes or Widgets have room to spare, the sigil is there too, very faint.
+
+It has no colours to pick: they'd change the launcher's and not the picture's. Pages in windows of
+their own take the colours and the dress, not the picture. The overlay's **Elyos**, **Asmodian** and
+**Daeva** themes are a choice of their own (Settings → Appearance), as Tier 1's is: neither turns the
+other on.
+
+The picture moves: the two breathe, their wings stir, and mist and sparks drift by, in a short film
+without sound that goes round and round. A still of it is up first, so the launcher never waits for
+the film, and the still is all you see:
+
+- with **Motion** on **Still**, or Windows' animation effects off;
+- on a PC whose graphics card can't play the film by itself, as the processor would have to work
+  hard for it;
+- if the film can't be played for any other reason.
+
+The film rests where it had come to while the launcher is minimised or put away, and while the
+overlay is running over the game and the launcher isn't the window you're in, so that it's no work
+for your PC while you play. Click the launcher, and it goes on from there. It's only ever in
+the launcher: the overlay has the three sides' colours and ornaments, never the film.
 
 At first it's **Flare**, one of the generated ones, in **Dither**, **Fine**, with **Full**
 motion. A look you've saved stays as it is; one whose scene this version hasn't got shows
@@ -109,10 +151,10 @@ Flare until you pick another.
 
 **Render style** is how a scene is drawn: **Clean** (smooth) or **Dither** (a pattern of
 pixels, its **Dither scale** **Fine**, **Medium** or **Chunky**), shown small in both. It's
-kept apart for the artworks, for the Pond, and for the other scenes. **Motion** is **Full**,
-**Subtle** (slower) or **Still**; with Windows' animation effects off, or no graphics card to
-draw it, the scene stands still whatever you choose, and the page says which. Nothing is drawn
-while the launcher is minimised.
+kept apart for the artworks (Atreia with them), for the Pond, and for the other scenes. **Motion**
+is **Full**, **Subtle** (slower) or **Still**; with Windows' animation effects off, or no graphics
+card to draw it, the scene stands still whatever you choose, and the page says which. Nothing is
+drawn while the launcher is minimised.
 
 When a newer release of Glass Cannon is on GitHub, a notice in the strip, beside the window's
 buttons, gives its number; a click opens its page in your browser, and nothing is downloaded
@@ -127,7 +169,8 @@ nothing is asked, and no notice shows.
 One transparent layer over the game's picture holding the meter and the other widgets, in
 the theme chosen in Settings → Appearance. It follows the game window, hides when you switch
 away, never takes the focus from the game, and lets the mouse through except over the meter,
-the world timers, the pet tracker, and the farming and market pins widgets' one button each.
+the world timers, the pet tracker, and the farming and market pins widgets' one button each (and
+the [shugo companion](#the-shugo-companion), if it lives there and you've let it take clicks).
 The widgets are drawn in the launcher's manner (its two fonts unless you pick another, thin
 lines, small labels, signs in place of letters) but in the overlay theme's colours, and every
 colour, font and glass you pick of your own takes the place of the theme's on all of them (what
@@ -152,7 +195,7 @@ title, or opens it again. While you drag a widget, the menu and an open panel fa
 let go, so that you see what's under them. In the menu:
 
 - **Widgets**: every widget in groups, as on the launcher's Widgets page (meter and fight, your
-  character, combat text, action bars, party, bosses, world), each with how many of its
+  character, combat text, action bars, party, bosses, world, system), each with how many of its
   widgets are on. Click a group to fold or open it, or **Open all** and **Fold all**; they
   start folded, and stay as you leave them. A widget's row has its switch, and **Fades** or
   **Stays** (see **Fade outside combat**, below) before it. Point at a row, and its widget on
@@ -170,12 +213,13 @@ let go, so that you see what's under them. In the menu:
 
 A widget's settings panel has the same settings as the launcher's Widgets page, each change
 showing on the widget at once, with its **Glass** at the top if it has a panel (for the player
-bars and the pet tracker that's all there is to set). Opened from the widget, it stands beside
-it, and the menu moves out of its way until you close it (not a menu you've dragged somewhere
-yourself); opened from the menu, the menu stays where it is, and the panel finds a place beside
-the widget or the menu. Let the widget go somewhere else, and the panel comes along. Drag the panel by its title to have
-it elsewhere: it then stays there. It says **Off** at the top while its widget is off. Its cross,
-**Esc** (after a click in the panel), the widget's settings button again, or **Done** closes it.
+bars, the pet tracker and the character notice that's all there is to set). Opened from the
+widget, it stands beside it, and the menu moves out of its way until you close it (not a menu
+you've dragged somewhere yourself); opened from the menu, the menu stays where it is, and the
+panel finds a place beside the widget or the menu. Let the widget go somewhere else, and the
+panel comes along. Drag the panel by its title to have it elsewhere: it then stays there. It
+says **Off** at the top while its widget is off. Its cross, **Esc** (after a click in the
+panel), the widget's settings button again, or **Done** closes it.
 
 **Guides** show what a widget lines up with as you drag it, every one that's met at once,
 and go when you let go. The arrange menu's **Guides** part turns each kind on or off:
@@ -272,28 +316,45 @@ The widgets:
   named a cast yourself. The game
   data doesn't say which casts a boss has, so they come from your fights (and the fights
   already in the history).
-- **Sound** (Settings → Alerts): **Alert sound** turns everything that sounds on or off, and
-  **Volume** sets how loud. The boss warnings, the hidden cubes and the world timers also have
+- **Sound** (Settings → Alerts): **Alert sound** turns every alert's and widget's sound on or off
+  (the Shugo companion has a switch of its own, and goes by that alone). The
+  boss warnings, the hidden cubes and the world timers also have
   a sound section in their own settings: their own **Sound** on or off, whatever the others
   do, and the sounds they play. A widget's sound plays with both the alert sound and its own
-  on; Settings → Alerts dims an alert whose widget's sound is off, and says so.
+  on; Settings → Alerts dims an alert, and a volume, whose widget's sound is off, and says so.
+  **Volume** has how loud it all is, in one place. **Main volume** (5 to 100%) is for everything
+  that sounds; let go of its slider, and the chime plays that loud. Under it, each widget that
+  sounds has a slider of its own: the boss warnings (with **Boss on you** and the sounds you gave
+  single boss casts), the hidden cubes, the world timers, each action bar, the vitals arcs, the
+  status effects, each of the four combat text areas, the market pins (with the Market page's
+  **Favourites** alert) and the death popup. Last is the **Shugo companion**: no widget, but its
+  slider works as theirs do, and is only here ([The shugo companion](#the-shugo-companion)).
+  A widget's volume is a share of the main one, 100% at first: at 50%, with the main volume at
+  50% too, it plays at 25%. At 0 it says **Muted**, and the widget makes no sound at all, whatever
+  you picked for it. The same slider is in the widget's own settings, as **Volume**, over its
+  sounds; move either, and the other follows. An action bar's volume goes with the bar's number,
+  whichever class you're on.
+  A setup you share doesn't carry these volumes, and one you take in leaves yours alone.
+  **Reset settings & keybinds** puts them all back to 100%.
   Each alert plays its own chime unless you choose otherwise: for a **Boss warning**, the
   **Boss on you**, a **Hidden cube** and a **World timer**, pick **Chime**, **None**, one of
   the 22 built-in sounds (**sound 1** to **sound 22**, all about as loud as each other), or
   one of your files. The built-in sounds are in every list of sounds: these alerts, a boss
-  cast, an action bar, the vitals arcs' Rage alert, the status effects, the market pins widget's
-  price alerts (and the Market page's **Favourites**') and the death popup. They come with the
-  app, so they can't be deleted. A setup you share carries the sounds chosen for the action
-  bars, the Rage alert, the status effects, the market pins and the death popup, and never what
-  these four alerts or a boss cast play. **Your sounds** are sound files of your own: **Add a
+  cast, an action bar, the vitals arcs' Rage alert, the status effects, the combat text's hits,
+  the market pins widget's price alerts (and the Market page's **Favourites**') and the death
+  popup. They come with the app, so they can't be deleted. A setup you share carries the sounds
+  chosen for the action bars, the Rage alert, the status effects, the combat text, the market pins
+  and the death popup, and never what these four alerts or a boss cast play.
+  **Your sounds** are sound files of your own: **Add a
   sound** (or **Add a sound file…** in any list) takes a wav, mp3, ogg, flac or m4a file of 2 MB
   at most and keeps a copy in a `sounds` folder beside your settings, for anything that sounds
   to play: an alert, a boss cast (the Boss casts page), an action bar (its settings → **Preferences**) or any of the
   others above. The speaker plays one; the bin deletes it (it asks first, **Delete** or
-  **Keep**), and what played it goes back to its chime (an action bar, the Rage alert and the
-  status effects: to nothing). A sound of yours plays at most its first 10 seconds. Your sounds
-  stay on your computer: no exported mapping or setup carries them, and where a setup taken in from
-  someone else names files you don't have, it's as if they'd been deleted.
+  **Keep**), and what played it goes back to its chime (an action bar, the Rage alert, the
+  status effects and the combat text: to nothing). A sound of yours plays at most its first
+  10 seconds. Your sounds stay on your computer: no exported mapping or setup carries them, and
+  where a setup taken in from someone else names files you don't have, it's as if they'd been
+  deleted.
 - **hidden cubes**: an alert when a hidden cube (gold or red) comes into view, with a
   sound (Settings → Alerts); opened cubes show briefly as taken. It can't say which
   way the cube is: the game never sends your own position as you move (and what your game
@@ -417,7 +478,8 @@ The widgets:
   one, Rage fills up by itself, so a fight starting with it full counts as it filling), and a
   **Sound when full**: none at first, or the chime, a built-in sound or one of your
   sound files, played
-  once as Rage becomes full and again only after it drops under 90% or you use Rampage.
+  once as Rage becomes full and again only after it drops under 90% or you use Rampage, with its
+  **Volume**, a share of the main one.
   Its colour is with the other arcs' (**Look** → **Colours**).
 - **cast bar**: your cast on a bar of its own, with no box: the skill's icon beside it,
   its name and the time on it, the bar filling as a charged skill charges, a notch at each
@@ -489,6 +551,7 @@ The widgets:
     on or off, and a party member's effects with no end never do. **Control lands on you**
     plays a sound once as a crowd control lands on you, also with only your party's effects
     showing: none at first, or the chime, a built-in sound or one of your sound files.
+    **Volume** is how loud, as a share of the main volume.
   - **Kinds**: any of them can be turned off. Crowd control is **Stun**, **Root** (held, bound,
     entangled), **Knocked** (down, back, into the air, pulled), **Silence** (seals and blinds
     too) and **Fear** (sleep, charm and petrify too); the rest are **Damage over time**,
@@ -498,7 +561,8 @@ The widgets:
     rows, and **Whose it is** (a party member's class and name) on or off; which come **First**
     (**Serious**: crowd control, then what ends soonest; **Soonest**; **Newest**); whether it
     **Grows** **Down** or **Up** (up, the first row stays at the bottom); its **Size** (70 to
-    200%) and **Opacity**. **Reset this widget** puts all three tabs back as they were at first.
+    200%) and **Opacity**. **Reset this widget** puts all three tabs back as they were at first,
+    but for the **Volume**, which stays.
 
   The game says neither that an effect is harmful nor that it's a stun, so the app works that
   out: from the effect's own icon and name, from what cleanses are known to take off (the party
@@ -538,7 +602,8 @@ The widgets:
   (added in Settings → Alerts): **A skill is ready** (again), **An effect comes on you**,
   **An effect is about to end** and **An effect ends** (one sound at a time,
   "about to end" before the others, and none while the bar is hidden);
-  **This bar's sounds** turns them off and on as chosen. **An effect is about to end** plays
+  **This bar's sounds** turns them off and on as chosen, and **Volume** sets how loud this bar's
+  are, as a share of the main volume. **An effect is about to end** plays
   when an effect has as long left as **How long before** says (1 to 30 s, 2 at first): once, and
   again after the effect is renewed. An effect has to have had at least a second more than
   that left, so at 2 s one that never has 3 s left stays silent: a mantra lasts 2.4 s and
@@ -557,13 +622,13 @@ The widgets:
   arrange the overlay) have a tab each for the **Motion** (how its numbers move: an arc, a
   straight line, a list that stands still, or one spot; where they sit, and where critical hits
   go), the **Style** (what the numbers look like, and the words beside them), the **Text** (its
-  size, what shows beside a number, and the colours) and the **Filter** (what's left out). On
-  the Widgets page made-up numbers run over the settings with each change, on a **Dark**,
-  **Grey** or **Light** ground. **When busy** says what
-  happens with more numbers than there's room for one behind the other: **Column** (the
-  default) keeps them in one line, and a number that has to wait pushes the whole line on,
-  at once and up to two and a half times as fast, until there's room for it; **Cluster**
-  keeps their speed and puts them side by side, wherever there's room. They're about as
+  size, what shows beside a number, and the colours), the **Filter** (what's left out) and the
+  **Sound** (what a hit plays, if anything). On the Widgets page made-up numbers run
+  over the settings with each change, on a **Dark**, **Grey** or **Light** ground.
+  **When busy** says what happens with more numbers than there's room for one behind the other:
+  **Column** (the default) keeps them in one line, and a number that has to wait pushes the
+  whole line on, at once and up to two and a half times as fast, until there's room for it;
+  **Cluster** keeps their speed and puts them side by side, wherever there's room. They're about as
   quick as each other: either way nearly every number is up within half a second of its hit,
   most of them much sooner (longer with very large text or a low speed); what finds no room
   by then is counted into the same skill's number (×2) or left out. When very many come at
@@ -591,11 +656,70 @@ The widgets:
   you don't see every hit that way. What only numbers that travel have (**Steady speed**, **When
   busy**, a crit column) does nothing there, and the settings say so.
 
+  **Leaves by** is how a number goes from the one spot, when its time is up or newer ones push it
+  out: **Fade** (at first, where it stands), **Up**, **Down**, **Left** or **Right** (it drifts
+  that way as it fades), **Arc left** or **Arc right** (tossed up and over to that side, getting
+  smaller, and gone as it begins to fall), or **Shrink**.
+
+  **Big hits**, further down the tab, is a list of rules for the hits you want longer to read, and
+  how they leave. To add one, type an amount beside **Threshold** (25000, 25k or 1.2m), pick the way
+  such hits leave (**Leaves as the others do**, or any of the ways above), tick the kinds it's for,
+  one or all of **Normal**, **Critical**, **Perfect** and **Double**, and press **+**. The red **x**
+  beside a rule removes it. An area has up to eight, and none at first. The healing areas have
+  **Normal** alone: a heal is never one of the others.
+
+  A rule fits a hit of at least its amount that is any of its kinds; **Normal** is a hit that's none
+  of the other three. When several fit, the one with the highest amount counts, so a critical hit
+  from 100K can go up and one from 500K be tossed off to the right. The hit sets off at once, takes
+  the **Seconds** you set to go (2 to 15, 4 at first, for all the rules), and fades only over the
+  last quarter of them. It's drawn over the other numbers, which come and go in the spot meanwhile.
+  Where its way would lead it through them or through another big hit, it goes the same way beside,
+  over or under them; one that fades or shrinks stands still just clear of the spot.
+
+  In the launcher, the preview at the top stays in sight as you scroll and is large enough to see a
+  big hit go. The arrow beside a rule plays one hit of it there, and the sample numbers have one now
+  and then too.
+
+  **Sound** has a sound for each kind of hit, in each area by itself. All of them are **None** at
+  first, so nothing sounds until you pick something: the chime, a built-in sound or one of your
+  sound files. The button beside a sound plays it.
+
+  - **Kinds of hit**: **Critical**, **Perfect**, **Double** and **Back attack**, for every hit of
+    that kind.
+  - **Big hits**: **Normal**, **Critical**, **Perfect** and **Double**, for a hit that a rule under
+    **Motion** → **Big hits** fits, by the kind it is. The sounds work however the numbers move, but
+    the rules are set with **One spot** only: with another way to move, the tab says which rules
+    there are, and to add or remove one you pick **One spot** for a moment.
+
+  A hit plays one sound at most, also when it's several of these: its big hit sound comes first,
+  then the one for perfect, double, critical and back attack, in that order, passing over any left
+  at **None**. In a busy fight a number may be counted into another or find no room, and its hit
+  still sounds; one that the **Filter** leaves out doesn't, and nor does a miss. An area doesn't
+  start the same sound again within a fifth of a second. Healing is never critical, perfect,
+  double or from behind, so the two healing areas have only the **Normal** big hit. All of it
+  follows **Alert sound** and the **Main volume** in Settings → Alerts, which is also where you add
+  sound files. **Volume**, at the top of the tab, is this area's own share of the main volume: the
+  hits you take can be quieter than the ones you deal, or **Muted**.
+
   **Number style** (**Style**) is what the numbers look like, each shown as it is: **Plain** (at
   first: the overlay's own font), **Outline**, **Ember**, **Heavy**, **Slab**, **Serif**,
-  **Console** and **Neon**, in fonts Windows has. A style's own colours are for the damage you
-  deal only: damage you take stays red and healing green in every one, and a colour you pick
-  under **Text** goes over any of them.
+  **Console** and **Neon**, in fonts Windows has, and **Pixel**, whose digits are painted pixel by
+  pixel. A style's own colours are for the damage you deal only: damage you take stays red and
+  healing green in every one, and a colour you pick under **Text** goes over any of them.
+
+  **Pixel** has tall white digits with a black edge. A critical hit stands on a jagged star in red
+  and orange, and a perfect hit's number is yellow, on the star too if it was both; those two are
+  the same in every area, and the yellow goes over a colour of your own. Only the numbers are
+  painted: names, tags and words like *evaded* stay in the overlay's font. Each painted pixel is a
+  whole number of the screen's, so with this style the digits' size goes in steps as you move
+  **Text size**. A number too wide for the widget is drawn a step or two smaller. In a list
+  (**Motion** → **Moves**) a critical hit takes two rows, for its star.
+
+  A double hit in that style has **speed lines** bursting out from behind its number as it comes
+  up. Two settings, there with **Pixel** only, are for them. **Speed lines** is how many, how long
+  and how strong they are (60% at first, **Off** at the left end). **Lines look** is what they look
+  like: **Fine** (at first: a few long, thin streaks), **Blocky** (bold ones in the same pixels as
+  the digits) or **Smooth** (brush strokes, white going to lavender).
 
   **Tags** (**Style**, off at first) puts small coloured words beside a number for what kind of
   hit it was: **Crit**, **Double**, **Perfect**, **Back** and **Front**, and **Life steal** for
@@ -617,8 +741,8 @@ The widgets:
   isn't enough, the last ones are left out and a line says how many.
 
   **Show** has **All**, only those **On cooldown**, or only those **Ready**; **Only party
-  skills** keeps those that affect the whole party; **Most per player** keeps each player's
-  longest, up to 12. **Your own** come **First**, **By name** among the others, or are
+  skills** keeps those that affect the whole party (of skills you've picked, all but the
+  **Personal** ones); **Most per player** keeps each player's longest, up to 12. **Your own** come **First**, **By name** among the others, or are
   **Hidden**.
 
   **Which skills.** By itself the widget lists skills with a cooldown of a minute or more, and
@@ -627,13 +751,25 @@ The widgets:
   specialty or cooldown reduction that makes it shorter doesn't take it off the list; the time
   shown is always the one it was used with.
 
-  To choose them yourself, open **Skills**, pick a class (yours comes first), and click up to 12
-  of its active and stigma skills, those with a cooldown of 10 seconds or more. **Search skills**
-  finds one by name. Every player of that class, you too, then shows just those, in your order:
-  drag one to move it, or use the arrow keys, and click it to take it off. **Back to automatic**
-  drops that class's picks; the classes you've picked nothing for stay on automatic, and **Only
-  party skills** and **Most per player** are for those alone. A stigma you've picked but haven't
-  equipped isn't listed under your own.
+  To choose them yourself, open **Skills**, pick a class (yours comes first), and click the ones
+  you want of its active and stigma skills, those with a cooldown of 10 seconds or more. They're
+  in two groups:
+
+  - **Party**: skills that reach other party members, by the game's own description of them. One
+    marked **by specialty** does so only with one of its specialties, such as a Cleric's Earth
+    Punishment. Some classes have none.
+  - **Personal**: the player's own blocks and immunities, such as Defiance, a Templar's Shield of
+    Protection or a Cleric's Salvation. Salvation is marked **party by specialty**: with one of
+    its specialties it reaches another party member too. Only those the meter has been seen to
+    follow on other players are here, so a few are missing: a Sorcerer's Hibernation, an
+    Assassin's Evasion Contract, a Brawler's Unstoppable and Defiance.
+
+  Every player of that class, you too, then shows just those, in your order, the personal ones
+  after the party's and with a small shield: drag one to move it, or use the arrow keys, and
+  click it to take it off. The most for one class is 12, both groups together. **Search skills**
+  finds one by name. **Back to automatic** drops that class's picks; the classes you've picked
+  nothing for stay on automatic, and **Most per player** is for those alone. A stigma you've
+  picked but haven't equipped isn't listed under your own.
 
   A picked skill that's **dimmed, with a dash** hasn't been seen used by that player: they may
   not have it, or it may be cooling, so it's never called ready.
@@ -746,7 +882,8 @@ The widgets:
   30 s, 8 at first), how many **Last
   hits** (3 to 8, 5 at first), the **Effects on them**, and a **Sound** with each card
   (off at first; only with **Alert sound** on), with the **Sound to play**: its low chime at
-  first, a built-in sound or one of your sound files. While arranging, a made-up card shows.
+  first, a built-in sound or one of your sound files, and its **Volume**, a share of the main one.
+  While arranging, a made-up card shows.
 - **market pins** (off until you turn it on; needs **Market prices** on, in Settings →
   General): the items you pin
   on the Market page (the pin beside an item's star), a row each in the order pinned (up
@@ -788,7 +925,8 @@ The widgets:
   line),
   and the
   alerts' **Flash** (on at first) and **Sound** (off at first; the chime, a built-in sound
-  or one of yours, only with **Alert sound** on). **Pins**: your pins, to move up or down or take
+  or one of yours, only with **Alert sound** on) with its **Volume**, a share of the main one
+  (the Market page's **Favourites** alert goes by it too). **Pins**: your pins, to move up or down or take
   off. **Prices**: where the prices come from (A2-Tracker's asks, 5 minutes behind,
   asks not sales), and a link to its site.
 
@@ -804,6 +942,20 @@ The widgets:
   flag until the next refresh, and one sound plays if you want one; with the server
   ask not the row's own figure, the ask that met it is said beside the alert. Only a
   current ask counts: never a stale one, never **no data**. Nothing repeats by itself.
+- **character notice** (on from the start): shows only while the app hears the game but doesn't
+  know which character is yours, and says what to do: **Take a Kibelisk, or go to the character
+  screen and enter the game again.** The game says who you are as you log in and each time a map
+  loads (another zone, a dungeon, a teleport), so with the app started once you're already in the
+  game, it can't tell which player is you until one of those. Until then what's about you has
+  nothing to show: your row on the meter, the vitals arcs, your action bars, the cooldowns, the
+  combat text. It waits 5 seconds first, and for the game's world to be heard, so an ordinary
+  login doesn't bring it up, however long you stay at the character screen. It goes by itself once
+  your character is known (sometimes before you've done anything: a change in your stats tells the
+  app too).
+  To do without it, turn off **Character notice** in Settings → Overlay, on the Widgets page or in
+  the arrange menu (under **System**). That choice is yours alone: a setup you share doesn't carry
+  it, and one you take in doesn't change it. **Reset settings & keybinds** turns the notice on
+  again. While arranging, it shows as a sample.
 
 **Alt+E** hides the overlay's widgets from in game, and brings them back. That's for now
 only: the overlay stays on (and the next start shows them again), the launcher says
@@ -819,8 +971,11 @@ already has the same keys, the keybinds say so and it's tried again every few se
 One modifier alone (a tap of Right Alt, say) works too, read from the keyboard, but the
 game gets it as well: Alt shows its cursor.
 **Close with the game** (Settings → General) closes Glass Cannon a few seconds after the game
-closes. **Reset settings & keybinds** (Settings → General, click twice) puts every setting,
-keybind and the appearance, the launcher's scene too, back to the defaults; the pets you
+closes; **Start with Windows**, just above it, has it there again when you next sign in
+([Starting with Windows](#starting-with-windows)).
+**Reset settings & keybinds** (Settings → General, click twice) puts every setting,
+keybind and the appearance, the launcher's scene too, back to the defaults, and turns **Start with
+Windows** off (another copy's entry stays); the pets you
 track, starred, alerted and
 pinned events, the items starred and pinned on the Market page, your price alerts and the
 prices you typed in,
@@ -864,7 +1019,8 @@ messages as well, so nothing on screen is looked at.
 
 **Click-through** (Settings → Overlay, off by default): every click goes through the
 widgets to the game, the meter's, the world timers' and the pet tracker's too, and those on
-the farming widget's **↺** and the market pins' **↻**. The other
+the farming widget's **↺** and the market pins' **↻**, and those on the
+[shugo companion](#the-shugo-companion). The other
 widgets only show things and always let clicks through. Arranging the widgets still takes
 the mouse, so they can be moved and resized.
 
@@ -888,9 +1044,9 @@ widget's own), Windows lightly blurs the game.
 
 The meter's own settings are on the launcher's Widgets page (pick **Meter**) and, while you
 arrange the overlay, in the panel beside the meter; "the meter's settings" below are these. They
-have three tabs: **Meter** (what counts, and what stands on it beside its rows), **Rows** (their
-style, colours and order) and **Columns** (the Ledger style's looks and columns, and what an open
-row says of each skill).
+have four tabs: **Meter** (what counts, and what stands on it beside its rows), **Rows** (their
+style, colours and order), **Names** (a look of their own for the players' names) and
+**Columns** (the Ledger style's looks and columns, and what an open row says of each skill).
 
 - **Auto / Mine / Party / All**, the first of the two buttons at the meter's top (a click goes to
   the next): whose damage counts. *Auto* (the default) follows your party: your party's fight
@@ -921,15 +1077,19 @@ row says of each skill).
   from your login or zone change. **Odyle energy** (a switch there too; charged in brackets)
   shows on the strip at the meter's top, as the game last sent it (at login and as it changes).
 - **Theme** (Settings → **Appearance**): a colour for everything on the overlay, or a palette
-  theme (Seafoam, Scarlet, Teal, Indigo, Tier 1) that gives each part its own; **Seafoam light** is
+  theme (Seafoam, Scarlet, Teal, Indigo, Tier 1, and Atreia's three, **Elyos** in pearl gold and
+  aqua, **Asmodian** in violet and magenta, and **Daeva**, which takes neither side, in rose pearl,
+  silver and pale blue on dusk blue) that gives each part its own; **Seafoam light** is
   the one light theme (mint glass, navy text), with colours you pick darkened to read on it. On
   clear glass its widgets have Seafoam's pale words, as dark ones with no glass under them are
   lost over the game (not with a dark text colour or a pale glass colour of your own: it stays
   light then).
   The launcher's colours are its own, from its scene on the Themes page (**Match my overlay**
   there, under Plain, takes the overlay's).
-- **Ornaments** (Settings → **Appearance**, there only with the **Tier 1** theme): how much of the
-  guild's crest the widgets wear. No widget changes size for it.
+- **Ornaments** (Settings → **Appearance**, there only with the **Tier 1**, **Elyos**,
+  **Asmodian** and **Daeva** themes): how much of the guild's crest, or of your side's sigil and
+  metal, the widgets wear. It's one choice for the four, and no widget changes size for it. With
+  **Tier 1**:
   - **None**: the theme's colours alone.
   - **Trim**: a few small details. A cut gem marks your own row (but in **Terminal**) and stands on
     the top edge of the meter and the target frame, thin blades lie in the panels' corners, and
@@ -942,15 +1102,34 @@ row says of each skill).
     it waits for a fight and on the arrange menu; its wings are beside the boss's and the target's
     names where there's room, and very faint behind the meter's rows and the target frame.
 
-  **Accent**, **Fills**, **Lines** and **Numbers** of your own (below) recolour the ornaments too;
-  the picture of the crest keeps its colours. **Line strength** goes for their lines as well, in
-  Trim and in Regalia: on **Faint** the corners, feathers and swords are fainter too (on **Strong**
-  Regalia's gold stays as it is, and its thin lines are clearer). With **Colour amount** on
-  **Quiet** those are in the lines' colour, not in gold.
+  With **Elyos** (plumes, and plates that run to a rounded point), **Asmodian** (barbed blades,
+  and plates with two corners struck off) and **Daeva** (one of each: a pale plumed half at the left
+  and a dark bladed one at the right, in the corners, the marks and the plates):
+  - **None**: the theme's colours alone, here too.
+  - **Trim**: a plume or a barbed shard marks your own row (but in **Terminal**) and counts a pet's
+    levels, panels have two fine corners, and the **BOSS** tag and your row, where it's filled
+    whole, are the side's metal, cut as its plates are.
+  - **Regalia**, on at first: all of the panels have a double edge with four corners and a light in
+    the side's colours, a quill or a spear lies along the line under a heading, and the
+    meter's two buttons are plates as well. In most row styles a plume or a shard stands for the
+    first place's number. The sigil is very faint low in the glass of the meter and the target
+    frame, and on the meter while it waits for a fight.
+
+  All of a side's ornaments are within the panel, so a widget can go right at the top of the screen or
+  close under another one and look the same.
+
+  **Accent**, **Fills**, **Lines** and **Numbers** of your own (below) recolour the ornaments too,
+  a side's sigil among them; Tier 1's crest is a picture and keeps its colours.
+  **Line strength** goes for their lines as well, in Trim and in Regalia: on **Faint** the corners,
+  feathers and swords are fainter too (on **Strong** Regalia's gold stays as it is, and its thin
+  lines are clearer). With **Colour amount** on **Quiet** those are in the lines' colour, not in gold.
 
   On clear glass there's no panel, so most of what belongs to one isn't drawn: Trim's corners and
-  its gem on the top edge, all of Regalia's frame but the crystal and its feathers, and the faint
-  wings behind the words. What's on rows, tags, buttons, icons and small cards of their own stays.
+  its gem on the top edge, all of Regalia's frame but the crystal and its feathers, the faint
+  wings behind the words, and a side's corners, edges and faint sigil (its Regalia has a small
+  sigil beside the boss's and the target's names there instead, the Asmodians' and the Daevas' only
+  where Windows' scaling is 175% or more: smaller, they can't be made out). What's on rows, tags,
+  buttons, icons and small cards of their own stays.
 - **Its colours** (Settings → **Appearance**): the theme's parts. Each has the theme's colour
   until you pick one, and one job, the same on every widget:
   - **Accent**: headings, signs and marks, the line under a button that's picked and round the
@@ -1021,7 +1200,8 @@ row says of each skill).
   takes that away.
   The font is **Launcher** at first: the launcher's own two, Sora for words and JetBrains Mono
   for figures. Any font installed on your PC can be picked in its place, and is then used for
-  words and figures alike. Up to v1.0.0 the font at first was Calibri Light: the first start of
+  words and figures alike (but for names on the meter with a style of their own: **Name styles**,
+  below). Up to v1.0.0 the font at first was Calibri Light: the first start of
   a later version turns that one into Launcher, once, and keeps any other font you had. (It can't
   tell whether you picked Calibri Light yourself: if you did, pick it again, and it stays.)
   Names in letters the overlay's copy of the two doesn't have (Korean, Chinese, Japanese,
@@ -1069,8 +1249,9 @@ row says of each skill).
   share or combat power goes first). **Rows move when places change** (on by default):
   in cards, tower and podium the rows slide to their new places, and in the others a row
   settles a little into its new place. Off, or with Windows' setting for less animation,
-  rows change place at once, as blocks and bars always do. Nothing moves while places
-  hold, and a dozen rows or more changing at once just jump.
+  rows change place at once, as blocks and bars always do, and animated **Name styles**
+  (below) keep still. No row moves while places hold, and a dozen rows or more changing at
+  once just jump.
 - **The ledger's looks and columns** (the meter's settings → **Columns**; with another row style
   on they're greyed, and **Use the Ledger style** picks it). Its **Look** is **Table** (every
   other row on a faint band), **Sheet** (a spreadsheet: lines between the columns and rows, the
@@ -1086,6 +1267,33 @@ row says of each skill).
   the end of your order, and the settings say about how many fit; in **Lines** none does: they
   wrap. The columns are the damage view's: healing and damage taken have the total, the biggest
   and how many in every look.
+- **Name styles** (the meter's settings → **Names**, off at first): gives names on the meter a look
+  of their own, with a font, colours and a border round the class icon, apart from the rest of the
+  overlay. A sample row in the settings shows what you've picked. It and the style tiles are
+  written in your own character's name, as the meter last saw it; until it has seen you once,
+  they read "Glass Cannon".
+  - **Applies to**: whose names. **You** is your own row, **Party** the members of your party or
+    expedition, also once they've left it, in the fights they were in it for; both are on at
+    first. Anyone else's name stays as it was, and in a fight saved before there were name styles
+    only yours has one.
+  - **Style**: how the name is drawn, each tile showing it. They come in groups, from metals and
+    gems (**Royal gold**, **Cut ruby**) to skies, elements and nature (**Late dusk**, **Frost
+    shards**, **Peach blossom**). Some have a small drawing at one end, which takes a little of
+    the name's room, and is left out in **Blocks** and **Bars** where that's scarce; there, too,
+    a styled name's combat power shows only with room for both, and its skull goes where there's
+    hardly room for the name. **None** leaves the name plain, for a border alone.
+  - **Icon border**: what goes round the class icon, such as **Thin gold rim**, **Leaf wreath** or
+    **Breathing ring**, or **None**. Where a row shows no class icon there's no border either: in
+    **Terminal**, in the ledger's **Sheet** and on narrow **Tiles**.
+  - **By class**: a style and a border for one class, in place of the general ones. **As above**,
+    at first for every class, follows the general one, and **None** leaves that class without.
+    They go by **Applies to** as well: a class's own style shows on you and your party only.
+
+  **Show**, over the styles and over the borders, has **All** of the tiles, the ones that keep
+  **Still**, or the **Animated** ones. The animated ones stop, each on a still look of its own,
+  while **Rows move when places change** is off or Windows is set to show less animation. Every
+  styled name is in Sora, the launcher's font, whatever font you picked for the overlay; its size
+  follows the overlay's, and rows get no taller.
 - **Click a player** for their skills. Double-click a skill or the target to rename it. Each
   skill has its damage, share and hits, or the columns you choose under **An open row's skills**
   (the meter's settings → **Columns**), in every row style: **Crit %**, **Back %**, **Front %**,
@@ -1105,10 +1313,13 @@ row says of each skill).
   history and settings bring the launcher up on that page; pressed again, they put it away.
 - The **Settings** page has tabs: **Appearance** (theme:
   *Night*, the default, or Rose, Lavender, Mint, Sky, Amber, Mono, the palette themes
-  Seafoam (and Seafoam light, a light theme), Scarlet, Teal, Indigo and Tier 1, or any colour,
-  its parts, and the status and bar colours; text; glass; class colours), **Overlay** (its widgets and how they behave over
+  Seafoam (and Seafoam light, a light theme), Scarlet, Teal, Indigo, Tier 1, Elyos, Asmodian and
+  Daeva, or any colour,
+  its parts, and the status and bar colours; text; glass; class colours; the
+  [shugo companion](#the-shugo-companion)), **Overlay** (its widgets and how they behave over
   the game), **Alerts** (sounds and notices), **Keybinds** and **General** (status checks,
-  what goes online, closing the launcher, recording, sharing your setup, resets; a warning
+  what goes online, closing the launcher, starting with Windows, recording, sharing your setup,
+  resets; a warning
   sign on it when a check needs a look). Each widget's own settings (the meter's included)
   are on the launcher's Widgets page, and beside the widget while you arrange the overlay.
   The search over the tabs (**Ctrl+F** or **/**) is forgiving: letters in order find a
@@ -1128,6 +1339,8 @@ row says of each skill).
   the party cooldowns go by class too: the file's classes replace yours, your others stay.
   What's yours
   alone never goes in a file: the pets you track, hotkeys, recording, the dummy's label,
+  how loud each widget sounds beside the others, whether the character notice is on,
+  the shugo companion,
   how the launcher and the app start and close, the Market page's world, its starred and
   pinned items, where its prices come from, your price alerts and the prices you typed in, your Arcana plans, and what's kept by character
   (tickets, the checklist, your trades at the broker).
@@ -1627,7 +1840,7 @@ picks another: **A2-Tracker** (to begin with), **Your prices**, or **Off**. What
   or above, yours; a stale ask or no data never does. It's the widget's own rule. A read
   that meets an alert on figures it hadn't been met on (a new ask or seen-time, another
   world, or the alert changed) flashes those rows once and plays the alert sound once
-  (the market pins widget's sound and choice, when its alert sound is on and so is
+  (the market pins widget's sound, choice and volume, when its alert sound is on and so is
   **Alert sound** in Settings → Alerts), only while the page is shown; the same figures again flash and
   sound nothing, however they come (the app's answer kept for 5 minutes, another order or
   page, or going back to one), and the marks stay till the next read. The line above
@@ -2418,6 +2631,126 @@ up and the overlay isn't over the game). It has a solid background, whatever the
 background chosen (those are for the overlay's widgets over the game): its own dark one, or a
 palette theme's (Seafoam light's is light), or your background colour; the overlay's theme
 gives its accents.
+
+## Starting with Windows
+
+**Start with Windows** (Settings → General, just above **Close with the game**; off at first) has
+Windows start Glass Cannon when you sign in. Its launcher then waits minimised on the taskbar, without
+taking the keys from what you're doing. The rest is as in any start: it waits for the game, and the
+overlay comes up with it as always. A click on its taskbar button brings the launcher up.
+
+Turning it on adds one entry, **Glass Cannon**, to your own list of startup apps in Windows: this
+copy's path with `--startup` after it, under
+`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` in the registry. It needs no admin
+rights and is for your Windows account alone. Nothing is written there until you turn it on, turning
+it off takes the entry out again, and no start or update of the app changes it. Turn it off before
+you delete Glass Cannon for good.
+
+The switch shows what Windows has at that moment, also when it was changed somewhere else, and a line
+under it says when something is in the way:
+
+- **Turned off in Windows' startup settings**: the entry is there, but Windows was told to leave it
+  out, and Glass Cannon never changes that. The switch is greyed; **Open startup settings** opens
+  Windows' own list, where you turn Glass Cannon on again.
+- **Windows' startup entry is for another copy**, with that copy's path: you moved Glass Cannon to a
+  new folder, or extracted a new version beside the old one. **Use this copy** (or the switch) has
+  Windows start the one that's running now. **Remove** takes the entry out, so that none starts by
+  itself. Neither deletes a file.
+- **Windows takes no startup entry over 260 characters**: this copy's path is too long for one. Move
+  Glass Cannon to a folder with a shorter path, and turn it on from there.
+- **Couldn't read Windows' startup entry**: whether it's on isn't known, and the switch is greyed.
+  Windows' own list (its Settings → Apps → Startup) says whether Glass Cannon is in it.
+
+So after moving Glass Cannon to a new folder, start it from there and press **Use this copy**. A new
+version extracted over the old one needs nothing.
+
+With **Close with the game** on as well, Glass Cannon closes after your first game session and isn't
+there for the next until you start it, or sign in to Windows again; the row says so. Turn Close with
+the game off to have it there all the time.
+
+**One at a time.** Start Glass Cannon while it's running, minimised by Windows or not, and the
+launcher that's there comes up; the second one ends by itself. So end the old version (**Exit**)
+before you start a new one, or it's the old one you'll see. Versions up to v1.1.1 don't know about
+this, and would run beside a newer one: end those first as well.
+
+## The shugo companion
+
+A small shugo that keeps you company, in the launcher or on the overlay. It's off at first: turn
+it on in Settings → Appearance → **Shugo companion**, where **Lives** says where it is: **Off**,
+**In the launcher** or **On the overlay**. It's in one place at a time, and pages in windows of
+their own don't have it.
+
+It stands on the top edges of things: the launcher's panels and cards, or the overlay's widgets,
+with the bottom of the window or the screen as its floor. There it looks about, waves, sits down with
+its legs over the edge, and naps when nothing has happened for a few minutes. And it gets about:
+
+- it **walks** along an edge, and **runs** when it has far to go;
+- it **jumps** to another edge within its reach, up, across or down;
+- it **drops** off the end of one to the next below, because it feels like it;
+- now and then, mostly for a place it can't jump to, it has **a door** come up beside it, goes in,
+  and comes out of the same door on another panel or widget;
+- from an edge that ends near the **side** of the window or the screen, it can leave by that side, and
+  come back in on another one that does.
+
+When what it stands on goes (you turn the page, or a widget hides), it drops to the next thing below.
+In the launcher it keeps out of your way: point at something to click behind it (a button, a row of a
+list, a map or a graph), and it fades, lets the click through and steps aside.
+With Windows' animation effects off it only stands and blinks.
+
+**Where it won't stand.** Never where part of it would be cut off: on an edge narrower than its feet,
+or so near the top or a side of the screen that it wouldn't all be in sight. And on the overlay not on
+a widget with no edge to stand on. The vitals arcs, the cast bar, the stagger bar, the attack
+direction and the combat text are mostly empty space, so it only passes in front of them; the boss
+warnings, the boss timers and the hidden cubes come and go, and it leaves them alone. The status
+effects, the action bars, the timer pins and the death popup it stands on while they show something,
+and the widgets with a panel whenever they're to be seen (not while they're faded).
+
+**In the launcher it sees the scene behind it.** On the ones with a sky full of stars, **Eclipse**,
+**Daybreak**, **Drift**, **Maelstrom** and **Halo**, it stops now and then to gaze up at them. On the
+**Pond**, with Home open and the water moving, it throws the koi some food from time to time, and they
+come for it. (**Koi maple** and **Koi lotus** are pictures: nobody there to feed.)
+
+- **Click** it, and it nyerks, and says something.
+- **Drag** it to pick it up, which it has something to say about too. Let go, and it lands on the
+  nearest edge below; it starts from where you last put it, in the launcher and on the overlay each.
+- **Right-click** it in the launcher for a short menu: **Stay here** (no more wandering, until you
+  choose it again, and it starts from there next time), **Other shugo** (the other character),
+  **Move to the overlay** and **Send away**, which turns it off.
+
+Its settings, each change showing at once:
+
+- **Character**: **Scholar** or **Merchant**. Each has things of its own to say.
+- **Size**: **Small**, **Medium** or **Large** (96, 128 or 176 pixels wide).
+- **Sound**: whether you hear it. Its nyerks, laughs and lines are Shugos' own voices from the first
+  Aion, each character with its own, all brought to one quiet loudness so that none of them makes you
+  jump. How loud is in Settings → Alerts, under **Volume**: **Shugo companion**, a share of the main
+  volume. That and this switch go for everything it says, touched or by itself. **Alert sound** is
+  for the alerts and doesn't silence it: with the alerts off you still hear the companion, till you
+  turn this off. With its sound off you can still read what it says when you click it.
+- **Speaks**: when you hear it. **Only when touched**, at first: when you click it or pick it up, and
+  never by itself. On **Rarely**, **Sometimes** or **Often** it also says a line by itself, about
+  every 12, 5 or 2 minutes, never right after another and never while it naps. It's greyed while
+  **Sound** is off.
+- **Stays where you put it**: it doesn't wander, and only fades for what's to be clicked behind it.
+  It still sits and naps there. When what it stands on goes it still drops, and once that's there
+  again it goes back to where you put it. **Stay here** in its menu is the same setting.
+- **Roams**: how far it wanders, walking, running, jumping between panels and leaving by its door.
+  On **A little** it's mostly about where it is, on **Some** (at first) it goes from one panel to
+  another at times, and on **A lot** it's all over, and often on its way. It's greyed while **Stays
+  where you put it** is on.
+- **Can be clicked while you play**: for the overlay only, and off at first (below).
+
+**On the overlay** it goes away and comes back with the widgets: for game menus, loading screens and
+arena screens, and with **Alt+E**. While you play it's only there to watch, and every click on it
+goes to the game; to click it or move it, arrange the overlay (**Ctrl+Shift+F10**). With **Can be
+clicked while you play** on, you can do both in the middle of the game, at a price: a click meant for
+the game goes to the companion instead when it lands on it, and since it moves about by itself, you
+can't always know where that is (**Stays where you put it** helps). While you hold it, the game gets
+no clicks at all. With **Click-through** on (Settings → Overlay), every click in play goes through
+it, whatever this switch says; while you arrange the overlay you can still click and move it.
+
+The companion is yours alone: a setup you share doesn't carry it, and one you take in doesn't
+change it. **Reset settings & keybinds** turns it off again.
 
 ## Map
 

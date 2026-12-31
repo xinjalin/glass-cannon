@@ -179,6 +179,138 @@
   --accent-fill: #e0b043;
   --ink: #0a1022;
 }
+/* Atreia, the Elyos': pearl and pale gold over the deep teal of a high sky, clear-water numbers, dark
+   teal on the pearl fills. (States of their own: the usual green is too near those numbers, and the
+   usual amber too near the gold. The red words are paler than an HP bar and a red cube, to read over a
+   bright game; a star's gold is yellower than a warning.)
+   (--fill-lit: the fill where it's drawn on the glass itself with no words on it, a block or a strip:
+   style.css. One of the player's own is as picked: theme.js.) */
+[data-theme="elyos"] {
+  --accent: #f0dca6;
+  --accent-2: #86e6ea;
+  --tint-rgb: 6, 28, 37;
+  --text: #eef6f4;
+  --muted: rgba(238, 246, 244, 0.85);
+  --faint: rgba(238, 246, 244, 0.68);
+  --line-base: #cdb67c;
+  --accent-fill: #eedba8;
+  --fill-lit: #eedba8;
+  --deep-lo: 0.55; --deep-hi: 0.62; --deep-by: 1.45;
+  --ink: #0b2a34;
+  --ok: #9dea8c;
+  --warn: #ffb866;
+  --bad: #ffaa9f;
+  --hp: #ff8b7e;
+  --star: #ffd45e;
+  --cube-red: #ff8b7e;
+}
+/* Atreia, the Asmodians': violet enamel and dark steel over near-black indigo, magenta numbers, white
+   on the enamel. (The usual red is too near those numbers; and as the Elyos', the red words are paler than the
+   HP bar. The enamel is dark, to lie under white: on the glass over a bright game a bar's lit part had
+   the very brightness of its empty one. It's a paler violet there.) */
+[data-theme="asmodian"] {
+  --accent: #bda9ff;
+  --accent-2: #ffa0e6;
+  --tint-rgb: 13, 7, 26;
+  --text: #ebe6f8;
+  --muted: rgba(235, 230, 248, 0.85);
+  --faint: rgba(235, 230, 248, 0.68);
+  --line-base: #8c82b4;
+  --accent-fill: #6f42dc;
+  --fill-lit: #c3aeff;
+  --ink: #ffffff;
+  --ok: #72e2a6;
+  --warn: #ffc95e;
+  --bad: #ff9d8a;
+  --hp: #ff7a66;
+  --star: #ffc95e;
+  --cube-red: #ff7a66;
+}
+/* (With no glass at all their violet and magenta are paler: over a sunset or grass they sank.) */
+[data-theme="asmodian"][data-backdrop="clear"] {
+  --accent: #d0c2ff;
+  --accent-2: #ffbdec;
+  --fill-lit: #cbbcff;
+}
+/* Atreia, neither side's or both's (Daeva): pearl and silver over the blue dusk between the two, rose names
+   and pale blue numbers, night blue on the pearl fills. (States of their own: the usual red is too near the
+   rose. The red words are paler than an HP bar and a red cube, as the factions'.) */
+[data-theme="daeva"] {
+  --accent: #f3d8e0;
+  --accent-2: #b3cfff;
+  --tint-rgb: 9, 12, 28;
+  --text: #f1f2f9;
+  --muted: rgba(241, 242, 249, 0.9);
+  --faint: rgba(241, 242, 249, 0.82);
+  --line-base: #a3abc6;
+  --accent-fill: #d6def5;
+  --fill-lit: #d6def5;
+  --deep-lo: 0.48; --deep-hi: 0.54; --deep-by: 2;
+  --ink: #171b2e;
+  --ok: #a8f0c0;
+  --warn: #ffcf87;
+  --bad: #ffb5a3;
+  --hp: #ff9f8c;
+  --star: #ffd45e;
+  --cube-red: #ff9f8c;
+}
+/* (With no glass at all their blue is paler, and with thin frosted glass a little: over a pale sky it was the
+   weakest of the words.) */
+[data-theme="daeva"][data-backdrop="frosted"] { --accent-2: #c2d8ff; }
+[data-theme="daeva"][data-backdrop="clear"] { --accent-2: #cbdeff; }
+/* The empty part of their bars is deeper, with as much of the lines' silver in it: over a bright game the pale
+   red of their HP came to 2 to 1 against it. (Not on a pale glass, where the bar is the darker part.) */
+:root[data-theme="daeva"]:not([data-own~="turned"], [data-own~="close"]),
+:root[data-theme="daeva"]:not([data-own~="turned"], [data-own~="close"]) .widget[data-glass] { --track: color-mix(in srgb, var(--w) calc(20% * var(--ground-by)), rgba(var(--card-rgb), var(--empty, 0.42))); }
+:root[data-theme="daeva"][data-backdrop="frosted"], :root[data-theme="daeva"] .widget[data-glass="frosted"] { --empty: 0.54; }
+:root[data-theme="daeva"][data-backdrop="clear"], :root[data-theme="daeva"] .widget[data-glass="clear"] { --empty: 0.72; }
+/* With no glass, the Elyos' pearl and the Daevas' are as pale as a bright sky: the lit end of the meter's
+   blocks and of its thin bars was lost in it, and the dark rest looked like the bar. So the whole of each lies in
+   one dark slot there, lit and unlit, and what's lit is the bright part again: the blocks, stones, waves and
+   rungs (not on a filled row, which is their ground), and the whole row in Bars and Rival, where it's the bar. */
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"] { --slot: rgba(var(--card-rgb), 0.72); }
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"][data-row-style="fill"] #rows .line,
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"][data-row-style="rival"] #rows .line > .meter { background-color: rgba(var(--card-rgb), 0.5); }
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"] :is(.hp-track, .cast-track, .tf-hp, .tf-cast, .tf-stagger, body:not(.cd-no-track) :is(.cd-bar, .pc-bar)) { box-shadow: 0 0 0 1px var(--slot); }
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"][data-row-style="ladder"] #rows .meter,
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"]:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"]):is([data-highlight="off"], .thin-fill) #rows .meter,
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"]:is([data-row-style="blocks"], [data-row-style="stigma"], [data-row-style="pulse"])[data-highlight="self"] #rows .row:not(.self) .meter { border-radius: 1px; background: var(--slot); box-shadow: 0 0 0 2px var(--slot); }
+/* (Hairline's thin line has a dark edge of its own: its empty part alone, under the pointer too.) */
+:root:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"][data-row-style="hairline"] #rows .row .meter { background: var(--slot); }
+/* The Elyos' pearl and the Daevas' are as pale as the words that lie on a cast's bar, on a boss's timers and in
+   some of the meter's rows: a deeper one of each there, gold and dusk blue (and of a fill of the player's own,
+   if that's as pale): how light at the least and the most, and how much fuller, is each theme's --deep-…. (Not
+   on pale glass with dark words. widgets.css has the least such a bar is.)
+   By a and b and not by its hue: the browser says a colour with less than 0.02 of it, a grey or a silver, has no
+   hue, and drew such a fill pink. What's left with so little here is a plain grey, or the next sheet that works a
+   colour out of this one by its hue would do the same. */
+@supports (color: oklab(from red l a b)) {
+  :is([data-theme="elyos"], [data-theme="daeva"]) { --fill-deep: oklab(from var(--accent-fill) clamp(var(--deep-lo), l, var(--deep-hi)) calc(a * var(--deep-by) * clamp(0, (hypot(a, b) * var(--deep-by) - 0.021) * 9999, 1)) calc(b * var(--deep-by) * clamp(0, (hypot(a, b) * var(--deep-by) - 0.021) * 9999, 1))); }
+  :root:is([data-theme="elyos"], [data-theme="daeva"]):not([data-own~="turned"]) :is(.pb.cast, .castbar) { --acc-bar: var(--fill-deep); }
+  :root:is([data-theme="elyos"], [data-theme="daeva"])[data-bars="theme"]:not([data-own~="turned"]) #timers { --acc-bar: var(--fill-deep); }
+  :root:is([data-theme="elyos"], [data-theme="daeva"])[data-bars="theme"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="turned"]) #rows .row,
+  :root:is([data-theme="elyos"], [data-theme="daeva"])[data-bars="theme"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="turned"]) #rows .row.self { --row: var(--fill-deep); }
+}
+/* The Daevas' on the meter, as style.css has the factions': the small word by a combat power on a filled row; the
+   Ledger's strip and your mark in the pearl, as they stand on the glass and not on your plate; and the numbers
+   nearer the text's colour where a fill is under them. */
+[data-theme="daeva"][data-highlight="self"] .row.self .cp::after,
+[data-theme="daeva"][data-highlight="all"] .row .cp::after { opacity: 0.9; }
+@supports (color: oklab(from red l a b)) {
+  [data-theme="daeva"][data-bars="theme"][data-row-style="ledger"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row::before,
+  [data-theme="daeva"][data-bars="theme"][data-row-style="ledger"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows :is(.rank, .class-icon.blank) { --lg-spine: oklab(from var(--fill-lit) clamp(0.62, l, 1) a b); }
+}
+[data-theme="daeva"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"], [data-highlight="all"]:is([data-row-style="tower"], [data-row-style="ladder"])):not([data-own~="numbers"], [data-own~="turned"], [data-amount="quiet"]) #rows .row,
+[data-theme="daeva"][data-highlight="self"]:is([data-row-style="ledger"], [data-row-style="tower"], [data-row-style="ladder"]):not([data-own~="numbers"], [data-own~="turned"], [data-amount="quiet"]) #rows .row.self { --accent-2: color-mix(in srgb, #b3cfff 30%, var(--text)); --fig: var(--accent-2); }
+/* (In Bars the fill ends in a thin line of the pearl, as Cards' has a lit end: over a bright game the deeper blue is
+   just as light as the glass, and nobody could see how far a row goes. It's said as the first of what's left of the
+   row, which style.css draws from --pct on; none at nothing, and out of the row at the whole of it.) */
+[data-theme="daeva"][data-bars="theme"][data-row-style="fill"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) #rows .row {
+  --bar-end: color-mix(in srgb, var(--fill-lit) 30%, transparent);
+  --bar-rest: var(--bar-end) var(--pct, 0%), var(--bar-end) calc(var(--pct, 0%) + min(var(--row-gap, 2px), var(--pct, 0%))), var(--wash);
+}
+/* (Tower's wash of that pearl under your row is thinner.) */
+[data-theme="daeva"][data-bars="theme"][data-row-style="tower"]:not([data-own~="turned"]) #rows .row { --tw-full: 15%; }
 
 /* How strong the widgets' lines are (settings → appearance → line strength): --line-k for the
    lines, --ground-k for the empty part of a bar and the grounds made of the same colour, which

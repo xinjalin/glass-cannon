@@ -51,6 +51,11 @@ body {
 .widget { position: absolute; box-sizing: border-box; }
 /* A boss warning is never under another widget. */
 [data-widget="boss-warnings"] { z-index: 5; }
+/* The companion's own layer (mate.js), over all of the page: above the widgets, but for a boss
+   warning, and below what arranging opens. Only the companion itself takes the mouse. (Clipped: its
+   picture goes a little below the screen's bottom, and it leaves by the sides, and neither is room
+   for the page to scroll.) */
+#companion { position: absolute; inset: 0; z-index: 4; overflow: clip; pointer-events: none; }
 .widget iframe { width: 100%; height: 100%; border: 0; background: transparent; display: block; }
 /* These never take the mouse (but while being arranged): it goes to the game. */
 .passive { pointer-events: none; }

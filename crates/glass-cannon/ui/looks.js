@@ -9,6 +9,7 @@
 //   { scene, presets: { scene: the preset it has, or had last }, styles: { artwork, colour,
 //     pond }, scale, motion, crest, emblem (a guild's preset's: house() below), colours: {
 //     preset: [a colour of yours or null, one for each of its palette] } }
+// (with presets["<scene>-before"] while the scene has a preset with a tile of its own: APART)
 // and a change to one: any of { scene, preset (the scene's), style (of the scene's own
 // kind), scale, motion, crest, emblem, colours (the preset's; null: its own again) }.
 // `scenes` is GCScene.list() throughout.
@@ -81,6 +82,13 @@ const GCLooks = (() => {
     if (!scene || !scene.presets || !scene.presets.length) return null;
     return scene.presets.find((p) => p.id === look.presets[scene.id]) || scene.presets[0];
   }
+  // The presets with a tile of their own in the Themes page, and each one's scene. The one the
+  // scene had before is kept beside it, so that the scene's own tile goes back to that, in another
+  // day's launcher too.
+  const APART = { tier1: "horizon" };
+  const beforeOf = (scene) => `${scene.id}-before`;
+  // The scene's preset from before the one with a tile of its own, or nothing.
+  const presetBefore = (look, scene) => scene.presets.find((p) => p.id === look.presets[beforeOf(scene)] && APART[p.id] !== scene.id);
 
   // A saved look made whole for the scenes there are: what isn't there, or isn't a choice,
   // is as at first.
@@ -104,6 +112,8 @@ const GCLooks = (() => {
       const [first] = s.presets || [];
       const mine = first && !presets[s.id] && !colours[first.id] && s.presets.find((q) => colours[q.id]);
       if (mine) presets[s.id] = mine.id;
+      const was = APART[presets[s.id]] === s.id && presetBefore({ presets: l.presets || {} }, s);
+      if (was) presets[beforeOf(s)] = was.id;
     }
     return {
       scene: l.scene === MATCH ? MATCH : [l.scene, DEFAULT.scene].find((id) => scenes.some((s) => s.id === id)) || MATCH,
@@ -122,7 +132,11 @@ const GCLooks = (() => {
     const l = { ...look, presets: { ...look.presets }, styles: { ...look.styles }, colours: { ...look.colours } };
     if (change.scene !== undefined) l.scene = change.scene;
     const scene = sceneOf(l, scenes);
-    if (change.preset !== undefined && scene) l.presets[scene.id] = change.preset;
+    if (change.preset !== undefined && scene) {
+      const was = presetOf(l, scene);
+      if (was && APART[was.id] !== scene.id) l.presets[beforeOf(scene)] = was.id;
+      l.presets[scene.id] = change.preset;
+    }
     if (change.style !== undefined) l.styles[styleKind(scene)] = change.style;
     if (change.scale !== undefined) l.scale = change.scale;
     if (change.motion !== undefined) l.motion = change.motion;
@@ -144,7 +158,7 @@ const GCLooks = (() => {
     return {
       ...look,
       scene: typeof k.scene === "string" && !known(k.scene) && look.scene === settle(k, scenes).scene ? k.scene : look.scene,
-      presets: { ...others(k.presets, known), ...look.presets },
+      presets: { ...others(k.presets, (id) => known(id.replace(/-before$/, ""))), ...look.presets },
       colours: { ...others(k.colours, (id) => mine.has(id)), ...look.colours },
     };
   }
@@ -159,9 +173,9 @@ const GCLooks = (() => {
     return { picked, drawn, held: drawn[4] !== picked[4], changed: own.some(Boolean) };
   }
   // The house whose ornaments the launcher wears in this look (themes/<house>-launcher.css), or
-  // null: a preset that's a guild's own. Its crest on Home and its emblem by the app's name can
-  // each be left out (the look's crest and emblem, kept whatever scene is on).
-  const HOUSES = new Set(["tier1"]);
+  // null: a preset that's a guild's own, or one of Atreia's three. Its crest on Home and its emblem by the app's
+  // name can each be left out (the look's crest and emblem, kept whatever scene is on).
+  const HOUSES = new Set(["tier1", "elyos", "asmodian", "daeva"]);
   function house(look, scenes) {
     const preset = presetOf(look, sceneOf(look, scenes));
     return preset && HOUSES.has(preset.id) ? preset.id : null;
@@ -187,7 +201,9 @@ const GCLooks = (() => {
   // Whether what's behind the text is light enough for the stronger scrims and glass of every
   // page but Home (shell.css's .bright; Home's one glass does for all). By measuring: these are
   // the scenes where the small text over the plain scrims came under 4.7 to 1.
-  const BRIGHT = new Set(["cranes", "deer", "koilotus", "tiger", "wisteria", "flare", "maelstrom", "prism"]);
+  // (Atreia's sky is all but white in the middle, for all its presets: like any artwork, it goes by
+  // this list and not by a palette.)
+  const BRIGHT = new Set(["cranes", "deer", "koilotus", "tiger", "wisteria", "atreia", "flare", "maelstrom", "prism"]);
   // The scenes whose palette fills the window; in the others its two lightest colours are
   // only a band across the upper middle.
   const FILLS = new Set(["current", "pond"]);
@@ -195,7 +211,7 @@ const GCLooks = (() => {
     const scene = sceneOf(look, scenes);
     if (!scene) return false;
     const preset = presetOf(look, scene);
-    if (!preset) return BRIGHT.has(scene.id);
+    if (!preset || scene.kind === "artwork") return BRIGHT.has(scene.id);
     const l = palette(look, preset).drawn.map(luminance);
     return l[0] > (FILLS.has(scene.id) ? 0.3 : 0.62) || l[2] > 0.3 || l[3] > 0.12;
   }
@@ -220,11 +236,20 @@ const GCLooks = (() => {
     teal: ["#aec3b0", "#8fbccb", "#124559", "#01161e"],
     indigo: ["#e4d9ff", "#fafaff", "#e4d9ff", "#1e2749"],
     tier1: ["#e9bf55", "#7fc4ff", "#e0b043", "#070b18"],
+    elyos: ["#f0dca6", "#86e6ea", "#eedba8", "#061b24"],
+    asmodian: ["#bda9ff", "#ffa0e6", "#6f42dc", "#0b0616"],
+    daeva: ["#f3d8e0", "#b3cfff", "#d6def5", "#0d1122"],
   };
   // Tier 1 is two hues, gold and blue: its labels are its numbers' crystal blue, the light on its
   // ground a deeper one (gold thinned over midnight goes brown), and the text on its gold is its
-  // own midnight (theme.css's --ink).
-  const TWO_HUES = { tier1: { label: THEMES.tier1[1], glow: "#2f7fe0", ink: "#0a1022" } };
+  // own midnight (theme.css's --ink). So are Atreia's factions: pearl and the sky's teal, enamel and
+  // magenta; and Daeva, neither's or both's: pearl and dawn blue.
+  const TWO_HUES = {
+    tier1: { label: THEMES.tier1[1], glow: "#2f7fe0", ink: "#0a1022" },
+    elyos: { label: THEMES.elyos[1], glow: "#3a8aa6", ink: "#0b2a34" },
+    asmodian: { label: THEMES.asmodian[1], glow: "#6f42dc", ink: "#ffffff" },
+    daeva: { label: THEMES.daeva[1], glow: "#5f6fb4", ink: "#171b2e" },
+  };
   const DARK_SISTER = { "seafoam-light": "seafoam" };
 
   // The overlay's appearance as the matching scene has it: a dark theme, whatever was
@@ -349,8 +374,8 @@ const GCLooks = (() => {
   const labels = (preset) => preset.labels || preset.colours.map((_, i) => RAMP_LABELS[i] || `Colour ${i + 1}`);
 
   return {
-    MATCH, DEFAULT, STYLES, SCALES, MOTIONS, THEMES, GROUND_MOST,
-    luminance, contrast, ground, lifted, fillable, styleKind, sceneOf, presetOf, house, settle, changed, saving, palette, picking,
+    MATCH, DEFAULT, STYLES, SCALES, MOTIONS, THEMES, GROUND_MOST, APART,
+    luminance, contrast, ground, lifted, fillable, styleKind, sceneOf, presetOf, presetBefore, house, settle, changed, saving, palette, picking,
     engineOptions, bright, matching, colours, pageAppearance, presetTile, matchTile, labels,
   };
 })();

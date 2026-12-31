@@ -25,6 +25,8 @@ html.kit .box > .st-beside { grid-column: 2; align-self: baseline; }
 html.kit .line > .name { flex: 1 0 auto; max-width: 62%; }
 html.kit .line:not(.under) > :last-child { margin-left: auto; }
 html.kit .line > .choice { justify-content: flex-end; }
+/* (Beside a slider the name has a column of its own.) */
+html.kit .line.slide > .name { max-width: none; }
 /* A choice of one that has no room beside its name goes under it, whole and from the left. */
 html.kit .line:not(.under) > .gk-seg:last-child { margin-left: 0; }
 html.kit .line > .gk-seg > button { padding: 0 8px; }
@@ -38,13 +40,19 @@ html.kit .box > .gk-row:not(:has(~ .gk-row)) { border-bottom: 0; }
 html.kit .gk-row:has(+ .hint:not([hidden])) { border-bottom: 0; }
 html.kit .gk-row + .hint { padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
 html.kit .hint:not(:has(~ .gk-row)) { border-bottom: 0; }
-html.kit .hint { line-height: 1.45; }
+/* (No word left alone on a line of its own.) */
+html.kit .hint { line-height: 1.45; text-wrap: pretty; }
 html.kit .hint.warn { color: var(--warn); }
 html.kit .hint:empty { display: none; }
 /* Why a row can't be used stands under its name only while it can't. */
-html.kit .cd-timeline:not(.off) > .name > small { display: none; }
+html.kit :is(.cd-timeline, .st-mate-play, .st-mate-when):not(.off) > .name > small { display: none; }
 html.kit .st-site { flex: none; }
 html.kit .gk-row > .name > small.gk-warn { color: var(--warn); }
+/* Start with Windows: what Windows has, a line for each thing said, and what can be done about it.
+   (A path breaks where it must: it's shown whole.) */
+html.kit .st-start { display: grid; gap: 4px; }
+html.kit .st-start > .gk-n { color: var(--t1); overflow-wrap: anywhere; text-wrap: wrap; }
+html.kit .st-start > .gk-chips { padding: 3px 0 2px; }
 /* An alert whose widget's own sound is off. */
 html.kit .line.muted :is(.key, .sound-select) { color: var(--t3); }
 html.kit .st-hear { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; }
@@ -76,6 +84,10 @@ html.kit .st-words > .gk-tile { justify-content: center; min-height: calc(30 * v
 html.kit .st-words > .st-wide { grid-column: 1 / -1; }
 html.kit .st-picked { display: block; min-height: calc(33 * var(--u)); padding: 6px 0 8px; line-height: 1.4; }
 html.kit .gk-row > .st-picked { padding: 2px 0 0; }
+
+/* The companion's two characters, each whole over its name. */
+html.kit .st-mates { flex: none; grid-template-columns: repeat(2, calc(104 * var(--u))); }
+html.kit .st-mates > .gk-tile > .art { width: 100%; height: calc(96 * var(--u)); object-fit: contain; }
 
 /* The font picker: under its button, over everything else. */
 html.kit .st-menu { position: fixed; z-index: 10; display: flex; flex-direction: column; gap: 6px; width: calc(280 * var(--u)); padding: 8px; }
@@ -123,6 +135,37 @@ html.kit.framed .st-to { align-self: flex-start; padding-bottom: 4px; }
 html.kit.framed .message { border-top: 1px solid var(--edge); border-bottom: 0; padding: 4px 0; }
 html.kit.framed .st-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 html.kit.framed .st-pair > .gk-row:nth-last-child(-n + 2) { border-bottom: 0; }
+/* Name styles: a row of the meter in what's picked, in sight over all of them as they scroll. */
+html.kit.framed .ns-sample { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; gap: 0.7em; min-height: calc(40 * var(--u)); padding: 0 12px; border: 1px solid var(--edge); border-radius: 4px; background: linear-gradient(90deg, color-mix(in srgb, var(--class-15, #8fe0c4) 26%, transparent) 72%, transparent 0) var(--solid); color: var(--t1); font: 400 calc(16 * var(--u))/1.25 var(--sans); }
+html.kit.framed .ns-sample > .name { min-width: 0; margin-right: auto; }
+/* (Its figures at the right, as a row of the meter has them.) */
+html.kit.framed .ns-place, html.kit.framed .ns-damage, html.kit.framed .ns-share { flex: none; font: 400 0.86em/1.25 var(--code); font-variant-numeric: tabular-nums; }
+html.kit.framed .ns-damage { margin-left: auto; color: var(--t0); }
+html.kit.framed :is(.ns-place, .ns-share) { color: var(--t2); }
+/* A class's icon where it has no border, and the disc till it has come. */
+html.kit.framed .cf:not([data-frame]) { display: inline-flex; flex: none; }
+html.kit.framed .cf > .class-icon { display: block; width: 1.55em; height: 1.55em; }
+html.kit.framed .cf > .class-icon:not([src]) { border-radius: 50%; background: radial-gradient(color-mix(in srgb, var(--w) 34%, transparent) 55%, transparent 58%); }
+/* The tiles, in a box that scrolls. */
+html.kit.framed .ns-tiles { --tile: max(104px, calc(108 * var(--u))); gap: 6px; max-height: calc(268 * var(--u)); margin: 0 -2px; padding: 2px 4px 2px 2px; overflow: hidden auto; }
+html.kit.framed .ns-group { grid-column: 1 / -1; margin-top: 6px; text-align: left; }
+html.kit.framed .ns-tile { align-items: center; gap: 2px; height: calc(54 * var(--u)); padding: 3px 2px 6px; }
+html.kit.framed #ns-frames > .ns-tile { height: calc(62 * var(--u)); }
+html.kit.framed .ns-tile > .gk-cut { max-width: 100%; font-weight: 400; letter-spacing: -0.015em; }
+html.kit.framed .ns-face { display: flex; flex: 1; align-items: center; justify-content: center; max-width: 100%; color: var(--t0); font-size: calc(14 * var(--u)); }
+html.kit.framed #ns-frames .ns-face { font-size: calc(17 * var(--u)); }
+/* (It's your own character's name, however long that is: cut where the tile ends.) */
+html.kit.framed .ns-face > .name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each class as it will look, and its two lists in the same places on every row. */
+html.kit.framed .ns-class { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); gap: 6px; }
+html.kit.framed .ns-who { display: flex; align-items: center; gap: 0.5em; min-width: 0; color: var(--t0); font-size: calc(13 * var(--u)); }
+html.kit.framed .ns-class > .gk-select { width: 100%; padding: 0 21px 0 7px; background-position: right 11px center, right 7px center; }
+/* (Come to by the keys, they stop under the sample, not behind it.) */
+html.kit.framed :is(.ns-tile, .ns-class > .gk-select) { scroll-margin-top: calc(48 * var(--u)); }
+/* Greyed, or scrolled out of sight, nothing of it moves. (With the weight namestyles.css gives its
+   own.) */
+html.kit.framed :is(.ns-own.off, .ns-away) :is(.name, .cf):not(#ns#ns)::before, html.kit.framed :is(.ns-own.off, .ns-away) :is(.name, .cf):not(#ns#ns)::after { animation: none; }
+html.kit.framed .ns-sample.off { opacity: 0.6; }
 /* An arc: its side, its place, and whether it shows, in the same places on each row. */
 html.kit.framed .st-arc { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 14px; }
 
@@ -232,6 +275,8 @@ html.in-shell:not(.framed) .st-preview[data-bars="class"] .st-hud-row { --row: v
 @supports (color: oklch(from red l c h)) {
   html.in-shell:not(.framed) .st-hud-row { --lit: oklch(from var(--row) clamp(0.55, l, 1) c h); }
   html.in-shell:not(.framed) .st-preview:is([data-theme="seafoam-light"], [data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) .st-hud-row { --lit: oklch(from var(--row) clamp(0, l, 0.62) c h); }
+  /* (The Asmodians' enamel is made to lie under words: on the glass itself, their paler violet.) */
+  html.in-shell:not(.framed) .st-preview[data-theme="asmodian"][data-bars="theme"]:not([data-own~="close"]:not([data-backdrop="clear"]), [data-own~="turned"]) .st-hud-row { --lit: oklch(from var(--fill-lit) max(l, 0.55) c h); }
 }
 html.in-shell:not(.framed) .st-hud-row.c18 { --at: 100; }
 html.in-shell:not(.framed) .st-hud-row.c14 { --at: 90; }
@@ -247,6 +292,18 @@ html.in-shell:not(.framed) .st-hud-died { width: 0.8em; height: 0.8em; margin-le
 html.in-shell:not(.framed) .st-preview[data-font="launcher"] :is(.st-hud-boss, .st-hud-hp, .st-hud-time, .st-hud-rank, .st-hud-dps) { font-family: var(--code); }
 html.in-shell:not(.framed) .st-preview[data-font="launcher"] .st-hud-hp { word-spacing: -0.28em; }
 html.in-shell:not(.framed) .st-hud-blocks { height: 8px; background: linear-gradient(90deg, var(--on) calc(var(--at) * 1%), var(--unlit) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
+/* (Atreia's, as theme.css has them on the meter: the empty part of the Daevas' bars is deeper; and with no
+   glass the Elyos' and the Daevas' blocks and thin bars lie each in one dark slot, or their pale lit part is
+   lost in a bright sky. Not on a filled row.) */
+html.in-shell:not(.framed) .st-preview[data-theme="daeva"]:not([data-own~="turned"], [data-own~="close"]) > .st-hud { --hud-track: color-mix(in srgb, var(--hud-w) calc(20% * var(--hud-ground)), rgba(var(--hud-card), var(--hud-empty, 0.42))); }
+html.in-shell:not(.framed) .st-preview[data-theme="daeva"][data-backdrop="clear"] > .st-hud { --hud-empty: 0.72; }
+html.in-shell:not(.framed) .st-preview:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"] > .st-hud { --hud-slot: rgba(var(--hud-card), 0.72); }
+html.in-shell:not(.framed) .st-preview:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"] :is(.st-hud-life, .st-hud-track) { box-shadow: 0 0 0 1px var(--hud-slot); }
+html.in-shell:not(.framed) .st-preview:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"]:is([data-highlight="off"], .thin-fill) .st-hud-blocks,
+html.in-shell:not(.framed) .st-preview:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"][data-highlight="self"] .st-hud-row:not(.self) > .st-hud-blocks { border-radius: 1px; background: var(--hud-slot); box-shadow: 0 0 0 2px var(--hud-slot); -webkit-mask: none; mask: none; }
+/* (The blocks themselves are on it then, cut apart by themselves.) */
+html.in-shell:not(.framed) .st-preview:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"]:is([data-highlight="off"], .thin-fill) .st-hud-blocks::before,
+html.in-shell:not(.framed) .st-preview:is([data-theme="elyos"], [data-theme="daeva"])[data-backdrop="clear"][data-highlight="self"] .st-hud-row:not(.self) > .st-hud-blocks::before { content: ""; display: block; height: 100%; background: linear-gradient(90deg, var(--on) calc(var(--at) * 1%), var(--unlit) 0); -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px); }
 html.in-shell:not(.framed) .st-hud-dps { color: var(--accent-2); text-align: right; }
 html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) { --on: var(--row-ink); --unlit: color-mix(in srgb, var(--row-ink) 20%, transparent); background: var(--row); color: var(--row-ink); text-shadow: none; }
 html.in-shell:not(.framed) :is(.st-preview[data-highlight="self"] .self, .st-preview[data-highlight="all"] .st-hud-row) > * { color: inherit; }
@@ -280,15 +337,19 @@ html.in-shell:not(.framed) .st-preview[data-amount="bold"] .st-hud-now { color: 
 html.in-shell:not(.framed) .st-preview-note { align-self: end; color: #fff; font: 500 var(--f-note)/1.35 var(--sans); text-align: center; text-shadow: 0 0 2px #000, 0 1px 3px rgba(0, 0, 0, 0.8); }
 
 /* Overlay: what goes for all of it, then its widgets, in three columns of groups. */
-html.in-shell:not(.framed) .st-over .st-pair { display: grid; grid-template-rows: repeat(4, auto); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; gap: 0 28px; }
-html.in-shell:not(.framed) .st-pair > .gk-row:nth-child(4n) { border-bottom: 0; }
+html.in-shell:not(.framed) .st-over .st-pair { display: grid; grid-template-rows: repeat(5, auto); grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; gap: 0 28px; }
+html.in-shell:not(.framed) .st-pair > .gk-row:nth-child(5n) { border-bottom: 0; }
+/* (Less room round its one row of two lines: the tab fits the launcher as it first opens.) */
+html.in-shell:not(.framed) #panels:not(.searching) .st-pair > .gk-row:has(> .name > small:not(.st-roomy)) { padding: 2px 0; }
 html.in-shell:not(.framed) .st-widgets { gap: 10px; }
 html.in-shell:not(.framed) .st-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 28px; }
 html.in-shell:not(.framed) .st-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
-/* Alerts: what sounds, the rest under it, and your own files beside both, as many as they are. */
-html.in-shell:not(.framed) .st-alerts { grid-template-rows: auto 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-html.in-shell:not(.framed) .st-yours { grid-area: 1 / 2 / 3 / 3; }
+/* Alerts: what sounds, your own files and the rest under it, and beside them how loud each is. */
+html.in-shell:not(.framed) .st-alerts { grid-template-rows: auto auto 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+html.in-shell:not(.framed) .st-volume { grid-area: 1 / 2 / 4 / 3; }
+/* (Close rows: all of them in sight in the launcher as it first opens.) */
+html.in-shell:not(.framed) .st-volume .gk-row { min-height: max(28px, calc(31 * var(--u))); }
 html.in-shell:not(.framed) :is(.st-sound, .st-notices) { gap: 14px; }
 /* (The lists start in one place, whatever the names beside them.) */
 html.in-shell:not(.framed) .line:has(> .st-hear) > .name { flex: 1 1 0; max-width: none; }
@@ -333,11 +394,12 @@ html.in-shell:not(.framed) .sign { color: var(--lab); }
   html.in-shell:not(.framed) .st-ornaments { max-width: none; }
   html.in-shell:not(.framed) .st-overlay { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
   html.in-shell:not(.framed) .st-over .st-pair { grid-template-rows: none; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
-  html.in-shell:not(.framed) .st-over .gk-row { border-bottom: 1px solid var(--rule); }
+  html.in-shell:not(.framed) .st-over .st-pair > .gk-row { border-bottom: 1px solid var(--rule); }
   html.in-shell:not(.framed) #panels:not(.searching) .st-roomy { display: block; }
   html.in-shell:not(.framed) .gk-row { min-height: calc(46 * var(--u)); padding: 5px 0; }
-  html.in-shell:not(.framed) .st-alerts { grid-template-rows: auto; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
-  html.in-shell:not(.framed) .st-yours { grid-area: auto; }
+  html.in-shell:not(.framed) .st-alerts { grid-template-rows: auto 1fr; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+  html.in-shell:not(.framed) :is(.st-sound, .st-volume) { grid-area: 1 / auto / 3 / auto; }
+  html.in-shell:not(.framed) .st-volume .gk-row { min-height: calc(42 * var(--u)); }
   html.in-shell:not(.framed) .st-app .st-columns { columns: 3; }
 }
 

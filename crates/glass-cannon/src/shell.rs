@@ -844,8 +844,18 @@ pub fn covers<R: Runtime>(window: &Window<R>) -> Option<Placement> {
     Some(Placement { x: at.x, y: at.y, width: size.width, height: size.height })
 }
 
-/// The app's start: the launcher as you left it, shown unless `show` says not to.
-pub fn start(handle: &AppHandle, app: &AppState, show: bool) -> Result<(), String> {
+/// How the launcher comes up as the app starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Comes {
+    InFront,
+    /// On the taskbar only: Windows started the app as you signed in.
+    Minimised,
+    /// Not at all (for scripted checks).
+    Not,
+}
+
+/// The app's start: the launcher as you left it, shown as `comes` says.
+pub fn start(handle: &AppHandle, app: &AppState, comes: Comes) -> Result<(), String> {
     let (page, pinned, menu_shut) = {
         let s = lock(&app.settings);
         (s.launcher_page, s.launcher_on_top, s.launcher_menu_shut)
@@ -854,10 +864,10 @@ pub fn start(handle: &AppHandle, app: &AppState, show: bool) -> Result<(), Strin
     if let Some(w) = handle.get_webview_window(LAUNCHER).filter(|_| pinned) {
         let _ = w.set_always_on_top(true);
     }
-    if show {
-        come_up(handle, app)
-    } else {
-        Ok(())
+    match comes {
+        Comes::InFront => come_up(handle, app),
+        Comes::Minimised => come_down(handle, app),
+        Comes::Not => Ok(()),
     }
 }
 
@@ -904,6 +914,26 @@ fn come_up<R: Runtime>(handle: &AppHandle<R>, app: &AppState) -> Result<(), Stri
     let focused = w.set_focus().map_err(|e| e.to_string());
     tell(handle);
     focused
+}
+
+/// Its first coming up, minimised: placed, sized and styled while nobody sees it, and then
+/// there on the taskbar as if it had been put away ([`put_down`]). Never [`come_up`] and then
+/// that: it would be seen for a moment, and take the keys from what's in front.
+fn come_down<R: Runtime>(handle: &AppHandle<R>, app: &AppState) -> Result<(), String> {
+    let w = handle.get_webview_window(LAUNCHER).ok_or("no launcher")?;
+    put_in_place(app, &w);
+    crate::style::show_minimised(&w);
+    tell(handle);
+    Ok(())
+}
+
+/// The app was started again while it runs (see onecopy.rs): the launcher that's there comes
+/// up instead, on the page it's on.
+pub fn called_up(handle: &AppHandle) {
+    let own = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let _ = come_up(&own, &own.state::<Arc<AppState>>());
+    });
 }
 
 /// Minimises it: the way it's put away (it has a taskbar button, and closing ends the app).
@@ -1321,8 +1351,8 @@ mod tests {
     #[test]
     fn every_command_that_goes_online_asks_for_its_page_first() {
         // The overlay's pinned prices have a widget of their own to be seen in; the
-        // shortcuts stay on this computer.
-        const NO_PAGE: [&str; 2] = ["market_pins_refresh", "create_shortcuts"];
+        // shortcuts and Windows' own settings stay on this computer.
+        const NO_PAGE: [&str; 3] = ["market_pins_refresh", "create_shortcuts", "open_windows_startup_settings"];
         let mut found = 0;
         for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
             let path = file.unwrap().path();
