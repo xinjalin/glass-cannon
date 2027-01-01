@@ -5,7 +5,7 @@
 //! the overlay. After the scrolling battle text addons of other games: separate areas, an
 //! arc or a straight line or a list, crits that pop, quick hits of one skill merged into
 //! one number, small numbers left out. Or one spot instead: the newest number in one place,
-//! with your DPS under it if you like. Each kind of hit, and a big one of each kind, can
+//! with your DPS under it if you like. Each kind of hit, and each rule for big ones, can
 //! have a sound of its own.
 //!
 //! The events are the meter's ([`meter_core::combattext`]); here are each area's settings,
@@ -95,16 +95,19 @@ const MOST: usize = 40;
 /// How often your DPS is worked out for the line under the numbers, at most.
 const DPS_EVERY: Duration = Duration::from_millis(250);
 
-/// Which hits are big ones, and how those go: a hit that's one of `kinds`, of at least
-/// `from`.
+/// Which hits are big ones, how those go and what they play: a hit that's all of `kinds` at
+/// once, of at least `from`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct BigRule {
-    /// One or more of [`BIG_KINDS`], each once and in that order.
+    /// One or more of [`BIG_KINDS`], each once and in that order: normal by itself (it's a hit
+    /// that's none of the others), or any of the others together.
     pub kinds: Vec<String>,
     /// 1 to [`STAY_MOST`].
     pub from: u32,
     /// See [`BIG_LEAVES`].
     pub leave: String,
+    /// What plays for one, in place of what its kinds have: a sound choice ([`is_choice`]).
+    pub sound: String,
 }
 
 /// Those of [`BIG_KINDS`] that are named, each once and in their order.
@@ -120,8 +123,19 @@ impl BigRule {
         let kinds = big_kinds(kinds);
         let from = from.as_u64().filter(|from| *from > 0)?.min(u64::from(STAY_MOST)) as u32;
         let leave = leave.as_str().filter(|l| BIG_LEAVES.contains(l)).unwrap_or(BIG_LEAVES[0]).into();
-        (!kinds.is_empty()).then_some(BigRule { kinds, from, leave })
+        (!kinds.is_empty()).then_some(BigRule { kinds, from, leave, sound: NONE.into() })
     }
+
+    /// Whether the two are for the same hits and go the same way. (Whatever each plays: of two
+    /// like that only the first would ever count.)
+    fn same(&self, other: &Self) -> bool {
+        self.kinds == other.kinds && self.from == other.from && self.leave == other.leave
+    }
+}
+
+/// A saved sound choice, when it's one that plays something.
+fn sound_read(saved: &Value) -> Option<&str> {
+    saved.as_str().filter(|c| *c != NONE && is_choice(c))
 }
 
 /// Reads an area's big hits' rules leniently: one that can't be repaired is left out (a
@@ -129,9 +143,12 @@ impl BigRule {
 /// what's past [`BIG_MOST`].
 ///
 /// An area saved before there were rules has an amount and a way to go for each kind
-/// instead: a rule for each kind with an amount. That's done here, not in
-/// [`AreaSetup::sanitized`]: a setup taken in is saved before it's repaired, and only the
-/// rules are written.
+/// instead: a rule for each kind with an amount. And one saved by v1.2.0 has its big hits'
+/// sounds by kind, beside the rules: a rule that names no sound takes that of the first of its
+/// kinds that had one. A rule there could be for normal hits and others too, which no hit is at
+/// once: it's two rules, where there's room, else the one for the others. All that's done here,
+/// not in [`AreaSetup::sanitized`]: a setup taken in is saved before it's repaired, and only
+/// the rules are written.
 fn rules_read<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<BigRule>, D::Error> {
     #[derive(Default, Deserialize)]
     #[serde(default)]
@@ -145,30 +162,60 @@ fn rules_read<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<BigRule>, D::Error>
         leave_crit: Value,
         leave_perfect: Value,
         leave_double: Value,
+        sound_big_normal: Value,
+        sound_big_crit: Value,
+        sound_big_perfect: Value,
+        sound_big_double: Value,
     }
     let s = Saved::deserialize(d)?;
-    let read: Vec<BigRule> = match &s.big {
+    // Each with the sound it names; None: it's from before a rule had one.
+    let read: Vec<(BigRule, Option<String>)> = match &s.big {
         Some(big) => big
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|r| {
                 let kinds: Vec<&str> = r["kinds"].as_array()?.iter().filter_map(Value::as_str).collect();
-                BigRule::read(&kinds, &r["from"], &r["leave"])
+                let sound = r.get("sound").map(|c| sound_read(c).unwrap_or(NONE).to_string());
+                Some((BigRule::read(&kinds, &r["from"], &r["leave"])?, sound))
             })
             .collect(),
         None => {
             let each = [(&s.stay_normal, &s.leave_normal), (&s.stay_crit, &s.leave_crit), (&s.stay_perfect, &s.leave_perfect), (&s.stay_double, &s.leave_double)];
-            BIG_KINDS.iter().zip(each).filter_map(|(kind, (from, leave))| BigRule::read(&[kind], from, leave)).collect()
+            BIG_KINDS.iter().zip(each).filter_map(|(kind, (from, leave))| Some((BigRule::read(&[kind], from, leave)?, None))).collect()
         }
     };
-    let mut big = Vec::new();
-    for rule in read {
-        if big.len() < BIG_MOST && !big.contains(&rule) {
-            big.push(rule);
+    let mut saved: Vec<(BigRule, Option<String>)> = Vec::new();
+    for (rule, sound) in read {
+        if saved.len() < BIG_MOST && !saved.iter().any(|(r, _)| r.same(&rule)) {
+            saved.push((rule, sound));
         }
     }
-    Ok(big)
+    let by_kind = [&s.sound_big_normal, &s.sound_big_crit, &s.sound_big_perfect, &s.sound_big_double];
+    let sound_of = |kinds: &[String]| BIG_KINDS.iter().zip(by_kind).filter(|(k, _)| kinds.iter().any(|o| o == *k)).find_map(|(_, c)| sound_read(c)).unwrap_or(NONE).to_string();
+    // Each with whether it's the normal hits' part of a rule that was for others too.
+    let mut big: Vec<(BigRule, bool)> = Vec::new();
+    for (rule, sound) in saved {
+        let (normal, others): (Vec<String>, Vec<String>) = rule.kinds.iter().cloned().partition(|k| k == BIG_KINDS[0]);
+        let parted = !normal.is_empty() && !others.is_empty();
+        for (kinds, part) in [(normal, parted), (others, false)] {
+            if kinds.is_empty() {
+                continue;
+            }
+            let sound = sound.clone().unwrap_or_else(|| sound_of(&kinds));
+            let rule = BigRule { kinds, sound, ..rule.clone() };
+            match big.iter_mut().find(|(r, _)| r.same(&rule)) {
+                Some((_, was)) => *was &= part,
+                None => big.push((rule, part)),
+            }
+        }
+    }
+    // (Without those parts there are never more than there were.)
+    while big.len() > BIG_MOST {
+        let Some(last) = big.iter().rposition(|(_, part)| *part) else { break };
+        big.remove(last);
+    }
+    Ok(big.into_iter().map(|(rule, _)| rule).collect())
 }
 
 /// Writes them, under the one name they have now.
@@ -243,9 +290,10 @@ pub struct AreaSetup {
     /// See [`LEAVES`].
     pub leave: String,
     /// The big hits: in one spot, a hit one of these fits sets off at once, the way the rule
-    /// has it, and takes `stay_s` seconds over it. Of the rules that fit a hit, the one with
-    /// the largest amount says; of two with the same, the first. (Flattened so that what was
-    /// saved before there were rules is read too: see [`rules_read`].)
+    /// has it, and takes `stay_s` seconds over it. Of the rules that fit a hit, the one for the
+    /// most kinds says; of two for as many, the one with the largest amount, and then the
+    /// first. Its sound plays however the numbers move, in place of those below. (Flattened so
+    /// that what was saved by older versions is read too: see [`rules_read`].)
     #[serde(flatten, deserialize_with = "rules_read", serialize_with = "rules_written")]
     pub big: Vec<BigRule>,
     /// See [`STAYS`].
@@ -256,12 +304,6 @@ pub struct AreaSetup {
     pub sound_perfect: String,
     pub sound_double: String,
     pub sound_back: String,
-    /// And for a big hit (one that a rule of `big` fits, however the numbers move), in place
-    /// of those, by the kind it is.
-    pub sound_big_normal: String,
-    pub sound_big_crit: String,
-    pub sound_big_perfect: String,
-    pub sound_big_double: String,
 }
 
 impl Default for AreaSetup {
@@ -316,42 +358,23 @@ impl AreaSetup {
             sound_perfect: NONE.into(),
             sound_double: NONE.into(),
             sound_back: NONE.into(),
-            sound_big_normal: NONE.into(),
-            sound_big_crit: NONE.into(),
-            sound_big_perfect: NONE.into(),
-            sound_big_double: NONE.into(),
         }
     }
 
-    /// Every sound choice of the area.
-    pub fn sounds(&self) -> [&String; 8] {
-        [
-            &self.sound_crit,
-            &self.sound_perfect,
-            &self.sound_double,
-            &self.sound_back,
-            &self.sound_big_normal,
-            &self.sound_big_crit,
-            &self.sound_big_perfect,
-            &self.sound_big_double,
-        ]
+    /// Every sound choice of the area: its kinds of hit's four, then each big hits' rule's.
+    pub fn sounds(&self) -> Vec<&String> {
+        let kinds = [&self.sound_crit, &self.sound_perfect, &self.sound_double, &self.sound_back];
+        kinds.into_iter().chain(self.big.iter().map(|r| &r.sound)).collect()
     }
 
     /// The same, to change.
-    pub fn sounds_mut(&mut self) -> [&mut String; 8] {
-        [
-            &mut self.sound_crit,
-            &mut self.sound_perfect,
-            &mut self.sound_double,
-            &mut self.sound_back,
-            &mut self.sound_big_normal,
-            &mut self.sound_big_crit,
-            &mut self.sound_big_perfect,
-            &mut self.sound_big_double,
-        ]
+    pub fn sounds_mut(&mut self) -> Vec<&mut String> {
+        let kinds = [&mut self.sound_crit, &mut self.sound_perfect, &mut self.sound_double, &mut self.sound_back];
+        kinds.into_iter().chain(self.big.iter_mut().map(|r| &mut r.sound)).collect()
     }
 
     pub fn update(&mut self, c: AreaChange) {
+        // (The kinds' four, which come first in both: a rule's comes with the rule.)
         for (v, now) in c.sounds().into_iter().zip(self.sounds_mut()) {
             if let Some(v) = v.as_ref().filter(|v| is_choice(v)) {
                 now.clone_from(v);
@@ -458,6 +481,13 @@ pub struct RuleChange {
     pub kinds: Vec<String>,
     pub from: i64,
     pub leave: String,
+    /// Not said: none.
+    #[serde(default = "silent")]
+    pub sound: String,
+}
+
+fn silent() -> String {
+    NONE.into()
 }
 
 impl RuleChange {
@@ -469,23 +499,29 @@ impl RuleChange {
         if named.is_empty() {
             return Err("pick at least one kind of hit for a big hit".into());
         }
+        if named.contains(&BIG_KINDS[0]) && named.iter().any(|k| *k != BIG_KINDS[0]) {
+            return Err("a normal hit is none of the other kinds, so normal goes by itself".into());
+        }
         if !(1..=i64::from(STAY_MOST)).contains(&self.from) {
             return Err(format!("a big hit's amount is from 1 to {STAY_MOST}"));
         }
         if !BIG_LEAVES.contains(&self.leave.as_str()) {
             return Err(format!("no way for a big hit to leave called {}", self.leave));
         }
-        Ok(BigRule { kinds: big_kinds(&named), from: self.from as u32, leave: self.leave.clone() })
+        if !is_choice(&self.sound) {
+            return Err("no such sound".into());
+        }
+        Ok(BigRule { kinds: big_kinds(&named), from: self.from as u32, leave: self.leave.clone(), sound: self.sound.clone() })
     }
 }
 
-/// The big hits' rules as they'd be kept: one that's there already isn't added again. A bad
-/// one, or more than [`BIG_MOST`], and none of them are taken.
+/// The big hits' rules as they'd be kept: one that's there already (whatever it plays) isn't
+/// added again. A bad one, or more than [`BIG_MOST`], and none of them are taken.
 fn rules_checked(sent: &[RuleChange]) -> Result<Vec<BigRule>, String> {
-    let mut big = Vec::new();
+    let mut big: Vec<BigRule> = Vec::new();
     for rule in sent {
         let rule = rule.checked()?;
-        if big.contains(&rule) {
+        if big.iter().any(|r| r.same(&rule)) {
             continue;
         }
         if big.len() == BIG_MOST {
@@ -540,30 +576,20 @@ pub struct AreaChange {
     pub sound_perfect: Option<String>,
     pub sound_double: Option<String>,
     pub sound_back: Option<String>,
-    pub sound_big_normal: Option<String>,
-    pub sound_big_crit: Option<String>,
-    pub sound_big_perfect: Option<String>,
-    pub sound_big_double: Option<String>,
 }
 
 impl AreaChange {
-    /// The sounds named, in the order [`AreaSetup::sounds`] has them.
-    fn sounds(&self) -> [&Option<String>; 8] {
-        [
-            &self.sound_crit,
-            &self.sound_perfect,
-            &self.sound_double,
-            &self.sound_back,
-            &self.sound_big_normal,
-            &self.sound_big_crit,
-            &self.sound_big_perfect,
-            &self.sound_big_double,
-        ]
+    /// The kinds of hit's sounds named, in the order [`AreaSetup::sounds`] has them.
+    fn sounds(&self) -> [&Option<String>; 4] {
+        [&self.sound_crit, &self.sound_perfect, &self.sound_double, &self.sound_back]
     }
 
-    /// Whether every sound it names is there to play (or is none, or the chime).
-    fn check_sounds(&self, config_dir: &Path) -> Result<(), String> {
-        self.sounds().into_iter().flatten().try_for_each(|sound| check_choice(config_dir, sound))
+    /// Whether every sound it names is there to play (or is none, or the chime). A rule's that's
+    /// one of `had`, those the area's rules have, is fine as it is: its file may be gone by now,
+    /// and the whole list comes with any change to it.
+    fn check_sounds(&self, config_dir: &Path, had: &[String]) -> Result<(), String> {
+        let rules = self.big.iter().flatten().map(|r| &r.sound).filter(|sound| !had.contains(sound));
+        self.sounds().into_iter().flatten().chain(rules).try_for_each(|sound| check_choice(config_dir, sound))
     }
 
     /// Whether the big hits' rules it has, if any, can be kept.
@@ -631,7 +657,9 @@ fn save(handle: &AppHandle, app: &AppState, area: String, change: impl FnOnce(&m
 #[tauri::command]
 pub fn set_combat_text(handle: AppHandle, app: State<'_, Arc<AppState>>, area: String, change: AreaChange) -> Result<AreaView, String> {
     known(&area)?;
-    change.check_sounds(&app.config_dir)?;
+    let setup = setup_of(&lock(&app.settings), &area);
+    let had: Vec<String> = setup.big.into_iter().map(|r| r.sound).collect();
+    change.check_sounds(&app.config_dir, &had)?;
     change.check_big()?;
     Ok(save(&handle, &app, area, |s| s.update(change)))
 }
@@ -805,7 +833,10 @@ mod tests {
     use super::*;
 
     fn rule(kinds: &[&str], from: u32, leave: &str) -> BigRule {
-        BigRule { kinds: kinds.iter().map(|k| (*k).to_string()).collect(), from, leave: leave.into() }
+        sounding(kinds, from, leave, NONE)
+    }
+    fn sounding(kinds: &[&str], from: u32, leave: &str, sound: &str) -> BigRule {
+        BigRule { kinds: kinds.iter().map(|k| (*k).to_string()).collect(), from, leave: leave.into(), sound: sound.into() }
     }
 
     /// The names an area's big hits were saved under before there were rules.
@@ -832,7 +863,7 @@ mod tests {
             assert_eq!((a.style.as_str(), a.tags, a.spot_hits, a.pop.as_str(), a.dps), ("plain", false, 1, "punch", false));
             assert_eq!((a.lines, a.line_look.as_str(), a.leave.as_str(), a.big.len(), a.stay_s), (60, "fine", "fade", 0, 4));
             // Silent until a sound is picked.
-            assert_eq!(a.sounds(), ["none"; 8]);
+            assert_eq!(a.sounds(), ["none"; 4]);
         }
     }
 
@@ -916,21 +947,21 @@ mod tests {
         let send = |big: Value| serde_json::from_value::<AreaChange>(serde_json::json!({ "big": big }));
         let was = AreaSetup::of("dealt");
         let mut a = was.clone();
-        // The whole list as the panel sends it, one kind or all; the kinds are put in order,
+        // The whole list as the panel sends it, one kind or several; the kinds are put in order,
         // one named twice is there once.
         let sent = serde_json::json!([
             { "kinds": ["perfect", "crit"], "from": 150_000, "leave": "arc-right" },
-            { "kinds": ["double", "perfect", "double", "crit", "normal"], "from": 1, "leave": "same" },
+            { "kinds": ["double", "perfect", "double", "crit"], "from": 1, "leave": "same" },
             { "kinds": ["normal"], "from": 100_000_000, "leave": "shrink" },
         ]);
         let change = send(sent).unwrap();
         assert_eq!(change.check_big(), Ok(()));
         a.update(change);
-        let three = vec![rule(&["crit", "perfect"], 150_000, "arc-right"), rule(&BIG_KINDS, 1, "same"), rule(&["normal"], 100_000_000, "shrink")];
+        let three = vec![rule(&["crit", "perfect"], 150_000, "arc-right"), rule(&["crit", "perfect", "double"], 1, "same"), rule(&["normal"], 100_000_000, "shrink")];
         assert_eq!(a, AreaSetup { big: three.clone(), ..was.clone() });
         // As the pages are given it, and read back.
         let view = serde_json::to_value(AreaView { area: "dealt".into(), setup: a.clone() }).unwrap();
-        assert_eq!(view["big"][0], serde_json::json!({ "kinds": ["crit", "perfect"], "from": 150_000, "leave": "arc-right" }));
+        assert_eq!(view["big"][0], serde_json::json!({ "kinds": ["crit", "perfect"], "from": 150_000, "leave": "arc-right", "sound": "none" }));
         assert_eq!((view["big"].as_array().unwrap().len(), view["stay_s"].as_u64()), (3, Some(4)));
         for name in BEFORE_RULES {
             assert!(view.get(name).is_none(), "{name}");
@@ -1031,6 +1062,104 @@ mod tests {
     }
 
     #[test]
+    fn the_big_hits_sounds_by_kind_move_onto_the_rules() {
+        let read = |saved: Value| serde_json::from_value::<AreaSetup>(saved).unwrap().sanitized("dealt");
+        // As v1.2.0 saved it: each rule takes its own kind's; one whose kind had none is silent.
+        let old = serde_json::json!({
+            "motion": "spot", "sound_perfect": "chime",
+            "big": [{ "kinds": ["perfect"], "from": 50_000, "leave": "up" }, { "kinds": ["double"], "from": 50_000, "leave": "up" }, { "kinds": ["crit", "perfect"], "from": 90_000, "leave": "same" }],
+            "sound_big_normal": "builtin:sound-01", "sound_big_crit": "none", "sound_big_perfect": "builtin:sound-12", "sound_big_double": "none",
+        });
+        let a = read(old.clone());
+        assert_eq!(a.big, [sounding(&["perfect"], 50_000, "up", "builtin:sound-12"), rule(&["double"], 50_000, "up"), sounding(&["crit", "perfect"], 90_000, "same", "builtin:sound-12")]);
+        assert_eq!(a.sound_perfect, "chime");
+        // Saved, the old names are gone and the rules have it; read again, it's the same.
+        let saved = serde_json::to_value(&a).unwrap();
+        assert!(!saved.to_string().contains("sound_big"));
+        assert_eq!(saved["big"][0], serde_json::json!({ "kinds": ["perfect"], "from": 50_000, "leave": "up", "sound": "builtin:sound-12" }));
+        assert_eq!(read(saved), a);
+        // Of several kinds with one, critical's first, then perfect's, then double's.
+        let of = |sounds: [&str; 3]| read(serde_json::json!({ "big": [{ "kinds": ["double", "perfect", "crit"], "from": 1, "leave": "up" }], "sound_big_crit": sounds[0], "sound_big_perfect": sounds[1], "sound_big_double": sounds[2] })).big[0].sound.clone();
+        for (sounds, kept) in [(["a.wav", "b.wav", "c.wav"], "a.wav"), (["none", "b.wav", "c.wav"], "b.wav"), (["../x.wav", "none", "c.wav"], "c.wav"), (["none"; 3], "none")] {
+            assert_eq!(of(sounds), kept, "{sounds:?}");
+        }
+        // A rule that names its own, none too, keeps it, whatever's beside it.
+        let mut both = old;
+        both["big"][0]["sound"] = "none".into();
+        both["big"][1]["sound"] = "chime".into();
+        both["big"][2]["sound"] = 7.into();
+        assert_eq!(read(both).big.iter().map(|r| r.sound.as_str()).collect::<Vec<_>>(), ["none", "chime", "none"]);
+        // And from before the rules: each kind's rule with its kind's sound.
+        assert_eq!(read(serde_json::json!({ "stay_crit": 20, "leave_crit": "up", "sound_big_crit": "chime", "sound_big_double": "chime" })).big, [sounding(&["crit"], 20, "up", "chime")]);
+    }
+
+    #[test]
+    fn a_rule_for_normal_hits_and_others_becomes_two() {
+        let read = |big: Value| serde_json::from_value::<AreaSetup>(serde_json::json!({ "big": big, "sound_big_normal": "chime", "sound_big_crit": "builtin:sound-02" })).unwrap().big;
+        let one = |kinds: &[&str], from: u32| serde_json::json!({ "kinds": kinds, "from": from, "leave": "up" });
+        assert_eq!(read(serde_json::json!([one(&["normal", "crit"], 50)])), [sounding(&["normal"], 50, "up", "chime"), sounding(&["crit"], 50, "up", "builtin:sound-02")]);
+        assert_eq!(read(serde_json::json!([one(&BIG_KINDS, 50)])), [sounding(&["normal"], 50, "up", "chime"), sounding(&["crit", "perfect", "double"], 50, "up", "builtin:sound-02")]);
+        // One with a sound of its own: both have it.
+        assert_eq!(read(serde_json::json!([{ "kinds": ["normal", "crit"], "from": 50, "leave": "up", "sound": "a.wav" }])), [sounding(&["normal"], 50, "up", "a.wav"), sounding(&["crit"], 50, "up", "a.wav")]);
+        // What's there already isn't there twice.
+        assert_eq!(read(serde_json::json!([one(&["normal", "crit"], 50), one(&["crit"], 50), one(&["normal"], 50)])).len(), 2);
+        // Seven, two of them for both: the first has room for two, the other is for its others.
+        let some = |n: u32| (1..=n).map(|i| if i <= 2 { one(&["normal", "crit"], i) } else { one(&["double"], i) }).collect::<Vec<_>>();
+        let kept = |n: u32| read(some(n).into()).iter().map(|r| format!("{} {}", r.kinds.join("+"), r.from)).collect::<Vec<_>>();
+        assert_eq!(kept(7), ["normal 1", "crit 1", "crit 2", "double 3", "double 4", "double 5", "double 6", "double 7"]);
+        assert_eq!(kept(8), ["crit 1", "crit 2", "double 3", "double 4", "double 5", "double 6", "double 7", "double 8"]);
+        // Room that's there only as two are one is used.
+        let mut eight = some(7);
+        eight.push(one(&["normal"], 1));
+        assert_eq!(read(eight.into()).len(), 8);
+    }
+
+    #[test]
+    fn a_rule_has_a_sound_of_its_own() {
+        let send = |big: Value| serde_json::from_value::<AreaChange>(serde_json::json!({ "big": big })).unwrap();
+        let of = |sound: &str| send(serde_json::json!([{ "kinds": ["crit"], "from": 5, "leave": "up", "sound": sound }]));
+        let mut a = AreaSetup::of("dealt");
+        a.update(send(serde_json::json!([{ "kinds": ["perfect", "crit"], "from": 5, "leave": "up" }, { "kinds": ["crit"], "from": 5, "leave": "up", "sound": "chime" }, { "kinds": ["crit"], "from": 5, "leave": "up", "sound": "a.wav" }])));
+        assert_eq!(a.big, [rule(&["crit", "perfect"], 5, "up"), sounding(&["crit"], 5, "up", "chime")]);
+        assert_eq!(a.sounds(), ["none", "none", "none", "none", "none", "chime"]);
+        // Not a sound at all, and normal with another: none of the list is taken.
+        assert_eq!(of("../evil.wav").check_big().unwrap_err(), "no such sound");
+        let both = send(serde_json::json!([{ "kinds": ["normal", "crit"], "from": 5, "leave": "up" }]));
+        assert!(both.check_big().unwrap_err().contains("goes by itself"));
+        a.update(both);
+        assert_eq!(a.big.len(), 2);
+        // One whose file isn't there is refused, but not where the area has it already.
+        let nowhere = Path::new("nowhere");
+        assert!(of("gone.wav").check_sounds(nowhere, &[]).is_err());
+        assert_eq!(of("gone.wav").check_sounds(nowhere, &["gone.wav".to_string()]), Ok(()));
+        assert_eq!(of("chime").check_sounds(nowhere, &[]), Ok(()));
+        // A kind's own sound changed leaves the rules' as they are.
+        a.update(AreaChange { sound_back: Some("chime".into()), ..Default::default() });
+        assert_eq!(a.sounds(), ["none", "none", "none", "chime", "none", "chime"]);
+    }
+
+    #[test]
+    fn a_file_of_1_2_0_opens_with_the_sounds_on_the_rules_and_saves_without_the_old_names() {
+        static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gc-combat-text-big-sounds-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let old = serde_json::json!({ "combat_text": { "dealt": {
+            "motion": "spot", "big": [{ "kinds": ["perfect"], "from": 50_000, "leave": "up" }, { "kinds": ["normal", "crit"], "from": 90_000, "leave": "same" }],
+            "sound_big_normal": "none", "sound_big_crit": "chime", "sound_big_perfect": "builtin:sound-12", "sound_big_double": "none",
+        } } });
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let s = crate::store::Settings::load(&dir);
+        let want = [sounding(&["perfect"], 50_000, "up", "builtin:sound-12"), rule(&["normal"], 90_000, "same"), sounding(&["crit"], 90_000, "same", "chime")];
+        assert_eq!(s.combat_text["dealt"].big, want);
+        s.save(&dir);
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("sound_big"));
+        assert_eq!(crate::store::Settings::load(&dir).combat_text["dealt"].big, want);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn a_bad_big_hits_list_loses_its_bad_rules_and_no_other_setting() {
         let dir = std::env::temp_dir().join(format!("gc-combat-text-big-hits-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1064,29 +1193,25 @@ mod tests {
             // There already, as repaired.
             { "kinds": ["normal", "double"], "from": 5, "leave": "up" },
         ]);
-        assert_eq!(load(&mixed), [rule(&["normal", "double"], 5, "up"), rule(&["crit"], 100_000_000, "same"), rule(&["perfect"], 5, "same")]);
+        assert_eq!(load(&mixed), [rule(&["normal"], 5, "up"), rule(&["double"], 5, "up"), rule(&["crit"], 100_000_000, "same"), rule(&["perfect"], 5, "same")]);
         // More than there can be: the first eight.
         let many: Vec<Value> = (1..=12).map(|from| serde_json::json!({ "kinds": ["crit"], "from": from, "leave": "same" })).collect();
         assert_eq!(load(&many.into()).iter().map(|r| r.from).collect::<Vec<_>>(), (1..=8).collect::<Vec<_>>());
         std::fs::remove_dir_all(dir).ok();
     }
 
-    /// The sounds' settings, as the panel sends them and as they're saved, in the order
-    /// [`AreaSetup::sounds`] has them.
-    const SOUND_KEYS: [(&str, &str); 8] = [
+    /// The kinds of hit's sounds' settings, as the panel sends them and as they're saved, in
+    /// the order [`AreaSetup::sounds`] has them.
+    const SOUND_KEYS: [(&str, &str); 4] = [
         ("soundCrit", "sound_crit"),
         ("soundPerfect", "sound_perfect"),
         ("soundDouble", "sound_double"),
         ("soundBack", "sound_back"),
-        ("soundBigNormal", "sound_big_normal"),
-        ("soundBigCrit", "sound_big_crit"),
-        ("soundBigPerfect", "sound_big_perfect"),
-        ("soundBigDouble", "sound_big_double"),
     ];
 
     #[test]
     fn a_sound_for_each_kind_of_hit() {
-        let sounds = |a: &AreaSetup| a.sounds().map(String::clone);
+        let sounds = |a: &AreaSetup| a.sounds().into_iter().cloned().collect::<Vec<_>>();
         let mut a = AreaSetup::of("dealt");
         for (i, (sent, saved)) in SOUND_KEYS.into_iter().enumerate() {
             // Any sound choice, each its own; what doesn't read as one changes nothing.
@@ -1102,7 +1227,7 @@ mod tests {
             // A sound there isn't is refused before anything is saved, whichever setting
             // names it; no sound, the chime and the built-in ones are always there.
             let nowhere = std::env::temp_dir().join("gc-combat-text-no-sounds-here");
-            let check = |choice: &str| serde_json::from_value::<AreaChange>(serde_json::json!({ "size": 120, sent: choice })).unwrap().check_sounds(&nowhere);
+            let check = |choice: &str| serde_json::from_value::<AreaChange>(serde_json::json!({ "size": 120, sent: choice })).unwrap().check_sounds(&nowhere, &[]);
             for there in ["none", "chime", "builtin:sound-07"] {
                 assert_eq!(check(there), Ok(()), "{sent}: {there}");
             }
@@ -1114,12 +1239,12 @@ mod tests {
         let mut silent = a.clone();
         silent.sounds_mut().into_iter().for_each(|c| *c = NONE.into());
         assert_eq!(silent, AreaSetup::of("dealt"));
-        assert_eq!(AreaChange { size: Some(120), ..Default::default() }.check_sounds(Path::new("nowhere")), Ok(()));
+        assert_eq!(AreaChange { size: Some(120), ..Default::default() }.check_sounds(Path::new("nowhere"), &[]), Ok(()));
         // From a file: what isn't a sound choice is none, the rest stay.
         for (i, (_, key)) in SOUND_KEYS.into_iter().enumerate() {
             for (saved, kept) in [("..\\evil.mp3", "none"), ("builtin:no-such", "none"), ("chime", "chime"), ("builtin:sound-07", "builtin:sound-07"), ("Air Horn.wav", "Air Horn.wav")] {
                 let read: AreaSetup = serde_json::from_value(serde_json::json!({ key: saved })).unwrap();
-                let mut want = ["none"; 8];
+                let mut want = ["none"; 4];
                 want[i] = kept;
                 assert_eq!(read.sanitized("taken").sounds(), want, "{key}: {saved}");
             }
@@ -1192,7 +1317,7 @@ mod tests {
         let view = serde_json::to_value(AreaView { area: "taken".into(), setup: AreaSetup::of("taken") }).unwrap();
         assert_eq!(new.map(|key| view[key].clone()), [serde_json::json!("plain"), false.into(), 1.into(), "punch".into(), false.into()]);
         assert_eq!(newer.map(|key| view[key].clone()), [serde_json::json!(60), "fine".into(), "fade".into(), serde_json::json!([]), 4.into()]);
-        assert_eq!(newest.map(|key| view[key].clone()), ["none"; 8].map(serde_json::Value::from));
+        assert_eq!(newest.map(|key| view[key].clone()), ["none"; 4].map(serde_json::Value::from));
     }
 
     #[test]

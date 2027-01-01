@@ -32,11 +32,10 @@ const FARM = (more = {}) => ({
   others: [item(3, "Made-up Soul", { grade: "Rare", gained: 44, have: 302, spent: 30 }), item(4, "Made-up Fang", { gained: 210, spent: 5 })],
   ...more,
 });
-const TEXT = (area = "dealt", more = {}) => ({ area, motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 90, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 1000, who: false, colour: null, crit_colour: "#ffd76a", style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false, lines: 60, line_look: "fine", leave: "fade", big: [], stay_s: 4, sound_crit: "none", sound_perfect: "none", sound_double: "none", sound_back: "none", sound_big_normal: "none", sound_big_crit: "none", sound_big_perfect: "none", sound_big_double: "none", ...more });
+const TEXT = (area = "dealt", more = {}) => ({ area, motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 90, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 1000, who: false, colour: null, crit_colour: "#ffd76a", style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false, lines: 60, line_look: "fine", leave: "fade", big: [], stay_s: 4, sound_crit: "none", sound_perfect: "none", sound_double: "none", sound_back: "none", ...more });
 const SOUNDS = (more = {}) => ({ on: true, volume: 60, alerts: {}, off: [], built_in: [{ id: "builtin:sound-03", name: "Sound 3" }, { id: "builtin:sound-07", name: "Sound 7" }], files: [{ name: "made-up.wav", uses: 0 }], ...more });
-const RULES = () => [{ kinds: ["crit", "perfect"], from: 150000, leave: "arc-right" }, { kinds: ["normal"], from: 60000, leave: "same" }, { kinds: ["double"], from: 1234567, leave: "up" }];
+const RULES = (...sounds) => [{ kinds: ["crit", "perfect"], from: 150000, leave: "arc-right" }, { kinds: ["normal"], from: 60000, leave: "same" }, { kinds: ["double"], from: 1234567, leave: "up" }].map((r, i) => ({ ...r, sound: sounds[i] || "none" }));
 const KINDS = ["sound_crit", "sound_perfect", "sound_double", "sound_back"];
-const BIG = ["sound_big_normal", "sound_big_crit", "sound_big_perfect", "sound_big_double"];
 
 async function open(page, answers, { inside = false, hidden = false, search = "" } = {}) {
   // (`focused`: whether the page's window is the one in front. An element keeps its place in
@@ -522,7 +521,7 @@ await run({
       assert.equal(b.from.value, shown, `${words}: short once it's left, but whole where short would lose something`);
       await b.tick("normal");
       await b.p.click(b.add);
-      assert.deepEqual(b.asked().at(-1), { area: "dealt", change: { big: [{ kinds: ["normal"], from: amount, leave: "same" }] } }, words);
+      assert.deepEqual(b.asked().at(-1), { area: "dealt", change: { big: [{ kinds: ["normal"], from: amount, leave: "same", sound: "none" }] } }, words);
       assert.deepEqual(b.lines(), [`Normal | ${shown} | leaves as the others do`]);
     }
   },
@@ -544,7 +543,7 @@ await run({
     assert.deepEqual(b.asked().at(-1).change, { big: [first, second] });
     await b.put(["double"], "1234567", "up");
     assert.deepEqual(b.asked().at(-1).change, { big: [first, second, third] });
-    assert.deepEqual(b.lines(), ["Critical | Perfect | 150K | arcs right", "Normal | 60K | leaves as the others do", "Double | 1,234,567 | goes up"]);
+    assert.deepEqual(b.lines(), ["Critical + Perfect | 150K | arcs right", "Normal | 60K | leaves as the others do", "Double | 1,234,567 | goes up"]);
     assert.ok(!p.seen(p.$("cs-no-rules")));
     // One that's there already: said so, and nothing sent.
     const n = b.asked().length;
@@ -555,7 +554,7 @@ await run({
     await b.tick("normal");
     // Removed: the rest, and the keyboard goes on to the next line's.
     const remove = (i) => p.$("cs-rules").children[i].querySelector(".danger");
-    assert.deepEqual([remove(0).title, remove(0).getAttribute("aria-label")], ["Remove this rule", "Remove this rule: Critical | Perfect | 150K | arcs right"]);
+    assert.deepEqual([remove(0).title, remove(0).getAttribute("aria-label")], ["Remove this rule", "Remove this rule: Critical + Perfect | 150K | arcs right"]);
     remove(0).focus();
     await p.click(remove(0));
     assert.deepEqual(b.asked().at(-1).change, { big: [second, third] });
@@ -576,10 +575,10 @@ await run({
 
   async "combat text: eight rules are the most, and every way to leave has its words"() {
     const ways = ["same", "fade", "up", "down", "left", "right", "arc-left", "arc-right"];
-    const p = await text("dealt", { motion: "spot", big: ways.map((leave, i) => ({ kinds: ["normal", "crit", "perfect", "double"], from: 1000 * (i + 1), leave })) });
+    const p = await text("dealt", { motion: "spot", big: ways.map((leave, i) => ({ kinds: ["crit", "perfect", "double"], from: 1000 * (i + 1), leave, sound: "none" })) });
     const b = await bigs(p);
-    assert.deepEqual(b.lines().map((l) => l.split(" | ").slice(4)), [["1K", "leaves as the others do"], ["2K", "fades"], ["3K", "goes up"], ["4K", "goes down"], ["5K", "goes left"], ["6K", "goes right"], ["7K", "arcs left"], ["8K", "arcs right"]]);
-    assert.match(b.lines()[0], /^Normal \| Critical \| Perfect \| Double \| /);
+    assert.deepEqual(b.lines().map((l) => l.split(" | ").slice(1)), [["1K", "leaves as the others do"], ["2K", "fades"], ["3K", "goes up"], ["4K", "goes down"], ["5K", "goes left"], ["6K", "goes right"], ["7K", "arcs left"], ["8K", "arcs right"]]);
+    assert.match(b.lines()[0], /^Critical \+ Perfect \+ Double \| /);
     await b.put(["crit"], "5k", "shrink");
     assert.deepEqual([b.asked(), b.plus()], [[], [false, "There are 8 rules, the most there can be: remove one first"]]);
     await p.click(p.$("cs-rules").children[0].querySelector(".danger"));
@@ -589,6 +588,75 @@ await run({
     // The app has the same most.
     const rust = readFileSync(new URL("../src/combattext.rs", import.meta.url), "utf8");
     assert.deepEqual([Number(rust.match(/pub const BIG_MOST: usize = (\d+);/)[1]), Number(rust.match(/pub const STAY_MOST: u32 = ([\d_]+);/)[1].replace(/_/g, ""))], [p.own("BIG_MOST"), p.own("STAY_MOST")]);
+  },
+
+  async "combat text: a big hit is all of what's picked: normal, which is none of the others, goes by itself"() {
+    const b = await bigs(await text("dealt", { motion: "spot" }));
+    for (const kind of ["crit", "perfect", "double"]) await b.tick(kind);
+    assert.deepEqual(b.ticked(), ["crit", "perfect", "double"], "these go together");
+    await b.tick("normal");
+    assert.deepEqual(b.ticked(), ["normal"]);
+    await b.tick("perfect");
+    assert.deepEqual(b.ticked(), ["perfect"]);
+    await b.tick("perfect");
+    assert.deepEqual(b.ticked(), [], "taking a tick away brings none back");
+    // Said on the page, and in each kind's title; never "or", nor "any".
+    assert.ok(b.p.words().includes("A hit has to be all of what you pick: Critical and Perfect is one that's both."));
+    for (const k of b.kinds.slice(1)) assert.match(k.title, /^The hit has to be .* and all else that's picked here too$/);
+    assert.match(b.kinds[0].title, /goes by itself: picking it clears the others/);
+    await b.put(["double", "crit"], "90k", "up");
+    assert.deepEqual([b.asked().at(-1).change.big[0].kinds, b.lines()], [["crit", "double"], ["Critical + Double | 90K | goes up"]]);
+  },
+
+  async "combat text: each rule for big hits has its sound beside what removes it: picked, sent with the whole list, heard"() {
+    const p = await text("dealt", { motion: "spot", big: RULES() });
+    const row = (i) => p.$("cs-rules").children[i];
+    const list = (i) => row(i).querySelector("select");
+    const hear = (i) => row(i).querySelector("button[data-hear]");
+    // The rule, its sound and the way to hear it, and then the x.
+    assert.deepEqual(row(0).children.map((n) => n.className), ["cs-rule", "bs-sound", "gk-btn square danger"]);
+    assert.deepEqual(row(0).querySelectorAll("select").map((s) => s.getAttribute("aria-label")), ["The sound of this rule: Critical + Perfect | 150K | arcs right"]);
+    // What every list of sounds in the panel offers; none at first.
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual(list(i).querySelectorAll("option").map((o) => [o.value, o.textContent]), p.q('select[data-sound="sound_crit"]').querySelectorAll("option").map((o) => [o.value, o.textContent]));
+      assert.deepEqual([list(i).value, hear(i).disabled, hear(i).title], ["none", true, "Hear it"]);
+    }
+    const first = list(1);
+    const choose = async (i, v) => { list(i).focus(); list(i).value = v; list(i).fire("change"); await flush(); };
+    await choose(1, "builtin:sound-07");
+    assert.deepEqual(p.asked("set_combat_text"), [{ area: "dealt", change: { big: RULES(null, "builtin:sound-07") } }]);
+    assert.ok(list(1) === first && p.doc.activeElement === first, "the line's as it was, and the keyboard in it");
+    assert.deepEqual([first.value, first.title, hear(1).disabled, hear(0).disabled], ["builtin:sound-07", "Sound 7", false, true]);
+    // Two soon after each other: both are kept.
+    for (const [i, v] of [[0, "chime"], [2, "made-up.wav"]]) { list(i).value = v; list(i).fire("change"); }
+    await flush();
+    assert.deepEqual(p.asked("set_combat_text").at(-1).change, { big: RULES("chime", "builtin:sound-07", "made-up.wav") });
+    // Heard as loud as the area; one that can't be is said so here, in sight of the list.
+    p.answers.sound_bytes = [1, 2, 3];
+    await p.click(hear(2));
+    assert.deepEqual([p.asked("sound_bytes"), p.heard()], [[{ name: "made-up.wav" }], [{ file: [1, 2, 3], loud: 480 }]]);
+    p.answers.sound_bytes = () => Promise.reject("gone");
+    await p.click(hear(1));
+    assert.deepEqual([p.$("cs-big-note").hidden, p.text("cs-big-note"), p.$("cs-sound-note").hidden], [false, "Couldn't play Sound 7.", true]);
+    // A rule gone, or there anew: each keeps its own.
+    await p.click(row(0).querySelector(".danger"));
+    assert.deepEqual([list(0).value, list(1).value], ["builtin:sound-07", "made-up.wav"]);
+    // One added is silent, and its list is filled though the keyboard's in the one before it.
+    const b = await bigs(p);
+    await b.put(["crit"], "5k", "shrink");
+    assert.deepEqual([p.asked("set_combat_text").at(-1).change.big[2], list(2).value, list(2).querySelectorAll("option").length], [{ kinds: ["crit"], from: 5000, leave: "shrink", sound: "none" }, "none", 5]);
+    list(0).focus();
+    await p.tell("combat-text-setup", TEXT("dealt", { motion: "spot", big: RULES("chime") }));
+    assert.ok([0, 1, 2].every((i) => list(i).querySelectorAll("option").length === 5) && list(0).value === "chime");
+    // Refused: as it was, and why.
+    p.answers.set_combat_text = () => Promise.reject("no such sound");
+    await choose(0, "made-up.wav");
+    assert.deepEqual([list(0).value, p.text("cs-big-note")], ["chime", "No such sound."]);
+    // Alert sound off: still, and why under the list.
+    p.answers.sounds = SOUNDS({ on: false });
+    await p.tell("timer-settings", null);
+    assert.ok([0, 1, 2].every((i) => list(i).disabled && hear(i).disabled && /alert sound is off/.test(list(i).title)));
+    assert.equal(p.text("cs-big-sounds"), "Alert sound is off in Settings, Alerts: no rule's sound plays.");
   },
 
   async "combat text: big hits are one spot's, and a heal's only a normal one"() {
@@ -604,7 +672,7 @@ await run({
       await b.type("9k");
       if (words.length > 1) await b.tick("normal");
       await b.p.click(b.add);
-      assert.deepEqual(b.asked(), [{ area, change: { big: [{ kinds: ["normal"], from: 9000, leave: "same" }] } }]);
+      assert.deepEqual(b.asked(), [{ area, change: { big: [{ kinds: ["normal"], from: 9000, leave: "same", sound: "none" }] } }]);
       assert.deepEqual(b.ticked(), words.length === 1 ? ["normal"] : [], area);
     }
   },
@@ -620,7 +688,7 @@ await run({
     assert.equal(p.asked("set_combat_text").length, 0, "only looked at: nothing's saved");
     // Beside the area on the overlay there's no stage, and so nothing to play it on.
     const over = await text("dealt", { motion: "spot", big: RULES() });
-    assert.deepEqual(over.$("cs-rules").querySelectorAll("button").map((b) => b.title), Array(3).fill("Remove this rule"));
+    assert.deepEqual(over.$("cs-rules").querySelectorAll("button").map((b) => b.title), ["Hear it", "Remove this rule", "Hear it", "Remove this rule", "Hear it", "Remove this rule"]);
   },
 
   async "combat text: the seconds a big hit goes over"() {
@@ -652,12 +720,12 @@ await run({
     assert.equal((await type("9")).shown, "15");
   },
 
-  async "combat text: a sound for each kind of hit and of big hit, silent at first, picked, sent and heard"() {
+  async "combat text: a sound for each kind of hit, silent at first, picked, sent and heard"() {
     const p = await text();
     assert.deepEqual(p.all(".bs-tabs [data-tab]").map((b) => b.textContent), ["Motion", "Style", "Text", "Filter", "Sound"]);
     await p.tab("sound");
     const lists = p.all("select[data-sound]");
-    assert.deepEqual(lists.map((s) => s.dataset.sound), [...KINDS, ...BIG]);
+    assert.deepEqual(lists.map((s) => s.dataset.sound), KINDS);
     const hear = (k) => p.q(`button[data-hear="${k}"]`);
     for (const s of lists) {
       assert.ok(p.seen(s) && !s.disabled);
@@ -667,7 +735,7 @@ await run({
     }
     assert.ok(p.$("cs-sound-off").hidden && p.$("cs-sound-note").hidden);
     assert.equal(p.asked("set_combat_text").length, 0);
-    const its = ["soundCrit", "soundPerfect", "soundDouble", "soundBack", "soundBigNormal", "soundBigCrit", "soundBigPerfect", "soundBigDouble"];
+    const its = ["soundCrit", "soundPerfect", "soundDouble", "soundBack"];
     for (const [i, s] of lists.entries()) {
       s.focus();
       s.value = "builtin:sound-03";
@@ -713,11 +781,11 @@ await run({
   },
 
   async "combat text: the sounds there are are followed, and with alert sound off they're still"() {
-    const p = await text("dealt", { sound_big_crit: "made-up.wav" });
+    const p = await text("dealt", { sound_double: "made-up.wav" });
     await p.tab("sound");
     const list = (k) => p.q(`select[data-sound="${k}"]`);
     const names = (k) => list(k).querySelectorAll("option").map((o) => o.textContent);
-    assert.equal(list("sound_big_crit").value, "made-up.wav");
+    assert.equal(list("sound_double").value, "made-up.wav");
     // Added elsewhere: there in every list but one that may be open, which has it after.
     list("sound_crit").focus();
     p.answers.sounds = SOUNDS({ files: [{ name: "another.wav", uses: 0 }, { name: "made-up.wav", uses: 1 }] });
@@ -740,7 +808,7 @@ await run({
     list("sound_crit").blur();
     p.answers.sounds = SOUNDS();
     await p.tell("sounds-changed", null);
-    await p.tell("combat-text-setup", TEXT("dealt", { sound_big_crit: "made-up.wav" }));
+    await p.tell("combat-text-setup", TEXT("dealt", { sound_double: "made-up.wav" }));
     // Alert sound off, and on again: that's told as the timers' settings.
     p.answers.sounds = SOUNDS({ on: false });
     await p.tell("timer-settings", null);
@@ -748,12 +816,12 @@ await run({
     assert.equal(p.text("cs-sound-off"), "Alert sound is off in Settings, Alerts: nothing sounds.");
     const volume = p.q("input[data-volume]");
     assert.ok([volume, ...p.all("select[data-sound]"), ...p.all("button[data-hear]")].every((c) => c.disabled));
-    for (const c of [volume, list("sound_big_crit")]) assert.equal(c.title, "No effect: alert sound is off in Settings, Alerts");
+    for (const c of [volume, list("sound_double")]) assert.equal(c.title, "No effect: alert sound is off in Settings, Alerts");
     p.answers.sounds = SOUNDS();
     await p.tell("timer-settings", null);
     assert.ok(p.$("cs-sound-off").hidden && p.all("select[data-sound]").every((s) => !s.disabled));
     assert.ok(!volume.disabled && !volume.title);
-    assert.deepEqual(p.all("button[data-hear]").filter((b) => !b.disabled).map((b) => b.dataset.hear), ["sound_big_crit"]);
+    assert.deepEqual(p.all("button[data-hear]").filter((b) => !b.disabled).map((b) => b.dataset.hear), ["sound_double"]);
     // No answer about sounds: the rest of the panel is there all the same.
     const none = await text("dealt", { size: 130 });
     none.answers.sounds = () => Promise.reject("made-up refusal");
@@ -763,7 +831,7 @@ await run({
 
   async "combat text: each area's own volume, over its sounds: heard at once, saved a moment after"() {
     for (const [area, widget] of [["dealt", "combat-text"], ["taken", "combat-text-taken"], ["healed", "combat-text-healed"], ["heals", "combat-text-heals"]]) {
-      const p = await text(area, { sound_big_normal: "made-up.wav" });
+      const p = await text(area, { motion: "spot", big: RULES(null, "made-up.wav") });
       await p.tab("sound");
       const row = p.all("section[data-tab='sound'] .bs-line").filter(p.seen)[0];
       const slider = row.querySelector("input[data-volume]");
@@ -772,7 +840,8 @@ await run({
       assert.deepEqual([slider.dataset.volume, said.dataset.volumeFor], [widget, widget], "the first row of the tab");
       assert.deepEqual([slider.value, said.textContent], ["100", "100%"], "all of the main volume, unless it's set");
       p.answers.sound_bytes = [1, 2, 3];
-      const hear = p.q('button[data-hear="sound_big_normal"]');
+      // (A rule's, which every area has; it's said by the rules, under Motion.)
+      const hear = p.q('button[data-hear="big-1"]');
       const loud = async () => { await p.click(hear); return p.heard().map((h) => h.loud); };
       assert.deepEqual(await loud(), [480], "0.8 at the most, at 60%");
       // Moved: said and heard at once, and saved for the area's widget alone, once.
@@ -787,9 +856,9 @@ await run({
       await p.slide(slider, 0);
       assert.equal(said.textContent, "Muted");
       assert.deepEqual(await loud(), []);
-      assert.deepEqual([p.$("cs-sound-note").hidden, p.text("cs-sound-note")], [false, "This widget is muted: its volume is at 0."]);
+      assert.deepEqual([p.$("cs-big-note").hidden, p.text("cs-big-note")], [false, "This widget is muted: its volume is at 0."]);
       await p.slide(slider, 5);
-      assert.ok(p.$("cs-sound-note").hidden);
+      assert.ok(p.$("cs-big-note").hidden);
       slider.fire("change");
       await flush();
       assert.deepEqual(p.asked("set_widget_volume").at(-1), { widget, volume: 5 }, "let go: saved at once");
@@ -806,27 +875,17 @@ await run({
     }
   },
 
-  async "combat text: the Sound tab says which hits are big, and has no amounts of its own"() {
-    for (const area of ["dealt", "taken", "healed", "heals"]) {
-      const p = await text(area, { motion: "spot", big: RULES() });
+  async "combat text: the Sound tab has the kinds' sounds alone, and says where the big hits' are"() {
+    const where = "Big hits have their own sounds, set on each rule under Motion, Big hits.";
+    for (const area of ["dealt", "taken", "healed", "heals"]) for (const motion of ["spot", "arc", "straight", "static"]) {
+      const p = await text(area, { motion, big: RULES("chime") });
       await p.tab("sound");
-      assert.equal(p.words().filter((w) => w === "A big hit is one a rule under Motion, Big hits fits.").length, 1, area);
-      assert.ok(!p.words().some((w) => /big hits stay|from this amount/i.test(w)), area);
+      assert.equal(p.text("cs-big-which"), motion === "spot" ? where : `${where} The list is there with One spot picked; its sounds play with any way to move.`, `${area}, ${motion}`);
+      assert.deepEqual(p.all("section[data-tab='sound'] select").filter(p.seen).map((s) => s.dataset.sound), area.startsWith("heal") ? [] : KINDS, area);
       assert.deepEqual(p.all("section[data-tab='sound'] input").map((i) => i.type), ["range"], `${area}: the volume alone`);
     }
   },
 
-  async "combat text: with any other way to move, the Sound tab says which rules count, and where they're set"() {
-    for (const motion of ["arc", "straight", "static"]) {
-      const p = await text("dealt", { motion });
-      await p.tab("sound");
-      assert.match(p.text("cs-big-which"), /^A big hit is one a rule fits, and there are no rules yet, so these don't sound\. To add one, pick One spot under Motion:/, motion);
-      await p.tell("combat-text-setup", TEXT("dealt", { motion, big: RULES() }));
-      assert.equal(p.text("cs-big-which"), "A big hit is one a rule fits: Critical | Perfect | 150K, or Normal | 60K, or Double | 1,234,567. The rules count with any way to move; to change them, pick One spot under Motion.");
-      await p.tell("combat-text-setup", TEXT("dealt", { motion: "spot", big: RULES() }));
-      assert.equal(p.text("cs-big-which"), "A big hit is one a rule under Motion, Big hits fits.");
-    }
-  },
 
   async "combat text: why a rule wasn't added is said just under the box, over the list, and brought into sight"() {
     const p = await text("dealt", { motion: "spot", big: RULES() });
@@ -846,15 +905,16 @@ await run({
     assert.doesNotMatch(read("combattextsettings.css").match(/\.cs-words \{[^}]*\}/)[0], /nowrap|ellipsis|hidden/);
   },
 
-  async "combat text: a heal is only ever a normal one: its areas have that sound alone"() {
+  async "combat text: a heal is only ever a normal one: its areas have no kinds' sounds, and a rule's all the same"() {
     for (const area of ["dealt", "taken", "healed", "heals"]) {
-      const p = await text(area);
+      const p = await text(area, { motion: "spot", big: RULES() });
+      const files = "Add sound files in Settings, Alerts";
+      assert.deepEqual([p.all("select[data-sound]").filter(p.seen).length, p.words().filter((w) => w === files).length], [3, 1], `${area}: a rule's`);
       await p.tab("sound");
       const heal = area.startsWith("heal");
-      assert.deepEqual(p.all("select[data-sound]").filter(p.seen).map((s) => s.dataset.sound), heal ? ["sound_big_normal"] : [...KINDS, ...BIG], area);
-      assert.deepEqual(p.all(".gk-label").filter(p.seen).map((h) => h.textContent), heal ? ["Big hits"] : ["Kinds of hit", "Big hits"], area);
+      assert.deepEqual(p.all(".gk-label").filter(p.seen).map((h) => h.textContent), heal ? [] : ["Kinds of hit"], area);
       const words = p.words();
-      assert.equal(words.filter((w) => w === "Add sound files in Settings, Alerts").length, 1, area);
+      assert.equal(words.filter((w) => w === files).length, heal ? 0 : 1, area);
       assert.equal(words.some((w) => /^A hit plays one sound: a big hit's first, then perfect, double, critical, back attack\./.test(w)), !heal, area);
       assert.ok(words.some((w) => /within a fifth of a second/.test(w)), area);
     }

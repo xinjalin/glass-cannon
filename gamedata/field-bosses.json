@@ -1,9 +1,12 @@
 {
- "_source": "World-map field boss IDs -> map and mob type: NOIA2 (github.com/ZDYoung0519/NOIA2, GPL-3.0, src-tauri/src/dps_meter/capture/parser/field_boss_timer.rs). Level and location: the scraped data bundle (no licence). Names come from npcs.json.",
+ "_source": "World-map field boss IDs -> map and mob type: NOIA2 (github.com/ZDYoung0519/NOIA2, GPL-3.0, src-tauri/src/dps_meter/capture/parser/field_boss_timer.rs). Level and location: the scraped data bundle (no licence). Names come from npcs.json. 2202 to 2204 are corrected by our own recordings (2026-12-31): the spawn days, who died when, and where each stood; which of the two Nahma types 2201 and 2202 each are isn't known.",
  "maps": {
   "1010": "Verteron",
+  "1011": "Eltnen",
   "1110": "Altgard",
-  "20": "Chaotic Lower Reshanta"
+  "1111": "Morheim",
+  "20": "Chaotic Lower Reshanta",
+  "22": "Middle Reshanta"
  },
  "bosses": {
   "101001": {
@@ -471,17 +474,17 @@
   },
   "2202": {
    "map": 22,
-   "npc": 2600520,
+   "npc": 2600156,
    "level": 80
   },
   "2203": {
    "map": 22,
-   "npc": 2600521,
+   "npc": 2600520,
    "level": 80
   },
   "2204": {
    "map": 22,
-   "npc": 2600156,
+   "npc": 2600521,
    "level": 80
   },
   "2205": {

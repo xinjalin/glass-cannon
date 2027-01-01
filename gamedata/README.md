@@ -49,7 +49,8 @@ in each file's `source` field. `skill-details.json` was scraped from aion2.app, 
 terms don't allow that without permission; it's here at the maintainer's own risk and
 will be removed on request from aion2.app or NCSOFT. Until the site has Season 2
 (2026-12-16), a few entries are changed by hand from NCSOFT's patch notes (the base
-cooldowns the notes change, and Tempest's Call in Sprint Mantra's place): the file's
+cooldowns the notes change, and Tempest's Call in Sprint Mantra's place), and the Brawler's
+Focused Block by our own recordings (10 s, not 20): the file's
 `source.patched` says which. A few skill names of our own (`scripts/skill-names.json`:
 what the upstream lists lack, or have had wrong since a patch) go over NOIA2's and
 RATmeter's when `skills.json` is made. `theostones.json` and `dungeons.json`

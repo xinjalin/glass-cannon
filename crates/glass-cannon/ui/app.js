@@ -914,14 +914,11 @@ async function checkAlerts() {
     fieldBosses = await invoke("field_bosses").catch(() => []);
   }
   const lead = v.alert_lead_min * 60_000;
-  const soon = upcoming(v.timer_region, now, lead).map((x) => ({ id: x.id, name: x.name, start: x.start }));
-  // One with no length (a reset) is over the moment it starts, so it's never "the one
-  // going on": its start in the last few seconds counts as starting.
-  for (const x of upcoming(v.timer_region, now - 10_000, lead)) {
-    if (!x.minutes && x.start <= now) soon.push({ id: x.id, name: x.name, start: x.start });
-  }
+  // Every start from a few seconds ago on: one just begun counts as starting, and one that
+  // comes while the one before is still on (Korea's sieges, by server group) has its own.
+  const soon = startsBetween(v.timer_region, now - 10_000, now + lead);
   for (const b of fieldBosses) {
-    if (b.time_ms > now - 5000 && b.time_ms - now <= lead) soon.push({ id: `boss:${b.id}`, name: b.name || `Field boss ${b.id}`, start: b.time_ms });
+    if (b.time_ms >= now - 10_000 && b.time_ms - now <= lead) soon.push({ id: `boss:${b.id}`, name: b.name || `Field boss ${b.id}`, start: b.time_ms });
   }
   // The game opened an invasion's entry (settings → invasions from the game): which one,
   // where that's known, and until when you can enter. Once a time round, whenever it's

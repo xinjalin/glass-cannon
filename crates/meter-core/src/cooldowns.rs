@@ -248,6 +248,103 @@ pub const OPCODE_PARTY_EFFECT: u16 = 0x920e;
 /// with no cast in view. The one cooldown of somebody else's the game still says.
 pub const OPCODE_PARTY_COOLDOWN: u16 = 0x9321;
 
+/// A skill of yours with several uses: how many are there, and how long until the next comes
+/// back. A u8 of flags, the u32 skill, [flag 1: u8 uses], [flag 2: varint ms]; what's left out
+/// is 0. Sent for you alone, as one comes back (1,041 times in our recordings, always one more)
+/// and as the time to the next changes (Power of the Storm on you). The next cast of the skill
+/// agreed every time (1,035).
+pub const OPCODE_USES: u16 = 0x3822;
+
+/// The most uses there are (three) of the longest skill that has several (20 s) are all back
+/// after this long without one.
+const ALL_BACK_US: u64 = 60_000_000;
+
+/// No more of somebody's presses are kept than this: only the last few say how many are out.
+const PRESSES_KEPT: usize = 64;
+
+/// The most uses anyone has of a skill, of those the party cooldowns can show (1: no more).
+pub fn most_uses(skill: u32) -> u8 {
+    match base(skill) / 10_000 {
+        // Focused Block, Evasion Stance, Focused Defense, Radiant Recovery, Recuperation.
+        1111 | 1308 | 1814 | 1712 | 1812 => 2,
+        // Shield of Protection, a Brawler's Focused Block.
+        1211 | 1935 => 3,
+        _ => 1,
+    }
+}
+
+/// How many uses a skill has, as the ID it was cast with says: the specialties its caster chose
+/// are in there, in anyone's cast. None: nobody has more than one of it ([`most_uses`]).
+///
+/// A skill's ID names every specialty chosen; a stigma's only the highest, which has those
+/// before it too, so any at all has the first, "+1 consecutive use". Radiant Recovery's second,
+/// and the third use that Shield of Protection's and the Brawler's Focused Block's fourth give,
+/// aren't in the game's text. Held against 3,042 casts that said, of 396 players and skills
+/// (everyone's up to 2026-12-30, yours since): none had another number.
+pub fn uses_of(skill: u32) -> Option<u8> {
+    let chosen = skill % 10_000 / 10;
+    let has = |spec: u32| [chosen / 100, chosen / 10 % 10, chosen % 10].contains(&spec);
+    let more = match base(skill) / 10_000 {
+        1111 | 1308 | 1814 => u8::from(chosen > 0),
+        1211 | 1935 => u8::from(chosen > 0) + u8::from(chosen == 4),
+        1712 => u8::from(has(2)),
+        1812 => u8::from(has(1)),
+        _ => return None,
+    };
+    Some(1 + more)
+}
+
+/// How a skill with several uses stands, by its presses (how long ago each was, in ms, the
+/// oldest first), how many `uses` there are and its cooldown: how long until one comes back (ms;
+/// 0: one has, since the last press), and how many are still to come back.
+///
+/// One clock a skill: the first use starts it, those after it leave it alone. As it ends, one
+/// use comes back, and with more still out it starts over there and then. So the game has it:
+/// each of 1,041 [`OPCODE_USES`] gave back one, within 50 ms of when that says for 1,006 of the
+/// 1,037 whose clock had been told.
+/// Where the next cast could tell this from each use coming back by its own press, it was this
+/// 752 times of 756 (that way 449); from all coming back together, 671 of 681.
+///
+/// A press with none left means one was back sooner than the cooldown given: the next one's
+/// clock started by then at the latest. So does one in the cooldown's last eighth: the one given
+/// is the data's, and the real one was 0.87 of that in the middle for Focused Defense and
+/// Recuperation. Without it, whoever had a use nobody saw and pressed each as it came back was
+/// called ready nearly all the time. (Of 2,699 presses whose casts said, the number out was
+/// right for 2,551 with it, 2,500 without; called ready too early 1.9 % of the time, not 2.8.)
+pub fn uses_running(presses: &[u32], uses: u8, cooldown_ms: u32) -> (u32, u8) {
+    let cooldown = i64::from(cooldown_ms);
+    // Times are from now: what's past is below 0.
+    let (mut out, mut next, mut back) = (0, 0, false);
+    for (at, press) in presses.iter().map(|ago| (-i64::from(*ago), true)).chain([(0, false)]) {
+        while out > 0 && next <= at {
+            out -= 1;
+            next += cooldown;
+            back = true;
+        }
+        if press {
+            let just_back = out > 0 && next - at <= cooldown / 8;
+            if out == 0 || out >= uses || just_back {
+                next = at + cooldown;
+            }
+            if !just_back {
+                out = (out + 1).min(uses);
+            }
+            back = false;
+        }
+    }
+    (if out > 0 && !back { u32::try_from(next).unwrap_or(0) } else { 0 }, out)
+}
+
+/// [`OPCODE_USES`]: the skill, how many uses are there, and how long until the next (ms).
+fn parse_uses(p: &[u8]) -> Option<(u32, u8, u32)> {
+    let flags = *p.first()?;
+    let skill = u32::from_le_bytes(p.get(1..5)?.try_into().ok()?);
+    let mut i = 5 + usize::from(flags & 1);
+    let left = if flags & 1 != 0 { *p.get(5)? } else { 0 };
+    let ms = if flags & 2 != 0 { u32::try_from(read_varint(p, &mut i)?).ok()? } else { 0 };
+    Some((skill, left, ms))
+}
+
 /// Effects that say a player has just used a skill, by the skill's family (an effect's first
 /// four digits) and the effect's part (its last two): what a skill puts on its own caster
 /// alone, as it's cast. Read off our recordings (27 of them, 2026-12-30), for skills of 15 s
@@ -312,6 +409,10 @@ const GIVEN_WITHIN_US: u64 = 500_000;
 /// recordings, either one first).
 const SAME_USE_US: u64 = 2_000_000;
 
+/// An effect that comes before its cast does so by less than this (0.4 s at most, and twice in
+/// 1,294: else the cast is first).
+const EFFECT_FIRST_US: u64 = 500_000;
+
 /// A cast and what the game says of its cooldown ([`OPCODE_PARTY_COOLDOWN`]) come within this
 /// long of each other (2.06 s at most in our recordings).
 const TOLD_WITHIN_US: u64 = 5_000_000;
@@ -345,18 +446,42 @@ pub fn parse_party_cooldown(p: &[u8]) -> Option<(u64, u32, u32)> {
 }
 
 /// A player's skill, as last used.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Default)]
 struct Used {
-    /// As cast.
+    /// As cast, or as its effect has it while no cast has been seen: an effect's ID often
+    /// leaves out the specialties.
     skill: u32,
     used_us: u64,
+    /// When it was last seen cast (0: never, only its effect).
+    cast_us: u64,
+    /// When its cooldown ends; of one with several uses, when the next comes back.
     ends_us: u64,
     /// The longest cooldown it has come with, and the last (0: it has never come with one).
     duration_ms: u32,
     last_ms: u32,
-    /// How many charges it had left, if it has them: with some, what's running is the next
-    /// one's time, and it can be used all the same.
-    charges: Option<u8>,
+    /// How many uses they have ([`uses_of`], or as its casts said). None: one, or that isn't
+    /// known, as only its plain effect has been seen.
+    uses: Option<u8>,
+    /// Where the game says how many uses are left (yours): how many are still to come back, and
+    /// whether one has since the last press.
+    out: u8,
+    back: bool,
+    /// Where it doesn't (anyone else's): when each of its uses was, the oldest first, since they
+    /// last were all back, of a skill that can have several ([`uses_running`]).
+    presses: Vec<u64>,
+}
+
+impl Used {
+    /// The uses that have come back by now, where the game said how many were out: one as the
+    /// clock ends, which then starts over for the next. (It says so itself just then,
+    /// [`OPCODE_USES`]: this only has it in time.)
+    fn come_back(&mut self, now_us: u64) {
+        while self.out > 0 && self.ends_us <= now_us {
+            self.out -= 1;
+            self.back = true;
+            self.ends_us += if self.out > 0 { u64::from(self.duration_ms) * 1000 } else { 0 };
+        }
+    }
 }
 
 /// The cooldowns of everyone's skills, for the party cooldowns. Your own casts say how long
@@ -378,7 +503,7 @@ pub struct CastCooldowns {
 }
 
 /// One of a player's skills: ready (`remaining_ms` 0) or how long left.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct CasterCooldown {
     pub entity: u64,
     pub skill: u32,
@@ -388,9 +513,13 @@ pub struct CasterCooldown {
     /// Used so long ago, and how long its cooldown is has never been said (as with anyone
     /// but you), so `remaining_ms` is 0 too. The game's data has to say.
     pub since_ms: Option<u32>,
-    /// How many charges are left while the next comes back (`remaining_ms`): above 0, it can
-    /// be used now. None: it has none, or that hasn't been said, or none is on its way.
-    pub charges: Option<u8>,
+    /// Of a skill its player has several uses of: how many are still to come back. Until the
+    /// first of them is, since the last press, `remaining_ms` is its time, and then 0.
+    pub running: u8,
+    /// With `since_ms`, of a skill that can have several uses: how many they have (None: not
+    /// known), and how long ago each was (ms, the oldest first), for [`uses_running`].
+    pub uses: Option<u8>,
+    pub presses: Vec<u32>,
     /// When it was last used, and the cooldown it last came with (0: none seen).
     pub used_us: u64,
     pub last_ms: u32,
@@ -408,6 +537,13 @@ impl CasterCooldown {
             later.remaining_ms = earlier.last_ms.saturating_sub(since);
         }
         later.duration_ms = later.duration_ms.max(earlier.duration_ms);
+        // The uses under either are theirs, as many as the later cast says they have.
+        if later.uses.is_none() && earlier.uses.is_some() {
+            later.uses = earlier.uses;
+            later.skill = earlier.skill;
+        }
+        later.presses.extend(earlier.presses);
+        later.presses.sort_unstable_by_key(|ago| std::cmp::Reverse(*ago));
         later
     }
 }
@@ -420,9 +556,13 @@ impl CastCooldowns {
         if ms < PARTY_SHORTEST_MS && charges.is_none() {
             return;
         }
-        let longest = self.by_cast.get(&(caster, base(skill))).map_or(0, |e| e.duration_ms);
+        let (longest, had) = self.by_cast.get(&(caster, base(skill))).map_or((0, None), |e| (e.duration_ms, e.uses));
         let ends_us = ts_us + u64::from(ms) * 1000;
-        self.by_cast.insert((caster, base(skill)), Used { skill, used_us: ts_us, ends_us, duration_ms: longest.max(ms), last_ms: ms, charges: charges.map(|(left, _)| left) });
+        // (One's just been used, so there's one more than are left at the least.)
+        let uses = charges.map(|(left, _)| uses_of(skill).or(had).unwrap_or(1).max(left.saturating_add(1)));
+        let out = uses.zip(charges).map_or(0, |(uses, (left, _))| uses - left);
+        let used = Used { skill, used_us: ts_us, cast_us: ts_us, ends_us, duration_ms: longest.max(ms), last_ms: ms, uses: uses.or(uses_of(skill)), out, back: false, presses: Vec::new() };
+        self.by_cast.insert((caster, base(skill)), used);
         if base(skill) == SALVATION {
             self.salvation_by(ts_us, caster);
         }
@@ -430,23 +570,51 @@ impl CastCooldowns {
 
     /// Someone else's press of a skill, which says no cooldown: it starts again, as long as it
     /// last was, if that was ever said. While one still runs as well: the time it runs by is
-    /// the data's, longer than most players' (or they'd a charge left).
+    /// the data's, longer than most players'. One with several uses has one fewer
+    /// ([`uses_running`]).
     pub fn pressed(&mut self, ts_us: u64, caster: u64, skill: u32) {
-        self.starts(ts_us, caster, skill);
+        self.starts(ts_us, caster, skill, true);
         if base(skill) == SALVATION {
             self.salvation_by(ts_us, caster);
         }
     }
 
-    fn starts(&mut self, ts_us: u64, caster: u64, skill: u32) {
-        let e = self.by_cast.entry((caster, base(skill))).or_insert(Used { skill, used_us: 0, ends_us: 0, duration_ms: 0, last_ms: 0, charges: None });
-        *e = Used { skill, used_us: ts_us, ends_us: ts_us + u64::from(e.last_ms) * 1000, charges: None, ..*e };
+    /// A use of someone else's: `cast`, or else told by its effect.
+    fn starts(&mut self, ts_us: u64, caster: u64, skill: u32, cast: bool) {
+        let e = self.by_cast.entry((caster, base(skill))).or_default();
+        if let Some(uses) = uses_of(skill) {
+            // (Its effect came a moment before it: one use.)
+            if !(cast && e.used_us != e.cast_us && ts_us.abs_diff(e.used_us) < EFFECT_FIRST_US) {
+                // (Any later than this one are from before the PC's clock was put back.)
+                e.presses.retain(|at| *at <= ts_us);
+                if e.presses.last().is_some_and(|at| ts_us.saturating_sub(*at) >= ALL_BACK_US) {
+                    e.presses.clear();
+                }
+                if e.presses.len() >= PRESSES_KEPT {
+                    e.presses.remove(0);
+                }
+                e.presses.push(ts_us);
+            }
+            // An effect with a specialty in its ID says there are several; a plain one, nothing.
+            if cast || (e.cast_us == 0 && uses > 1) {
+                e.uses = Some(uses);
+            }
+        }
+        if cast || e.cast_us == 0 {
+            e.skill = skill;
+        }
+        if cast {
+            e.cast_us = ts_us;
+        }
+        e.used_us = ts_us;
+        e.ends_us = ts_us + u64::from(e.last_ms) * 1000;
+        e.out = 0;
     }
 
     /// A party member's cooldown as the game tells it ([`OPCODE_PARTY_COOLDOWN`]), just after
     /// they used the skill: how long is left, and by when that was how long it is.
     pub fn told(&mut self, ts_us: u64, who: u64, skill: u32, left_ms: u32) {
-        let e = self.by_cast.entry((who, base(skill))).or_insert(Used { skill, used_us: 0, ends_us: 0, duration_ms: 0, last_ms: 0, charges: None });
+        let e = self.by_cast.entry((who, base(skill))).or_insert(Used { skill, ..Used::default() });
         if e.used_us == 0 || ts_us.saturating_sub(e.used_us) > TOLD_WITHIN_US {
             // Out of view: used just now.
             e.used_us = ts_us;
@@ -465,14 +633,35 @@ impl CastCooldowns {
                 // Ready again. (One never seen used is no use of it.)
                 if let Some(e) = self.by_cast.get_mut(&key) {
                     e.ends_us = ts_us;
+                    e.out = 0;
                 }
                 continue;
             }
-            let e = self.by_cast.entry(key).or_insert(Used { skill, used_us: ts_us, ends_us: 0, duration_ms: 0, last_ms: 0, charges: None });
+            let e = self.by_cast.entry(key).or_insert(Used { skill, used_us: ts_us, ..Used::default() });
             e.duration_ms = e.duration_ms.max(ms);
-            // (With a charge left, the next one's time.)
+            // (Of one with several uses, until the next.)
             e.ends_us = ts_us + u64::from(ms) * 1000;
         }
+    }
+
+    /// Your uses of a skill that has several, as the game tells them ([`OPCODE_USES`]): one is
+    /// back, with the next on its way or all there, or the next one's time has changed. One
+    /// you've not been seen using isn't listed for it.
+    pub fn uses_changed(&mut self, ts_us: u64, me: u64, payload: &[u8]) {
+        // (Neither: none there and no time left, said once, 0.1 s before one was back.)
+        let Some((skill, left, ms)) = parse_uses(payload).filter(|(_, left, ms)| *left > 0 || *ms > 0) else { return };
+        let Some(e) = self.by_cast.get_mut(&(me, base(skill))) else { return };
+        e.come_back(ts_us);
+        let uses = e.uses.unwrap_or(1).max(left.saturating_add(u8::from(ms > 0)));
+        let out = if ms > 0 { uses - left } else { 0 };
+        // (As many as there were: only the time has changed.)
+        if out != e.out {
+            e.back = out < e.out;
+        }
+        e.uses = Some(uses);
+        e.out = out;
+        e.ends_us = ts_us + u64::from(ms) * 1000;
+        e.duration_ms = e.duration_ms.max(ms);
     }
 
     /// An effect put on a party member, `who`: when it says they've just used a skill (see
@@ -482,8 +671,11 @@ impl CastCooldowns {
     /// had their cast beside it, so one without is a use out of view.)
     pub fn party_effect(&mut self, ts_us: u64, who: u64, effect: u32) {
         let Some(skill) = cast_behind(effect) else { return };
-        let last = self.by_cast.get(&(who, base(skill))).copied();
-        if last.is_some_and(|e| ts_us.saturating_sub(e.used_us) < SAME_USE_US) {
+        let last = self.by_cast.get(&(who, base(skill))).cloned();
+        // (One effect a use, so after another that came with no cast, it's another use of a
+        // skill that can have several.)
+        let same_use = |e: &Used| ts_us.abs_diff(e.used_us) < SAME_USE_US && (e.cast_us == e.used_us || most_uses(skill) == 1);
+        if last.as_ref().is_some_and(same_use) {
             return;
         }
         if effect == PLAIN_SALVATION {
@@ -493,7 +685,7 @@ impl CastCooldowns {
                 None => self.unsure = Some((ts_us, who, last)),
             }
         }
-        self.starts(ts_us, who, skill);
+        self.starts(ts_us, who, skill, false);
     }
 
     /// An effect put on anyone, you too, and who by if that's said (`0x382a`, in view): whose
@@ -526,13 +718,21 @@ impl CastCooldowns {
             .by_cast
             .iter()
             .filter(|((caster, _), _)| keep(*caster))
-            .map(|((caster, _), c)| CasterCooldown {
-                entity: *caster,
+            .map(|((caster, _), c)| {
+                let mut c = c.clone();
+                c.come_back(now_us);
+                (*caster, c)
+            })
+            .map(|(entity, c)| CasterCooldown {
+                entity,
                 skill: c.skill,
-                remaining_ms: (c.ends_us.saturating_sub(now_us) / 1000) as u32,
+                remaining_ms: if c.out > 0 && c.back { 0 } else { (c.ends_us.saturating_sub(now_us) / 1000) as u32 },
                 duration_ms: c.duration_ms,
                 since_ms: (c.duration_ms == 0).then(|| u32::try_from(now_us.saturating_sub(c.used_us) / 1000).unwrap_or(u32::MAX)),
-                charges: c.charges.filter(|_| c.ends_us > now_us),
+                // (One use: it's cooling or it isn't, and there's nothing to count.)
+                running: if c.uses.is_some_and(|uses| uses > 1) { c.out } else { 0 },
+                uses: c.uses,
+                presses: c.presses.iter().map(|at| u32::try_from(now_us.saturating_sub(*at) / 1000).unwrap_or(u32::MAX)).collect(),
                 used_us: c.used_us,
                 last_ms: c.last_ms,
             })
@@ -731,7 +931,7 @@ mod tests {
         c.cast(S, 9268, 17_060_000, 4_000, None);
         c.cast(2 * S, 4875, 12_450_000, 83_950, None);
         let v = c.of(60 * S, |e| e != 4875);
-        assert_eq!(v, [CasterCooldown { entity: 9268, skill: 17_390_000, remaining_ms: 52_950, duration_ms: 111_950, since_ms: None, charges: None, used_us: S, last_ms: 111_950 }]);
+        assert_eq!(v, [CasterCooldown { entity: 9268, skill: 17_390_000, remaining_ms: 52_950, duration_ms: 111_950, used_us: S, last_ms: 111_950, ..Default::default() }]);
         // Ready again: still listed, with nothing left.
         assert_eq!(c.of(200 * S, |_| true)[1].remaining_ms, 0);
     }
@@ -748,19 +948,22 @@ mod tests {
         c.cast(S, 9, 12_300_000, 8_000, None);
         c.cast(2 * S, 9, 12_300_000, 600, None);
         assert_eq!(all(&c, 3 * S), [(12_300_000, 6_000, 8_000, None)]);
-        // A skill with charges: the next one's time, with one left to use and with none.
+        // A skill with two uses: the next one's time, and how many are out.
         let mut c = CastCooldowns::default();
-        c.cast(S, 9, 11_110_000, 0, Some((1, 18_000)));
-        assert_eq!((all(&c, 2 * S), left(&c, 2 * S)), (vec![(11_110_000, 17_000, 18_000, None)], vec![Some(1)]));
-        c.cast(3 * S, 9, 11_110_000, 0, Some((0, 16_000)));
-        assert_eq!((all(&c, 4 * S), left(&c, 4 * S)), (vec![(11_110_000, 15_000, 18_000, None)], vec![Some(0)]));
-        // Back: ready, with nothing said of charges.
-        assert_eq!((all(&c, 20 * S), left(&c, 20 * S)), (vec![(11_110_000, 0, 18_000, None)], vec![None]));
+        let (one, two) = (|left| vec![(11_110_010, left, 18_000, None)], |n| vec![n]);
+        c.cast(S, 9, 11_110_010, 0, Some((1, 18_000)));
+        assert_eq!((all(&c, 2 * S), running(&c, 2 * S)), (one(17_000), two(1)));
+        c.cast(3 * S, 9, 11_110_010, 0, Some((0, 16_000)));
+        assert_eq!((all(&c, 4 * S), running(&c, 4 * S)), (one(15_000), two(2)));
+        // One back: ready, with the other still out for a whole cooldown from then.
+        assert_eq!((all(&c, 19 * S), running(&c, 19 * S)), (one(0), two(1)));
+        assert_eq!((all(&c, 36 * S), running(&c, 36 * S)), (one(0), two(1)));
+        assert_eq!((all(&c, 37 * S), running(&c, 37 * S)), (one(0), two(0)));
     }
 
-    /// The charges left of everyone's skills, in the same order.
-    fn left(c: &CastCooldowns, now_us: u64) -> Vec<Option<u8>> {
-        c.of(now_us, |_| true).iter().map(|v| v.charges).collect()
+    /// How many uses are out of everyone's skills, in the same order.
+    fn running(c: &CastCooldowns, now_us: u64) -> Vec<u8> {
+        c.of(now_us, |_| true).iter().map(|v| v.running).collect()
     }
 
     #[test]
@@ -779,6 +982,150 @@ mod tests {
         c.cast(40 * S, 9, 17_390_031, 67_600, None);
         c.pressed(200 * S, 9, 17_390_031);
         assert_eq!(all(&c, 210 * S)[0], (17_390_031, 57_600, 67_600, None));
+    }
+
+    #[test]
+    fn a_casts_id_says_how_many_uses_there_are() {
+        let all = |ids: &[u32]| ids.iter().map(|id| uses_of(*id)).collect::<Vec<_>>();
+        // A stigma's has only the highest specialty: any at all has the first.
+        for stigma in [11_110_000, 13_080_000, 18_140_000] {
+            assert_eq!(all(&[stigma, stigma + 10, stigma + 20, stigma + 30, stigma + 40]), [1, 2, 2, 2, 2].map(Some), "{stigma}");
+        }
+        for stigma in [12_110_000, 19_350_000] {
+            assert_eq!(all(&[stigma, stigma + 10, stigma + 30, stigma + 40]), [1, 2, 2, 3].map(Some), "{stigma}");
+        }
+        // The others' has every one chosen: Recuperation's first, Radiant Recovery's second.
+        assert_eq!(all(&[18_120_000, 18_120_010, 18_120_140, 18_121_250, 18_120_240]), [1, 2, 2, 2, 1].map(Some));
+        assert_eq!(all(&[17_120_000, 17_120_230, 17_122_350, 17_120_140]), [1, 2, 2, 1].map(Some));
+        // Healing Touch has one, and nothing to say about it.
+        assert_eq!((uses_of(18_170_040), most_uses(18_170_040)), (None, 1));
+        assert_eq!([18_140_000, 12_110_010, 19_350_000, 17_120_000].map(most_uses), [2, 3, 3, 2]);
+    }
+
+    #[test]
+    fn uses_come_back_one_at_a_time() {
+        // A Chanter's own Focused Defense (2026-12-30), 17.4 s: pressed, again 6.9 s on and
+        // again 22.25 s after that. Each time the game said so many left, the next in so long.
+        let at = |now: u32, presses: &[u32]| uses_running(&presses.iter().map(|p| now - p).collect::<Vec<_>>(), 2, 17_400);
+        assert_eq!(at(0, &[0]), (17_400, 1));
+        assert_eq!(at(6_900, &[0, 6_900]), (10_500, 2));
+        assert_eq!(at(29_150, &[0, 6_900, 29_150]), (5_650, 2));
+        // Between: the first one's time until it's back, then ready with the other still out for
+        // a whole cooldown more, and then with none.
+        assert_eq!((at(17_399, &[0, 6_900]), at(17_400, &[0, 6_900])), ((1, 2), (0, 1)));
+        assert_eq!((at(34_799, &[0, 6_900]), at(34_800, &[0, 6_900])), ((0, 1), (0, 0)));
+        // Used again with one out: the time of the one that was.
+        assert_eq!((at(5_000, &[0]), at(20_000, &[0, 6_900, 20_000])), ((12_400, 1), (14_800, 2)));
+        // Three uses at once: back one by one.
+        assert_eq!([1_000, 21_000, 41_000, 61_000].map(|now| uses_running(&[now, now - 300, now - 600], 3, 20_000)), [(19_000, 3), (0, 2), (0, 1), (0, 0)]);
+        // Pressed with none left: one was back before this said so, and the next one's clock
+        // started by then.
+        assert_eq!(at(15_000, &[0, 1_000, 15_000]), (17_400, 2));
+        // Pressed as the time's nearly up: it was back already, and that one is out again.
+        assert_eq!((at(15_226, &[0, 15_226]), at(15_224, &[0, 15_224])), ((17_400, 1), (2_176, 2)));
+        // So a player with a use out that nobody saw, pressing each as it's back (Radiant
+        // Recovery, 12 s in the data and 11.45 s theirs, 2026-10-18), isn't called ready.
+        let pressed = [6_800, 18_400, 30_000, 41_400, 52_900, 64_500, 76_100];
+        for now in (6_800..87_500).step_by(100) {
+            let so_far: Vec<u32> = pressed.iter().filter(|p| **p <= now).map(|p| now - p).collect();
+            assert!(uses_running(&so_far, 2, 12_000).0 > 0, "{now}");
+        }
+        // One use is as ever: from the last press. Never used: there.
+        assert_eq!(uses_running(&[30_000, 4_000], 1, 20_000), (16_000, 1));
+        assert_eq!(uses_running(&[], 2, 20_000), (0, 0));
+    }
+
+    /// (skill, how many uses, how long ago each was) of everyone's.
+    fn uses(c: &CastCooldowns, now_us: u64) -> Vec<(u32, Option<u8>, Vec<u32>)> {
+        c.of(now_us, |_| true).into_iter().map(|v| (v.skill, v.uses, v.presses)).collect()
+    }
+
+    #[test]
+    fn someone_elses_uses_are_kept_until_theyre_all_back() {
+        const DEFENSE: u32 = 18_140_020;
+        const PLAIN: u32 = 181_400_001; // What it puts on its caster, whatever their specialties.
+        let mut c = CastCooldowns::default();
+        c.pressed(10 * S, 9, DEFENSE);
+        c.pressed(10 * S + 400_000, 9, DEFENSE);
+        // Their effects are the same uses, and don't say they've no specialty.
+        c.party_effect(10 * S + 401_000, 9, PLAIN);
+        assert_eq!(uses(&c, 12 * S), [(DEFENSE, Some(2), vec![2_000, 1_600])]);
+        // Out of view each effect is one, even right after another.
+        c.party_effect(30 * S, 9, PLAIN);
+        c.party_effect(31 * S, 9, PLAIN);
+        assert_eq!(uses(&c, 32 * S), [(DEFENSE, Some(2), vec![22_000, 21_600, 2_000, 1_000])]);
+        // A minute without one: they were all back, and it starts anew.
+        c.pressed(91 * S, 9, DEFENSE);
+        assert_eq!(uses(&c, 91 * S), [(DEFENSE, Some(2), vec![0])]);
+        // The specialty taken off: one use.
+        c.pressed(95 * S, 9, 18_140_000);
+        assert_eq!(uses(&c, 95 * S)[0].1, Some(1));
+
+        // Only its plain effect: how many they have isn't known, until a cast says; the use
+        // counts all the same. And one whose effect comes a moment before it is one use.
+        let mut c = CastCooldowns::default();
+        c.party_effect(10 * S, 9, PLAIN);
+        assert_eq!(uses(&c, 11 * S), [(18_140_000, None, vec![1_000])]);
+        c.party_effect(15 * S, 9, PLAIN);
+        c.pressed(15 * S + 400_000, 9, DEFENSE);
+        assert_eq!(uses(&c, 16 * S), [(DEFENSE, Some(2), vec![6_000, 1_000])]);
+        // An effect with a specialty in it says there are two (Focused Block's, with its third).
+        let mut c = CastCooldowns::default();
+        c.party_effect(S, 9, 111_100_301);
+        assert_eq!(uses(&c, S), [(11_110_030, Some(2), vec![0])]);
+        // The PC's clock put back five minutes: what it pressed "later" goes, and it's counted
+        // from now, whether cast or told by its effect.
+        let mut c = CastCooldowns::default();
+        c.pressed(400 * S, 9, DEFENSE);
+        c.pressed(100 * S, 9, DEFENSE);
+        assert_eq!(uses(&c, 105 * S), [(DEFENSE, Some(2), vec![5_000])]);
+        c.pressed(400 * S, 9, DEFENSE);
+        c.party_effect(100 * S, 9, PLAIN);
+        assert_eq!(uses(&c, 105 * S), [(DEFENSE, Some(2), vec![5_000])]);
+        // Pressed on and on, only the last ones are kept.
+        for n in 0..200 {
+            c.pressed((200 + 10 * n) * S, 9, DEFENSE);
+        }
+        assert_eq!(uses(&c, 2_200 * S)[0].2.len(), PRESSES_KEPT);
+        let mut c = CastCooldowns::default();
+        // Of a skill with one use there's nothing to keep.
+        c.pressed(S, 8, 18_170_040);
+        assert_eq!(uses(&c, S)[0], (18_170_040, None, vec![]));
+    }
+
+    #[test]
+    fn your_uses_come_back_as_the_game_says() {
+        // As sent (2026-12-30): one Focused Defense back and the next in 17.4 s; all there; none,
+        // and the next in 9.8 s.
+        let (one, both, none) = (hex("03 74 cb 14 01 01 f8 87 01"), hex("01 74 cb 14 01 02"), hex("02 74 cb 14 01 c8 4c"));
+        assert_eq!([&one, &both, &none].map(|p| parse_uses(p)), [Some((18_140_020, 1, 17_400)), Some((18_140_020, 2, 0)), Some((18_140_020, 0, 9_800))]);
+        assert_eq!([&one[..0], &one[..4], &one[..5], &one[..6]].map(parse_uses), [None; 4]);
+        let mut c = CastCooldowns::default();
+        // Not seen used: nothing to list.
+        c.uses_changed(S, 7, &both);
+        assert!(all(&c, S).is_empty());
+        let now = |c: &CastCooldowns, at: u64| (all(c, at)[0].1, running(c, at)[0]);
+        c.cast(10 * S, 7, 18_140_020, 0, Some((1, 17_400)));
+        assert_eq!(now(&c, 10 * S), (17_400, 1));
+        c.cast(13 * S, 7, 18_140_020, 0, Some((0, 14_400)));
+        // Power of the Storm took some off.
+        c.uses_changed(14 * S, 7, &none);
+        assert_eq!(now(&c, 14 * S), (9_800, 2));
+        // Nothing there and no time left: one's about to be back, and the next message says so.
+        c.uses_changed(23 * S + 700_000, 7, &hex("00 74 cb 14 01"));
+        assert_eq!(now(&c, 23 * S + 700_000), (100, 2));
+        // One back a moment before or after its time was up, the other still out. Its time
+        // changing doesn't make it cooling again.
+        c.uses_changed(23 * S + 790_000, 7, &one);
+        assert_eq!(now(&c, 24 * S), (0, 1));
+        c.uses_changed(30 * S, 7, &hex("03 74 cb 14 01 01 c8 4c"));
+        assert_eq!((now(&c, 30 * S), now(&c, 39 * S)), ((0, 1), (0, 1)));
+        // Used again meanwhile: the time of the one that's out.
+        c.cast(32 * S, 7, 18_140_020, 0, Some((0, 7_800)));
+        assert_eq!(now(&c, 32 * S), (7_800, 2));
+        c.uses_changed(39 * S + 800_000, 7, &one);
+        c.uses_changed(57 * S + 200_000, 7, &both);
+        assert_eq!(now(&c, 57 * S + 200_000), (0, 0));
     }
 
     #[test]
@@ -827,10 +1174,12 @@ mod tests {
         c.changed(13 * S, 7, &change(18_120_000, 0));
         c.changed(13 * S, 7, &change(1_000_001, 60_000));
         assert_eq!(all(&c, 14 * S), [(18_250_020, 0, 110_000, None), (18_290_000, 17_050, 18_050, None)]);
-        // With a charge left, it's the next one's time that changes.
-        c.cast(20 * S, 7, 18_140_000, 0, Some((1, 20_000)));
+        // Of one with two uses it's the next one's time that changes; reset, none is out.
+        c.cast(20 * S, 7, 18_140_020, 0, Some((1, 20_000)));
         c.changed(21 * S, 7, &change(18_140_000, 15_000));
-        assert_eq!((all(&c, 21 * S)[1], left(&c, 21 * S)[1]), ((18_140_000, 15_000, 20_000, None), Some(1)));
+        assert_eq!((all(&c, 21 * S)[1], running(&c, 21 * S)[1]), ((18_140_020, 15_000, 20_000, None), 1));
+        c.changed(22 * S, 7, &change(18_140_000, 0));
+        assert_eq!((all(&c, 22 * S)[1], running(&c, 22 * S)[1]), ((18_140_020, 0, 20_000, None), 0));
     }
 
     #[test]

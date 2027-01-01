@@ -676,6 +676,23 @@ test("a bigger hit isn't counted into one that goes by a lower rule: it goes by 
   assert.deepEqual(going([500, 1500], 0), [[2000, 2, "left"]]);
 });
 
+test("nor is one that fits a rule for more kinds into one that goes by a rule for fewer, whatever the amounts", () => {
+  const big = [rule("right", 1000), rule("left", 100, ["crit", "perfect"])];
+  const e = hit(500, { crit: true });
+  const going = (hits, apart) => {
+    const page = open({ ...SPOT, big });
+    for (const [amount, perfect] of hits) {
+      page.take({ ...e, amount, perfect });
+      if (apart) page.on(apart);
+    }
+    page.on(1000);
+    return bigs(page).map((l) => [l.amount, l.hits, l.big.leave]).sort((a, b) => a[0] - b[0]);
+  };
+  assert.deepEqual(going([[1500, false], [500, true]], 200), [[500, 1, "left"], [1500, 1, "right"]]);
+  assert.deepEqual(going([[500, true], [1500, false]], 200), [[2000, 2, "left"]]);
+  assert.deepEqual(going([[1500, false], [500, true]], 0), [[2000, 2, "left"]]);
+});
+
 test("however many big hits come, a dozen at most are on their way, and nothing's left behind", () => {
   for (const leave of ["same", "arc-right"]) for (const style of ["plain", "pixel"]) {
     const page = open({ ...SPOT, style, stay_s: 15, spot_hits: 3, big: [rule(leave, 1)] });
@@ -904,7 +921,7 @@ test("not in one spot, neither the ways of leaving nor the big hits change anyth
     }
     return JSON.stringify(page.animations.map((a) => [a.born, a.frames]));
   };
-  for (const motion of ["arc", "straight", "static"]) assert.equal(ways({ motion, leave: "arc-left", big: [rule("up", 1, ["normal", "crit"])] }), ways({ motion }));
+  for (const motion of ["arc", "straight", "static"]) assert.equal(ways({ motion, leave: "arc-left", big: [rule("up", 1, ["normal"]), rule("up", 1, ["crit"])] }), ways({ motion }));
 });
 
 console.log(`${passed} passed`);

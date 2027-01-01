@@ -100,8 +100,9 @@ const KIND_WORDS = { normal: "Normal", crit: "Critical", perfect: "Perfect", dou
 // How a rule's hits leave, in the list's words.
 const LEAVE_WORDS = { same: "leaves as the others do", fade: "fades", up: "goes up", down: "goes down", left: "goes left", right: "goes right", "arc-left": "arcs left", "arc-right": "arcs right", shrink: "shrinks" };
 const rulesNow = () => (view && view.big) || [];
-const fitsWords = (r) => [...r.kinds.map((k) => KIND_WORDS[k]), amountText(r.from)].join(" | ");
-const ruleWords = (r) => `${fitsWords(r)} | ${LEAVE_WORDS[r.leave]}`;
+// (All of its kinds together: a hit has to be each of them.)
+const ruleWords = (r) => [r.kinds.map((k) => KIND_WORDS[k]).join(" + "), amountText(r.from), LEAVE_WORDS[r.leave]].join(" | ");
+// (Not what it plays: with that changed it's the same rule.)
 const ruleKey = (r) => JSON.stringify([r.kinds, r.from, r.leave]);
 
 const kindTicks = [...document.querySelectorAll(".cs-kinds [data-kind]")];
@@ -143,7 +144,7 @@ function changeBig(to) {
 
 async function addRule() {
   if (!view || notYet()) return;
-  const rule = { kinds: ticked(), from: amountOf(bigFrom.value), leave: bigLeave.value };
+  const rule = { kinds: ticked(), from: amountOf(bigFrom.value), leave: bigLeave.value, sound: "none" };
   if (rulesNow().some((r) => ruleKey(r) === ruleKey(rule))) return bigNote("That rule is in the list already.");
   if (!(await changeBig((now) => [...now, rule]))) return;
   // The box is empty for the next one, and the keyboard back at its start.
@@ -158,13 +159,11 @@ function startKinds() {
   for (const b of kindTicks) pick(b, only && !b.hidden);
 }
 
-// Which hits have the sounds for big ones: the rules', however the numbers move. The list of them
-// is one spot's, so with any other way to move they're said here, or how to come by them.
-function whichAreBig() {
-  if (view.motion === "spot") return "A big hit is one a rule under Motion, Big hits fits.";
-  const rules = rulesNow();
-  if (!rules.length) return "A big hit is one a rule fits, and there are no rules yet, so these don't sound. To add one, pick One spot under Motion: its Big hits are further down there. The rules then count for the sounds with any way to move.";
-  return `A big hit is one a rule fits: ${rules.map(fitsWords).join(", or ")}. The rules count with any way to move; to change them, pick One spot under Motion.`;
+// Where the sounds of big hits are. They play however the numbers move, but the list they're in is
+// one spot's: with any other way to move, how to come by it.
+function whereBigSounds() {
+  const where = "Big hits have their own sounds, set on each rule under Motion, Big hits.";
+  return view.motion === "spot" ? where : `${where} The list is there with One spot picked; its sounds play with any way to move.`;
 }
 
 let rulesDrawn = "";
@@ -172,7 +171,9 @@ function drawRules() {
   drawAdd();
   const rules = rulesNow();
   $("cs-no-rules").hidden = rules.length > 0;
-  const key = JSON.stringify(rules);
+  $("cs-big-sounds").hidden = !rules.length;
+  // (Not for another sound picked in one: its list would lose its place. drawSounds shows that.)
+  const key = rules.map(ruleKey).join();
   if (key === rulesDrawn) return;
   rulesDrawn = key;
   const box = $("cs-rules");
@@ -183,7 +184,7 @@ function drawRules() {
     b.title = name;
     b.setAttribute("aria-label", `${name}: ${words}`);
     b.append(GCKit.icon(sign));
-    b.addEventListener("click", press);
+    if (press) b.addEventListener("click", press);
     return b;
   };
   const lines = rules.map((r, i) => {
@@ -191,8 +192,16 @@ function drawRules() {
     const said = el("span", "cs-rule");
     said.append(el("span", "cs-words", words));
     if (!stage.hidden) said.append(button("quiet small", "play", "Show one above", words, () => playRule(i)));
+    // (A sound's list as the kinds of hit have theirs: wireSound, and drawSounds fills it.)
+    const sound = el("span", "bs-sound");
+    const list = el("select", "sound-select gk-select");
+    const hear = button("", "sound", "Hear it", words);
+    list.dataset.sound = hear.dataset.hear = `big-${i}`;
+    list.setAttribute("aria-label", `The sound of this rule: ${words}`);
+    wireSound(list, hear, (v) => changeBig((now) => now.map((o) => (ruleKey(o) === ruleKey(r) ? { ...o, sound: v } : o))), bigNote);
+    sound.append(list, hear);
     const line = el("li");
-    line.append(said, button("danger", "cross", "Remove this rule", words, () => changeBig((now) => now.filter((o) => ruleKey(o) !== ruleKey(r)))));
+    line.append(said, sound, button("danger", "cross", "Remove this rule", words, () => changeBig((now) => now.filter((o) => ruleKey(o) !== ruleKey(r)))));
     return line;
   });
   GCKit.keep(box, () => box.replaceChildren(...lines));
@@ -255,7 +264,8 @@ function drawColours() {
   }
 }
 
-const soundOf = (key) => (view && view[key]) || "none";
+// (A rule's by its place in the list: "big-0".)
+const soundOf = (key) => (key.startsWith("big-") ? (rulesNow()[key.slice(4)] || {}).sound : view && view[key]) || "none";
 const soundList = (key) => document.querySelector(`select[data-sound="${key}"]`);
 // A sound's name as its list has it.
 const soundName = (key) => {
@@ -271,6 +281,7 @@ volume.dataset.volume = volumeSaid.dataset.volumeFor = AREA_WIDGET;
 const setLoudness = () => (soundVolume = (sounds.volume / 100) * (Number(volume.value) / 100));
 const showVolume = volumeSlider(volume, volumeSaid, AREA_WIDGET, () => {
   soundNote("");
+  bigNote("");
   setLoudness();
 });
 function drawVolume() {
@@ -278,20 +289,21 @@ function drawVolume() {
   setLoudness();
 }
 
-// How loud the area is, and what each kind of hit plays. With alert sound off nothing sounds:
-// the slider and the lists are still, and a line at the top says why. (Not the amounts beside
-// them: they're for the numbers too.)
+// How loud the area is, and what each kind of hit and each rule for big ones plays. With alert
+// sound off nothing sounds: the slider and the lists are still, and a line says why, at the top of
+// the tab and under the rules.
 function drawSounds() {
   const off = sounds.on === false;
   $("cs-sound-off").hidden = !off;
+  setText($("cs-big-sounds"), off ? "Alert sound is off in Settings, Alerts: no rule's sound plays." : "Add sound files in Settings, Alerts");
   drawVolume();
   volume.disabled = off;
   volume.title = off ? "No effect: alert sound is off in Settings, Alerts" : "";
   for (const s of document.querySelectorAll("select[data-sound]")) {
     const key = s.dataset.sound;
     // (Not under an open list: it would close. The one last used may be, while this window is
-    // the one in front; it's filled once it's left.)
-    if (document.activeElement !== s || !document.hasFocus()) fillSounds(s, soundOf(key), [["none", "None"], ["chime", "Chime"]], sounds.built_in, sounds.files.map((f) => f.name), false);
+    // the one in front; it's filled once it's left. One just made has nothing in it yet.)
+    if (!s.children.length || document.activeElement !== s || !document.hasFocus()) fillSounds(s, soundOf(key), [["none", "None"], ["chime", "Chime"]], sounds.built_in, sounds.files.map((f) => f.name), false);
     else if (s.value !== soundOf(key)) s.value = soundOf(key);
     // (A long name is cut in it.)
     s.title = off ? "No effect: alert sound is off in Settings, Alerts" : soundName(key);
@@ -341,7 +353,7 @@ function draw() {
   for (const line of document.querySelectorAll(".bs-line[data-pops]")) grey(line, ...(spot && ["fade", "none"].includes(view.pop) ? ["there's nothing to make more of in how the numbers appear", "Not with this way to appear"] : [""]));
   setText($("cs-way"), WAY[spot ? "spot" : "travel"]);
   $("cs-bigs").hidden = !spot;
-  setText($("cs-big-which"), whichAreBig());
+  setText($("cs-big-which"), whereBigSounds());
   drawRules();
   fitStage();
   drawSounds();
@@ -432,7 +444,10 @@ bigFrom.addEventListener("blur", () => {
 bigLeave.addEventListener("change", () => bigNote(""));
 for (const b of kindTicks) {
   b.addEventListener("click", () => {
-    pick(b, b.getAttribute("aria-checked") !== "true");
+    const on = b.getAttribute("aria-checked") !== "true";
+    pick(b, on);
+    // (A normal hit is none of the others: it and they take each other's tick away.)
+    if (on) for (const o of kindTicks) if ((o.dataset.kind === "normal") !== (b.dataset.kind === "normal")) pick(o, false);
     bigNote("");
     drawAdd();
   });
@@ -441,20 +456,24 @@ bigAdd.addEventListener("click", addRule);
 startKinds();
 drawAdd();
 
-for (const s of document.querySelectorAll("select[data-sound]")) {
+// A list of sounds and the button that plays what's picked in it, a kind of hit's or a rule's:
+// `set` is given what's picked, `note` what there's to say ("": nothing).
+function wireSound(s, hear, set, note) {
+  const key = s.dataset.sound;
   s.addEventListener("change", () => {
-    soundNote("");
-    if (view) change({ [s.dataset.sound]: s.value });
+    note("");
+    if (view) set(s.value);
   });
   s.addEventListener("blur", drawSounds);
-}
-for (const b of document.querySelectorAll("button[data-hear]")) {
-  b.addEventListener("click", async () => {
-    const key = b.dataset.hear;
+  hear.addEventListener("click", async () => {
     // (The chime as the area plays it: ui/combattext.js.)
     const heard = await hearChoice(soundOf(key), CHIMES.gained);
-    soundNote(heard ? "" : soundVolume ? `Couldn't play ${soundName(key) || "it"}.` : "This widget is muted: its volume is at 0.");
+    note(heard ? "" : soundVolume ? `Couldn't play ${soundName(key) || "it"}.` : "This widget is muted: its volume is at 0.");
   });
+}
+for (const s of document.querySelectorAll("select[data-sound]")) {
+  const key = s.dataset.sound;
+  wireSound(s, document.querySelector(`button[data-hear="${key}"]`), (v) => change({ [key]: v }), soundNote);
 }
 // (Changed elsewhere while it had the focus: as it is now.)
 volume.addEventListener("blur", drawVolume);

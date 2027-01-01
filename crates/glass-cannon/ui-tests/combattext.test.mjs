@@ -168,7 +168,7 @@ function dice(seed) {
   };
 }
 // A big hits' rule, and one of an amount for each of the kinds.
-const rule = (from, kinds, leave = "same") => ({ kinds: [].concat(kinds), from, leave });
+const rule = (from, kinds, leave = "same", sound = "none") => ({ kinds: [].concat(kinds), from, leave, sound });
 const KINDS = ["normal", "crit", "perfect", "double"];
 const each = (from, leave) => KINDS.map((kind) => rule(from, kind, leave));
 const hit = (skill, over = {}) => ({ amount: 40_000, skill, crit: false, tick: false, miss: null, hits: 1, name: "Test Jab", who: null, icon_key: null, ...over });
@@ -1462,14 +1462,6 @@ test("arranging: every setting of the area shows in the samples", () => {
       for (const [other, its] of all) if (other !== kind) assert.deepEqual(heard(settings, its), [], other);
       assert.deepEqual(arranged(settings, ROUND).posted, []);
     }])),
-    ...Object.fromEntries(Object.entries({ normal: {}, crit: { crit: true }, perfect: { perfect: true }, double: { double: true } }).map(([kind, over], _, all) => [`sound_big_${kind}`, () => {
-      const settings = { [`sound_big_${kind}`]: "builtin:sound-04", big: each(30_000) };
-      assert.deepEqual(heard(settings, over), ["builtin:sound-04"]);
-      assert.deepEqual(heard(settings, { ...over, amount: 29_999 }), [], "not big");
-      assert.deepEqual(heard({ ...settings, big: each(30_000).filter((r) => r.kinds[0] !== kind) }, over), [], "no rule for it");
-      for (const [other, its] of all) if (other !== kind) assert.deepEqual(heard(settings, its), [], other);
-      assert.deepEqual(arranged({ ...settings, big: each(1) }, ROUND).posted, []);
-    }])),
     busy: () => {}, // The test before this one.
     // Nothing of the numbers' own: they're the box's style, for the samples as for the rest.
     opacity: () => {}, colour: () => {}, crit_colour: () => {},
@@ -1620,36 +1612,44 @@ test("arranging: no real numbers meanwhile, and nothing of either goes on into t
 
 // ---- which hits are big ones
 
-test("big hits: a rule fits that lists any kind the hit is and whose amount it comes to; the highest amount counts, then the first", () => {
+test("big hits: a rule fits a hit that's all of its kinds and comes to its amount; the most kinds count, then the highest amount, then the first", () => {
   const { bigRule } = open();
   const of = (big, over, amount = 60_000) => bigRule({ big }, hit(1, { amount, ...over }));
   const crit = { crit: true };
   const both = { crit: true, perfect: true };
-  // At least the amount, of the kind.
-  const [a] = [rule(60_000, "crit")];
-  assert.equal(of([a], crit), a);
+  const three = { ...both, double: true };
+  // At least the amount, of the kind; it may be more than that.
+  const a = rule(60_000, "crit");
+  for (const over of [crit, both, three, { ...crit, back: true }]) assert.equal(of([a], over), a, JSON.stringify(over));
   assert.equal(of([a], crit, 59_999), null);
   for (const over of [{}, { perfect: true }, { double: true }, { back: true }]) assert.equal(of([a], over), null, JSON.stringify(over));
-  // Any one of the kinds is enough, on either side.
-  const some = rule(1, ["crit", "double"]);
-  for (const over of [crit, { double: true }, both, { ...both, double: true }]) assert.equal(of([some], over), some);
-  assert.equal(of([some], { perfect: true }), null);
+  // Of two kinds: a hit that's both, whatever else it is, and none that's one of them.
+  const pair = rule(1, ["crit", "perfect"]);
+  for (const over of [both, three]) assert.equal(of([pair], over), pair);
+  for (const over of [crit, { perfect: true }, { crit: true, double: true }, { double: true }, {}]) assert.equal(of([pair], over), null, JSON.stringify(over));
+  const every = rule(1, ["crit", "perfect", "double"]);
+  assert.deepEqual([of([every], three), of([every], both)], [every, null]);
   // Normal is a hit that's none of the three; whichever side it was from.
   const normal = rule(1, "normal");
   assert.deepEqual([of([normal], {}), of([normal], { back: true, tick: true }), of([normal], crit), of([normal], both)], [normal, normal, null, null]);
-  // The highest amount of those that fit, wherever it is in the list, and not one it's under.
+  // The one for the most kinds, wherever it is in the list and however much higher another's
+  // amount is; but not under its own amount.
+  const [one, two, all] = [rule(90_000, "crit"), rule(50_000, ["crit", "perfect"]), rule(30_000, ["crit", "perfect", "double"])];
+  for (const list of [[one, two, all], [all, two, one], [two, one, all]]) {
+    assert.deepEqual([of(list, three, 95_000), of(list, both, 95_000), of(list, crit, 95_000), of(list, both, 40_000), of(list, three, 20_000)], [all, two, one, null, null]);
+  }
+  // For as many kinds: the highest amount it comes to; as high: the earlier.
   const [low, mid, high] = [rule(10_000, "crit", "up"), rule(50_000, "perfect", "down"), rule(90_000, "crit", "left")];
   for (const list of [[low, mid, high], [high, mid, low], [mid, high, low]]) {
     assert.deepEqual([of(list, both), of(list, crit), of(list, both, 90_000), of(list, both, 20_000), of(list, both, 9_999)], [mid, low, high, low, null]);
   }
-  // As high: the earlier.
-  const [one, two] = [rule(50_000, "perfect", "up"), rule(50_000, ["crit", "perfect"], "down")];
-  assert.deepEqual([of([one, two], both), of([two, one], both), of([one, two], crit)], [one, two, two]);
+  const [up, down] = [rule(50_000, "perfect", "up"), rule(50_000, "crit", "down")];
+  assert.deepEqual([of([up, down], both), of([down, up], both)], [up, down]);
   // Never a miss; and none without a list, as before there was one.
-  assert.equal(of([rule(1, KINDS)], { ...both, miss: "evaded" }), null);
+  assert.equal(of(each(1), { ...both, miss: "evaded" }), null);
   assert.deepEqual([bigRule({}, hit(1)), bigRule({ big: null }, hit(1)), of([], both)], [null, null, null]);
   for (const motion of ["spot", "arc"]) {
-    const page = open({ motion, big: null, sound_big_normal: "N" });
+    const page = open({ motion, big: null });
     real(page, hit(1));
     page.on(2000);
     assert.deepEqual(played(page), []);
@@ -1657,32 +1657,34 @@ test("big hits: a rule fits that lists any kind the hit is and whose amount it c
   // Every heal is a normal one.
   for (const area of ["healed", "heals"]) {
     const heal = open({}, { area });
-    assert.equal(heal.bigRule({ big: [a, normal] }, hit(1, { ...both, amount: 90_000 })), normal, area);
+    assert.equal(heal.bigRule({ big: [a, pair, normal] }, hit(1, { ...both, amount: 90_000 })), normal, area);
   }
   // The settings page has none of this itself.
   assert.doesNotMatch(read("combattextsettings.js"), /function bigRule|bigRule =/);
 });
 
-test("big hits: the settings page has one of any rule played, whatever the others are, and it goes that rule's way", () => {
-  const big = [rule(30_000, KINDS, "left"), rule(150_000, ["crit", "perfect"], "up"), rule(30_000, "crit", "right"), rule(100_000_000, "double", "fade")];
+test("big hits: the settings page has one of any rule played, all its kinds at once, whatever the others are, and it goes that rule's way", () => {
+  const big = [rule(30_000, ["crit", "perfect", "double"], "left"), rule(150_000, ["crit", "perfect"], "up"), rule(30_000, "crit", "right"), rule(100_000_000, "double", "fade"), rule(30_000, "normal", "down"), rule(31_000, "crit", "left")];
   // (Between two samples, in the slow part of them.)
   const page = arranged({ motion: "spot", big, minimum: 1000, short: false }, 3000, { search: "?area=dealt&bleed=120&preview=1" });
-  const kinds = big.map(() => new Set());
   for (let i = 0; i < 24; i++) {
+    const its = big[i % big.length];
     const before = new Set(page.spot().live);
-    page.sampleBig(i % 4);
+    page.sampleBig(i % big.length);
     page.on(60);
     const [l] = page.spot().live.filter((o) => o.big && !before.has(o) && !o.leaving && o.key.startsWith("big"));
-    assert.deepEqual(l.big, big[i % 4]);
-    assert.ok(l.amount >= l.big.from && l.amount <= l.big.from * 1.15 + 1, `${l.amount}`);
-    kinds[i % 4].add(KINDS.slice(1).find((k) => l[k]) || "normal");
+    assert.deepEqual(l.big, its);
+    assert.ok(l.amount >= its.from && l.amount <= its.from * 1.15 + 1, `${l.amount}`);
+    const kinds = KINDS.slice(1).filter((k) => l[k]);
+    assert.deepEqual(kinds.length ? kinds : ["normal"], its.kinds);
+    // By this rule it would go in play too.
+    assert.deepEqual(page.bigRule({ big }, { ...l, miss: null }), its);
     page.on(400);
   }
-  assert.deepEqual(kinds.map((k) => [...k].sort()), big.map((r) => [...r.kinds].sort()), "each of its kinds in turn");
   assert.deepEqual(page.posted, [], "and no sound");
   // No such rule, not arranging, or not in one spot: nothing.
   const up = page.spot().big.length;
-  for (const no of [4, -1, undefined, "x"]) page.sampleBig(no);
+  for (const no of [big.length, -1, undefined, "x"]) page.sampleBig(no);
   assert.equal(page.spot().big.length, up);
   const still = open({ motion: "spot", big });
   still.sampleBig(0);
@@ -1695,13 +1697,15 @@ test("big hits: the settings page has one of any rule played, whatever the other
 // ---- the sounds of the hits
 
 const OF_KINDS = { sound_perfect: "p", sound_double: "d", sound_crit: "c", sound_back: "b" };
-const OF_BIG = { sound_big_normal: "N", sound_big_crit: "C", sound_big_perfect: "P", sound_big_double: "D" };
+// (A rule for one kind, with that kind's letter for its sound.)
+const LETTERS = { normal: "N", crit: "C", perfect: "P", double: "D" };
+const loud = (from, kind) => rule(from, kind, "same", LETTERS[kind]);
 const ALL_KINDS = { crit: true, perfect: true, double: true, back: true };
 
 test("sounds: none at first, whatever comes and however", () => {
   const first = open().first;
   const names = Object.keys(first).filter((k) => k.startsWith("sound_"));
-  assert.deepEqual(names.sort(), [...Object.keys(OF_KINDS), ...Object.keys(OF_BIG)].sort());
+  assert.deepEqual(names.sort(), Object.keys(OF_KINDS).sort());
   assert.ok(names.every((k) => first[k] === "none"));
   for (const motion of ["arc", "straight", "static", "spot"]) {
     const page = open({ motion, big: each(1) });
@@ -1713,39 +1717,36 @@ test("sounds: none at first, whatever comes and however", () => {
   }
 });
 
-test("sounds: one a hit, the big hit's first, then perfect, double, critical, back attack", () => {
+test("sounds: one a hit, its big hits' rule's first, then perfect, double, critical, back attack", () => {
   // Asked of the overlay as the status effects' is.
   const page = open({ sound_crit: "chime" });
   real(page, hit(1, { crit: true }));
   assert.deepEqual(page.posted, [{ message: { type: "gc-sound", choice: "chime", chime: "gained" }, to: "*", at: 1000 }]);
   // With each one in turn not set, the next.
-  const settings = { ...OF_KINDS, ...OF_BIG, big: [rule(30_000, "crit")] };
-  for (const [name, choice] of [["sound_big_crit", "C"], ["sound_perfect", "p"], ["sound_double", "d"], ["sound_crit", "c"], ["sound_back", "b"]]) {
+  const settings = { ...OF_KINDS, big: [loud(30_000, "crit")] };
+  assert.deepEqual(heard(settings, ALL_KINDS), ["C"]);
+  settings.big = [rule(30_000, "crit")];
+  for (const [name, choice] of [["sound_perfect", "p"], ["sound_double", "d"], ["sound_crit", "c"], ["sound_back", "b"]]) {
     assert.deepEqual(heard(settings, ALL_KINDS), [choice], name);
     settings[name] = "none";
   }
   assert.deepEqual(heard(settings, ALL_KINDS), []);
-  // Which kind of big hit: the kind its rule is for, and that's the highest amount's of those it
-  // comes to.
-  const amounts = { ...OF_KINDS, ...OF_BIG, big: [rule(90_000, "crit"), rule(50_000, "perfect"), rule(30_000, "double")] };
+  // The rule the hit goes by has its sound: that for the most kinds, then the highest amount's.
   const both = { crit: true, perfect: true };
-  assert.deepEqual(heard(amounts, { ...both, amount: 60_000 }), ["P"]);
-  assert.deepEqual(heard(amounts, { ...both, double: true, amount: 95_000 }), ["C"]);
-  assert.deepEqual(heard(amounts, { ...both, double: true, amount: 40_000 }), ["D"]);
-  assert.deepEqual(heard(amounts, { crit: true, amount: 60_000 }), ["c"], "not big for a critical hit");
-  // (Its own not set: not another rule's kind, though it's of that kind too.)
-  assert.deepEqual(heard({ ...amounts, sound_big_crit: "none" }, { ...both, amount: 95_000 }), ["p"]);
-  // One rule for more kinds: the first of those it is that has a sound.
-  const one = { ...OF_KINDS, ...OF_BIG, big: [rule(30_000, ["normal", "crit", "perfect"])] };
-  assert.deepEqual([heard(one, both), heard({ ...one, sound_big_crit: "none" }, both), heard(one, {}), heard(one, { double: true })], [["C"], ["P"], ["N"], ["d"]]);
-  // A side it was hit from is no kind of big hit.
-  assert.deepEqual(heard({ ...OF_KINDS, ...OF_BIG, big: [rule(30_000, "normal")] }, { back: true }), ["N"]);
-  assert.deepEqual(heard({ ...OF_KINDS, ...OF_BIG }, { front: true }), []);
+  const rules = { ...OF_KINDS, big: [loud(90_000, "crit"), loud(50_000, "perfect"), rule(70_000, ["crit", "perfect"], "up", "CP")] };
+  assert.deepEqual([40_000, 60_000, 80_000, 95_000].map((amount) => heard(rules, { ...both, amount })), [["p"], ["P"], ["CP"], ["CP"]]);
+  assert.deepEqual(heard(rules, { crit: true, amount: 95_000 }), ["C"]);
+  assert.deepEqual(heard(rules, { crit: true, amount: 60_000 }), ["c"], "not big for a critical hit");
+  // (It has none: the kinds' own, and not another rule's that fits too.)
+  rules.big[2].sound = "none";
+  assert.deepEqual(heard(rules, { ...both, amount: 95_000 }), ["p"]);
+  // With a rule's alone; and a side it was hit from is no kind of big hit.
+  assert.deepEqual([heard({ big: [loud(30_000, "normal")] }, { back: true }), heard({ big: [loud(30_000, "normal")] }, { crit: true }), heard({ ...OF_KINDS }, { front: true })], [["N"], [], []]);
 });
 
 test("sounds: a big hit has its own however the numbers move, and whether or not its own is seen", () => {
   for (const motion of ["arc", "straight", "static", "spot"]) {
-    const page = open({ motion, ...OF_KINDS, ...OF_BIG, big: [rule(30_000, "crit")] });
+    const page = open({ motion, ...OF_KINDS, big: [loud(30_000, "crit")] });
     real(page, hit(1, { crit: true }));
     assert.deepEqual(played(page), ["C"], motion);
     // Counted into the one that's up; and by itself: a small one in a big number is no big hit.
@@ -1757,14 +1758,14 @@ test("sounds: a big hit has its own however the numbers move, and whether or not
     const lines = motion === "spot" ? page.spot().live.length : page.live() + page.waiting();
     assert.equal(lines, 1, `${motion}: one number`);
     // One among more than there's room for.
-    const busy = open({ motion, merge: false, ...OF_BIG, big: [rule(30_000, "perfect")] });
+    const busy = open({ motion, merge: false, big: [loud(30_000, "perfect")] });
     real(busy, hit(0, { perfect: true, amount: 30_000 }), ...Array.from({ length: 60 }, (_, i) => hit(i + 1, { crit: true, amount: 90_000 })));
     assert.deepEqual(played(busy), ["P"], `${motion}: busy`);
   }
 }, BOTH);
 
 test("sounds: none for a hit the area leaves out, nor for a miss", () => {
-  const settings = { ...OF_KINDS, ...OF_BIG, big: [rule(1, ["normal", "crit"])] };
+  const settings = { ...OF_KINDS, big: [loud(1, "normal"), loud(1, "crit")] };
   for (const motion of ["arc", "spot"]) {
     const of = (more, over) => heard({ motion, ...settings, ...more }, over);
     assert.deepEqual(of({ minimum: 50_000 }, { crit: true, amount: 49_999 }), []);
@@ -1785,7 +1786,7 @@ test("sounds: none for a hit the area leaves out, nor for a miss", () => {
 });
 
 test("sounds: none for the samples, nor for what came while arranging or hidden", () => {
-  const settings = { ...OF_KINDS, ...OF_BIG, big: each(1) };
+  const settings = { ...OF_KINDS, big: KINDS.map((kind) => loud(1, kind)) };
   for (const motion of ["arc", "spot"]) {
     // Arranged, with real hits meanwhile.
     const page = open({ motion, ...settings });
@@ -1842,10 +1843,10 @@ test("sounds: another choice is heard from the next hit on, and takes no number 
   const page = open({ big: [rule(30_000, "crit")] });
   real(page, hit(1, { crit: true }));
   assert.deepEqual([page.live(), page.posted.length], [1, 0]);
-  page.set({ sound_big_crit: "C" });
+  page.set({ big: [loud(30_000, "crit")] });
   assert.equal(page.live(), 1, "still up");
   real(page, hit(2, { crit: true }));
-  page.set({ sound_big_crit: "none" });
+  page.set({ big: [rule(30_000, "crit")] });
   page.on(500);
   real(page, hit(3, { crit: true }));
   assert.deepEqual(played(page), ["C"]);

@@ -568,7 +568,8 @@ mod tests {
         maker.status_effects.sound = "builtin:sound-09".into();
         maker.status_effects.whose = "both".into();
         let mut text = crate::combattext::AreaSetup::of("dealt");
-        (text.sound_crit, text.sound_big_perfect) = ("builtin:sound-11".into(), "builtin:sound-12".into());
+        text.sound_crit = "builtin:sound-11".into();
+        text.big = vec![crate::combattext::BigRule { kinds: vec!["perfect".into()], from: 50_000, leave: "up".into(), sound: "builtin:sound-12".into() }];
         maker.combat_text.insert("dealt".into(), text);
         maker.market_pins_look.sound_choice = "builtin:sound-03".into();
         maker.death_popup.sound_choice = "builtin:sound-08".into();
@@ -590,6 +591,14 @@ mod tests {
         assert_eq!((s.bars["1"][&1].sounds.ready.as_str(), s.vitals.rage_sound.as_str()), ("builtin:sound-06", "builtin:sound-02"));
         assert_eq!(s.status_effects, maker.status_effects);
         assert_eq!(s.combat_text, maker.combat_text);
+        assert_eq!(s.combat_text["dealt"].big[0].sound, "builtin:sound-12");
+        // One shared from v1.2.0, with its big hits' sounds by kind: on the rules once it's taken in.
+        let old: SharedSetup = serde_json::from_value(serde_json::json!({ "settings": { "combat_text": { "dealt": {
+            "big": [{ "kinds": ["normal", "perfect"], "from": 50_000, "leave": "up" }], "sound_big_normal": "chime", "sound_big_perfect": "builtin:sound-12",
+        } } } })).unwrap();
+        let (taken, _, _) = merged(&you, &old, &["settings".into()], Some(1)).unwrap();
+        assert_eq!(taken.combat_text["dealt"].big.iter().map(|r| (r.kinds.join("+"), r.sound.as_str())).collect::<Vec<_>>(), [("normal".to_string(), "chime"), ("perfect".to_string(), "builtin:sound-12")]);
+        assert!(!serde_json::to_string(&taken).unwrap().contains("sound_big"));
         assert_eq!((s.bars["1"][&1].sounds.ending.as_str(), s.bars["1"][&1].sounds.ending_s), ("builtin:sound-07", 5));
         assert_eq!((s.market_pins_look.sound_choice.as_str(), s.death_popup.sound_choice.as_str()), ("builtin:sound-03", "builtin:sound-08"));
         assert_eq!((&s.sounds, &s.boss_skill_sounds), (&you.sounds, &you.boss_skill_sounds));
