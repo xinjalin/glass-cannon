@@ -39,28 +39,32 @@ const share = (left, s) => Math.min(1, (left * 1000) / Math.max(1, s.duration_ms
 // A picked skill its player hasn't been seen using is `unseen`: neither ready nor cooling, as
 // they may not have it at all. Dimmed, with this for its time.
 const UNSEEN = "–";
-const stateOf = (left, s) => (left ? "cooling" : s.unseen ? "unseen" : "ready");
-const says = (left, s, ready) => (left ? clock(left) : s.unseen ? UNSEEN : ready);
+// One of yours with a charge left is `charged` while the next comes back: that time and how
+// many are left, as the cooldowns have them, and usable all the same.
+const stateOf = (left, s) => (left ? (s.charges ? "charged" : "cooling") : s.unseen ? "unseen" : "ready");
+const says = (left, s, ready) => (left ? clock(left) + (s.charges ? ` ×${s.charges}` : "") : s.unseen ? UNSEEN : ready);
 
 // All on the page that goes with a cooldown: its key, the seconds last shown, and what puts
 // new ones there.
 let timed = [];
 const keyOf = (m, s) => `${m.entity}/${s.skill}`;
 function goes(m, s, node, write) {
-  const t = { key: keyOf(m, s), left: null, state: null, node, write };
+  const t = { key: keyOf(m, s), left: null, state: null, charges: null, node, write };
   timed.push(t);
   tick(t, s);
 }
 function tick(t, s) {
   const left = secondsLeft(s);
   const state = stateOf(left, s);
-  if (t.left === left && t.state === state) return;
+  const charges = s.charges ?? null;
+  if (t.left === left && t.state === state && t.charges === charges) return;
   if (t.state !== state) {
     if (t.state) t.node.classList.remove(t.state);
     t.node.classList.add(state);
     t.state = state;
   }
   t.left = left;
+  t.charges = charges;
   t.write(left, s);
 }
 

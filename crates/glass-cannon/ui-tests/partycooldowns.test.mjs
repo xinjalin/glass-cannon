@@ -205,6 +205,25 @@ await run({
     assert.match(read("partycooldowns.css"), /\.pc-mark\.own \{ --i: url\("data:image\/svg/);
   },
 
+  async "one with a charge left says the next one's time and how many are left, and isn't greyed"() {
+    const charged = (charges) => [member(1, "Nerevane", 18, [skill(18120000, 12_300, 13_050, { charges, place: 0 })], true)];
+    for (const look of ALL_LOOKS) {
+      const p = await widget(charged(1), { ...look, tracked: { 18: [18120000] } });
+      const what = `${look.layout} by ${look.group}`;
+      const [one, time, says] = look.layout === "list" ? [".pc-line", ".pc-time", "0:13 ×1"] : look.group === "class" ? [".pc-owner", ".pc-time", "0:13 ×1"] : [".pc-chip", ".pc-on", "13"];
+      const states = () => ["ready", "charged", "cooling"].filter((s) => p.q(one).classList.contains(s));
+      assert.deepEqual([states(), p.q(time).textContent], [["charged"], says], what);
+      // The last one used in the same second: cooling.
+      give(p, charged(0));
+      await p.wait(300);
+      assert.deepEqual([states(), p.q(time).textContent], [["cooling"], says.replace(" ×1", "")], what);
+    }
+    // An icon has no count: with its time off as well, a lighter shade than a cooling one's says it.
+    const p = await widget(charged(1), { layout: "rows", times: false, tracked: { 18: [18120000] } });
+    assert.deepEqual([p.q(".pc-chip").className, p.q(".pc-on").textContent], ["pc-chip charged", ""]);
+    assert.match(read("partycooldowns.css"), /\.pc-chip\.charged > \.pc-sweep \{ opacity: 0\.5; \}/);
+  },
+
   async "one with many more skills than the rest has a row of the grid"() {
     const many = PARTY();
     many[0].skills = Array.from({ length: 8 }, (_, i) => skill(18010000 + i * 10_000, 0, 60_000));

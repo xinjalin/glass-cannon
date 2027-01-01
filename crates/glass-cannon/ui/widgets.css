@@ -327,6 +327,8 @@ body:not(.cd-bar-look) .pc-line.ready > .pc-bar, .pc-line.unseen > .pc-bar { dis
 @supports (color: oklch(from red l c h)) {
   .pc-chip:not(.unseen) > .pc-on { color: oklch(from var(--fig) max(l, 0.88) c h); }
   [data-own~="numbers"] .pc-chip:not(.unseen) > .pc-on { color: oklch(from var(--fig) max(l, 0.7) c h); }
+  /* With one left to use, ready's green, whatever colour the figures have, as in the list. */
+  .pc-chip.charged:not(.unseen) > .pc-on { color: oklch(from var(--ok) max(l, 0.82) c h); }
 }
 [data-own~="edge"] .pc-on { text-shadow: var(--shadow-clear, var(--shadow)); }
 .pc-chip.party::after { box-shadow: inset 0 0 0 1px var(--fig); }

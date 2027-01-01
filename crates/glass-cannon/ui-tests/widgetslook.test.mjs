@@ -580,7 +580,8 @@ test("the party's and the world's widgets: each colour of the player's own on wh
   has(".pc-chip.party::after", "box-shadow: inset 0 0 0 1px var(--fig)");
   has(".pc-chip.party::after", "box-shadow: inset 0 0 0 1px oklch(from var(--fig) max(l, 0.75) c h)");
   assert.match(said(".pc-chip:not(.unseen) > .pc-on"), /color: oklch\(from var\(--fig\) max\(l, 0\.88\) c h\)/);
-  // A state's colour wins over it.
+  // A state's colour wins over it. (On an icon the later rule, as weighty as the one before it.)
+  assert.match(read("widgets.css"), /\[data-own~="numbers"\] \.pc-chip:not\(\.unseen\) > \.pc-on \{[^}]*\}\s*(\/\*[^*]*\*\/\s*)?\.pc-chip\.charged:not\(\.unseen\) > \.pc-on \{ color: oklch\(from var\(--ok\)/);
   for (const p of [".timer.soon .timer-when", ".pin.soon .pin-time"]) assert.match(said(p), /color: var\(--(warn|pin-soon)\)/, p);
   assert.match(read("panel.css"), /\.pin\.up \.pin-time, \.pin\.on \.pin-time \{ color: var\(--pin-on\); \}/);
   // What isn't known any more is muted; a frame's danger figure isn't the text's colour, whatever that is.
