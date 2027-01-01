@@ -241,8 +241,8 @@ pub fn check_choice(config_dir: &Path, choice: &str) -> Result<(), String> {
 
 /// Every sound choice in the settings that isn't nothing or a chime: the alerts', the boss
 /// casts', every class's action bars', the vitals arcs' Rage alert's, the status effects'
-/// (a crowd control on you), every combat text area's for its kinds of hit, the market pins
-/// widget's and the death popup's.
+/// (a crowd control on you), every combat text area's for its kinds of hit and its big hits'
+/// rules, the market pins widget's and the death popup's.
 fn sound_choices(s: &Settings) -> impl Iterator<Item = &String> {
     let bars = s.bars.values().flat_map(|bars| bars.values()).flat_map(|b| [&b.sounds.ready, &b.sounds.gained, &b.sounds.ending, &b.sounds.ended]);
     s.sounds
@@ -747,14 +747,19 @@ mod tests {
 
     #[test]
     fn every_combat_text_sound_is_counted_and_forgotten() {
-        use crate::combattext::{AreaSetup, AREAS};
+        use crate::combattext::{AreaSetup, BigRule, AREAS};
         let mut s = Settings::default();
         s.combat_text = AREAS.map(|area| (area.to_string(), AreaSetup::of(area))).into();
         assert!(setup(&s).files.is_empty() && uses(&s).is_empty());
-        // Each of an area's eight, in every area: a file to have ready, and nothing once it's
-        // deleted. That area alone is sent its setup, with only that sound gone.
+        let silent = |kinds: &[&str]| BigRule { kinds: kinds.iter().map(|k| (*k).to_string()).collect(), from: 50_000, leave: "up".into(), sound: NONE.into() };
+        for area in s.combat_text.values_mut() {
+            area.big = vec![silent(&["normal"]), silent(&["crit", "perfect"])];
+        }
+        assert!(setup(&s).files.is_empty() && uses(&s).is_empty());
+        // Each of an area's four and of its two rules', in every area: a file to have ready, and
+        // nothing once it's deleted. That area alone is sent its setup, with only that sound gone.
         for area in AREAS {
-            for i in 0..8 {
+            for i in 0..6 {
                 let was = s.combat_text.clone();
                 *s.combat_text.get_mut(area).unwrap().sounds_mut()[i] = "smash.ogg".into();
                 assert_eq!((setup(&s).files, uses(&s)["smash.ogg"]), (vec!["smash.ogg".to_string()], 1), "{area} {i}");
@@ -767,21 +772,23 @@ mod tests {
         // One file for several things: each counts, and each area that had it is told. The
         // others' sounds stay.
         let dealt = s.combat_text.get_mut("dealt").unwrap();
-        (dealt.sound_crit, dealt.sound_big_crit, dealt.sound_back) = ("smash.ogg".into(), "smash.ogg".into(), CHIME.into());
+        dealt.sound_crit = "smash.ogg".into();
+        dealt.big[1].sound = "smash.ogg".into();
+        dealt.sound_back = CHIME.into();
         dealt.sound_perfect = "builtin:sound-05".into();
-        s.combat_text.get_mut("taken").unwrap().sound_big_normal = "smash.ogg".into();
-        s.combat_text.get_mut("heals").unwrap().sound_big_normal = "soft.ogg".into();
+        s.combat_text.get_mut("taken").unwrap().big[0].sound = "smash.ogg".into();
+        s.combat_text.get_mut("heals").unwrap().big[0].sound = "soft.ogg".into();
         assert_eq!(uses(&s), [("smash.ogg".to_string(), 3), ("soft.ogg".to_string(), 1)].into());
         assert_eq!(setup(&s).files, ["builtin:sound-05", "smash.ogg", "soft.ogg"]);
         let gone = forget_deleted(&mut s, "smash.ogg");
         assert_eq!(gone.combat_text.iter().map(|v| v.area.as_str()).collect::<Vec<_>>(), ["dealt", "taken"]);
-        assert_eq!(s.combat_text["dealt"].sounds(), [NONE, "builtin:sound-05", NONE, CHIME, NONE, NONE, NONE, NONE]);
+        assert_eq!(s.combat_text["dealt"].sounds(), [NONE, "builtin:sound-05", NONE, CHIME, NONE, NONE]);
         // A setup taken in: a file that isn't here goes, a built-in sound stays.
         static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("gc-sounds-combat-text-{}-{n}", std::process::id()));
         assert!(drop_missing(&mut s, &dir) && !drop_missing(&mut s, &dir));
-        assert_eq!((s.combat_text["heals"].sound_big_normal.as_str(), s.combat_text["dealt"].sound_perfect.as_str()), (NONE, "builtin:sound-05"));
+        assert_eq!((s.combat_text["heals"].big[0].sound.as_str(), s.combat_text["dealt"].sound_perfect.as_str()), (NONE, "builtin:sound-05"));
     }
 
     #[test]

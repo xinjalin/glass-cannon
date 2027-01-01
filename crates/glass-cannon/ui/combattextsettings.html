@@ -108,24 +108,26 @@
         <div class="bs-line gk-row" data-spot-only data-not="taken healed heals"><span class="name" title="Your damage per second under the number, the same as on your row of the meter, for as long as a number is up"><span>DPS line</span><small>As on your row of the meter</small></span><button type="button" class="bs-toggle gk-switch" data-toggle="dps" aria-label="DPS line"></button></div>
       </div>
       <!-- The rules for big hits (combattext.rs, BigRule): one is put together in the box, by its
-           amount, the way it leaves and the kinds it's for, and added to the list under it. Only
-           with one spot. -->
+           amount, the way it leaves and the kinds a hit has to be, all at once, and added to the
+           list under it, where it can have a sound (combattextsettings.js). Only with one spot. -->
       <div class="gk-part" id="cs-bigs" hidden>
-        <h3 class="gk-label" title="A hit a rule fits sets off at once the way its rule says, and takes the seconds you set over it, readable all the way. Of several rules that fit, the one with the highest amount counts">Big hits</h3>
+        <h3 class="gk-label" title="A rule fits a hit that comes to its amount and is all of its kinds at once. Such a hit sets off at once the way its rule says, and takes the seconds you set over it, readable all the way. Of several rules that fit, the one with the most kinds counts, then the one with the highest amount">Big hits</h3>
         <div class="cs-build" role="group" aria-label="A new rule for big hits">
           <label for="cs-big-from" class="cs-from" title="Hits of this amount or more (25000, 25k or 1.2m)">Threshold</label>
           <input type="text" id="cs-big-from" class="gk-field gk-n" maxlength="14" placeholder="Amount" autocomplete="off" spellcheck="false" title="25000, 25k or 1.2m" aria-label="Threshold: hits of this amount or more">
           <select id="cs-big-leave" class="gk-select" title="The way these hits leave. As the others do: the way set above, under Leaves by" aria-label="How these hits leave"><option value="same">Leaves as the others do</option><option value="fade">Fade</option><option value="up">Up</option><option value="down">Down</option><option value="left">Left</option><option value="right">Right</option><option value="arc-left">Arc left</option><option value="arc-right">Arc right</option><option value="shrink">Shrink</option></select>
           <button type="button" id="cs-big-add" class="gk-btn" aria-label="Add this rule"><span class="gk-i i-plus" aria-hidden="true"></span></button>
-          <span class="cs-kinds" role="group" aria-label="For these kinds of hit">
-            <button type="button" role="checkbox" aria-checked="false" data-kind="normal" title="Hits that are neither critical, perfect nor double. Every heal counts as normal">Normal<span class="gk-check" aria-hidden="true"></span></button>
-            <button type="button" role="checkbox" aria-checked="false" data-kind="crit" data-not="healed heals" title="Critical hits">Critical<span class="gk-check" aria-hidden="true"></span></button>
-            <button type="button" role="checkbox" aria-checked="false" data-kind="perfect" data-not="healed heals" title="Perfect hits">Perfect<span class="gk-check" aria-hidden="true"></span></button>
-            <button type="button" role="checkbox" aria-checked="false" data-kind="double" data-not="healed heals" title="Double hits">Double<span class="gk-check" aria-hidden="true"></span></button>
+          <span class="cs-kinds" role="group" aria-label="What the hit has to be: all of what's picked, at once">
+            <button type="button" role="checkbox" aria-checked="false" data-kind="normal" title="A hit that's neither critical, perfect nor double, so it goes by itself: picking it clears the others. Every heal counts as normal">Normal<span class="gk-check" aria-hidden="true"></span></button>
+            <button type="button" role="checkbox" aria-checked="false" data-kind="crit" data-not="healed heals" title="The hit has to be critical, and all else that's picked here too">Critical<span class="gk-check" aria-hidden="true"></span></button>
+            <button type="button" role="checkbox" aria-checked="false" data-kind="perfect" data-not="healed heals" title="The hit has to be perfect, and all else that's picked here too">Perfect<span class="gk-check" aria-hidden="true"></span></button>
+            <button type="button" role="checkbox" aria-checked="false" data-kind="double" data-not="healed heals" title="The hit has to be double, and all else that's picked here too">Double<span class="gk-check" aria-hidden="true"></span></button>
           </span>
         </div>
         <p id="cs-big-note" class="gk-said" role="status" hidden><span class="gk-state warn"></span></p>
+        <p class="gk-note" data-not="healed heals">A hit has to be all of what you pick: Critical and Perfect is one that's both.</p>
         <ul id="cs-rules" class="cs-rules" data-key="big" aria-label="The rules for big hits"></ul>
+        <p id="cs-big-sounds" class="gk-note" hidden></p>
         <p id="cs-no-rules" class="gk-note">No big hits yet: pick the kinds, an amount and how it leaves, then add it.</p>
         <div class="bs-line gk-row"><span class="name" title="How long a big hit takes to go, whichever rule it goes by: 2 to 15 seconds. It fades only over the last quarter of them"><span>Seconds</span><small>How long a big hit takes to go</small></span><label class="cs-over"><small>over</small><input type="text" class="gk-field gk-n" data-key="stay_s" inputmode="numeric" maxlength="4" autocomplete="off" spellcheck="false" aria-label="Big hits go over this many seconds"></label></div>
       </div>
@@ -236,14 +238,7 @@
         <div class="bs-line gk-row"><span class="name" title="Plays for every double hit this area shows"><span>Double</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_double" aria-label="The sound of a double hit"></select><button type="button" class="gk-btn square" data-hear="sound_double" title="Hear it" aria-label="Hear the sound of a double hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
         <div class="bs-line gk-row"><span class="name" title="Plays for every hit from behind this area shows"><span>Back attack</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_back" aria-label="The sound of a back attack"></select><button type="button" class="gk-btn square" data-hear="sound_back" title="Hear it" aria-label="Hear the sound of a back attack"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
       </div>
-      <div class="gk-part">
-        <div class="gk-part-head"><h3 class="gk-label">Big hits</h3><span class="gk-note" data-not="dealt taken">Add sound files in Settings, Alerts</span></div>
-        <p id="cs-big-which" class="gk-note">A big hit is one a rule under Motion, Big hits fits.</p>
-        <div class="bs-line gk-row"><span class="name" title="Plays for a big hit that's neither critical, perfect nor double. Every heal counts as normal"><span>Normal</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_normal" aria-label="The sound of a big normal hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_normal" title="Hear it" aria-label="Hear the sound of a big normal hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
-        <div class="bs-line gk-row" data-not="healed heals"><span class="name" title="Plays for a big hit that's critical"><span>Critical</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_crit" aria-label="The sound of a big critical hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_crit" title="Hear it" aria-label="Hear the sound of a big critical hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
-        <div class="bs-line gk-row" data-not="healed heals"><span class="name" title="Plays for a big hit that's perfect"><span>Perfect</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_perfect" aria-label="The sound of a big perfect hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_perfect" title="Hear it" aria-label="Hear the sound of a big perfect hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
-        <div class="bs-line gk-row" data-not="healed heals"><span class="name" title="Plays for a big hit that's double"><span>Double</span></span><span class="bs-sound"><select class="sound-select gk-select" data-sound="sound_big_double" aria-label="The sound of a big double hit"></select><button type="button" class="gk-btn square" data-hear="sound_big_double" title="Hear it" aria-label="Hear the sound of a big double hit"><span class="gk-i i-sound" aria-hidden="true"></span></button></span></div>
-      </div>
+      <p id="cs-big-which" class="gk-note">Big hits have their own sounds, set on each rule under Motion, Big hits.</p>
       <p id="cs-sound-note" class="gk-said" role="status" hidden><span class="gk-state warn"></span></p>
       <p class="gk-note"><span data-not="healed heals">A hit plays one sound: a big hit's first, then perfect, double, critical, back attack. </span>The same sound isn't started twice within a fifth of a second.</p>
     </section>

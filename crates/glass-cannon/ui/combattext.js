@@ -35,7 +35,7 @@
 // area's to choose (goes), and a big hit (setup.big: a list of rules, bigRule) sets off at once,
 // the way its rule says, and takes some seconds over it, to be read as it goes (setOff).
 //
-// A kind of hit, and a big one of each kind, can have a sound (sound): none has at first.
+// A kind of hit, and each rule for big ones, can have a sound (sound): none has at first.
 //
 // The app sends each event as it reads it (combattext.rs → push), so a number is up as
 // soon as its hit is known; the widget asks only as it loads and now and then after, for
@@ -266,7 +266,7 @@ const box = $("ct");
 box.dataset.area = AREA;
 
 // The area's settings (combattext.rs → AreaSetup), as it is at first until they come.
-let setup = { motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 100, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 0, who: false, colour: null, crit_colour: null, style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false, lines: 60, line_look: "fine", leave: "fade", big: [], stay_s: 4, sound_crit: "none", sound_perfect: "none", sound_double: "none", sound_back: "none", sound_big_normal: "none", sound_big_crit: "none", sound_big_perfect: "none", sound_big_double: "none" };
+let setup = { motion: "arc", direction: "up", side: "right", align: "center", crits: "inline", crit_gap: 60, busy: "column", steady: true, size: 100, speed: 100, opacity: 100, icon: true, name: false, short: true, merge: true, ticks: true, misses: true, crit_pop: true, minimum: 0, who: false, colour: null, crit_colour: null, style: "plain", tags: false, spot_hits: 1, pop: "punch", dps: false, lines: 60, line_look: "fine", leave: "fade", big: [], stay_s: 4, sound_crit: "none", sound_perfect: "none", sound_double: "none", sound_back: "none" };
 let editing = false;
 // The last event seen (its number); none yet: from now on.
 let last = null;
@@ -315,7 +315,7 @@ function measure() {
 }
 
 function applySetup() {
-  sounding = SOUNDS.some((k) => soundSet(k));
+  sounding = SOUNDS.some((k) => soundSet(k)) || (setup.big || []).some((r) => heardAs(r.sound));
   box.dataset.align = setup.align;
   box.dataset.style = setup.style;
   if (oneSpot()) box.dataset.spot = setup.direction;
@@ -360,8 +360,10 @@ const LOOKS = ["opacity", "colour", "crit_colour", ...SOUNDS];
 function change(to) {
   const was = setup;
   setup = { ...setup, ...to };
-  // (The big hits' rules come as another list every time: it's what they say that counts.)
-  const same = (k) => setup[k] === was[k] || (k === "big" && JSON.stringify(setup[k]) === JSON.stringify(was[k]));
+  // (The big hits' rules come as another list every time: it's what they say that counts, and
+  // what they play is only heard.)
+  const said = (rules) => JSON.stringify((rules || []).map((r) => [r.kinds, r.from, r.leave]));
+  const same = (k) => setup[k] === was[k] || (k === "big" && said(setup[k]) === said(was[k]));
   const anew = Object.keys(was).some((k) => !same(k) && !LOOKS.includes(k));
   if (anew) clear();
   applySetup();
@@ -470,9 +472,10 @@ function countIn(l, amount, hits, from) {
   l.amount += amount;
   l.hits += hits;
   for (const k of FLAGS) l[k] = l[k] && !!from[k];
-  // (A big hit counted in makes it one: by that hit's rule, or, still waiting, the higher one's.)
+  // (A big hit counted in makes it one: by that hit's rule, or, still waiting, the one of the two
+  // that goes before the other.)
   const its = from.line ? from.big : bigOf(from);
-  const grown = its && (!l.big || (!l.started && its.from > l.big.from));
+  const grown = its && (!l.big || (!l.started && outranks(its, l.big)));
   if (grown) l.big = its;
   fill(l);
   if (grown && l.started && oneSpot()) growBig(l);
@@ -483,34 +486,34 @@ function countIn(l, amount, hits, from) {
   l.nudge = num.animate([{ transform: "scale(1.22)" }, { transform: "scale(1)" }], { duration: 140, easing: "ease-out" });
 }
 
-// What makes a hit a big one, in the area's settings `setup`: the first of its rules (setup.big)
-// with the highest amount among those that fit, one that lists any of the kinds it's of and whose
-// amount it comes to; null: none does. Each hit by itself: small ones counted together aren't a
-// big one. (The settings page asks for a hit of a rule, sampleBig, and has none of this itself.)
+// What makes a hit a big one, in the area's settings `setup`: one of its rules (setup.big) fits,
+// which a rule does when the hit is all of the rule's kinds at once (it may be another besides) and
+// comes to its amount. Of several, the one for the most kinds, then the one with the highest
+// amount, then the first; null: none does. Each hit by itself: small ones counted together aren't
+// a big one. (The settings page asks for a hit of a rule, sampleBig, and has none of this itself.)
 const bigKinds = (hit) => {
   const kinds = AREA === "healed" || AREA === "heals" ? [] : ["crit", "perfect", "double"].filter((k) => hit[k]);
   return kinds.length ? kinds : ["normal"];
 };
+// (Whether rule `a` goes before rule `b`, wherever each is in the list.)
+const outranks = (a, b) => (a.kinds.length - b.kinds.length || a.from - b.from) > 0;
 function bigRule(setup, hit) {
   if (hit.miss) return null;
   const kinds = bigKinds(hit);
-  const fit = (setup.big || []).filter((r) => hit.amount >= r.from && r.kinds.some((k) => kinds.includes(k)));
-  return fit.reduce((best, r) => (best && best.from >= r.from ? best : r), null);
+  const fit = (setup.big || []).filter((r) => hit.amount >= r.from && r.kinds.every((k) => kinds.includes(k)));
+  return fit.reduce((best, r) => (best && !outranks(r, best) ? best : r), null);
 }
 // (A sample has the rule it's to show.)
 const bigOf = (e) => e.rule || bigRule(setup, e);
 
-// The sound a hit has: for a big one (however the numbers move) what's set for the kind it's big
-// for, the first that's set where its rule lists more of them; else the first that's set of the
-// kinds it's of; null: none.
-const soundSet = (k) => (setup[k] && setup[k] !== "none" ? setup[k] : null);
+// The sound a hit has: for a big one (however the numbers move) its rule's; without one, the first
+// that's set of the kinds it's of; null: none.
+const heardAs = (choice) => (choice && choice !== "none" ? choice : null);
+const soundSet = (k) => heardAs(setup[k]);
 function soundOf(e) {
   if (e.miss) return null;
   const rule = bigRule(setup, e);
-  for (const k of rule ? bigKinds(e).filter((one) => rule.kinds.includes(one)) : []) {
-    const choice = soundSet(`sound_big_${k}`);
-    if (choice) return choice;
-  }
+  if (rule && heardAs(rule.sound)) return rule.sound;
   for (const k of SOUND_KINDS) {
     const choice = e[k] && soundSet(`sound_${k}`);
     if (choice) return choice;
@@ -1102,9 +1105,9 @@ function toSpot(e, now) {
   if (setup.merge) {
     const key = keyOf(e);
     const next = [spotted.next, ...spotted.big].find((l) => l && l.key === key);
-    // (Nor a big hit into one that's on its way by a rule of a lower amount: it has its own to go by.)
+    // (Nor a big hit into one that's on its way by a rule that its own goes before.)
     const its = bigOf(e);
-    const into = next || spotted.live.find((l) => l.key === key && !l.leaving && now - l.started < MERGE_MS && !(l.big && its && its.from > l.big.from));
+    const into = next || spotted.live.find((l) => l.key === key && !l.leaving && now - l.started < MERGE_MS && !(l.big && its && outranks(its, l.big)));
     if (into) {
       countIn(into, e.amount, e.hits || 1, e);
       if (into === spotted.next && into.big) {
@@ -1787,24 +1790,24 @@ function sample(kind) {
 }
 
 // A made-up big hit of the rule at `index` of the list, going its way: among the samples now and
-// then, and when the settings page asks for one (the play button beside the rule). Of the rule's
-// kinds, another each time; a little over its amount, and, where it can be, under that of a higher
-// rule, by which it would go in play.
+// then, and when the settings page asks for one (the play button beside the rule). All of the
+// rule's kinds at once; a little over its amount, and, where it can be, under that of a higher rule
+// for the same kinds, by which it would go in play.
 function sampleBig(index) {
   const rule = (setup.big || [])[index];
   if (!editing || !oneSpot() || !rule) return;
-  const kind = rule.kinds[bigShown % rule.kinds.length];
+  const is = (kind) => rule.kinds.includes(kind);
   const least = Math.max(rule.from, setup.minimum);
-  const higher = setup.big.filter((r) => r.from > least && r.kinds.includes(kind)).map((r) => r.from - 1);
+  const higher = setup.big.filter((r) => r.from > least && r.kinds.join() === rule.kinds.join()).map((r) => r.from - 1);
   bigShown += 1;
   take({
     amount: Math.min(Math.round(least * (1 + 0.15 * Math.random())), ...higher),
     // (A skill of its own each time, or two soon after each other would be counted together.)
     skill: `big ${bigShown}`,
     rule,
-    crit: kind === "crit",
-    perfect: kind === "perfect",
-    double: kind === "double",
+    crit: is("crit"),
+    perfect: is("perfect"),
+    double: is("double"),
     tick: false,
     miss: null,
     hits: 1,

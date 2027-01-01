@@ -1981,6 +1981,11 @@ impl Meter {
                     self.cast_cooldowns.changed(ts_us, me, payload);
                 }
             }
+            cooldowns::OPCODE_USES => {
+                if let Some(me) = self.registry.self_id() {
+                    self.cast_cooldowns.uses_changed(ts_us, me, payload);
+                }
+            }
             // A cast stopped, or a charge let go, can start the skill's cooldown.
             crate::cast::OPCODE_CAST_STOP | crate::cast::OPCODE_CHARGE_STOP => {
                 if let Some((caster, skill, ms)) = crate::cast::parse_stop_cooldown(payload).filter(|(_, skill, _)| *skill >= PLAYER_SKILL_MIN) {
@@ -5063,12 +5068,51 @@ mod tests {
         for (at, (_, own)) in [(10, healing_touch), (12, recuperation), (13, focused_defense)] {
             m.feed(at * S, OPCODE_CAST, &mine(own));
         }
-        let yours = |m: &Meter| m.party_cooldowns(15 * S)[0].skills.iter().map(|s| (s.skill, s.remaining_ms, s.charges)).collect::<std::collections::BTreeSet<_>>();
-        let all = [(18_120_120, 10_050, Some(1)), (18_140_020, 15_400, Some(1)), (18_170_040, 15_150, None)].into();
+        let yours = |m: &Meter| m.party_cooldowns(15 * S)[0].skills.iter().map(|s| (s.skill, s.remaining_ms, s.running)).collect::<std::collections::BTreeSet<_>>();
+        let all = [(18_120_120, 10_050, 1), (18_140_020, 15_400, 1), (18_170_040, 15_150, 0)].into();
         assert_eq!(yours(&m), all);
         // One of yours that says none starts none.
         m.feed(14 * S, OPCODE_CAST, &mine(press));
         assert_eq!(yours(&m), all);
+    }
+
+    /// A member's uses, over two entities of theirs (a new map), and yours by the game's word.
+    #[test]
+    fn each_use_of_a_skill_with_two_runs_a_cooldown() {
+        use crate::entities::tests::player_spawn;
+        const CHANTER: u8 = 33;
+        const DEFENSE: u32 = 18_140_020;
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(700, "Orrin", CHANTER, None));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testmainchar", "Orrin"]));
+        let theirs = |m: &Meter, now: u64| {
+            let c = &m.party_cooldowns(now)[1].skills[0];
+            (c.skill, c.uses, c.presses.clone(), crate::cooldowns::uses_running(&c.presses, c.uses.unwrap_or(1), 20_000))
+        };
+        m.feed(10 * S, OPCODE_CAST, &cast_with(700, DEFENSE, 0));
+        assert_eq!(theirs(&m, 13 * S), (DEFENSE, Some(2), vec![3_000], (17_000, 1)));
+        // (Its hold's later parts end in 7 and 8: no uses.)
+        m.feed(10 * S + 400_000, OPCODE_CAST, &cast_with(700, DEFENSE + 7, 0));
+        m.feed(11 * S, OPCODE_CAST, &cast_with(700, DEFENSE + 8, 0));
+        m.feed(20 * S, OPCODE_PLAYER_SPAWN, &player_spawn(900, "Orrin", CHANTER, None));
+        m.feed(22 * S, crate::cooldowns::OPCODE_PARTY_EFFECT, &party_effect(900, 181_400_001));
+        assert_eq!(theirs(&m, 22 * S), (DEFENSE, Some(2), vec![12_000, 0], (8_000, 2)));
+        // Yours: both used, then the first back.
+        for (at, (left, next)) in [(30, (1, 17_400)), (33, (0, 14_400))] {
+            let mut p = cast_with(ME, DEFENSE, 0);
+            let flags = encode_varint(ME).len();
+            p[flags] = 12;
+            p.push(left);
+            p.extend(encode_varint(next));
+            m.feed(at * S, OPCODE_CAST, &p);
+        }
+        let yours = |m: &Meter, now: u64| m.party_cooldowns(now)[0].skills.iter().map(|c| (c.remaining_ms, c.running)).collect::<Vec<_>>();
+        assert_eq!(yours(&m, 40 * S), [(7_400, 2)]);
+        // (Two seconds sooner than the cast had it.)
+        m.feed(45 * S + 400_000, crate::cooldowns::OPCODE_USES, &[3, 0x74, 0xcb, 0x14, 1, 1, 0xf8, 0x87, 1]);
+        assert_eq!(yours(&m, 46 * S), [(0, 1)]);
+        m.feed(62 * S + 800_000, crate::cooldowns::OPCODE_USES, &[1, 0x74, 0xcb, 0x14, 1, 2]);
+        assert_eq!(yours(&m, 62 * S + 800_000), [(0, 0)]);
     }
 
     /// A Cleric's Salvation with its third specialty puts its plain effect (172700001) on

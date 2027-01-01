@@ -10736,7 +10736,7 @@
     },
     "19350000": {
       "class": "Brawler",
-      "cooldown_s": 20.0,
+      "cooldown_s": 10.0,
       "damage_type": "Physical",
       "max_level": 40,
       "name": "Focused Block",
@@ -10986,6 +10986,6 @@
     "note": "Aion 2 game data as compiled by aion2.app, which sources it from NCSOFT. Not covered by Glass Cannon's MIT licence; game text and numbers belong to NCSOFT. Made with packet-lab skill-details.",
     "scraped": "2026-10-20; the Brawler's skills 2026-12-17",
     "site": "https://aion2.app/db/skills",
-    "patched": "Season 2 (2026-12-16), from NCSOFT's patch notes until the site has them: the base cooldowns the notes change, Recuperation's and Radiant Recovery's cooldown specialty, and Tempest's Call in Sprint Mantra's place. Other descriptions and specialties are as scraped."
+    "patched": "Season 2 (2026-12-16), from NCSOFT's patch notes until the site has them: the base cooldowns the notes change, Recuperation's and Radiant Recovery's cooldown specialty, and Tempest's Call in Sprint Mantra's place. The Brawler's Focused Block is 10 s by 118 casts of 8 players (8.0 to 9.4 s with their cooldown reduction), not the site's 20. Other descriptions and specialties are as scraped."
   }
 }

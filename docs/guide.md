@@ -661,16 +661,24 @@ The widgets:
   that way as it fades), **Arc left** or **Arc right** (tossed up and over to that side, getting
   smaller, and gone as it begins to fall), or **Shrink**.
 
-  **Big hits**, further down the tab, is a list of rules for the hits you want longer to read, and
-  how they leave. To add one, type an amount beside **Threshold** (25000, 25k or 1.2m), pick the way
-  such hits leave (**Leaves as the others do**, or any of the ways above), tick the kinds it's for,
-  one or all of **Normal**, **Critical**, **Perfect** and **Double**, and press **+**. The red **x**
-  beside a rule removes it. An area has up to eight, and none at first. The healing areas have
-  **Normal** alone: a heal is never one of the others.
+  **Big hits**, further down the tab, is a list of rules for the hits you want longer to read, how
+  they leave and what they play. To add one, type an amount beside **Threshold** (25000, 25k or
+  1.2m), pick the way such hits leave (**Leaves as the others do**, or any of the ways above), tick
+  what the hit has to be, and press **+**. With more than one of **Critical**, **Perfect** and
+  **Double** ticked, it has to be all of them at once: **Critical + Perfect** is for a hit that's
+  both. **Normal** is a hit that's none of the three, so it goes by itself. For one or the other, add
+  a rule for each. The red **x** beside a rule removes it. An area has up to eight, and none at
+  first. The healing areas have **Normal** alone: a heal is never one of the others.
 
-  A rule fits a hit of at least its amount that is any of its kinds; **Normal** is a hit that's none
-  of the other three. When several fit, the one with the highest amount counts, so a critical hit
-  from 100K can go up and one from 500K be tossed off to the right. The hit sets off at once, takes
+  Beside the **x** is the rule's sound: **None** at first, or the chime, a built-in sound or one of
+  your sound files. The speaker next to it plays it. The sounds work however the numbers move, but
+  the list is there with **One spot** only: with another way to move, pick **One spot** for a moment
+  to change one.
+
+  A rule fits a hit of at least its amount that is all of its kinds; it may be another besides. When
+  several fit, the one with the most kinds counts, and then the one with the highest amount: a
+  critical hit from 100K can go up and one from 500K be tossed off to the right, and a hit that's
+  critical and perfect can have a rule of its own from 50K. The hit sets off at once, takes
   the **Seconds** you set to go (2 to 15, 4 at first, for all the rules), and fades only over the
   last quarter of them. It's drawn over the other numbers, which come and go in the spot meanwhile.
   Where its way would lead it through them or through another big hit, it goes the same way beside,
@@ -686,20 +694,17 @@ The widgets:
 
   - **Kinds of hit**: **Critical**, **Perfect**, **Double** and **Back attack**, for every hit of
     that kind.
-  - **Big hits**: **Normal**, **Critical**, **Perfect** and **Double**, for a hit that a rule under
-    **Motion** → **Big hits** fits, by the kind it is. The sounds work however the numbers move, but
-    the rules are set with **One spot** only: with another way to move, the tab says which rules
-    there are, and to add or remove one you pick **One spot** for a moment.
+  - **Big hits** have theirs on each rule, under **Motion** → **Big hits**.
 
-  A hit plays one sound at most, also when it's several of these: its big hit sound comes first,
-  then the one for perfect, double, critical and back attack, in that order, passing over any left
-  at **None**. In a busy fight a number may be counted into another or find no room, and its hit
+  A hit plays one sound at most, also when it's several of these: its big hits' rule's sound comes
+  first, then the one for perfect, double, critical and back attack, in that order, passing over any
+  left at **None**. In a busy fight a number may be counted into another or find no room, and its hit
   still sounds; one that the **Filter** leaves out doesn't, and nor does a miss. An area doesn't
   start the same sound again within a fifth of a second. Healing is never critical, perfect,
-  double or from behind, so the two healing areas have only the **Normal** big hit. All of it
-  follows **Alert sound** and the **Main volume** in Settings → Alerts, which is also where you add
-  sound files. **Volume**, at the top of the tab, is this area's own share of the main volume: the
-  hits you take can be quieter than the ones you deal, or **Muted**.
+  double or from behind, so the two healing areas have only the sounds of their big hits' rules.
+  All of it follows **Alert sound** and the **Main volume** in Settings → Alerts, which is also where
+  you add sound files. **Volume**, at the top of the tab, is this area's own share of the main
+  volume: the hits you take can be quieter than the ones you deal, or **Muted**.
 
   **Number style** (**Style**) is what the numbers look like, each shown as it is: **Plain** (at
   first: the overlay's own font), **Outline**, **Ember**, **Heavy**, **Slab**, **Serif**,
@@ -751,16 +756,22 @@ The widgets:
   specialty or cooldown reduction that makes it shorter doesn't take it off the list.
 
   **The times.** Yours are exact. The game doesn't tell anyone another player's cooldowns, only
-  that they used a skill, so for the others a time is the skill's cooldown in the game data,
-  without their specialties and cooldown reduction: they're often ready sooner than it says, by a
-  few seconds or, with a "-30s cooldown" specialty, by a lot more. Summon Resurrection is the one
-  the game does tell, so that one is exact.
+  that they used a skill, so for the others a time is the skill's cooldown in the game data, less the
+  specialties that shorten it ("-30s cooldown"): the meter reads those from the skill as they use
+  it. Their cooldown reduction isn't told, so they're usually ready a little sooner than it says,
+  by about a tenth. Summon Resurrection is the one the game does tell, so that one is exact.
 
-  A skill of yours with **two uses**, such as Recuperation, shows the time until the next one after
-  the first, in green, and still counts as ready. A **List**, and any layout by **Class**, says how
-  many are left too (**0:13 ×1**); as an icon in **Rows** or a **Grid** by **Player** it has the
-  green time alone, and keeps its colours under a lighter shade than one that's cooling. How many
-  uses another player has left isn't told either: theirs counts down from their latest use.
+  A skill with **two uses** or three, such as Focused Defense or Recuperation, has a cooldown for each
+  use. The widget shows the one that's back first, and after it how many are running: **0:19 x1**
+  after the first use, **0:12 x2** after a second. Once the first is back the list says **ready x1**
+  while the other still runs, and **ready** when both are back. The rows and the grid have no "ready"
+  to read: there the name turns green, or the icon gets its full colour, with the **x1** beside it. On
+  an icon the count is in the lower corner, with **Time on icons** off too. In the game the uses come
+  back one after the other, not side by side: the second one's cooldown starts when the first is back.
+
+  Your own count is what the game says. For the others the meter counts the uses it sees, up to as many
+  as they have, which it reads from the skill the first time they use it near you. Until then, or when
+  they have only one use of it, there's no count, and the time runs from their last use.
 
   **Players far away.** A use counts when you're near enough to see it. Further off, only some
   skills still tell. Of those you can pick: Power of the Storm, Focused Defense, Summon
@@ -798,10 +809,21 @@ The widgets:
   The game doesn't tell of their resets, so a skill that was reset reads as cooling until they
   use it again. A use far away that doesn't tell (see **Players far away**) is missed, so that
   skill can still read ready.
-- **world timers**: rifts, invasions, sieges, Arena of Tactics (NA, EU and LA), resets and
-  field bosses (open the world map in game to read them) in your time; hover an event for
-  its next three starts. Star the ones you want, and the switch **only**, with a star on it, at
-  the top shows just those;
+- **world timers**: rifts, invasions, the Abyss bosses on a clock (**Argo, the Spirit King**,
+  **Watcher Kaira** and **Guardian Lord Nahma**), sieges, Arena of Tactics (NA, EU and LA),
+  resets and field bosses in your time; hover an event for its next three starts and what
+  isn't sure about them. In Asia some servers start the siege 5 or 10 minutes after the time
+  shown, and its bosses and Nahma 5; whether others do isn't known. In NA and EU the times are
+  Lower Reshanta's: the game's notes have Middle Reshanta's siege and bosses an hour before,
+  which has no alert yet. NA goes by Los Angeles time: NA East has no entry of its own, and
+  which clock its servers go by isn't known. Nor is LA's, which has São Paulo's here. The
+  game's notes give Argo's two times with no time zone, so on the global servers they're taken
+  as your region's own time. Korea's list has a start for each of its three server groups:
+  yours has one. Where they overlap, the one that began last shows, and the next from when its
+  alert is due. The
+  field bosses under the events come from the game's world map, a zone at a time, one spawn
+  ahead: open it again after a boss is killed, for its next spawn and the alert for it. Star
+  the ones you want, and the switch **only**, with a star on it, at the top shows just those;
   ring the bell for an alert on the meter before one starts and as it starts, with a chime
   (**Alert sound**). The region whose schedule it follows (**Region**) and how long before the
   alert shows (**Alert before**, 1 to 15 minutes) are in its settings (on the Widgets page, or
@@ -844,9 +866,10 @@ The widgets:
   each one's alert (the bell), how
   far ahead they show and the train under **Pins**; icons or rows, their size, how many to a
   row, names, and by time or as pinned under **Style**. Field bosses come from the world map, a zone at a time, so open
-  it in game now and then; nothing is read from the internet. A boss whose spawn time
-  passed more than three hours before its map was last opened (after logging in, say)
-  isn't known to be up, since it may have been killed since: its pin reads **?**, greyed,
+  it in game now and then; nothing is read from the internet. A boss that spawned more
+  than three hours ago (half an hour for Middle Reshanta's, as long as their event is on), with its
+  map not opened since (after logging in, say), isn't known
+  to be up, since it may have been killed: its pin reads **?**, greyed,
   after the others, and with **Show within** set it's left off until you open its
   map again.
 

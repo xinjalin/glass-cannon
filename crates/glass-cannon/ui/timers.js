@@ -16,12 +16,10 @@ let bosses = [];
 // the meter hears the game (then the schedule's invasion is only expected until it says).
 let worldEvents = [];
 let invasionWatch = false;
-// A field boss "up" as of a world map read longer ago than this may have been killed.
-const STALE_MS = 3 * 3_600_000;
-
 function every_text(e) {
-  if (e.times.length > 3 && !e.days) {
-    const step = e.times[1] - e.times[0];
+  const step = e.times[1] - e.times[0];
+  // (Korea's and Taiwan's Watcher Kaira comes four times a day, not evenly: "daily".)
+  if (e.times.length > 3 && !e.days && e.times.every((t, i) => !i || t - e.times[i - 1] === step)) {
     return step % 60 === 0 ? `every ${step / 60} h` : `every ${step} min`;
   }
   const days = e.days ? e.days.map((d) => DAY_NAMES[d]).join(", ") : "daily";
@@ -39,7 +37,7 @@ function upcomingText(name, e, timeZone, now) {
     const until = s.minutes ? `-${new Date(s.start + s.minutes * 60_000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
     return `  ${dayAndTime(s.start)}${until}`;
   });
-  return `${name}, next:\n${lines.join("\n")}`;
+  return [`${name}, next:`, ...lines, ...(e.notes || [])].join("\n");
 }
 
 // The top line: the region shown (chosen in the settings) and “★ only”.
@@ -87,7 +85,9 @@ function bell(id, name) {
   b.append(sign(on ? "bell" : "bell-off"));
   b.setAttribute("aria-pressed", String(on));
   b.type = "button";
-  b.title = on ? `Alerting before ${name} · click to stop` : `Alert me before ${name}`;
+  // The world map gives one spawn at a time.
+  const once = id.startsWith("boss:") ? " (the spawn shown: after it's killed, open its map in game again for the next)" : "";
+  b.title = on ? `Alerting before ${name}${once} · click to stop` : `Alert me before ${name}${once}`;
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     if (on) alerts.delete(id);
@@ -146,7 +146,7 @@ function draw() {
   drawDungeon(now);
   const list = $("list");
   list.replaceChildren();
-  const events = upcoming(region, now, Infinity).filter((x) => shown(x.id));
+  const events = upcoming(region, now, Infinity, lead * 60_000).filter((x) => shown(x.id));
   $("favourites-empty").hidden = !favouritesOnly || favourites.size > 0;
   const invasion = gameInvasion(worldEvents, now);
   for (const { id, name, e, start, minutes, timeZone } of events) {
@@ -206,14 +206,21 @@ function drawBosses(now) {
     const name = (b.name || `Field boss ${b.id}`) + (b.level ? ` · Lv ${b.level}` : "");
     // Up as of the last world map; after a few hours it may well have been killed.
     const seen = b.seen_ms || b.time_ms;
-    const stale = up && now - seen > STALE_MS;
+    const stale = bossStale(b, now);
+    // The map has a place only for one that's up. The Abyss bosses on set days show their
+    // next spawn even while they're up, so this is all that says they were.
+    const wasUp = !up && b.pos && b.seen_ms ? `up when read, ${dayAndTime(b.seen_ms)} · ` : "";
     const li = row(
       name,
-      `${b.place || b.map_name || `map ${b.map}`} · ${up ? `up since ${dayAndTime(b.time_ms)}` : `spawns ${dayAndTime(b.time_ms)}`}${stale ? ` · as of ${dayAndTime(seen)}` : ""}`,
+      `${b.place || b.map_name || `map ${b.map}`} · ${wasUp}${up ? `up since ${dayAndTime(b.time_ms)}` : `spawns ${dayAndTime(b.time_ms)}`}${stale ? ` · as of ${dayAndTime(seen)}` : ""}`,
       up ? (stale ? "up?" : "up") : clock((b.time_ms - now) / 1000),
       up ? (stale ? "stale" : "on") : b.time_ms - now <= SOON_MS ? "soon" : "",
       `boss:${b.id}`,
-      up ? `Up when you last opened the world map (${new Date(seen).toLocaleString()}); open it again to update` : `Spawns ${new Date(b.time_ms).toLocaleString()}`,
+      !up
+        ? `Spawns ${new Date(b.time_ms).toLocaleString()}`
+        : seen >= b.time_ms
+          ? `Up when you last opened the world map (${new Date(seen).toLocaleString()}); open it again to update`
+          : `Its spawn time has passed, by the world map you opened ${new Date(seen).toLocaleString()}; open it again to update`,
     );
     li.querySelector(".timer-name").title = "Double-click to name it";
     li.querySelector(".timer-name").addEventListener("dblclick", () => {

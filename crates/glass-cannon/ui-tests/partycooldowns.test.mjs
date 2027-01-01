@@ -205,23 +205,44 @@ await run({
     assert.match(read("partycooldowns.css"), /\.pc-mark\.own \{ --i: url\("data:image\/svg/);
   },
 
-  async "one with a charge left says the next one's time and how many are left, and isn't greyed"() {
-    const charged = (charges) => [member(1, "Nerevane", 18, [skill(18120000, 12_300, 13_050, { charges, place: 0 })], true)];
-    for (const look of ALL_LOOKS) {
-      const p = await widget(charged(1), { ...look, tracked: { 18: [18120000] } });
-      const what = `${look.layout} by ${look.group}`;
-      const [one, time, says] = look.layout === "list" ? [".pc-line", ".pc-time", "0:13 ×1"] : look.group === "class" ? [".pc-owner", ".pc-time", "0:13 ×1"] : [".pc-chip", ".pc-on", "13"];
-      const states = () => ["ready", "charged", "cooling"].filter((s) => p.q(one).classList.contains(s));
-      assert.deepEqual([states(), p.q(time).textContent], [["charged"], says], what);
-      // The last one used in the same second: cooling.
-      give(p, charged(0));
-      await p.wait(300);
-      assert.deepEqual([states(), p.q(time).textContent], [["cooling"], says.replace(" ×1", "")], what);
+  async "one with two uses: a cooldown for each that's out, the first one's time, then ready with how many still run"() {
+    const at = (remaining_ms, running) => [member(1, "Nerevane", 18, [skill(18140000, remaining_ms, 20_000, { running, place: 0, personal: true }), skill(18170000, 20_000, 30_000, { running: 0, place: 1 })], true)];
+    // What each use makes of it, by the second: both out, one back, one out again, all back.
+    const steps = [[19_500, 1, "0:20", "x1"], [19_100, 2, "0:20", "x2"], [0, 1, "ready", "x1"], [12_000, 2, "0:12", "x2"], [0, 0, "ready", ""]];
+    for (const times of [true, false]) {
+      for (const look of ALL_LOOKS) {
+        const p = await widget(at(0, 0), { ...look, times, tracked: { 18: [18140000, 18170000] } });
+        const what = `${look.layout} by ${look.group}, times ${times}`;
+        const icons = look.group === "player" && look.layout !== "list";
+        const [one, time] = look.layout === "list" ? [".pc-line", ".pc-time"] : icons ? [".pc-chip", ".pc-on"] : [".pc-owner", ".pc-time"];
+        for (const [left, running, says, count] of steps) {
+          give(p, at(left, running));
+          await p.wait(300);
+          const shown = icons ? (times && left ? says.replace("0:", "") : "") : look.layout === "list" || left ? says : "";
+          const [a, b] = p.all(one);
+          assert.deepEqual([a.classList.contains("cooling"), a.classList.contains("ready"), a.querySelector(time).textContent, a.querySelector(".pc-runs").textContent], [left > 0, left === 0, shown, count], `${what}: ${says} ${count}`);
+          // At the end of the line, after the time; and nothing by a skill with one use.
+          assert.equal(a.querySelector(".pc-runs").parentElement.children.at(-1), a.querySelector(".pc-runs"), what);
+          assert.deepEqual([b.classList.contains("cooling"), b.querySelector(".pc-runs").textContent], [true, ""], what);
+        }
+      }
     }
-    // An icon has no count: with its time off as well, a lighter shade than a cooling one's says it.
-    const p = await widget(charged(1), { layout: "rows", times: false, tracked: { 18: [18120000] } });
-    assert.deepEqual([p.q(".pc-chip").className, p.q(".pc-on").textContent], ["pc-chip charged", ""]);
-    assert.match(read("partycooldowns.css"), /\.pc-chip\.charged > \.pc-sweep \{ opacity: 0\.5; \}/);
+    // In the cooling colour, "ready" beside it in its own; and with nothing to say it takes no room.
+    const css = read("partycooldowns.css");
+    assert.match(css, /\.pc-runs \{ flex: none; color: var\(--accent-2\);/);
+    assert.match(css, /\.pc-runs:empty \{ display: none; \}/);
+  },
+
+  async "a use more in the same second writes the count and nothing is built again"() {
+    const at = (running) => [member(1, "Nerevane", 18, [skill(18140000, 12_300, 20_000, { running, place: 0 })], true)];
+    const p = await widget(at(1), { layout: "list", tracked: { 18: [18140000] } });
+    const built = p.built;
+    give(p, at(2));
+    await p.wait(300);
+    assert.deepEqual([p.q(".pc-time").textContent, p.q(".pc-runs").textContent, p.built], ["0:13", "x2", built]);
+    writes = [];
+    await p.wait(1000);
+    assert.deepEqual(writes, []);
   },
 
   async "one with many more skills than the rest has a row of the grid"() {

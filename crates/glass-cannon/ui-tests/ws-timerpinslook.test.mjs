@@ -140,7 +140,8 @@ await run({
     assert.deepEqual(p.calls.map(([c]) => c).filter((c) => c !== "appearance").sort(), ["field_bosses", "timer_pins", "timer_settings"]);
     assert.ok(!p.q('.bs-tab[data-tab="pins"]').hidden && p.q('.bs-tab[data-tab="style"]').hidden);
     const events = p.rows("tp-events");
-    assert.equal(events.length, 9);
+    assert.equal(events.length, 10);
+    assert.ok(events.some((r) => r.name === "Argo, the Spirit King"));
     assert.deepEqual(events.filter((r) => r.on).map((r) => r.name), ["Spacetime Rift"]);
     assert.deepEqual(events.filter((r) => r.rings).map((r) => r.name), ["Shugo Festival"]);
     assert.deepEqual(p.rows("tp-bosses").map((r) => [r.name, r.meta, r.on]), [["Field boss 13", "", false], ["Made-up Boss", "Level 45, Northern ford", true], ["Second Made-up Boss", "Level 52, Made-up Peak", false]]);

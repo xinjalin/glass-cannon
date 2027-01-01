@@ -239,7 +239,34 @@ and the game's data says how long it is. Replayed with the others' cooldowns tak
 recordings gave all 2,400 of the party's uses of the skills the widget shows (797 without the
 rule), none twice, and one more, a Shield of Protection whose cast had said none.
 
-`0x9321` still says one: Summon Resurrection's. It is a u8 1, varint caster, u32 skill, varint
+**How many uses, by the skill's ID** (checked 2027-01-01). Another player's cast doesn't say how
+many uses are left, but its skill ID still names the specialties chosen, as anyone's does. A
+skill's ID names every one (Recuperation 18120140 has the first and the fourth), a stigma's only
+the highest, and those before it are on too: Focused Defense 18140020 has "+1 consecutive use",
+its first. Of the skills the party cooldowns can show, seven can have more than one use:
+
+| skill | uses |
+| --- | --- |
+| Focused Block 1111, Evasion Stance 1308, Focused Defense 1814 | 2 with any specialty |
+| Shield of Protection 1211, a Brawler's Focused Block 1935 | 2 with any, 3 with the fourth (0040) |
+| Recuperation 1812 | 2 with the first |
+| Radiant Recovery 1712 | 2 with the second (its text, "+20% Skill Speed", doesn't say so) |
+
+In 3,042 casts that said their uses or their cooldown (396 players and skills) no ID was wrong.
+Uses come back one at a time, on one clock: the first use starts it, those after it leave it
+alone, and when it ends with more still out it starts over at that moment. Where the next cast
+could tell this from each use having a clock of its own, this gave the right number 752 times of
+756 (the other 449); from all coming back together, 671 of 681. The effect such a skill puts on
+its caster often has no specialty in its ID (181400001 beside 18140010, 18140020 and 18140030),
+so a plain one says nothing of how many there are. A "-30s cooldown" specialty is in the ID too:
+none of 3,369 Season 2 casts was longer than the game data's cooldown less those.
+
+`0x3822` says it outright, for your own skills alone: u8 flags, u32 skill, [flag 1: u8 uses
+there], [flag 2: varint ms until the next]; what's left out is 0. It comes as a use is back (1,041
+times, always one more; of the 1,037 whose clock had been told, 1,006 within 50 ms of its end) and as the time changes
+(Power of the Storm going on or off).
+
+`0x9321` still says one cooldown: Summon Resurrection's. It is a u8 1, varint caster, u32 skill, varint
 ms left. All 43 in our recordings name that skill: 41 within 2.06 s of its cast (what's left is
 the cast's cooldown less the time since, to 0.07 s, in the 39 whose cast said one), and 2 with no
 cast in view.
@@ -863,7 +890,9 @@ cooldown: Ascending Blow pressed (19160240), a change keyed by the Rampage famil
 fights had presses "while cooling". A skill with charges says at each cast how many are
 left and how long until they're **all** back (an Assassin's Heart Gore 13350250:
 (4, 4.6 s), (3, 4.05 s), (2, 3.5 s), (1, 2.9 s), (0, 2.35 s), then (4, 4.6 s) again 2.44 s
-later), and sends no `0x3847`: it's cooling while none are left.
+later), and sends no `0x3847`: it's cooling while none are left. (Most others, such as
+Recuperation, come back one at a time: see
+[casts](#casts-opcode-0x3802-confirmed).)
 
 A button pressed before the fight is often still cooling at its first hit: a buff before
 the pull (a Chanter's Guardian Blessing 2 s before, its cooldown 105.6 s; 33 of 166
@@ -1283,7 +1312,7 @@ The first two digits of a player's skill IDs give the class: 11 Gladiator, 12 Te
 
 - `0x3656`: your combat power (u32 after the opcode).
 - `0x9101`: field boss timers. Sent about every 1.2 s while the world map is open, and not once it's closed (runs of 2 to 40 s in our captures), so it also says when the map is open (checked 2026-10-25). `0x910c` comes with it at the same pace. No other menu sends anything while it's open: a recording opening the inventory, character, skills, Daevanion, journal, shop, settings, pets, wings, enhancement and crafting in turn (2026-10-25) has no message tied to any of them.
-- `0x3822`: about 14.5 s after each Recuperation cast; probably "skill ready again".
+- `0x3822`: your uses of a skill that has several (read now: see the casts, `0x3802`).
 
 ### Permanent character ID (guess)
 

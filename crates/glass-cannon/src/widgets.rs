@@ -943,8 +943,9 @@ pub struct PartySkill {
     pub icon_key: Option<u32>,
     pub remaining_ms: u32,
     pub duration_ms: u32,
-    /// Yours: how many charges are left while the next comes back (above 0: usable now).
-    pub charges: Option<u8>,
+    /// Of one its player has several uses of, how many are still to come back. The first of
+    /// them has (`remaining_ms` 0), or that's its time. 0 for any other, cooling or not.
+    pub running: u8,
     /// It affects the party (its description says so).
     pub party: bool,
     /// Picked, and a block or immunity of their own ([`PARTY_CD_PERSONAL`]). (One chosen by
@@ -958,9 +959,9 @@ pub struct PartySkill {
 }
 
 impl PartySkill {
-    /// It can be used now, as far as is known: with a charge left, while the next comes back.
-    fn usable(&self) -> bool {
-        !self.unseen && (self.remaining_ms == 0 || self.charges.is_some_and(|left| left > 0))
+    /// It reads "ready": it isn't cooling, or of several uses one has come back since the last.
+    fn ready(&self) -> bool {
+        !self.unseen && self.remaining_ms == 0
     }
 }
 
@@ -973,6 +974,8 @@ struct SkillFacts {
     stigma: bool,
     /// Its cooldown at its first level (its longest) and at its last ([`data_cooldowns_ms`]).
     cooldown_ms: Option<(u32, u32)>,
+    /// Its specialties that shorten it ("-30s cooldown"): each one's number, and by how much (ms).
+    shorter: Vec<(u32, u32)>,
 }
 
 impl SkillFacts {
@@ -983,7 +986,24 @@ impl SkillFacts {
         let party = says("desc").is_some_and(|s| s.to_lowercase().contains("party"));
         // (A few Elementalist skills are named only there.)
         let name = name.or_else(|| says("name").map(str::to_string));
-        Self { name, icon_key, party, stigma: data.is_stigma(skill), cooldown_ms: details.as_ref().and_then(data_cooldowns_ms) }
+        let specs = details.as_ref().and_then(|d| d.get("specs")?.as_array());
+        let shorter = |s: &serde_json::Value| {
+            let less: f64 = s.get("desc")?.as_str()?.strip_prefix('-')?.strip_suffix("s cooldown")?.parse().ok()?;
+            Some((s.get("id")?.as_u64()? as u32 / 10 % 10, (less * 1000.0) as u32))
+        };
+        let shorter = specs.into_iter().flatten().filter_map(shorter).collect();
+        Self { name, icon_key, party, stigma: data.is_stigma(skill), cooldown_ms: details.as_ref().and_then(data_cooldowns_ms), shorter }
+    }
+
+    /// The longest its cooldown can be for whoever used it as `skill`: at its first level, less
+    /// what the specialties in that ID take off. A skill's ID names every one chosen, a stigma's
+    /// only the highest, which has those before it too. (Of 3,369 casts in Season 2's recordings
+    /// that said their cooldown, of the skills the widget can show, none was longer than this.)
+    fn longest_ms(&self, skill: u32) -> Option<u32> {
+        let chosen = [skill / 1000 % 10, skill / 100 % 10, skill / 10 % 10];
+        let has = |spec: u32| chosen.iter().any(|c| if self.stigma { *c >= spec } else { *c == spec });
+        let less: u32 = self.shorter.iter().filter(|(spec, _)| has(*spec)).map(|(_, ms)| ms).sum();
+        self.cooldown_ms.map(|(first, _)| first.saturating_sub(less))
     }
 
     /// The one a skill is judged long enough by: the last level's.
@@ -992,16 +1012,21 @@ impl SkillFacts {
     }
 }
 
-/// A cooldown's time left and length. One whose length was never said (anyone's but yours) is
-/// as long as the data has it (None: it has none), at the skill's first level where levels
-/// shorten it: other players' levels, specialties and gear aren't told, and it's better called
-/// ready late than while it's cooling. (Defiance, 60 s at first and 21 s at last, was 38 to
-/// 57 s for 67 of the 71 players seen using it while their casts still said.)
-fn timed(c: &meter_core::cooldowns::CasterCooldown, facts: &SkillFacts) -> Option<(u32, u32)> {
-    match c.since_ms {
-        None => Some((c.remaining_ms, c.duration_ms)),
-        Some(since) => facts.cooldown_ms.map(|(first, _)| (first.saturating_sub(since), first)),
-    }
+/// A cooldown's time left and length, and of one with several uses how many are still to come
+/// back. One whose length was never said (anyone's but yours) is as long as the data has it
+/// (None: it has none), at the skill's first level where levels shorten it, less the specialties
+/// its cast shows ([`SkillFacts::longest_ms`]): other players' levels and gear aren't told, and
+/// it's better called ready late than while it's cooling. (Defiance, 60 s at first and 21 s at
+/// last, was 38 to 57 s for 67 of the 71 players seen using it while their casts still said.)
+/// Theirs are counted from their presses, up to as many as their casts say they have. While none
+/// has been seen (only the skill's plain effect, out of view) that isn't known: then it's cooling
+/// from the last press, with no count, as nobody is called ready on a guess.
+fn timed(c: &meter_core::cooldowns::CasterCooldown, facts: &SkillFacts) -> Option<(u32, u32, u8)> {
+    let Some(since) = c.since_ms else { return Some((c.remaining_ms, c.duration_ms, c.running)) };
+    let length = facts.longest_ms(c.skill)?;
+    let Some(uses) = c.uses.filter(|uses| *uses > 1) else { return Some((length.saturating_sub(since), length, 0)) };
+    let (left, running) = meter_core::cooldowns::uses_running(&c.presses, uses, length);
+    Some((left, length, running))
 }
 
 /// Everyone's cooldowns: for a class with skills picked, those, in order; for the others,
@@ -1020,13 +1045,12 @@ fn cooldowns_of(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], rea
                 // Yours, by your skill list: a stigma that isn't in it isn't equipped, so not
                 // yours to use now.
                 let have = p.is_self && yours.iter().any(|s| base(*s) == pick);
-                if p.is_self && !yours.is_empty() && !have && f.stigma && used.is_none_or(|(left, _)| left == 0) {
+                if p.is_self && !yours.is_empty() && !have && f.stigma && used.is_none_or(|(left, ..)| left == 0) {
                     continue;
                 }
-                let (remaining_ms, duration_ms) = used.unwrap_or((0, f.cooldown_ms.map_or(0, |(first, _)| first)));
+                let (remaining_ms, duration_ms, running) = used.unwrap_or((0, f.cooldown_ms.map_or(0, |(first, _)| first), 0));
                 let unseen = used.is_none() && !have;
-                let charges = seen.and_then(|c| c.charges);
-                skills.push(PartySkill { skill: pick, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, charges, party: f.party, personal: PARTY_CD_PERSONAL.contains(&pick), unseen, place: Some(place as u32) });
+                skills.push(PartySkill { skill: pick, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, running, party: f.party, personal: PARTY_CD_PERSONAL.contains(&pick), unseen, place: Some(place as u32) });
             }
         } else {
             // The skills used this session, then yours not used yet: one that was, and isn't
@@ -1035,8 +1059,8 @@ fn cooldowns_of(people: &[meter_core::meter::PartyCooldowns], yours: &[u32], rea
             for c in p.skills.iter().chain(not_used) {
                 let f = facts(c.skill);
                 // (By the cooldown it was cast with, or the data's alone where that wasn't said.)
-                let Some((remaining_ms, duration_ms)) = timed(c, &f).filter(|_| worth_watching(c.duration_ms, f.last_ms(), f.party)) else { continue };
-                skills.push(PartySkill { skill: c.skill, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, charges: c.charges, party: f.party, personal: false, unseen: false, place: None });
+                let Some((remaining_ms, duration_ms, running)) = timed(c, &f).filter(|_| worth_watching(c.duration_ms, f.last_ms(), f.party)) else { continue };
+                skills.push(PartySkill { skill: c.skill, name: f.name, icon_key: f.icon_key, remaining_ms, duration_ms, running, party: f.party, personal: false, unseen: false, place: None });
             }
         }
         if skills.is_empty() {
@@ -1062,14 +1086,14 @@ fn cooldowns_arranged(mut members: Vec<MemberCooldowns>, look: &PartyCooldownsLo
     members.retain(|m| !(m.is_self && look.you == "hidden"));
     for m in &mut members {
         m.skills.retain(|s| !look.party_only || if s.place.is_some() { !s.personal } else { s.party });
-        (m.ready, m.total) = (m.skills.iter().filter(|s| s.usable()).count() as u32, m.skills.len() as u32);
+        (m.ready, m.total) = (m.skills.iter().filter(|s| s.ready()).count() as u32, m.skills.len() as u32);
     }
     members.retain(|m| m.total > 0);
     let people = members.len() as u32;
     for m in &mut members {
         m.skills.retain(|s| match look.show.as_str() {
             "cooling" => s.remaining_ms > 0,
-            "ready" => s.usable(),
+            "ready" => s.ready(),
             _ => true,
         });
         if m.skills.iter().any(|s| s.place.is_some()) {
@@ -1096,7 +1120,7 @@ fn ready_from_the_start(data: &crate::gamedata::GameData, me: Option<u64>, yours
         if first != last && cast.contains(&meter_core::cooldowns::base(skill)) {
             return None;
         }
-        Some(meter_core::cooldowns::CasterCooldown { entity: me?, skill, remaining_ms: 0, duration_ms: first, since_ms: None, charges: None, used_us: 0, last_ms: 0 })
+        Some(meter_core::cooldowns::CasterCooldown { entity: me?, skill, duration_ms: first, ..Default::default() })
     };
     yours.iter().filter_map(of).collect()
 }
@@ -1872,7 +1896,7 @@ mod pin_tests {
 
     #[test]
     fn the_party_cooldowns_show_what_the_look_picks() {
-        let skill = |skill, remaining_ms, duration_ms, party| PartySkill { skill, name: None, icon_key: None, remaining_ms, duration_ms, charges: None, party, personal: false, unseen: false, place: None };
+        let skill = |skill, remaining_ms, duration_ms, party| PartySkill { skill, name: None, icon_key: None, remaining_ms, duration_ms, running: 0, party, personal: false, unseen: false, place: None };
         let member = |entity, name: &str, is_self, skills| MemberCooldowns { entity, name: name.into(), class_code: None, class_name: None, is_self, ready: 0, total: 0, skills };
         let party = vec![
             member(3, "Seliane", false, vec![skill(31, 0, 60_000, false), skill(32, 9_000, 30_000, true)]),
@@ -1923,12 +1947,12 @@ mod pin_tests {
 
     /// A cooldown of `skill`: `left` of `of` ms.
     fn cd(skill: u32, left: u32, of: u32) -> meter_core::cooldowns::CasterCooldown {
-        meter_core::cooldowns::CasterCooldown { entity: 0, skill, remaining_ms: left, duration_ms: of, since_ms: None, charges: None, used_us: 1, last_ms: of }
+        meter_core::cooldowns::CasterCooldown { skill, remaining_ms: left, duration_ms: of, used_us: 1, last_ms: of, ..Default::default() }
     }
 
     /// One used `ago` ms ago whose cooldown was never said: anyone's but yours.
     fn only_its_effect(skill: u32, ago: u32) -> meter_core::cooldowns::CasterCooldown {
-        meter_core::cooldowns::CasterCooldown { since_ms: Some(ago), ..cd(skill, 0, 0) }
+        meter_core::cooldowns::CasterCooldown { since_ms: Some(ago), presses: vec![ago], ..cd(skill, 0, 0) }
     }
 
     fn person(entity: u64, name: &str, class: u32, skills: Vec<meter_core::cooldowns::CasterCooldown>) -> meter_core::meter::PartyCooldowns {
@@ -1987,27 +2011,97 @@ mod pin_tests {
     }
 
     #[test]
-    fn a_charge_left_shows_the_next_ones_time_and_is_ready() {
-        // Your Recuperation, one of its two uses gone: 13.05 s to the next.
-        let one_left = |charges| meter_core::cooldowns::CasterCooldown { charges, ..cd(RECUPERATION + 120, 13_050, 13_050) };
+    fn a_use_of_yours_is_a_cooldown_running_and_the_first_back_makes_it_ready() {
+        // Your Recuperation: 13.05 s to the first one back, and so many out.
+        let out = |left, running| meter_core::cooldowns::CasterCooldown { running, ..cd(RECUPERATION + 120, left, 13_050) };
         let look = |show: &str| PartyCooldownsLook { tracked: [("18".to_string(), vec![RECUPERATION])].into(), show: show.into(), ..PartyCooldownsLook::default() };
         let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
-        let of = |charges, show: &str| {
+        let of = |left, running, show: &str| {
             let look = look(show);
-            let (_, m) = cooldowns_arranged(cooldowns_of(&[person(1, "Orrin", 18, vec![one_left(charges)])], &[RECUPERATION], &[], &look, |s| SkillFacts::of(&data, s)), &look);
-            m.first().map(|m| (m.ready, m.skills[0].remaining_ms, m.skills[0].charges))
+            let (_, m) = cooldowns_arranged(cooldowns_of(&[person(1, "Orrin", 18, vec![out(left, running)])], &[RECUPERATION], &[], &look, |s| SkillFacts::of(&data, s)), &look);
+            m.first().map(|m| (m.ready, m.skills[0].remaining_ms, m.skills[0].running))
         };
-        // It counts as ready and shows with either.
-        for show in PARTY_CD_SHOWS {
-            assert_eq!(of(Some(1), show), Some((1, 13_050, Some(1))), "{show}");
+        // Cooling after the first press as after the second; ready with the first one back.
+        for running in [1, 2] {
+            assert_eq!(PARTY_CD_SHOWS.map(|show| of(13_050, running, show)), [Some((0, 13_050, running)), Some((0, 13_050, running)), None]);
         }
-        // With none left it's cooling.
-        assert_eq!((of(Some(0), "cooling"), of(Some(0), "ready")), (Some((0, 13_050, Some(0))), None));
+        assert_eq!(PARTY_CD_SHOWS.map(|show| of(0, 1, show)), [Some((1, 0, 1)), None, Some((1, 0, 1))]);
         // The same in the list as it is by itself, with nothing picked.
-        let two_left = meter_core::cooldowns::CasterCooldown { charges: Some(2), ..cd(BANNER, 40_000, 90_000) };
+        let two_out = meter_core::cooldowns::CasterCooldown { running: 2, ..cd(BANNER, 40_000, 90_000) };
         let look = PartyCooldownsLook::default();
-        let (_, m) = cooldowns_arranged(cooldowns_of(&[person(1, "Orrin", 12, vec![two_left])], &[], &[], &look, |s| SkillFacts::of(&data, s)), &look);
-        assert_eq!((m[0].ready, m[0].skills[0].charges), (1, Some(2)));
+        let (_, m) = cooldowns_arranged(cooldowns_of(&[person(1, "Orrin", 12, vec![two_out])], &[], &[], &look, |s| SkillFacts::of(&data, s)), &look);
+        assert_eq!((m[0].ready, m[0].skills[0].running), (0, 2));
+    }
+
+    #[test]
+    fn a_members_presses_each_run_a_cooldown() {
+        // Focused Defense, 20 s in the data, pressed so long ago: one picked, by a Chanter whose
+        // casts' ID says so many uses (None: only its plain effect was ever seen).
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let of = |skill: u32, uses: Option<u8>, presses: &[u32]| {
+            let pick = meter_core::cooldowns::base(skill);
+            let look = PartyCooldownsLook { tracked: [((skill / 1_000_000).to_string(), vec![pick])].into(), ..PartyCooldownsLook::default() };
+            let c = meter_core::cooldowns::CasterCooldown { uses, presses: presses.to_vec(), ..only_its_effect(skill, *presses.last().unwrap()) };
+            let (_, m) = cooldowns_arranged(cooldowns_of(&[person(2, "Myrrine", skill / 1_000_000, vec![c])], &[], &[], &look, |s| SkillFacts::of(&data, s)), &look);
+            (m[0].ready, m[0].skills[0].remaining_ms, m[0].skills[0].duration_ms, m[0].skills[0].running)
+        };
+        const TWO: u32 = FOCUSED_DEFENSE + 20;
+        // One press: cooling, and one running. Another within it: the same time, and two.
+        assert_eq!(of(TWO, Some(2), &[5_000]), (0, 15_000, 20_000, 1));
+        assert_eq!(of(TWO, Some(2), &[8_000, 5_000]), (0, 12_000, 20_000, 2));
+        // The first back: ready, one running, for a whole cooldown from then.
+        assert_eq!(of(TWO, Some(2), &[23_000, 20_000]), (1, 0, 20_000, 1));
+        assert_eq!(of(TWO, Some(2), &[39_000, 36_000]), (1, 0, 20_000, 1));
+        assert_eq!(of(TWO, Some(2), &[40_000, 37_000]), (1, 0, 20_000, 0));
+        // Not seen cast, so nobody knows how many they have: cooling from the last, and no count.
+        assert_eq!(of(FOCUSED_DEFENSE, None, &[8_000, 5_000]), (0, 15_000, 20_000, 0));
+        assert_eq!(of(12_110_000, None, &[20_100, 15_100, 2_100]), (0, 17_900, 20_000, 0));
+        assert_eq!(of(FOCUSED_DEFENSE, None, &[20_000, 2_400]), (0, 17_600, 20_000, 0));
+        // One use, by their cast: the same.
+        assert_eq!(of(FOCUSED_DEFENSE, Some(1), &[8_000, 5_000]), (0, 15_000, 20_000, 0));
+        // With Recuperation's "-4s cooldown" it's back in 11 s, and a Brawler's Focused Block
+        // in 10.
+        assert_eq!(of(RECUPERATION + 150, Some(2), &[5_000]), (0, 6_000, 11_000, 1));
+        assert_eq!(of(19_350_040, Some(3), &[4_000, 1_000]), (0, 6_000, 10_000, 2));
+    }
+
+    #[test]
+    fn a_specialty_their_cast_shows_shortens_it() {
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        let of = |skill: u32| SkillFacts::of(&data, meter_core::cooldowns::base(skill)).longest_ms(skill).unwrap() / 1000;
+        // A stigma's first specialty is there with any of them, its third with the third on.
+        assert_eq!([18_250_000, 18_250_010, 18_250_040, 17_290_020].map(of), [120, 90, 90, 60]);
+        assert_eq!([11_340_020, 11_340_030, 11_340_040, 12_450_030, 12_450_040].map(of), [90, 60, 60, 90, 60]);
+        // Any other skill's only if it's among those shown.
+        assert_eq!([12_350_230, 12_350_140, 17_120_240, 17_120_230, 18_120_140, 18_120_150].map(of), [45, 40, 12, 8, 15, 11]);
+        // Power of the Storm in the list as it is by itself: 30 s less, and there all the same
+        // once that takes one under the limit.
+        let listed = |c| shown(&[person(2, "Myrrine", c / 1_000_000, vec![only_its_effect(c, 10_000)])], &[], &PartyCooldownsLook::default()).1[0].1.clone();
+        assert_eq!(listed(18_250_040), [(18_250_040, 80_000, 90_000, false)]);
+        assert_eq!(listed(15_160_040), [(15_160_040, 35_000, 45_000, false)]);
+    }
+
+    /// The skills counted as having several uses are those the data gives some to, of the ones
+    /// that can be picked, and none is listed by itself. (Radiant Recovery's second specialty
+    /// isn't in its text: our recordings have it.)
+    #[test]
+    fn the_skills_with_several_uses_are_the_datas() {
+        use meter_core::cooldowns::{most_uses, uses_of};
+        let data = crate::gamedata::GameData::load_for_tests("../../gamedata".into());
+        for id in (11..=19).flat_map(|class| data.class_skills(class)).map(|(id, _)| id) {
+            let d = data.skill_details(id).unwrap();
+            let more: Vec<u32> = d["specs"].as_array().into_iter().flatten().filter(|s| s["desc"].as_str().is_some_and(|d| d.contains("consecutive use"))).map(|s| s["id"].as_u64().unwrap() as u32).collect();
+            let f = SkillFacts::of(&data, id);
+            if !can_be_picked(id) {
+                assert!(more.is_empty() || !worth_watching(0, f.last_ms(), f.party), "{id} is listed by itself");
+                continue;
+            }
+            let more = if id == 17_120_000 { vec![17_120_020] } else { more };
+            assert_eq!((uses_of(id), most_uses(id) > 1), ((!more.is_empty()).then_some(1), !more.is_empty()), "{id}");
+            assert!(more.iter().all(|spec| uses_of(*spec) == Some(2)), "{id}");
+            // All back within a minute, which is how long their presses are kept for.
+            assert!(more.is_empty() || f.cooldown_ms.unwrap().0 * u32::from(most_uses(id)) <= 60_000, "{id}");
+        }
     }
 
     #[test]

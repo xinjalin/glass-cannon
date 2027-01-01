@@ -39,32 +39,34 @@ const share = (left, s) => Math.min(1, (left * 1000) / Math.max(1, s.duration_ms
 // A picked skill its player hasn't been seen using is `unseen`: neither ready nor cooling, as
 // they may not have it at all. Dimmed, with this for its time.
 const UNSEEN = "–";
-// One of yours with a charge left is `charged` while the next comes back: that time and how
-// many are left, as the cooldowns have them, and usable all the same.
-const stateOf = (left, s) => (left ? (s.charges ? "charged" : "cooling") : s.unseen ? "unseen" : "ready");
-const says = (left, s, ready) => (left ? clock(left) + (s.charges ? ` ×${s.charges}` : "") : s.unseen ? UNSEEN : ready);
+const stateOf = (left, s) => (left ? "cooling" : s.unseen ? "unseen" : "ready");
+const says = (left, s, ready) => (left ? clock(left) : s.unseen ? UNSEEN : ready);
+// A skill with several uses has a cooldown for each that's out: how many are running, after the
+// time of the one that's back first ("0:19 x2"), and after "ready" once that one is ("ready x1").
+// Nothing for any other skill, nor with all of them back.
+const runs = (s) => (s.running ? `x${s.running}` : "");
 
 // All on the page that goes with a cooldown: its key, the seconds last shown, and what puts
 // new ones there.
 let timed = [];
 const keyOf = (m, s) => `${m.entity}/${s.skill}`;
 function goes(m, s, node, write) {
-  const t = { key: keyOf(m, s), left: null, state: null, charges: null, node, write };
+  const t = { key: keyOf(m, s), left: null, state: null, runs: null, node, write };
   timed.push(t);
   tick(t, s);
 }
 function tick(t, s) {
   const left = secondsLeft(s);
   const state = stateOf(left, s);
-  const charges = s.charges ?? null;
-  if (t.left === left && t.state === state && t.charges === charges) return;
+  const running = runs(s);
+  if (t.left === left && t.state === state && t.runs === running) return;
   if (t.state !== state) {
     if (t.state) t.node.classList.remove(t.state);
     t.node.classList.add(state);
     t.state = state;
   }
   t.left = left;
-  t.charges = charges;
+  t.runs = running;
   t.write(left, s);
 }
 
@@ -104,20 +106,23 @@ function skillName(s) {
 const ofClass = (code) => (code == null ? "" : ` c${code}`);
 const who = (m) => el("span", `pc-who${ofClass(m.class_code)}${m.is_self ? " self" : ""}`, m.name);
 
-// A skill as an icon, its time over it and a shade that clears as it comes back.
+// A skill as an icon, its time over it and a shade that clears as it comes back. How many of
+// its uses are out is in its corner, with the times off as well: nothing else there says it.
 function chip(m, s) {
   const c = el("span", `pc-chip${s.party ? " party" : ""}${s.personal ? " own" : ""}`);
   const sweep = el("span", "pc-sweep");
   const time = el("span", "pc-on");
-  c.append(skillIcon(s), sweep, time);
+  const count = el("span", "pc-runs");
+  c.append(skillIcon(s), sweep, time, count);
   goes(m, s, c, (left, s) => {
     sweep.style.setProperty("--done", `${Math.round(360 * (1 - share(left, s)))}deg`);
     setText(time, !look.times ? "" : left ? short(left) : s.unseen ? UNSEEN : "");
+    setText(count, runs(s));
   });
   return c;
 }
 
-// A line of the list: over the bar, whatever `parts` are and the time.
+// A line of the list: over the bar, whatever `parts` are, the time, and how many uses are out.
 function line(m, s, icon, ...parts) {
   const row = el("div", "pc-line");
   const bar = el("span", "pc-bar");
@@ -125,22 +130,29 @@ function line(m, s, icon, ...parts) {
   const time = el("span", "pc-time");
   bar.append(fill);
   const over = el("span", "pc-over");
-  over.append(...parts, time);
+  const count = el("span", "pc-runs");
+  over.append(...parts, time, count);
   row.append(icon, bar, over);
   goes(m, s, row, (left, s) => {
     // (Ready: empty, or full in the action bar's ready colour. partycooldowns.css)
     fill.style.transform = `scaleX(${share(left, s).toFixed(3)})`;
     setText(time, says(left, s, "ready"));
+    setText(count, runs(s));
   });
   return row;
 }
 
-// Who has a skill, by class: their name, in green when it's ready, else the time beside it.
+// Who has a skill, by class: their name, in green when it's ready, else the time beside it, and
+// either way how many of their uses are out.
 function owner(m, s) {
   const o = el("span", "pc-owner");
   const time = el("span", "pc-time");
-  o.append(who(m), time);
-  goes(m, s, o, (left, s) => setText(time, says(left, s, "")));
+  const count = el("span", "pc-runs");
+  o.append(who(m), time, count);
+  goes(m, s, o, (left, s) => {
+    setText(time, says(left, s, ""));
+    setText(count, runs(s));
+  });
   return o;
 }
 
@@ -348,7 +360,7 @@ function squeeze(layout) {
 function shapeOf(members) {
   const all = members.map((m) => [m.entity, m.name, m.class_code, m.class_name, m.is_self, m.skills.map((s) => [s.skill, s.name, s.icon_key, s.party, s.personal])]);
   if (look.group !== "class") return all;
-  return [all, classesOf(members).map((c) => c.skills.map((g) => g.who.map(({ m, s }) => [m.entity, says(secondsLeft(s), s, "").length])))];
+  return [all, classesOf(members).map((c) => c.skills.map((g) => g.who.map(({ m, s }) => [m.entity, says(secondsLeft(s), s, "").length + runs(s).length])))];
 }
 
 const EMPTY = {

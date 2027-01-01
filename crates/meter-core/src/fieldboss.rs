@@ -5,7 +5,9 @@
 //!   u8 flags, varint boss ID, [flags 1: 3 × f32 where it spawns], u64 time (ms since 1970)
 //! ```
 //!
-//! The time is when it spawned while it's up, else when it next spawns. A few entries
+//! The time is when it spawned while it's up, else when it next spawns. The Abyss's bosses
+//! on set days (map 22, 2026-12-31) have their next spawn even while they're up; whether
+//! it's up is whether it has a place, for every boss in our recordings. A few entries
 //! have a byte or two more before the time (Questlog's list calls one an "is spawned"
 //! flag, but most entries don't have it); the time is found either way. Which boss each
 //! ID is comes from NOIA2's table (gamedata/field-bosses.json). Checked on the map of

@@ -52,14 +52,23 @@ html.kit #cs-bigs { container-type: inline-size; }
   html.kit #cs-big-add { grid-row: 1 / 5; }
 }
 
-/* The rules there are: each on a darker ground, and what takes it away at its right, under the +. */
+/* The rules there are: each on a darker ground, then the sound it plays, and what takes it away at
+   its right, under the +. */
 html.kit .cs-rules { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 html.kit .cs-rules:empty { display: none; }
-html.kit .cs-rules > li { display: grid; grid-template-columns: minmax(0, 1fr) calc(38 * var(--u)); gap: 8px; align-items: center; }
+html.kit .cs-rules > li { display: grid; grid-template-columns: minmax(0, 1fr) auto calc(38 * var(--u)); gap: 6px 8px; align-items: center; }
 html.kit .cs-rule { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: calc(34 * var(--u)); padding: 0 4px 0 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--well); color: var(--t1); font-size: var(--f-text); }
 /* (All of it, on two lines where it has to: its end is what two rules can differ in.) */
 html.kit .cs-words { flex: 1; min-width: 0; padding: 5px 0; line-height: 1.35; overflow-wrap: anywhere; }
 html.kit .cs-rules > li > .gk-btn { justify-self: center; }
+html.kit #bs .cs-rules .bs-sound > select { width: calc(124 * var(--u)); }
+/* (Narrow, or large text: the rule across the line, and its sound under it, still beside what
+   takes it away.) */
+@container (max-width: 29rem) {
+  html.kit .cs-rules > li { grid-template-columns: minmax(0, 1fr) calc(38 * var(--u)); }
+  html.kit .cs-rule { grid-column: 1 / -1; }
+  html.kit #bs .cs-rules .bs-sound > select { flex: 1; width: 0; min-width: 0; }
+}
 
 /* The seconds a big hit goes over. */
 html.kit .cs-over { display: flex; flex: none; align-items: center; gap: 8px; }

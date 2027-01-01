@@ -8,8 +8,8 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 
 | | opcodes | messages |
 | --- | ---: | ---: |
-| Decoded and used by the meter | 63 | 2,996,426 |
-| Understood, not used yet | 48 | 1,682,771 |
+| Decoded and used by the meter | 64 | 2,996,845 |
+| Understood, not used yet | 47 | 1,682,352 |
 | Named elsewhere only | 108 | 645,155 |
 | Unknown | 209 | 13,260 |
 | Named elsewhere, never seen | 17 | 0 |
@@ -84,6 +84,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0xe26e` | 6 | one of your broker listings sold: its ID, item, count; no price; none comes for a sale made while you're out of the game (decoded 2026-12-19; 2026-12-21) |  |  |
 | `0xe270` | 6 | a broker sale's Kina collected: an ID of its own, and the market it paid out on (the last u16, as a listing's: 70 for the World Market, 12503 for server 2503's; 2026-12-21); the Kina is the `0x561b` just after: the price less the market's tax, 10 % or 20 % (decoded 2026-12-19, see protocol.md) |  |  |
 | `0x9321` | 41 | how long until a party member can use Summon Resurrection again, just after they did, in view or not: u8 1, caster, u32 skill, varint ms (the party cooldowns) |  |  |
+| `0x3822` | 419 | your uses of a skill that has several: flags, skill u32, [flag 1: u8 how many are there], [flag 2: varint ms until the next]; left out = 0; as one comes back or the time changes (the party cooldowns) |  | Aion DPS Meter: charges (n, skill, charges) |
 | `0xe26d` | 2 | you bought a broker listing: an ID; Kina paid just before, the item just after (decoded 2026-12-19) |  |  |
 
 ## Understood, not used yet
@@ -125,7 +126,6 @@ Checked on our captures with our own code (2026-10-25 unless the row says otherw
 | `0x3723` | 862 | a player's position: flags, x y z, …; 845 of 846 within 30 m of the player's last keyframe |  |  |
 | `0x372d` | 775 | a player turning or moving slowly: dx dy dz, heading, facing (f32) |  | Aion DPS Meter: position change (delta) |
 | `0x8d05` | 605 | a world object's ID |  | Aion DPS Meter: world object (companion frame) |
-| `0x3822` | 419 | your skills' charges: u8 n, then skill u32, charges u8 when n = 1; comes about 14.5 s after a Recuperation cast, when its charge is back |  | Aion DPS Meter: charges (n, skill, charges) |
 | `0x5626` | 413 | a player's gear enhanced: entity, kind, 03, old level, new level; kind 0x3c = +1 (398 of 398) |  | Aion DPS Meter: enhancement kind, old, new |
 | `0x9507` | 305 | the NPC's idle action ends (0.15 s after `0x9508`, median) |  | Aion DPS Meter: NPC state block |
 | `0x9508` | 288 | a peaceful NPC's idle action starts: entity, the 9-byte state block of its spawn |  | Aion DPS Meter: NPC state block |

@@ -9,9 +9,6 @@
 // (settings → invasions from the game), counts down its entry, then its end, by the game;
 // while the meter hears the game and it hasn't, the schedule's is only expected.
 
-// A field boss "up" as of a world map read longer ago than this may have been killed.
-const STALE_MS = 3 * 3_600_000;
-
 let view = { pins: [], look: { layout: "icons", icon_size: 40, columns: 6, names: true, sort: "time", train: false, train_min: 30, within_min: 0 } };
 let settings = { region: "as", alerts: [], alert_lead_min: 5 };
 let bosses = [];
@@ -48,10 +45,10 @@ function items(now) {
       const b = bosses.find((x) => `boss:${x.id}` === id);
       if (!b) return;
       const up = b.time_ms <= now;
-      // Its time has passed, as of a world map opened hours ago (before you logged in,
-      // say): it spawned then, but it may well have been killed since. Not known, so not
-      // shown as up: a "?" after the pins that are known, until its map is opened again.
-      const stale = up && now - (b.seen_ms || b.time_ms) > STALE_MS;
+      // Its time passed a good while ago, and no world map has shown it up since: it may well
+      // have been killed. Not known, so not shown as up: a "?" after the pins that are known,
+      // until its map is opened again.
+      const stale = bossStale(b, now);
       const left = b.time_ms - now;
       push({
         id,
@@ -84,7 +81,7 @@ function items(now) {
     }
     const e = events[id];
     if (!e) return;
-    const n = next(e, e.timeZone || r.timeZone, now);
+    const n = next(e, e.timeZone || r.timeZone, now, lead);
     if (!n) return;
     const on = n.start <= now;
     const left = on ? n.start + n.minutes * 60_000 - now : n.start - now;
@@ -110,7 +107,7 @@ function items(now) {
     for (const b of bosses) {
       const id = `boss:${b.id}`;
       if (view.pins.includes(id)) continue;
-      const up = b.time_ms <= now && now - (b.seen_ms || b.time_ms) <= STALE_MS;
+      const up = b.time_ms <= now && !bossStale(b, now);
       if (up || (b.time_ms > now && b.time_ms - now <= view.look.train_min * 60_000)) add(id, true);
     }
   }
@@ -140,7 +137,7 @@ function draw() {
     ...list.map((it) => {
       const cls = `pin ${it.state}${it.alert ? " alert" : ""}${it.train ? " train" : ""}`;
       const box = el("div", look.layout === "list" ? `${cls} pin-row` : cls);
-      box.title = `${it.name}${it.meta ? ` · ${it.meta}` : ""}${it.train ? " · world boss train" : ""}${it.state.includes("stale") ? " · not seen since a world map opened hours ago: open its map in game to update" : it.state.includes("waiting") ? ` · shows within ${withinText(look.within_min)} of starting` : ""}`;
+      box.title = `${it.name}${it.meta ? ` · ${it.meta}` : ""}${it.train ? " · world boss train" : ""}${it.state.includes("stale") ? " · it may be gone by now: open its map in game to update" : it.state.includes("waiting") ? ` · shows within ${withinText(look.within_min)} of starting` : ""}`;
       if (look.layout === "list") {
         const text = el("div", "pin-text");
         text.append(el("span", "pin-name", it.name), el("span", "pin-meta", it.meta));
