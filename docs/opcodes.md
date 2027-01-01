@@ -8,17 +8,17 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 
 | | opcodes | messages |
 | --- | ---: | ---: |
-| Decoded and used by the meter | 62 | 2,996,385 |
+| Decoded and used by the meter | 63 | 2,996,426 |
 | Understood, not used yet | 48 | 1,682,771 |
 | Named elsewhere only | 108 | 645,155 |
-| Unknown | 210 | 13,301 |
+| Unknown | 209 | 13,260 |
 | Named elsewhere, never seen | 17 | 0 |
 
 ## Decoded and used by the meter
 
 | opcode | count | what | Questlog's name | other projects |
 | --- | ---: | --- | --- | --- |
-| `0x3802` | 974,598 | cast: caster, skill, target, cooldown, charges | SkillStart_NT | Aion2Flow: compact control; RATmeter: skill cast; a2_protocol-research: action or cast |
+| `0x3802` | 974,598 | cast: caster, skill, target, and your own's cooldown and charges (everyone's until 2026-12-30) | SkillStart_NT | Aion2Flow: compact control; RATmeter: skill cast; a2_protocol-research: action or cast |
 | `0x3804` | 661,697 | damage / heal / effect hit | SkillEffect_NT |  |
 | `0x382b` | 626,123 | buff / debuff active (refresh) | AbnormalChange_NT |  |
 | `0x8d00` | 223,624 | HP update | CharPointUpdate_NT |  |
@@ -83,6 +83,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0xe265` | 10 | a broker listing registered: its ID (a GUID) and where (the last u16: 12503 on server 2503's own market, read as 10,000 and the server's ID with one server seen; 70 for the World Market; 2026-12-20); the stack and the fee (from Kina or bound Kina) are the `0x561b` just before (decoded 2026-12-19, see protocol.md) |  |  |
 | `0xe26e` | 6 | one of your broker listings sold: its ID, item, count; no price; none comes for a sale made while you're out of the game (decoded 2026-12-19; 2026-12-21) |  |  |
 | `0xe270` | 6 | a broker sale's Kina collected: an ID of its own, and the market it paid out on (the last u16, as a listing's: 70 for the World Market, 12503 for server 2503's; 2026-12-21); the Kina is the `0x561b` just after: the price less the market's tax, 10 % or 20 % (decoded 2026-12-19, see protocol.md) |  |  |
+| `0x9321` | 41 | how long until a party member can use Summon Resurrection again, just after they did, in view or not: u8 1, caster, u32 skill, varint ms (the party cooldowns) |  |  |
 | `0xe26d` | 2 | you bought a broker listing: an ID; Kina paid just before, the item just after (decoded 2026-12-19) |  |  |
 
 ## Understood, not used yet
@@ -311,7 +312,6 @@ No name anywhere. Sorted by count; the busy ones are the most worth a look.
 | `0xe002` | 45 | 2 | 12.0 |  | `bd 5a 00 00 00 00 00 00 4b 22` |
 | `0xffa9` | 45 | 6 | 16.0 |  | `68 13 00 00 00 00 00 00 60 e3` |
 | `0x8d41` | 44 | 4 | 2.0 |  | `00 00` |
-| `0x9321` | 41 | 3 | 10.0 |  | `01 b4 48 b0 59 09 01 ec e0 06` |
 | `0x8d4d` | 40 | 6 | 10.0 |  | `00 00 b8 a9 15 00 00 cf 00 00` |
 | `0xe34e` | 40 | 6 | 2.0 |  | `00 00` |
 | `0x3657` | 39 | 6 | 9.0 |  | `01 00 00 00 00 00 00 00 00` |

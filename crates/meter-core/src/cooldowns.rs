@@ -242,24 +242,34 @@ pub const PARTY_SHORTEST_MS: u32 = 5_000;
 /// they are, unlike their casts (`0x3802`), which come only for those in view.
 pub const OPCODE_PARTY_EFFECT: u16 = 0x920e;
 
+/// How long until a party member can use a skill again: a u8 1, varint entity, u32 skill,
+/// varint ms. In our recordings only ever Summon Resurrection, 43 times: 41 up to 2.06 s after
+/// its cast (and by as much under the cooldown that cast said, while they still did), and two
+/// with no cast in view. The one cooldown of somebody else's the game still says.
+pub const OPCODE_PARTY_COOLDOWN: u16 = 0x9321;
+
 /// Effects that say a player has just used a skill, by the skill's family (an effect's first
 /// four digits) and the effect's part (its last two): what a skill puts on its own caster
 /// alone, as it's cast. Read off our recordings (27 of them, 2026-12-30), for skills of 15 s
 /// and more: every time one of these was put on anyone in view (`0x382a`, 10 times at least
-/// each), it was by themselves, and 98 % and more of each had their cast of the skill beside
-/// it. What isn't here can't say who used it: Nezekan's Shield lands on the whole party, and Ruinous Blow's comes
-/// again while the skill's still cooling. Nor are skills with charges (Focused Block), as an
-/// effect doesn't say how many are left.
-const OWN_CAST_EFFECTS: [(u32, u32); 29] = [
+/// each), it was by themselves (but for [`PLAIN_SALVATION`], seen since), and 98 % and more of
+/// each had their cast of the skill beside it. What isn't here can't say who used it: Nezekan's
+/// Shield lands on the whole party, and Ruinous Blow's comes again while the skill's still
+/// cooling. Those of skills with charges are here too: nobody
+/// else's charges are said any more, by a cast either (see [`CastCooldowns::pressed`]).
+const OWN_CAST_EFFECTS: [(u32, u32); 34] = [
+    (1111, 1),  // Focused Block
     (1119, 71), // Leaping Slam
     (1125, 1),  // Zikel's Blessing
     (1139, 81), // Rage Burst
     (1140, 1),  // Lunge Stance
     (1207, 71), // Doom Shield
+    (1211, 1),  // Shield of Protection
     (1223, 1),  // Noble Armor
     (1231, 71), // Empyrean Lord's Punishment
     (1235, 1),  // Warding Strike (but see OTHERS_TOO)
     (1245, 1),  // Battlefield Banner
+    (1308, 1),  // Evasion Stance
     (1331, 1),  // Illusive Clone
     (1339, 1),  // Swift Contract
     (1422, 1),  // Bow of Blessing
@@ -273,10 +283,12 @@ const OWN_CAST_EFFECTS: [(u32, u32); 29] = [
     (1637, 3),
     (1637, 4),
     (1637, 5),
+    (1716, 1),  // Benevolence
     (1727, 1),  // Salvation
     (1740, 71), // Earth Punishment
     (1743, 1),  // Prayer of Amplification
     (1744, 1),  // Noble Aura
+    (1814, 1),  // Focused Defense
     (1825, 1),  // Power of the Storm
     (1829, 71), // Spinning Strike
     (1842, 1),  // Guardian Blessing
@@ -286,9 +298,23 @@ const OWN_CAST_EFFECTS: [(u32, u32); 29] = [
 /// Strike's with its fifth specialty goes to the others in the party (143 of 143).
 const OTHERS_TOO: u32 = 123_500_501;
 
+/// Salvation's effect without a specialty of its own: a Cleric's own as they use it, and with
+/// its third specialty another member's too, who hasn't used anything. (Both seen: 3 times
+/// their own, 2026-12-18; once another's, 50 ms before the Cleric's, 2027-01-01.)
+const PLAIN_SALVATION: u32 = 172_700_001;
+const SALVATION: u32 = 17_270_000;
+
+/// Another member's [`PLAIN_SALVATION`] and the Salvation it came of are within this long of
+/// each other.
+const GIVEN_WITHIN_US: u64 = 500_000;
+
 /// A cast and its effect come within this long of each other (0.4 s at most in our
 /// recordings, either one first).
 const SAME_USE_US: u64 = 2_000_000;
+
+/// A cast and what the game says of its cooldown ([`OPCODE_PARTY_COOLDOWN`]) come within this
+/// long of each other (2.06 s at most in our recordings).
+const TOLD_WITHIN_US: u64 = 5_000_000;
 
 /// The skill (as cast) that whoever `effect` was just put on has used, when it says so (see
 /// [`OWN_CAST_EFFECTS`]).
@@ -306,6 +332,18 @@ pub fn parse_party_effect(p: &[u8]) -> Option<(u64, u32)> {
     Some((who, u32::from_le_bytes(p.get(i..i + 4)?.try_into().ok()?)))
 }
 
+/// `0x9321`: who, their skill, and how long until they can use it again (ms).
+pub fn parse_party_cooldown(p: &[u8]) -> Option<(u64, u32, u32)> {
+    let mut i = 1;
+    if *p.first()? != 1 {
+        return None;
+    }
+    let who = read_varint(p, &mut i)?;
+    let skill = u32::from_le_bytes(p.get(i..i + 4)?.try_into().ok()?);
+    i += 4;
+    Some((who, skill, u32::try_from(read_varint(p, &mut i)?).ok()?))
+}
+
 /// A player's skill, as last used.
 #[derive(Debug, Clone, Copy)]
 struct Used {
@@ -313,21 +351,30 @@ struct Used {
     skill: u32,
     used_us: u64,
     ends_us: u64,
-    /// The longest cooldown it has come with, and the last (0: never seen cast, only its
-    /// effect).
+    /// The longest cooldown it has come with, and the last (0: it has never come with one).
     duration_ms: u32,
     last_ms: u32,
-    /// It has charges left, so it's ready.
-    charged: bool,
+    /// How many charges it had left, if it has them: with some, what's running is the next
+    /// one's time, and it can be used all the same.
+    charges: Option<u8>,
 }
 
-/// The cooldowns of everyone's skills, for the party cooldowns: their casts' (the game sends
-/// each cast's cooldown for every caster in view), your own as the game changes them, and
-/// your party's out of view by what their skills put on them (see [`cast_behind`]).
+/// The cooldowns of everyone's skills, for the party cooldowns. Your own casts say how long
+/// they are, and the game tells you as they change. Of the others' the game says only that
+/// they were cast: since the evening of 2026-12-30 everyone else's cast (`0x3802`) comes with
+/// a cooldown of 0 and no charges, where it used to say both (299 casts recorded by their
+/// caster and by another player, 2027-01-01: 28 say one to their caster, none to the other).
+/// So for them a press starts it ([`CastCooldowns::pressed`]), out of view what their skill
+/// put on them does ([`cast_behind`]), and how long it is the game's data has to say.
 #[derive(Debug, Default)]
 pub struct CastCooldowns {
     /// (caster, base skill) -> its last use.
     by_cast: HashMap<(u64, u32), Used>,
+    /// The last Salvation known to be its user's own: when, and whose.
+    salvation: Option<(u64, u64)>,
+    /// The last one counted by [`PLAIN_SALVATION`] alone: when, whose, and their last use
+    /// before it, for when it turns out to have been given to them.
+    unsure: Option<(u64, u64, Option<Used>)>,
 }
 
 /// One of a player's skills: ready (`remaining_ms` 0) or how long left.
@@ -338,9 +385,12 @@ pub struct CasterCooldown {
     pub remaining_ms: u32,
     /// The longest cooldown it has been cast with (0: see `since_ms`).
     pub duration_ms: u32,
-    /// Used out of your view, so long ago, and never seen cast: how long its cooldown is
-    /// hasn't been said, so `remaining_ms` is 0 too. The game's data has to say.
+    /// Used so long ago, and how long its cooldown is has never been said (as with anyone
+    /// but you), so `remaining_ms` is 0 too. The game's data has to say.
     pub since_ms: Option<u32>,
+    /// How many charges are left while the next comes back (`remaining_ms`): above 0, it can
+    /// be used now. None: it has none, or that hasn't been said, or none is on its way.
+    pub charges: Option<u8>,
     /// When it was last used, and the cooldown it last came with (0: none seen).
     pub used_us: u64,
     pub last_ms: u32,
@@ -363,17 +413,47 @@ impl CasterCooldown {
 }
 
 impl CastCooldowns {
-    /// A cast that starts a cooldown (one under [`PARTY_SHORTEST_MS`] isn't kept). `charges`:
+    /// A cast that says its cooldown (one under [`PARTY_SHORTEST_MS`] isn't kept). `charges`:
     /// a skill's that has them, how many are left and how long until the next.
     pub fn cast(&mut self, ts_us: u64, caster: u64, skill: u32, cooldown_ms: u32, charges: Option<(u8, u32)>) {
-        let charged = charges.is_some_and(|(left, _)| left > 0);
         let ms = cooldown_ms.max(charges.map_or(0, |(_, recharge)| recharge));
         if ms < PARTY_SHORTEST_MS && charges.is_none() {
             return;
         }
         let longest = self.by_cast.get(&(caster, base(skill))).map_or(0, |e| e.duration_ms);
-        let ends_us = if charged { ts_us } else { ts_us + u64::from(ms) * 1000 };
-        self.by_cast.insert((caster, base(skill)), Used { skill, used_us: ts_us, ends_us, duration_ms: longest.max(ms), last_ms: ms, charged });
+        let ends_us = ts_us + u64::from(ms) * 1000;
+        self.by_cast.insert((caster, base(skill)), Used { skill, used_us: ts_us, ends_us, duration_ms: longest.max(ms), last_ms: ms, charges: charges.map(|(left, _)| left) });
+        if base(skill) == SALVATION {
+            self.salvation_by(ts_us, caster);
+        }
+    }
+
+    /// Someone else's press of a skill, which says no cooldown: it starts again, as long as it
+    /// last was, if that was ever said. While one still runs as well: the time it runs by is
+    /// the data's, longer than most players' (or they'd a charge left).
+    pub fn pressed(&mut self, ts_us: u64, caster: u64, skill: u32) {
+        self.starts(ts_us, caster, skill);
+        if base(skill) == SALVATION {
+            self.salvation_by(ts_us, caster);
+        }
+    }
+
+    fn starts(&mut self, ts_us: u64, caster: u64, skill: u32) {
+        let e = self.by_cast.entry((caster, base(skill))).or_insert(Used { skill, used_us: 0, ends_us: 0, duration_ms: 0, last_ms: 0, charges: None });
+        *e = Used { skill, used_us: ts_us, ends_us: ts_us + u64::from(e.last_ms) * 1000, charges: None, ..*e };
+    }
+
+    /// A party member's cooldown as the game tells it ([`OPCODE_PARTY_COOLDOWN`]), just after
+    /// they used the skill: how long is left, and by when that was how long it is.
+    pub fn told(&mut self, ts_us: u64, who: u64, skill: u32, left_ms: u32) {
+        let e = self.by_cast.entry((who, base(skill))).or_insert(Used { skill, used_us: 0, ends_us: 0, duration_ms: 0, last_ms: 0, charges: None });
+        if e.used_us == 0 || ts_us.saturating_sub(e.used_us) > TOLD_WITHIN_US {
+            // Out of view: used just now.
+            e.used_us = ts_us;
+        }
+        e.last_ms = left_ms.saturating_add((ts_us.saturating_sub(e.used_us) / 1000) as u32);
+        e.duration_ms = e.duration_ms.max(e.last_ms);
+        e.ends_us = ts_us + u64::from(left_ms) * 1000;
     }
 
     /// Your own cooldowns changing (`0x3847`): resets, reductions, and those running when the
@@ -388,12 +468,10 @@ impl CastCooldowns {
                 }
                 continue;
             }
-            let e = self.by_cast.entry(key).or_insert(Used { skill, used_us: ts_us, ends_us: 0, duration_ms: 0, last_ms: 0, charged: false });
+            let e = self.by_cast.entry(key).or_insert(Used { skill, used_us: ts_us, ends_us: 0, duration_ms: 0, last_ms: 0, charges: None });
             e.duration_ms = e.duration_ms.max(ms);
-            // (With a charge left it's ready: what's running is the next charge.)
-            if !e.charged {
-                e.ends_us = ts_us + u64::from(ms) * 1000;
-            }
+            // (With a charge left, the next one's time.)
+            e.ends_us = ts_us + u64::from(ms) * 1000;
         }
     }
 
@@ -404,12 +482,42 @@ impl CastCooldowns {
     /// had their cast beside it, so one without is a use out of view.)
     pub fn party_effect(&mut self, ts_us: u64, who: u64, effect: u32) {
         let Some(skill) = cast_behind(effect) else { return };
-        let e = self.by_cast.entry((who, base(skill))).or_insert(Used { skill, used_us: 0, ends_us: 0, duration_ms: 0, last_ms: 0, charged: false });
-        if e.used_us > 0 && ts_us.saturating_sub(e.used_us) < SAME_USE_US {
+        let last = self.by_cast.get(&(who, base(skill))).copied();
+        if last.is_some_and(|e| ts_us.saturating_sub(e.used_us) < SAME_USE_US) {
             return;
         }
-        e.used_us = ts_us;
-        e.ends_us = ts_us + u64::from(e.last_ms) * 1000;
+        if effect == PLAIN_SALVATION {
+            match self.salvation.filter(|(at, _)| ts_us.saturating_sub(*at) <= GIVEN_WITHIN_US) {
+                Some((_, by)) if by != who => return,
+                Some(_) => {}
+                None => self.unsure = Some((ts_us, who, last)),
+            }
+        }
+        self.starts(ts_us, who, skill);
+    }
+
+    /// An effect put on anyone, you too, and who by if that's said (`0x382a`, in view): whose
+    /// Salvation it is, if it's one's. To be told before [`CastCooldowns::party_effect`].
+    pub fn put_on(&mut self, ts_us: u64, on: u64, effect: u32, by: Option<u64>) {
+        if cast_behind(effect).is_some_and(|s| base(s) == SALVATION) {
+            // (Only the plain one is ever given: one with a specialty is its wearer's own.)
+            if let Some(by) = by.or((effect != PLAIN_SALVATION).then_some(on)) {
+                self.salvation_by(ts_us, by);
+            }
+        }
+    }
+
+    /// `by` has used Salvation, for certain: one counted for somebody else a moment ago, by its
+    /// plain effect alone, was given to them by it, so it's taken back.
+    fn salvation_by(&mut self, ts_us: u64, by: u64) {
+        self.salvation = Some((ts_us, by));
+        let Some((at, who, before)) = self.unsure.take() else { return };
+        if who != by && ts_us.saturating_sub(at) <= GIVEN_WITHIN_US {
+            match before {
+                Some(e) => self.by_cast.insert((who, SALVATION), e),
+                None => self.by_cast.remove(&(who, SALVATION)),
+            };
+        }
     }
 
     /// The skills of those `keep` lets through, by caster then longest cooldown first.
@@ -424,6 +532,7 @@ impl CastCooldowns {
                 remaining_ms: (c.ends_us.saturating_sub(now_us) / 1000) as u32,
                 duration_ms: c.duration_ms,
                 since_ms: (c.duration_ms == 0).then(|| u32::try_from(now_us.saturating_sub(c.used_us) / 1000).unwrap_or(u32::MAX)),
+                charges: c.charges.filter(|_| c.ends_us > now_us),
                 used_us: c.used_us,
                 last_ms: c.last_ms,
             })
@@ -433,7 +542,7 @@ impl CastCooldowns {
     }
 
     pub fn clear(&mut self) {
-        self.by_cast.clear();
+        *self = Self::default();
     }
 }
 
@@ -622,7 +731,7 @@ mod tests {
         c.cast(S, 9268, 17_060_000, 4_000, None);
         c.cast(2 * S, 4875, 12_450_000, 83_950, None);
         let v = c.of(60 * S, |e| e != 4875);
-        assert_eq!(v, [CasterCooldown { entity: 9268, skill: 17_390_000, remaining_ms: 52_950, duration_ms: 111_950, since_ms: None, used_us: S, last_ms: 111_950 }]);
+        assert_eq!(v, [CasterCooldown { entity: 9268, skill: 17_390_000, remaining_ms: 52_950, duration_ms: 111_950, since_ms: None, charges: None, used_us: S, last_ms: 111_950 }]);
         // Ready again: still listed, with nothing left.
         assert_eq!(c.of(200 * S, |_| true)[1].remaining_ms, 0);
     }
@@ -639,12 +748,61 @@ mod tests {
         c.cast(S, 9, 12_300_000, 8_000, None);
         c.cast(2 * S, 9, 12_300_000, 600, None);
         assert_eq!(all(&c, 3 * S), [(12_300_000, 6_000, 8_000, None)]);
-        // A skill with charges: ready with one left, then its next charge's time.
+        // A skill with charges: the next one's time, with one left to use and with none.
         let mut c = CastCooldowns::default();
         c.cast(S, 9, 11_110_000, 0, Some((1, 18_000)));
-        assert_eq!(all(&c, 2 * S), [(11_110_000, 0, 18_000, None)]);
+        assert_eq!((all(&c, 2 * S), left(&c, 2 * S)), (vec![(11_110_000, 17_000, 18_000, None)], vec![Some(1)]));
         c.cast(3 * S, 9, 11_110_000, 0, Some((0, 16_000)));
-        assert_eq!(all(&c, 4 * S), [(11_110_000, 15_000, 18_000, None)]);
+        assert_eq!((all(&c, 4 * S), left(&c, 4 * S)), (vec![(11_110_000, 15_000, 18_000, None)], vec![Some(0)]));
+        // Back: ready, with nothing said of charges.
+        assert_eq!((all(&c, 20 * S), left(&c, 20 * S)), (vec![(11_110_000, 0, 18_000, None)], vec![None]));
+    }
+
+    /// The charges left of everyone's skills, in the same order.
+    fn left(c: &CastCooldowns, now_us: u64) -> Vec<Option<u8>> {
+        c.of(now_us, |_| true).iter().map(|v| v.charges).collect()
+    }
+
+    #[test]
+    fn someone_elses_press_starts_a_cooldown_nobody_says() {
+        let mut c = CastCooldowns::default();
+        c.pressed(S, 9, 18_170_040);
+        assert_eq!(all(&c, 6 * S), [(18_170_040, 0, 0, Some(5_000))]);
+        // Again before the data's time is up: from there.
+        c.pressed(21 * S, 9, 18_170_040);
+        assert_eq!(all(&c, 22 * S), [(18_170_040, 0, 0, Some(1_000))]);
+        // Its effect just after is the same use.
+        c.pressed(30 * S, 9, 18_140_020);
+        c.party_effect(30 * S + 300_000, 9, 181_400_201);
+        assert_eq!(all(&c, 31 * S)[0], (18_140_020, 0, 0, Some(1_000)));
+        // One whose length was said once is as long again.
+        c.cast(40 * S, 9, 17_390_031, 67_600, None);
+        c.pressed(200 * S, 9, 17_390_031);
+        assert_eq!(all(&c, 210 * S)[0], (17_390_031, 57_600, 67_600, None));
+    }
+
+    #[test]
+    fn a_members_resurrection_cooldown_is_told() {
+        // As sent (2027-01-01, the entity made up): 66.9 s left, 0.7 s after the cast, whose
+        // caster was told 67.6 s.
+        let told = parse_party_cooldown(&hex("01 09 ce 59 09 01 d4 8a 04")).unwrap();
+        assert_eq!(told, (9, 17_390_030, 66_900));
+        assert_eq!(parse_party_cooldown(&hex("02 09 ce 59 09 01 d4 8a 04")), None);
+        assert_eq!(parse_party_cooldown(&hex("01 09 ce 59")), None);
+        let (who, skill, left_ms) = told;
+        let mut c = CastCooldowns::default();
+        c.pressed(S, 9, 17_390_031);
+        c.told(S + 700_000, who, skill, left_ms);
+        assert_eq!(all(&c, 11 * S), [(17_390_031, 57_600, 67_600, None)]);
+        assert_eq!(c.of(11 * S, |_| true)[0].used_us, S);
+        // Out of view, with no cast: used then.
+        c.told(300 * S, who, skill, left_ms);
+        assert_eq!(all(&c, 300 * S), [(17_390_031, 66_900, 67_600, None)]);
+        assert_eq!(c.of(300 * S, |_| true)[0].used_us, 300 * S);
+        // And by someone never seen using it.
+        let mut c = CastCooldowns::default();
+        c.told(S, who, skill, left_ms);
+        assert_eq!(all(&c, S), [(17_390_030, 66_900, 66_900, None)]);
     }
 
     #[test]
@@ -669,10 +827,10 @@ mod tests {
         c.changed(13 * S, 7, &change(18_120_000, 0));
         c.changed(13 * S, 7, &change(1_000_001, 60_000));
         assert_eq!(all(&c, 14 * S), [(18_250_020, 0, 110_000, None), (18_290_000, 17_050, 18_050, None)]);
-        // With a charge left it's ready, whatever the next charge's time.
+        // With a charge left, it's the next one's time that changes.
         c.cast(20 * S, 7, 18_140_000, 0, Some((1, 20_000)));
         c.changed(21 * S, 7, &change(18_140_000, 15_000));
-        assert_eq!(all(&c, 21 * S)[1], (18_140_000, 0, 20_000, None));
+        assert_eq!((all(&c, 21 * S)[1], left(&c, 21 * S)[1]), ((18_140_000, 15_000, 20_000, None), Some(1)));
     }
 
     #[test]
@@ -680,9 +838,13 @@ mod tests {
         const BANNER: u32 = 124_500_301; // Battlefield Banner's, cast with its third specialty.
         assert_eq!(cast_behind(BANNER), Some(12_450_030));
         // On the whole party, and Warding Strike's that goes to the others: no telling whose.
-        for effect in [123_200_002, 170_901_201, 123_500_501, 100_000_301, 1245] {
+        for effect in [123_200_002, 170_901_201, 123_500_501, 181_200_101, 182_500_411, 100_000_301, 1245] {
             assert_eq!(cast_behind(effect), None, "{effect}");
         }
+        // Benevolence's, as recorded with its fourth specialty.
+        assert_eq!(cast_behind(171_600_401), Some(17_160_040));
+        // Skills with charges, whose casts say no more than their effects do.
+        assert_eq!([111_100_001, 121_100_101, 130_800_001, 181_400_201].map(cast_behind), [Some(11_110_000), Some(12_110_010), Some(13_080_000), Some(18_140_020)]);
         let mut c = CastCooldowns::default();
         // Never seen cast: when, and not how long.
         c.party_effect(S, 9, BANNER);

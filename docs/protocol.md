@@ -227,6 +227,23 @@ varint  target
 
 Sent for every cast in view, players' and mobs'.
 
+**Only your own casts say their cooldown and charges now.** Up to the afternoon of 2026-12-30
+every caster's did; since that evening another player's comes with cooldown 0 and without
+flags 4 and 8, and is the same otherwise. Checked 2027-01-01 on one party recorded by two of
+its players: of 299 casts in both recordings, 28 say a cooldown or charges to their caster and
+none of those does to the other. Out of view no cast comes, as before.
+
+So the party cooldowns count another player's **press** (an ID ending in 0, or a charged skill
+let go; see [skill intervals](#presses-and-your-cooldowns-skill-intervals-checked-2026-12-18)),
+and the game's data says how long it is. Replayed with the others' cooldowns taken out, all our
+recordings gave all 2,400 of the party's uses of the skills the widget shows (797 without the
+rule), none twice, and one more, a Shield of Protection whose cast had said none.
+
+`0x9321` still says one: Summon Resurrection's. It is a u8 1, varint caster, u32 skill, varint
+ms left. All 43 in our recordings name that skill: 41 within 2.06 s of its cast (what's left is
+the cast's cooldown less the time since, to 0.07 s, in the 39 whose cast said one), and 2 with no
+cast in view.
+
 ## Fall damage: opcode `0x3817` (confirmed)
 
 ```text

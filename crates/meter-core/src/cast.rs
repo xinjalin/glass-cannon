@@ -10,7 +10,8 @@
 //! `cast_id` is the same number the cast's hits carry in `0x3804`: in our reference fight
 //! every one of 153 casts seen in hits had a matching `0x3802`. Mob skills are 6–7 digits,
 //! player skills 8. The cooldown and charges follow Questlog's message list; Recuperation's
-//! cast reads as 1 charge left, 14.4 s to the next.
+//! cast reads as 1 charge left, 14.4 s to the next. Since the evening of 2026-12-30 only your
+//! own casts say them: every other player's has cooldown 0 and flags 4 and 8 off.
 
 use crate::protocol::read_varint;
 

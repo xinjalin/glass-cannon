@@ -1991,8 +1991,21 @@ impl Meter {
             // effect of another class's isn't their doing.
             cooldowns::OPCODE_PARTY_EFFECT => {
                 let Some((who, effect)) = cooldowns::parse_party_effect(payload) else { return };
+                self.cast_cooldowns.put_on(ts_us, who, effect, None);
                 if !self.registry.is_self(who) && self.class_of(who).is_none_or(|c| c == effect / 10_000_000) {
                     self.cast_cooldowns.party_effect(ts_us, who, effect);
+                }
+            }
+            // In view, who put it there is said too, just before.
+            crate::buffs::OPCODE_BUFF_APPLY => {
+                if let Some((on, e)) = crate::buffs::parse_apply(payload) {
+                    self.cast_cooldowns.put_on(ts_us, on, e.effect, Some(e.source));
+                }
+            }
+            // The one cooldown of a member's the game tells everyone: their resurrection's.
+            cooldowns::OPCODE_PARTY_COOLDOWN => {
+                if let Some((who, skill, left)) = cooldowns::parse_party_cooldown(payload).filter(|(_, skill, _)| *skill >= PLAYER_SKILL_MIN) {
+                    self.cast_cooldowns.told(ts_us, who, skill, left);
                 }
             }
             _ => {}
@@ -2061,7 +2074,13 @@ impl Meter {
                     }
                 }
                 if c.skill >= PLAYER_SKILL_MIN {
-                    self.cast_cooldowns.cast(ts_us, c.caster, c.skill, c.cooldown_ms, c.charges);
+                    if self.registry.is_self(c.caster) || c.cooldown_ms > 0 || c.charges.is_some() {
+                        self.cast_cooldowns.cast(ts_us, c.caster, c.skill, c.cooldown_ms, c.charges);
+                    } else if crate::intervals::press_kind(c.skill, charging, false) == Some(crate::intervals::CastKind::Button) {
+                        // Someone else's says no cooldown, whether or not there is one: a press
+                        // of the button, not a later part of the skill (a cast of its own).
+                        self.cast_cooldowns.pressed(ts_us, c.caster, c.skill);
+                    }
                 }
             }
         }
@@ -4983,6 +5002,142 @@ mod tests {
         let let_in: HashSet<u64> = [ME, 500, 600, 700, 900].into_iter().filter(|id| r.in_party(*id)).collect();
         assert_eq!(r.party_entities(), let_in);
         assert_eq!(let_in.len(), 4);
+    }
+
+    /// The same casts as their caster got them and as another player in view did (two players'
+    /// recordings of one party, 2027-01-01; the entities made up): since the evening of
+    /// 2026-12-30 everyone else's say no cooldown and no charges. (Focused Defense was recorded
+    /// by its caster only: as another player's it's made from that, the way Recuperation's two
+    /// differ.)
+    #[test]
+    fn others_uses_count_though_their_casts_say_no_cooldown() {
+        use crate::entities::tests::player_spawn;
+        let bytes = |s: &str| s.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect::<Vec<u8>>();
+        const CLERIC: u8 = 29;
+        const CHANTER: u32 = 18;
+        // (skill, as another player's, as your own; what your own says)
+        let healing_touch = ("09 00 b8 40 15 01 e3 00 09 de 0b d9 be a4 88 01 01 00", "09 00 b8 40 15 01 e3 00 09 de 0b d9 be a4 88 01 01 b6 9d 01");
+        let recuperation = ("09 00 b8 7d 14 01 d4 00 09 5b 14 c5 bf d4 78 01 00", "09 0c b8 7d 14 01 d4 00 09 5b 14 c5 bf d4 78 01 00 01 fa 65");
+        let focused_defense = ("09 00 74 cb 14 01 6d 00 09 ab f0 b2 42 90 4e 01 00", "09 0c 74 cb 14 01 6d 00 09 ab f0 b2 42 90 4e 01 00 01 f8 87 01");
+        let mut m = meter_as_me();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(9, "Orrin", CLERIC, None));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testmainchar", "Orrin"]));
+        // (Whatever class the spawn says: these are a Chanter's.)
+        let uses = |m: &Meter, now: u64| {
+            let party = m.party_cooldowns(now);
+            let p = party.iter().find(|p| p.entity == 9).unwrap();
+            p.skills.iter().map(|s| (s.skill, s.remaining_ms, s.since_ms)).collect::<std::collections::BTreeSet<_>>()
+        };
+        for (at, (other, _)) in [(10, healing_touch), (12, recuperation), (13, focused_defense)] {
+            let c = parse_cast(&bytes(other)).unwrap();
+            assert_eq!((c.caster, c.cooldown_ms, c.charges, c.skill / 1_000_000), (9, 0, None, CHANTER));
+            m.feed(at * S, OPCODE_CAST, &bytes(other));
+        }
+        assert_eq!(uses(&m, 15 * S), [(18_120_120, 0, Some(3_000)), (18_140_020, 0, Some(2_000)), (18_170_040, 0, Some(5_000))].into());
+        // Again: from there.
+        m.feed(33 * S, OPCODE_CAST, &bytes(healing_touch.0));
+        assert!(uses(&m, 35 * S).contains(&(18_170_040, 0, Some(2_000))));
+        // Benevolence, then one of its later parts (17160046), which come every 2 s as casts of
+        // their own: not a use, with the skill cooling or by itself.
+        let (press, part) = ("09 00 68 d7 05 01 2e 00 09 29 19 9e 42 f2 7e 01 00", "09 00 6e d7 05 01 2f 00 09 00 00 00 00 f2 7e 01 00");
+        m.feed(36 * S, OPCODE_CAST, &bytes(part));
+        assert!(uses(&m, 36 * S).iter().all(|(s, _, _)| *s != 17_160_040 && *s != 17_160_046));
+        m.feed(40 * S, OPCODE_CAST, &bytes(press));
+        m.feed(42 * S, OPCODE_CAST, &bytes(part));
+        assert!(uses(&m, 45 * S).contains(&(17_160_040, 0, Some(5_000))));
+        // Summon Resurrection charges (0x381c) and goes off as an ID ending in 1; the game then
+        // says how long is left (0x9321).
+        m.feed(50 * S, crate::cast::OPCODE_CHARGE_START, &bytes("09 00 ce 59 09 01 01 00 09 00 00 00 00 00 00 80 3f 00"));
+        m.feed(52 * S, OPCODE_CAST, &bytes("09 00 cf 59 09 01 54 00 09 00 00 00 00 da 86 01 01 00"));
+        assert!(uses(&m, 52 * S).contains(&(17_390_031, 0, Some(0))));
+        m.feed(52 * S + 700_000, crate::cooldowns::OPCODE_PARTY_COOLDOWN, &bytes("01 09 ce 59 09 01 d4 8a 04"));
+        assert!(uses(&m, 62 * S).contains(&(17_390_031, 57_600, None)));
+
+        // Yours, as you get them: with their times, and the charge left.
+        let mine = |s: &str| {
+            let mut p = encode_varint(ME);
+            p.extend(&bytes(s)[1..]);
+            p
+        };
+        let mut m = meter_as_me();
+        for (at, (_, own)) in [(10, healing_touch), (12, recuperation), (13, focused_defense)] {
+            m.feed(at * S, OPCODE_CAST, &mine(own));
+        }
+        let yours = |m: &Meter| m.party_cooldowns(15 * S)[0].skills.iter().map(|s| (s.skill, s.remaining_ms, s.charges)).collect::<std::collections::BTreeSet<_>>();
+        let all = [(18_120_120, 10_050, Some(1)), (18_140_020, 15_400, Some(1)), (18_170_040, 15_150, None)].into();
+        assert_eq!(yours(&m), all);
+        // One of yours that says none starts none.
+        m.feed(14 * S, OPCODE_CAST, &mine(press));
+        assert_eq!(yours(&m), all);
+    }
+
+    /// A Cleric's Salvation with its third specialty puts its plain effect (172700001) on
+    /// another member too, 50 ms before the Cleric's own (as recorded 2027-01-01): no use of the
+    /// other's, though a Cleric without specialties gets that very effect from their own.
+    #[test]
+    fn a_salvation_given_by_another_is_not_a_use() {
+        use crate::buffs::OPCODE_BUFF_APPLY;
+        use crate::cooldowns::OPCODE_PARTY_EFFECT;
+        use crate::entities::tests::player_spawn;
+        const CLERIC: u8 = 29;
+        const PLAIN: u32 = 172_700_001;
+        const MS: u64 = 1_000;
+        let party = || {
+            let mut m = meter_as_me();
+            m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(600, "Myrrine", CLERIC, None));
+            m.feed(0, OPCODE_PLAYER_SPAWN, &player_spawn(700, "Orrin", CLERIC, None));
+            m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testmainchar", "Myrrine", "Orrin"]));
+            m
+        };
+        let tells = |m: &mut Meter, at: u64, who: u64, effect: u32| {
+            m.feed(at, OPCODE_PARTY_EFFECT, &party_effect(who, effect));
+        };
+        let puts = |m: &mut Meter, at: u64, by: u64, on: u64, effect: u32| {
+            m.feed(at, OPCODE_BUFF_APPLY, &effect_on(on, at, effect, 3_000, by));
+            m.feed(at, OPCODE_PARTY_EFFECT, &party_effect(on, effect));
+        };
+        // Who's used it, and how long ago.
+        let used = |m: &Meter, now: u64| m.party_cooldowns(now).iter().flat_map(|p| p.skills.iter().map(|s| (s.entity, s.skill, s.since_ms.unwrap()))).collect::<Vec<_>>();
+
+        // Both out of view, in either order: the one whose effect has a specialty.
+        let mut m = party();
+        tells(&mut m, 10 * S, 700, PLAIN);
+        tells(&mut m, 10 * S + 50 * MS, 600, 172_700_201);
+        assert_eq!(used(&m, 11 * S), [(600, 17_270_020, 950)]);
+        let mut m = party();
+        tells(&mut m, 10 * S, 600, 172_700_201);
+        tells(&mut m, 10 * S + 50 * MS, 700, PLAIN);
+        assert_eq!(used(&m, 11 * S), [(600, 17_270_020, 1_000)]);
+
+        // By itself it's a use, and one given later leaves that as it was.
+        let mut m = party();
+        tells(&mut m, 10 * S, 700, PLAIN);
+        assert_eq!(used(&m, 11 * S), [(700, 17_270_000, 1_000)]);
+        tells(&mut m, 60 * S, 700, PLAIN);
+        tells(&mut m, 60 * S + 50 * MS, 600, 172_700_201);
+        assert_eq!(used(&m, 61 * S), [(600, 17_270_020, 950), (700, 17_270_000, 51_000)]);
+
+        // In view the game says who put it there, whatever theirs looks like.
+        let mut m = party();
+        puts(&mut m, 10 * S, 600, 700, PLAIN);
+        puts(&mut m, 10 * S + 50 * MS, 600, 600, PLAIN);
+        assert_eq!(used(&m, 11 * S), [(600, 17_270_000, 950)]);
+
+        // Given by you, whose own is never told by an effect.
+        let mut m = party();
+        tells(&mut m, 10 * S, 700, PLAIN);
+        tells(&mut m, 10 * S + 50 * MS, ME, 172_700_201);
+        assert_eq!(used(&m, 11 * S), []);
+
+        // Two Clerics' own, a second apart; and one whose cast was seen, just before the other's.
+        let mut m = party();
+        tells(&mut m, 10 * S, 700, PLAIN);
+        tells(&mut m, 11 * S, 600, 172_700_201);
+        assert_eq!(used(&m, 11 * S), [(600, 17_270_020, 0), (700, 17_270_000, 1_000)]);
+        m.feed(30 * S, OPCODE_CAST, &cast_with(700, 17_270_000, 0));
+        puts(&mut m, 30 * S + 50 * MS, 700, 700, PLAIN);
+        tells(&mut m, 30 * S + 100 * MS, 600, 172_700_201);
+        assert_eq!(used(&m, 31 * S), [(600, 17_270_020, 900), (700, 17_270_000, 1_000)]);
     }
 
     #[test]

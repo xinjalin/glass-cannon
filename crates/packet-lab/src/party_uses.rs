@@ -10,6 +10,7 @@ use anyhow::Result;
 
 use meter_core::cast::{parse_cast, OPCODE_CAST};
 use meter_core::cooldowns::{base, cast_behind, parse_party_effect, CasterCooldown, OPCODE_PARTY_EFFECT};
+use meter_core::intervals::{press_kind, CastKind};
 use meter_core::meter::Meter;
 use meter_core::recorder::Side;
 use meter_core::session;
@@ -38,7 +39,8 @@ struct Counts {
     too_soon: u32,
 }
 
-/// A use, added or seen cast: when, and a cast's cooldown (0: added).
+/// A use, added or seen cast: when, and a cast's cooldown (0: added, or it said none, as
+/// everyone's but yours since the evening of 2026-12-30).
 type Uses = BTreeMap<(u64, u32), Vec<(u64, u32)>>;
 
 pub fn run(paths: &[PathBuf]) -> Result<()> {
@@ -80,7 +82,7 @@ fn add(a: &mut Counts, b: &Counts) {
 fn flow_counts(messages: &[session::TimedMessage]) -> BTreeMap<u32, Counts> {
     let mut casts: Uses = BTreeMap::new();
     for m in messages.iter().filter(|m| m.opcode == OPCODE_CAST) {
-        if let Some(c) = parse_cast(&m.payload).filter(|c| c.cooldown_ms >= meter_core::cooldowns::PARTY_SHORTEST_MS) {
+        if let Some(c) = parse_cast(&m.payload).filter(|c| c.cooldown_ms >= meter_core::cooldowns::PARTY_SHORTEST_MS || press_kind(c.skill, false, false) == Some(CastKind::Button)) {
             casts.entry((c.caster, base(c.skill))).or_default().push((m.ts_us, c.cooldown_ms));
         }
     }

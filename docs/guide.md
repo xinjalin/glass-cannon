@@ -748,8 +748,27 @@ The widgets:
   **Which skills.** By itself the widget lists skills with a cooldown of a minute or more, and
   party buffs of 30 seconds or more: yours from the start, the others' once they've used them. A
   skill counts by the longer of the cooldown it was used with and the one in the game data, so a
-  specialty or cooldown reduction that makes it shorter doesn't take it off the list; the time
-  shown is always the one it was used with.
+  specialty or cooldown reduction that makes it shorter doesn't take it off the list.
+
+  **The times.** Yours are exact. The game doesn't tell anyone another player's cooldowns, only
+  that they used a skill, so for the others a time is the skill's cooldown in the game data,
+  without their specialties and cooldown reduction: they're often ready sooner than it says, by a
+  few seconds or, with a "-30s cooldown" specialty, by a lot more. Summon Resurrection is the one
+  the game does tell, so that one is exact.
+
+  A skill of yours with **two uses**, such as Recuperation, shows the time until the next one after
+  the first, in green, and still counts as ready. A **List**, and any layout by **Class**, says how
+  many are left too (**0:13 ×1**); as an icon in **Rows** or a **Grid** by **Player** it has the
+  green time alone, and keeps its colours under a lighter shade than one that's cooling. How many
+  uses another player has left isn't told either: theirs counts down from their latest use.
+
+  **Players far away.** A use counts when you're near enough to see it. Further off, only some
+  skills still tell. Of those you can pick: Power of the Storm, Focused Defense, Summon
+  Resurrection, Benevolence, Salvation, Earth Punishment, Warding Strike, Shield of Protection, a
+  Gladiator's Focused Block and Evasion Stance. Of the others the widget lists by itself: many of
+  the buffs players put on themselves, such as a Templar's Battlefield Banner or Noble Armor, or a
+  Sorcerer's Element Enhancement. Any other used there, such as Healing Touch or Recuperation, is
+  missed, and says "ready" once its last known use has run out.
 
   To choose them yourself, open **Skills**, pick a class (yours comes first), and click the ones
   you want of its active and stigma skills, those with a cooldown of 10 seconds or more. They're
@@ -777,10 +796,8 @@ The widgets:
   **What ready means.** Yours is what the game says: your resets and reductions count as they
   come. Another player's is ready when the cooldown of the last use the meter knows of is over.
   The game doesn't tell of their resets, so a skill that was reset reads as cooling until they
-  use it again. A use out of your sight is known for many of the buffs players put on themselves
-  (a Templar's Battlefield Banner or Noble Armor, say), timed as their last use was, or by the
-  game data if none was seen; for other skills it's missed, and one used far away can still read
-  ready.
+  use it again. A use far away that doesn't tell (see **Players far away**) is missed, so that
+  skill can still read ready.
 - **world timers**: rifts, invasions, sieges, Arena of Tactics (NA, EU and LA), resets and
   field bosses (open the world map in game to read them) in your time; hover an event for
   its next three starts. Star the ones you want, and the switch **only**, with a star on it, at
