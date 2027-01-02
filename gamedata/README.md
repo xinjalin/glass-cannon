@@ -14,11 +14,12 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `theostones.json` (Theostone grades, effects, cooldowns) | a scraped item database collected from public fan databases (the bundle names no sites) | none: used without a licence |
 | `dungeons.json` (each dungeon mob's dungeon and mode) | the same bundle's monsters and dungeons | none: used without a licence |
 | `shop-items.json` (the pets, skins and Theostones the Black Cloud Merchant sells, by item ID, for the black market window) | the same bundle's items (of 2026-10-21); then the names, grades and 450 more items (Season 2's among them) of [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter)'s `Client/assets/aion2/items/item_names.json` (commit `04182465a3ab`), read from the game's own tables; the icon names of 54 Fists worked out from the rest of their set; 271 more skins' icon names, 356 skin IDs, and the numbers and pieces of 38 outfits from <a href="https://metabot.gg/en/aion-2/skins">AION 2 Skins & Costumes - MetaBot.GG</a> and [aion2data.com](https://aion2data.com/skins), both read 2027-01-01 (44 of the skin IDs are also in answers of NCSOFT's character index, `aion2.plaync.com`, saved in November and December 2026) | none: NCSOFT's game data, used without a licence; the two sites' reused with a link, not under Glass Cannon's MIT licence, removed on request |
-| `places.json` (which Sealed Dungeon, Stronghold or Dimensional Invasion each of their bosses is in, which `dungeons.json` doesn't have; and the hard mode of the raid Abyssal Forge: Ludra, whose mobs the scrape misses) | written by hand from [Legaeon](https://legaeon.co.uk/guides/sealed-dungeons.html)'s Sealed Dungeons list, [aion2data.com](https://aion2data.com/bosses)'s Stronghold Commanders and [ExpCarry](https://expcarry.com/aion-2-dimensional-invasion-guide)'s Dimensional Invasion guide, matched by name to the boss types in `npcs.json`; the raid's hard mode from our own recording of 2027-01-01 | none (the names are NCSOFT's) |
+| `places.json` (which Sealed Dungeon, Stronghold or Dimensional Invasion each of their bosses is in, which `dungeons.json` doesn't have; the hard mode of the raid Abyssal Forge: Ludra, whose mobs the scrape misses; and `corrections`, which win over `dungeons.json` where it has a mob's mode wrong: 14 mobs of Dying Dramata's Nest that are its hard mode's, and 15 of the Submerged Life Temple that are its Stage 2's) | written by hand from [Legaeon](https://legaeon.co.uk/guides/sealed-dungeons.html)'s Sealed Dungeons list, [aion2data.com](https://aion2data.com/bosses)'s Stronghold Commanders and [ExpCarry](https://expcarry.com/aion-2-dimensional-invasion-guide)'s Dimensional Invasion guide, matched by name to the boss types in `npcs.json`; the raid's hard mode from our own recording of 2027-01-01; the corrections from our own recordings of 2026-12-23 to 2026-12-27 (that the Temple's was Stage 2 goes by its name, `SunkenTemple_G_03`, and what `G_03` is in the Deus Research Base; no screen has shown it) | none (the names are NCSOFT's) |
+| `maps.json` (optional: which dungeon and mode each dungeon map is, by map number, for 18 maps; and `aliases`, the key our lists have for a dungeon the game names otherwise) | written by hand from our own recordings: the maps in them, each as the game's own name for the place has it (`DeadDramataNest_Hard_MapEvent`) | none (the IDs and names are NCSOFT's) |
 | `pets.json` (222 pets' names and genus, for the pet soul ticker) | the same bundle's pets; 14 more from [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) (commit `04182465a3ab`) | none: used without a licence; the 14 as `pantheon.json` |
 | `gear.json` (names, grades and item levels of 4,135 weapons, pieces of armour and accessories, for the gear players wear) | the same bundle's items; 498 more, and 237 newer item levels and 16 icon names, from [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) (commit `04182465a3ab`) | none: used without a licence; what is Aion DPS Meter's as `pantheon.json` |
 | `items.json` (names of materials, consumables and currencies by item ID, with their grade, for the farming widget; and each one's icon name, for the market window) | the same bundle's items; the names and grades of six titles and statues are Aion DPS Meter's, as `shop-items.json`'s | none: used without a licence |
-| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; the largest roll of each line on each slot; and the lines only the global game's gear rolls on a slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges); the global-only lines: the ones [kisk.app](https://kisk.app/scoring)'s table of shares has on a slot that the counts never do | none: used without a licence |
+| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; the largest roll of each line on each slot; and the lines only the global game's gear rolls on a slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges); the global-only lines: the ones [kisk.app](https://kisk.app/scoring)'s table of shares has on a slot that the counts never do. One thing is put right in the counts: cielui files some skills several classes have by the same name under another class's ID, and here each is under the class's own (60 places of Chanter, Elementalist and Brawler, mended 2027-01-03; 22 more, of one to three players each, were of a class without such a skill and are left out) | none: used without a licence |
 | `wings.json` (116 wings' names, grades and factions by wing ID, for your collection and the black market's wings) | the same bundle's wings; 26 more, and two wings' newer grade, from [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) (commit `04182465a3ab`) | none: used without a licence; what is Aion DPS Meter's as `pantheon.json` |
 | `pantheon.json` (the Pantheon's artworks, statues and colossi by decoration ID: names, sides, stats and icon names, for your collection) | [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN (`Backend/src/data/aion2/pantheon.json`, from the game's own tables: 178 at commit `04182465a3ab`, and 124 that commit no longer has from `e5e8ec4b43be`) | the project is MIT (`LICENSE-MIT-AionDPSMeter.txt`), the game data in it NCSOFT's (see below) |
 | `npc-names.json` (NPCs' names: quest givers, merchants and the like, which the mob lists don't have) | the same bundle's NPCs | none: used without a licence |
@@ -29,7 +30,8 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `gather-map.json` (where each material and collectable is on the world and Abyss maps, in metres, for the map's gathering side) and `gather_<icon>.png` (their icons) | [Questlog](https://questlog.gg/aion-2/en/map)'s interactive map (`map.getMarkers`, its item icons) | no licence (NCSOFT's names and artwork) |
 | `field-bosses.json` (world-map field boss IDs to map and mob type) | [NOIA2](https://github.com/ZDYoung0519/NOIA2) (`field_boss_timer.rs`) | GPL-3.0 |
 | `field-bosses.json` (field bosses' level and location) | the same bundle's monsters | none: used without a licence |
-| `boss-mechanics.json` (dungeon bosses' mechanics for the boss warnings: which buff, debuff, cue cast, stagger gauge or ground hit means what, and what to do; the casts that always warn; and `labels`, our own short names for moves the game only calls "Attack") | written by hand; which effect and skill IDs go with which mechanic came from [GT Companion](https://gaming.tools)'s dungeon warnings (0.5.110) as leads, the Ludra raid's from our own runs (its hard mode from the one of 2027-01-01) and two guides to it ([aion2tierlist.com](https://aion2tierlist.com/guides/aion-2-ludra-raid-guide)'s and [dbaion2.ru](https://dbaion2.ru/en/guides/mekhaniki-rudra/)'s), the labels from what each move did in our runs; the wording is ours | none (the IDs are NCSOFT's) |
+| `boss-mechanics.json` (dungeon bosses' mechanics for the boss warnings: which buff, debuff, cue cast, stagger gauge or ground hit means what, and what to do; the casts that always warn; `labels`, our own short names for moves the game only calls "Attack"; `lasting_casts`, the casts that go on hurting people, or leave something behind, after a stagger cuts them, so their warning stays up; and `after_stagger`, what a boss is known to cast after its first stagger of a pull, and how many seconds after it; `quiet` on a mechanic keeps its card behind every other warning, and silent) | written by hand; which effect and skill IDs go with which mechanic came from [GT Companion](https://gaming.tools)'s dungeon warnings (0.5.110) as leads, the Ludra raid's from our own runs (its hard mode from the one of 2027-01-01) and two guides to it ([aion2tierlist.com](https://aion2tierlist.com/guides/aion-2-ludra-raid-guide)'s and [dbaion2.ru](https://dbaion2.ru/en/guides/mekhaniki-rudra/)'s), the labels, `lasting_casts` and `after_stagger` from what each move did in our runs, as are Manager Nasium's and Deep Sea Pydeon's cards (its `source` says which of the lasting ones were measured and which are only kept as before); the wording is ours | none (the IDs are NCSOFT's) |
+| `boss-scripts.json` (optional: when nine dungeon bosses cast what, for the boss timers, by mob type: the HP marks their big casts come at, how long each of their moves takes, what announces or always follows what, and what comes back after how long; what its keys mean is under "Boss scripts" below) | written by hand from our own recordings: 143 pulls of 2026-12-23 to 2026-12-27 ([docs/research/boss-casts.md](../docs/research/boss-casts.md) says how the numbers were found) | none (the IDs and names are NCSOFT's) |
 | `tickets.json` (which content ticket ID is which, and how sure: Odyle energy confirmed, four likely, each with the evidence; Odyle energy's +15 every 3 hours) | written by hand from what each ticket did in our own recordings, matched to the caps public daily and weekly checklists give ([mobalytics.gg](https://mobalytics.gg/gamebase/guides/aion-2-daily-weekly-checklist), [metaroad.gg](https://metaroad.gg/aion2/checklist), [expcarry.com](https://expcarry.com/aion-2-daily-weekly-checklist), [mmopixel.com](https://www.mmopixel.com)); the wording is ours | none (the names are NCSOFT's) |
 | `boss-cast-defaults.json` (optional: the app's default boss cast names, and which warn and have a timer; an export from the boss casts window, `{ "casts": { "1803080": { "name": "tail swipe", "warn": true, "timer": false } } }`, put here to become everyone's start; each player's own choices still win) | a player's export, checked before it goes in | none (the IDs are NCSOFT's) |
 | `pet_<id>.png` (pet portraits, for the pet tracker) | NCSOFT's game asset server, by the bundle's pets' icon names (14 by Aion DPS Meter's) | NCSOFT's artwork, used without a licence |
@@ -102,6 +104,11 @@ What rests on less:
   the Frenzy and Purity sets read the same in the global game as in Korea's English, the
   icon names of 10 of the 52 cards, and the item levels marked `text tables`. The rest it
   has agrees with the index, every item level the index showed among it.
+- That a card below Unique gains the skills it starts without by its first enchants, and only
+  then raises levels: the table doesn't say it, and only a few enchanted ones were read (one Legend
+  among them), which all fit. The inspect window's best
+  Legend, Rare and Common cards go by it, and a card that raised a level with a place still
+  empty gets no grade there; the calculator plans Unique cards only.
 - That a family's cards that weren't read themselves grow as the ones that were. The app
   checks it against the card you wear before it says so.
 - 8 cards have `icon_confirmed: false`: the picture is on the asset server under the name its
@@ -139,6 +146,13 @@ index counts toward those three sets (the global index lists no stat kind in a s
   icons of consumables whose buffs are named in `skills.json` but have no icon (64 px).
 - Dungeons: `packet-lab dungeons <monsters.json> <dungeons.json> --scraped <date>` from the
   same kind of scrape (monsters with their dungeon and mode, and the dungeon list).
+- Dungeon maps and corrections: by hand, from a recording of the dungeon. The app places a
+  fight by the game's own name for the dungeon first (sent some seconds after you enter),
+  then by `maps.json`, then by the mob's type, so a new dungeon whose name starts with a key
+  `dungeons.json` has needs neither. Add a map once a recording shows it (numbers follow no
+  rule: the Nest's hard mode is 610044, its normal one 600042), and a mob to `corrections` in
+  `places.json` where a recording shows `dungeons.json` wrong. The mobs in `mobs` there only
+  fill in what it lacks.
 - Pets: `packet-lab pets <pets.json> --scraped <date>` from the same kind of scrape.
 - Black market items: `packet-lab shop-items <items.json> --scraped <date>` from the same
   kind of scrape (after `pets`: it links each pet item to its pet). That writes the file
@@ -214,7 +228,10 @@ index counts toward those three sets (the global index lists no stat kind in a s
   upper end of each item's random lines' ranges), and writes `line-shares.json`.
   `--taken` is the day cielui's page says its counts are of. It says which lines top
   players carry that no item in the database rolls on that slot (Korea's gear is
-  ahead): those count at their full share. The other way round, the lines the global
+  ahead): the app recommends those to nobody, and counts one at its full share on a
+  piece that has it. It also says which skills it put under the class's own ID, or left
+  out (`arcana.json` and `skills.json`, from `--data`, say which are whose). The other way
+  round, the lines the global
   game's gear rolls on a slot that Korea's doesn't are a table in the command (`GLOBAL`,
   from kisk.app's scoring page), written to the file as `global`; the app gives each
   the class's share on the slot that carries it most. The command says when the counts
@@ -272,8 +289,37 @@ index counts toward those three sets (the global index lists no stat kind in a s
   `cdn.questlog.gg/aion-2/map/v3/<key>.webp` (the world maps and Lower Reshanta) and
   `cdn.questlog.gg/aion-2/assets/Game/UI/Map/WorldMap/<key>/Res/<key>_<x>_<y>.webp` (Middle
   and Upper Reshanta's 2×2 tiles).
+- Boss scripts: by hand, from recordings, and only what they prove. One entry a boss, in
+  seconds and percent of its HP:
+  - `modes`: its mob `type` in each mode, how many `pulls` of it were recorded (not how often
+    each line below was seen: some were joined late, and a few moves were only ever made in the
+    other mode), and `taken_over` (true: copied from another mode, not checked). Anything below
+    with `types` holds only in those.
+  - `lengths`: seconds from a move's start to the next one's. A cast that isn't here counts as
+    no move (helpers' casts, and those that go on beside what the boss does).
+  - `chains`: the move that always follows this one. `forks`: the follower is `then` when `s`
+    seconds have passed since the last of `skills`, else `other`. `repeats`: a follower that may be
+    made twice in a row when the move it follows began with the boss's HP at or under this; nobody
+    knows beforehand, so until the second one there's no countdown. `blocks`: from the `nth` cast
+    of `skill` the boss is busy for `s` seconds. `after_stagger` 1: it makes one ordinary move
+    after a stagger before a cast that is due.
+  - `casts`: the timers, those with the right of way first. `skills`: any of them is this cast;
+    `nth`: which use in the pull. Exactly one of these says when it comes: `at_hp` (the first
+    free moment once its HP is at or under this), `from` (`s` seconds after another cast began;
+    dropped when a move that isn't in `via` begins), `again` (ready `s` seconds after its last
+    use; `pick` `first`: then taken at the first free moment, `any`: whenever) or `opening` (the
+    first of a pull, by your last fight's second). Beside it: `after` (and not sooner than this),
+    `lead` (casts that announce it, `s` seconds ahead; `not_after_stagger`: not as the boss's first
+    move after one), `say` `soon` (it comes, but no second can be said; with `again`, once it's
+    ready), `off` (no timer unless you turn it on).
+
+  An entry that makes no sense is left out by itself when the app reads the file.
 - Boss mechanics: by hand. Each has a `seen` date once our own captures have shown it; the
   rest are leads until a run does (look in a saved fight's `effects` and `boss_casts`).
+  `quiet`: true is for a card that would come several times a minute, or right beside
+  something worse: it shows only while no other warning does, and has no sound but one the
+  player gave its cast. A card with `steps` needs a `max_s` past its last step. `docs/guide.md`
+  says how many mechanics, bosses and dungeons there are; a test counts them.
 - Gathering: `packet-lab gather-map <markers.json> --icons <dir>`. `markers.json` is
   Questlog's `questlog.gg/aion-2/api/trpc/map.getMarkers?input={"language":"en"}`; the icons
   are its `cdn.questlog.gg/aion-2<icon path>.webp` for each material's `icon` (saved by name,

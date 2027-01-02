@@ -56,6 +56,7 @@ const SETTINGS_KEYS: &[&str] = &[
     "boss_skill_alerts",
     "boss_skill_timers",
     "boss_mechanics",
+    "boss_timers",
     // (An older version's, taken in but not written: see `merged`.)
     "party_cooldowns_by_class",
     "party_cooldowns_look",
@@ -395,6 +396,21 @@ mod tests {
         // A file without what's picked.
         let only_theme = SharedSetup { theme: back.theme, ..SharedSetup::default() };
         assert!(merged(&theirs, &only_theme, &["layout".into()], None).is_err());
+    }
+
+    #[test]
+    fn the_boss_timers_look_goes_with_the_settings() {
+        let parts = ["settings".to_string()];
+        let take = |mine: &Settings, file: Value| merged(mine, &serde_json::from_value(file).unwrap(), &parts, None).unwrap().0;
+        let mut mine = Settings::default();
+        mine.boss_timers.change(Some("ladder".into()), Some(false)).unwrap();
+        let file = serde_json::to_value(shared(&mine, Value::Null, &parts, None)).unwrap();
+        assert_eq!(file["settings"]["boss_timers"], serde_json::json!({ "look": "ladder", "learnt": false }));
+        assert_eq!(take(&Settings::default(), file).boss_timers, mine.boss_timers);
+        // One made before there was a look: yours stays. A later version's look is the first.
+        assert_eq!(take(&mine, serde_json::json!({ "settings": { "hide_after_s": 30 } })).boss_timers, mine.boss_timers);
+        let later = take(&mine, serde_json::json!({ "settings": { "boss_timers": { "look": "spiral", "learnt": true } } }));
+        assert_eq!(later.boss_timers, Settings::default().boss_timers);
     }
 
     fn bar(skills: &[u32], icon_size: u16, hide_idle: bool) -> BarSetup {

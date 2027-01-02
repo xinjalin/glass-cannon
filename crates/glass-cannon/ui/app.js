@@ -828,10 +828,13 @@ function sendBoss(view) {
         ahead: view.boss_ahead,
         // When it turned to attack you, while it's on you (settings → boss on you).
         onYou: enc.boss_on_you_us || 0,
+        // When a stagger last cut a cast of its (by the capture's clock).
+        cut: enc.boss_cut_us || 0,
         sound: view.alert_sound,
       }
     : null;
-  toHud({ type: "gc-boss", boss: boss && { ...boss, appearance: view.appearance }, mechanics: view.boss_mechanics || [], sound: view.alert_sound, sounds: view.sounds });
+  // (With the look picked for the timers: theirs is the overlay's own default without one.)
+  toHud({ type: "gc-boss", boss: boss && { ...boss, appearance: view.appearance }, look: view.boss_timers ? view.boss_timers.look : undefined, mechanics: view.boss_mechanics || [], sound: view.alert_sound, sounds: view.sounds });
 }
 
 // ---------------------------------------------------------------- pet souls
@@ -1105,9 +1108,17 @@ function drawBossBar(enc) {
 }
 
 // The boss cast line: casting (the bar fills), cast and about to land (the bar empties,
-// in the warning colour), else what it cast next last time (a countdown). It runs on
-// between refreshes, from when the snapshot came.
+// in the warning colour), staggered (the bar empties until it casts again), else what comes
+// next: a countdown, or the boss's health it waits for. It runs on between refreshes, from
+// when the snapshot came.
 let castLine = null;
+const CAST_TITLES = {
+  casting: "Casting",
+  landing: "Cast: when it lands",
+  staggered: "Staggered: about when it casts again",
+  next: "What it casts next and when: by its own timing where that's known, else as it came in an earlier fight",
+  waits: "What it casts next: as soon as it can once its health is down to this",
+};
 
 // `t`: the target, whose own cast shows when it isn't a boss with its casts followed
 // (settings → on the meter → boss casts).
@@ -1120,6 +1131,7 @@ function drawBossCast(enc, t) {
   const boss = !!(enc.target_boss && lastView.boss_casts);
   const own = !boss && t && t.cast ? t.cast : null;
   const c = boss ? enc.boss_cast : null;
+  const down = boss ? enc.boss_down : null;
   const next = boss ? lastView.boss_next : null;
   // Most boss skills have no name in the game data: then the cast time says what it is
   // (name them on Analysis's Boss tab).
@@ -1130,8 +1142,11 @@ function drawBossCast(enc, t) {
     castLine = { kind: "casting", name: name(c), total: c.cast_ms, left: c.cast_left_ms };
   } else if (c && c.lands_left_ms > 0) {
     castLine = { kind: "landing", name: name(c), total: c.lands_ms, left: c.lands_left_ms };
+  } else if (down) {
+    castLine = { kind: "staggered", name: "staggered · casts again", total: down.total_ms, left: down.left_ms };
   } else if (next) {
-    castLine = { kind: "next", name: name(next), total: 0, left: next.in_s * 1000 };
+    // (At a health mark there's nothing to count down: no seconds, and never red.)
+    castLine = { kind: "next", name: name(next), total: 0, left: next.at_pct == null ? next.in_s * 1000 : 0, at: next.at_pct };
   }
   if (!castLine) {
     line.className = "idle";
@@ -1142,12 +1157,7 @@ function drawBossCast(enc, t) {
   }
   line.className = castLine.kind;
   sayCast(castLine.kind, castLine.name);
-  line.title =
-    castLine.kind === "next"
-      ? "What it cast next the last time you fought it, from where this fight is"
-      : castLine.kind === "landing"
-        ? "Cast: when it lands"
-        : "Casting";
+  line.title = CAST_TITLES[castLine.at == null ? castLine.kind : "waits"];
   tickCastLine();
 }
 
@@ -1175,14 +1185,16 @@ function tickCastLine() {
   // Written only as it changes (the bar by half a percent): this runs every frame, and a
   // text set to what it was still has the page drawn again.
   if (c.kind === "next") {
-    setText($("bc-time"), `in ${clock(left / 1000)}`);
+    setText($("bc-time"), c.at == null ? `in ${clock(left / 1000)}` : `at ${Math.ceil(c.at)}%`);
   } else {
     const done = c.total > 0 ? 1 - left / c.total : 1;
-    const width = `${Math.round(Math.max(0, Math.min(1, c.kind === "landing" ? 1 - done : done)) * 200) / 2}%`;
+    const width = `${Math.round(Math.max(0, Math.min(1, c.kind === "casting" ? done : 1 - done)) * 200) / 2}%`;
     if ($("bc-fill").style.width !== width) $("bc-fill").style.width = width;
-    setText($("bc-time"), c.kind === "landing" ? `lands ${(left / 1000).toFixed(1)}s` : `${(left / 1000).toFixed(1)}s`);
+    const secs = `${(left / 1000).toFixed(1)}s`;
+    setText($("bc-time"), c.kind === "landing" ? `lands ${secs}` : c.kind === "casting" ? secs : left > 0 ? `in ${secs}` : "any moment");
   }
-  $("boss-cast").classList.toggle("soon", c.kind !== "casting" && left <= (c.kind === "next" ? 5000 : 1000));
+  // (Red as it's about to land, or to be cast: a boss that's getting up is no alarm.)
+  $("boss-cast").classList.toggle("soon", (c.kind === "landing" && left <= 1000) || (c.kind === "next" && c.at == null && left <= 5000));
   if (left > 0) castLineTimer = setTimeout(tickCastLine, c.kind === "next" ? 250 : 50);
 }
 

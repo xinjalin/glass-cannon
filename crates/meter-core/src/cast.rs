@@ -13,9 +13,24 @@
 //! cast reads as 1 charge left, 14.4 s to the next. Since the evening of 2026-12-30 only your
 //! own casts say them: every other player's has cooldown 0 and flags 4 and 8 off.
 
+use serde::{Deserialize, Serialize};
+
 use crate::protocol::read_varint;
 
 pub const OPCODE_CAST: u16 = 0x3802;
+
+/// Why a cast ended early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CastStop {
+    /// A stagger cut it.
+    Stagger,
+    /// Its target had just died.
+    Target,
+    /// The caster died or left combat.
+    Over,
+    Other,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cast {
@@ -213,6 +228,46 @@ pub fn parse_cast_stop(p: &[u8]) -> Option<(u64, u32)> {
     Some((caster, skill))
 }
 
+/// The caster and skill of a 0x380c, and why the cast stopped. Of bosses' in our recordings:
+/// 0x1808, 115 times, when a stagger cut it; 0x1813, 11, when its target had just died; 0, 184,
+/// when the boss died or left combat; and 0x1802 once, unexplained.
+pub fn parse_cast_stop_why(p: &[u8]) -> Option<(u64, u32, CastStop)> {
+    let (caster, skill) = parse_cast_stop(p)?;
+    let mut i = 0;
+    read_varint(p, &mut i)?;
+    let why = match u16::from_le_bytes([*p.get(i)?, *p.get(i + 1)?]) {
+        0x1808 => CastStop::Stagger,
+        0x1813 => CastStop::Target,
+        0 => CastStop::Over,
+        _ => CastStop::Other,
+    };
+    Some((caster, skill, why))
+}
+
+/// A cast that had gone off is over (Questlog's SkillEnd): varint caster, u32 skill, u8 cast
+/// ID (as its 0x3802), result (a u16 since December 2026, a u8 before). One of the busiest
+/// messages: everybody's casts end.
+pub const OPCODE_CAST_END: u16 = 0x3806;
+
+/// The caster, skill and cast ID of a 0x3806, and why the cast ended early: `None` when it
+/// ended by itself (result 0). Of bosses' in our recordings: 3, 317 times, a stagger (one of
+/// them, Atiel's 1801530, with no break); 2, 219, the boss's death; 0x10, 31 (0x0f, once, in
+/// October), its leaving combat.
+pub fn parse_cast_end(p: &[u8]) -> Option<(u64, u32, u8, Option<CastStop>)> {
+    let mut i = 0;
+    let caster = read_varint(p, &mut i)?;
+    let skill = u32::from_le_bytes(p.get(i..i + 4)?.try_into().ok()?);
+    let cast_id = *p.get(i + 4)?;
+    let result = u16::from_le_bytes([*p.get(i + 5)?, p.get(i + 6).copied().unwrap_or(0)]);
+    let why = match result {
+        0 => None,
+        3 => Some(CastStop::Stagger),
+        2 | 0x10 | 0x0f => Some(CastStop::Over),
+        _ => Some(CastStop::Other),
+    };
+    Some((caster, skill, cast_id, why))
+}
+
 /// A stopped cast's or charge's caster, skill and the cooldown it starts (ms, 0: none).
 pub fn parse_stop_cooldown(p: &[u8]) -> Option<(u64, u32, u32)> {
     let (caster, skill) = parse_cast_stop(p)?;
@@ -249,6 +304,31 @@ mod tests {
         assert_eq!((s.skill, s.target, s.cast_ms), (1_604_400, 4875, 1333));
         assert_eq!(parse_cast_stop(&hex("d1 f2 01 08 18 3a 7b 18 00 98 75")), Some((31057, 1_604_410)));
         assert_eq!(parse_stop_cooldown(&hex("d1 f2 01 08 18 3a 7b 18 00 98 75")), Some((31057, 1_604_410, 15_000)));
+    }
+
+    #[test]
+    fn why_a_cast_ended() {
+        // Made up: mob 300 (ac 02), skill 1,234,567 (87 d6 12 00), a 15 s cooldown.
+        let stop = |result: &str| parse_cast_stop_why(&hex(&format!("ac 02 {result} 87 d6 12 00 98 75")));
+        for (result, why) in [("08 18", CastStop::Stagger), ("13 18", CastStop::Target), ("00 00", CastStop::Over), ("02 18", CastStop::Other)] {
+            assert_eq!(stop(result), Some((300, 1_234_567, why)), "{result}");
+        }
+        assert_eq!(parse_cast_stop_why(&hex("ac 02 08 18 87 d6 12")), None, "cut short");
+        // One that had gone off, cast ID 0x41: the result in two bytes, and in one.
+        let end = |result: &str| parse_cast_end(&hex(&format!("ac 02 87 d6 12 00 41 {result}")));
+        for (two, one, why) in [
+            ("00 00", "00", None),
+            ("03 00", "03", Some(CastStop::Stagger)),
+            ("02 00", "02", Some(CastStop::Over)),
+            ("10 00", "0f", Some(CastStop::Over)),
+            ("07 00", "07", Some(CastStop::Other)),
+        ] {
+            assert_eq!(end(two), Some((300, 1_234_567, 0x41, why)), "{two}");
+            assert_eq!(end(one), Some((300, 1_234_567, 0x41, why)), "{one}");
+        }
+        // The second byte counts: 0x0103 is no stagger.
+        assert_eq!(end("03 01"), Some((300, 1_234_567, 0x41, Some(CastStop::Other))));
+        assert_eq!(end(""), None, "no result");
     }
 
     #[test]

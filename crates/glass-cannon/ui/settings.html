@@ -399,7 +399,7 @@
                   <span class="name"><span class="key">Boss warnings</span><small class="st-roomy">A boss's dangerous cast, large</small></span>
                   <span class="state gk-switch"></span>
                 </button>
-                <button type="button" class="opt gk-row" data-widget="boss-timers" title="The boss's next casts as bars counting down (from the last fight against it)">
+                <button type="button" class="opt gk-row" data-widget="boss-timers" title="The boss's next casts: at which health they come, what's counting down, and what's ready. For bosses the app has no marks for, as they came in an earlier fight. While it's staggered: when it casts again">
                   <span class="name"><span class="key">Boss timers</span><small class="st-roomy">The boss's next casts, counting down</small></span>
                   <span class="state gk-switch"></span>
                 </button>
@@ -1120,6 +1120,22 @@
             </div>
           </div>
           <div class="st-framed">
+          <fieldset class="box gk-part" data-for="boss-timers">
+            <legend data-over="boss-timers">boss timers</legend>
+            <div class="line gk-row under" data-keywords="boss timers look style bars ladder tags health mark rung countdown next casts">
+              <span class="name"><span class="key">Look</span></span>
+              <span class="choice gk-tiles st-words" role="radiogroup" aria-label="How the boss timers look">
+                <button type="button" data-boss-timers-look="bars" class="gk-tile" title="A bar for each cast. One that waits for the boss's health has a thin line along its foot, with a tick where it comes.">Bars</button>
+                <button type="button" data-boss-timers-look="ladder" class="gk-tile" title="One card. What comes by time is above a line for the boss's health, what comes at a health mark is a rung below it.">Ladder</button>
+                <button type="button" data-boss-timers-look="tags" class="gk-tile" title="A short tag in front of each cast: 50% at that health, cd on its own cooldown, ~ not sure, ? learnt.">Tags</button>
+              </span>
+              <small class="gk-note st-picked"></small>
+            </div>
+            <button id="boss-timers-learnt" data-keywords="boss timers learnt learned marks health percent own fights history" type="button" class="opt gk-row">
+              <span class="name"><span class="key">Learnt health marks</span><small>For bosses the app has no marks for: the health a cast came at in your own fights, once five agree. Marked learnt, and silent.</small></span>
+              <span class="state gk-switch"></span>
+            </button>
+          </fieldset>
           <fieldset class="box gk-part" data-for="boss-warnings boss-timers">
             <legend data-over="boss-warnings">boss warnings</legend>
             <button id="boss-mechanics" data-keywords="warnings dungeon raid" type="button" class="opt gk-row" title="In the boss warnings, before the casts: dungeon bosses' mechanics and what to do (a buff on the boss not to attack into, a debuff on you or an ally, a cue cast, a stagger check, a pool you're standing in)">
@@ -1260,7 +1276,7 @@
             <button id="boss-hp" data-keywords="target health hp berserk timer enrage stagger time to kill cast" type="button" class="opt gk-row" title="A line under the fight's name with its target's HP, time to kill, stagger and enrage (and its name, when it's one you picked), and its cast under it, in live fights. Only while the target frame widget is off: it has it all">
               <span class="name"><span class="key">Target HP, stagger &amp; more</span></span><span class="state gk-switch"></span>
             </button>
-            <button id="boss-casts" type="button" class="opt gk-row" title="Under the boss's HP: what it's casting and when it lands, else what it cast next the last time you fought it (left out while the target frame shows)">
+            <button id="boss-casts" type="button" class="opt gk-row" title="Under the boss's HP: what it's casting and when it lands, else what comes next: its time, or the boss's health it waits for; while it's staggered, when it casts again (left out while the target frame shows)">
               <span class="name"><span class="key">Boss casts</span></span><span class="state gk-switch"></span>
             </button>
             <button id="info-bar" data-keywords="clock latency ms strip" type="button" class="opt gk-row" title="A strip on the meter with the local time and the game's ping">

@@ -9,8 +9,8 @@ use crate::protocol::read_varint;
 /// An entity went in or out of combat: varint entity, u8 flags, u8 state (1 in combat),
 /// then with flag 1 a u64 berserk time (ms since 1970: a boss's enrage).
 pub const OPCODE_COMBAT_STATE: u16 = 0x8d21;
-/// An NPC left: varint entity, u8 flags, u8 reason ([`REMOVED_DIED`], or left or
-/// despawned), then with flag 1 a u32.
+/// An NPC left: varint entity, u8 flags, u8 reason ([`REMOVED_DIED`], [`REMOVED_GONE`], or
+/// 1: it only went out of view), then with flag 1 a u32.
 pub const OPCODE_NPC_REMOVED: u16 = 0x3642;
 /// The game's ping coming back: u16 result, u64 when the client sent it (its clock: ms
 /// since the PC started plus [`CLIENT_CLOCK_BASE_MS`]), u64 the server's clock.
@@ -29,12 +29,23 @@ pub const OPCODE_YOUR_TARGET: u16 = 0x3834;
 /// 5.85 s and 10.1 s, 2026-11-30; Vakron 10.7 s and 16.9 s). The game doesn't say for how long.
 pub const OPCODE_STAGGER: u16 = 0xe005;
 pub const STAGGERED: u8 = 3;
-/// How long a boss stays staggered. The game doesn't say: from the break to the gauge
-/// coming back full was 5.06 to 5.20 s on every one of the ten staggers recorded (four
-/// bosses, gauges of 240 to 1,200, October 2026).
+/// How long a boss stays staggered, until the game says (see [`STAGGER_EFFECTS`]): from the
+/// break to the gauge coming back was 5.06 to 5.22 s on every boss recorded but Ludra.
 pub const STAGGER_US: u64 = 5_100_000;
+/// The effect ("Stagger") a boss puts on itself as its gauge breaks, whose length is the
+/// stagger's: 5,000 ms, or Ludra's 10,000. Her second in normal mode has the other ID.
+pub const STAGGER_EFFECTS: [u32; 2] = [10_000_002, 10_000_052];
+/// The gauge comes back this long after that effect should end (5.07 to 5.22 s after the
+/// break for 5,000 ms, 10.09 to 10.20 s for 10,000).
+pub const STAGGER_AFTER_EFFECT_US: u64 = 100_000;
+/// That effect came 0 to 0.13 s after the break, 502 times of 502. One this long before it
+/// at most would be that stagger's too.
+pub const STAGGER_EFFECT_LEAD_US: u64 = 300_000;
 
 pub const REMOVED_DIED: u8 = 3;
+/// The game took it away (a boss that reset): none of 641 bosses came back, where 53 of 78
+/// that went out of view (1) did, as the same mob.
+pub const REMOVED_GONE: u8 = 7;
 /// What the client adds to the PC's uptime for its clock (2^24 seconds).
 pub const CLIENT_CLOCK_BASE_MS: i64 = 16_777_216_000;
 

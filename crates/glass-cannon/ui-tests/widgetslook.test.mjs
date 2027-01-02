@@ -66,8 +66,8 @@ test("what a state says isn't lost under the sheet's own edges", () => {
   // On your own party frame, the boss's eye on you and a cleanse you need: panel.css.
   assert.ok(!said(".frame.self").includes("box-shadow"));
   assert.match(said(".frame.self:not(.targeted, .needs-cleanse)"), /box-shadow/);
-  // A dangerous cast keeps its red line as it comes near.
-  assert.match(said("#timers li.danger.soon"), /inset 3px 0 0 var\(--bad\)/);
+  // A countdown keeps its red line as its end comes near.
+  assert.match(said("#timers li.danger.near"), /inset 3px 0 0 var\(--bad\)/);
   // A pin's alert with less motion: there, round the whole tile.
   assert.match(sheet, /@media \(prefers-reduced-motion: reduce\) \{ \.pin\.alert \.pin-ring::after \{ content: ""; opacity: 1; animation: none; \} \}/);
 });
@@ -782,11 +782,21 @@ test("the fight's widgets: each colour of the player's own on what it's for", ()
   const has = (p, what) => assert.ok(said(p).split(";").some((x) => x.trim() === what), `${p}: ${what}`);
   // Numbers: each one's main figures.
   for (const p of [".tf-pct", "#tf-cast-time", ".sg-text", ".dp-hit-amount"]) has(p, "color: var(--fig)");
-  assert.match(said("#timers .left"), /(^|[; ])color: var\(--fig\)/);
-  // But a dangerous timer's are red, as its line and edge are, and amber when it's about to land.
-  has("#timers li.danger .left", "color: var(--bad)");
-  has("#timers li.soon .left", "color: var(--warn)");
-  assert.ok(sheet.indexOf("#timers .left {") < sheet.indexOf("#timers li.danger .left {") && sheet.indexOf("#timers li.danger .left {") < sheet.indexOf("#timers li.soon .left {"));
+  has("#timers .left b", "color: var(--fig-ink)");
+  // But a countdown's are red, as its line and edge are, and amber in its last seconds, as what's ready is.
+  has("#timers li.danger .left b", "color: var(--bad)");
+  has("#timers li.danger.near .left b", "color: var(--warn-ink)");
+  has("#timers li.any .left", "color: var(--warn-ink)");
+  // (Those two as they're picked, but nearer the words' colour where they'd be lost: amber on pale glass, the
+  // figures on none, if their colour isn't the player's own. And the HP colour no darker than can be seen.)
+  for (const [ink, of] of [["hp-lit", "hp"], ["warn-ink", "warn"], ["fig-ink", "fig"]]) assert.match(said("#timers"), new RegExp(`--${ink}: var\\(--${of}\\);`));
+  for (const p of ['[data-own~="turned"] #timers', '[data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers']) has(p, "--warn-ink: color-mix(in srgb, var(--warn) 50%, var(--t0))");
+  has(':root:not([data-own~="numbers"]) .widget[data-glass="clear"] > #timers', "--fig-ink: color-mix(in srgb, var(--fig) 50%, var(--t0))");
+  has(':root:not([data-theme="seafoam-light"], [data-own~="turned"]) #timers', "--hp-lit: oklch(from var(--hp) max(l, 0.55) c h)");
+  // Held, a row is dimmed: no faint word and no figure's colour with that on top. On its red a tag is the words'.
+  has("#timers.held[data-look] li:not(.down, .line) :is(.tag, .left, .left b)", "color: var(--t1)");
+  has("#timers.held[data-look] li.learnt :is(.tag, .name, .left small)", "color: var(--t2)");
+  has('#timers[data-look="tags"] li.danger .tag', "color: var(--t0)");
   has("#timers li.danger", "box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--bad)");
   // Its bar is fainter under dark words: on pale glass, the light theme's too, but not where that has none.
   for (const p of ['[data-own~="turned"] #timers li.danger .fill', '[data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers li.danger .fill']) has(p, "opacity: 0.25");
@@ -801,7 +811,7 @@ test("the fight's widgets: each colour of the player's own on what it's for", ()
   has('[data-widget="boss-timers"][data-glass="clear"]', "--card-edge: inset 0 0 0 1px var(--edge)");
   assert.doesNotMatch(said(".stagger-bar.locked .sg-bar"), /--t\d/);
   // A timer's seconds stand on the card's colour, however far the bar is under them.
-  assert.match(said("#timers .left"), /background: linear-gradient\(90deg, rgba\(var\(--card-rgb\), 0\), rgba\(var\(--card-rgb\), 0\.\d+\)/);
+  assert.match(said("#timers li:is(.danger, .cool, .about, .down) .left"), /background: linear-gradient\(90deg, rgba\(var\(--card-rgb\), 0\), rgba\(var\(--card-rgb\), 0\.\d+\)/);
   // The words with nothing under them take an edge of the player's own, over every edge of the widget's.
   for (const p of [".sg-line", ".ad-word"]) {
     const own = sheet.indexOf(`[data-own~="edge"] ${p} {`);
@@ -810,6 +820,86 @@ test("the fight's widgets: each colour of the player's own on what it's for", ()
   }
   // (The word's own sheet says one for all: anything heavier there would win over this one's.)
   assert.deepEqual([...read("attackdirection.css").replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{[^{}]*text-shadow/g)].map((m) => m[1].trim()), [".ad-word"]);
+});
+
+test("a boss's timers: a red bar is a real countdown's alone, in every look and under every theme's own sheet", () => {
+  const themes = ["elyos", "asmodian", "daeva", "tier1"].map((t) => `themes/${t}.css`);
+  const timers = ["hud.css", "widgets.css", "theme.css", ...themes].flatMap((f) => partsAndBodies(read(f)).map(([p, b]) => [f, p.filter((x) => x.includes("#timers")), b])).filter(([, p]) => p.length);
+  assert.ok(timers.length > 40);
+  for (const [f, parts, body] of timers) {
+    const grounds = body.split(";").filter((d) => /^\s*(background|--acc-bar|--mark)/.test(d)).join(";");
+    if (/--bad/.test(grounds)) for (const p of parts) assert.match(p, /li\.danger(?![^ ]*\.down)/, `${f}: ${p}`);
+    // (The boss's health is its HP bar's red: the line and the rail, and none of them a bar over a row.)
+    if (/--hp/.test(grounds)) for (const p of parts) assert.match(p, /\.track i|\.now span|\.rail i::after|li\.hp::after/, `${f}: ${p}`);
+  }
+  // The red line down the left is on every cast, and the ring round it is red on a countdown alone.
+  assert.match(said("#timers li"), /box-shadow: inset 3px 0 0 var\(--bad\), var\(--card-edge\)/);
+  assert.deepEqual(rules.filter(([p, b]) => p.some((x) => x.includes("#timers")) && /inset 0 0 0 1px var\(--bad\)/.test(b)).flatMap(([p]) => p), ["#timers li.danger"]);
+  // An accent or a fill as red as that is grey there: theme.js has a word for it on the root.
+  const [bars, mark] = [':root[data-theme][data-bars][data-red][data-red~="bars"] #timers', ':root[data-red~="accent"] #timers li.down'];
+  const has = (p, what) => assert.ok(partsAndBodies(read("theme.css")).some(([parts, b]) => parts.includes(p) && b.includes(what)), `${p}: ${what}`);
+  has(bars, "--acc-bar: var(--t2);");
+  has(mark, "--mark: var(--t2);");
+  // (Over every other rule for the same, which all have one id. Of a list only its heaviest counts: here one each.)
+  const classes = (p) => (p.replace(/"[^"]*"/g, "").replace(/:(?:is|not)\(([^,()]*)[^)]*\)/g, "$1").match(/:root|\.[a-z][\w-]*|\[[^\]]*\]/g) || []).length;
+  for (const f of ["hud.css", "widgets.css", "theme.css", ...themes]) {
+    for (const [p, b] of partsAndBodies(read(f))) for (const s of p) if (s !== bars && /#timers$/.test(s) && b.includes("--acc-bar:")) assert.ok(classes(s) < classes(bars), s);
+  }
+});
+
+test("a boss's timers: which accents and fills are a countdown's red, in every theme and of the player's own", () => {
+  const js = read("theme.js"), css = partsAndBodies(read("theme.css"));
+  const part = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)) + to.length);
+  const code = `${js.match(/^const isHexColor = .*$/m)[0]}${js.match(/^const rgbOf = .*$/m)[0]}${part("function hexIn(", "\n}\n")}${part("const SAME_HUE", "function wearReds(")}root) {\n${part("  delete root.dataset.red;", "\n}\n")}return wearReds;`;
+  // The root as theme.css dresses it, with what the player picked on it. `here`: the timers are on this page.
+  const worn = (theme, bar = "theme", picked = {}, here = true) => {
+    const vars = {};
+    for (const p of [":root", `[data-theme="${theme}"]`, `[data-bars="${bar}"]`]) for (const [parts, b] of css) if (parts.includes(p)) for (const [, k, v] of b.matchAll(/(--[\w-]+):\s*([^;]+);/g)) vars[k] = v;
+    Object.assign(vars, picked);
+    const value = (k) => { const v = (vars[k] || "").trim(), to = v.match(/^var\((--[\w-]+)\)$/); return to ? value(to[1]) : v; };
+    const root = { dataset: { red: "of before" } };
+    new Function("document", "window", code)({ getElementById: (id) => (here && id === "timers" ? {} : null) }, { getComputedStyle: () => ({ getPropertyValue: value }) })(root);
+    return root.dataset.red;
+  };
+  const all = [...new Set(css.flatMap(([p]) => p).map((p) => p.match(/^\[data-theme="([\w-]+)"\]$/)?.[1]).filter(Boolean))];
+  assert.ok(all.length >= 16, all.join());
+  assert.deepEqual(all.filter((t) => worn(t)), ["rose", "scarlet"]);
+  assert.deepEqual([worn("rose"), worn("scarlet")], ["accent bars", "accent bars"]);
+  // The bar colour by itself: Rose's in any theme, and none of Rose's own with another picked.
+  const presets = css.flatMap(([p]) => p).map((p) => p.match(/^\[data-bars="([\w-]+)"\]$/)?.[1]).filter(Boolean);
+  assert.deepEqual(presets.filter((b) => worn("night", b)), ["rose"]);
+  assert.deepEqual([worn("night", "rose"), worn("rose", "sky")], ["bars", "accent"]);
+  // The player's own: a red, a dark one, one that's orange, one nearly grey; and against a danger colour of their own.
+  for (const [bar, is] of [["#d03030", "bars"], ["#5a1414", "bars"], ["#f08c28", undefined], ["#a89a9a", undefined], ["#2040d0", undefined]]) assert.equal(worn("night", "custom", { "--bar": bar }), is, bar);
+  assert.equal(worn("night", "theme", { "--accent": "#e04040", "--accent-fill": "#e04040" }), "accent bars");
+  assert.equal(worn("scarlet", "theme", { "--accent": "#40a0e0", "--accent-fill": "#40a0e0" }), undefined);
+  assert.equal(worn("night", "custom", { "--bar": "#3050e0", "--bad": "#4060ff" }), "bars");
+  assert.equal(worn("scarlet", "theme", { "--bad": "#4060ff" }), undefined);
+  // No other page asks for it.
+  assert.equal(worn("scarlet", "theme", {}, false), undefined);
+});
+
+test("a boss's timers: the bars are scaled, no row moves by itself, and a theme's sheet doesn't undo a look", () => {
+  const css = ["hud.css", "widgets.css", "theme.css"].flatMap((f) => partsAndBodies(read(f))).filter(([p]) => p.some((x) => x.includes("#timers")));
+  for (const [p, b] of css) assert.doesNotMatch(b, /transition|animation|will-change/, p.join());
+  assert.match(css.filter(([p]) => p.includes("#timers .fill")).map(([, b]) => b).join(";"), /inset: 0; transform-origin: 0 50%/);
+  // More weight than the heaviest rule a theme's sheet has for the same: classes, attributes and what :not() holds.
+  const weight = (p) => (p.replace(/"[^"]*"/g, "").match(/\.[a-z][\w-]*|\[[^\]]*\]|:root|:first-child|:last-child/g) || []).length;
+  const themes = ["elyos", "asmodian", "daeva", "tier1"].flatMap((t) => partsAndBodies(read(`themes/${t}.css`)).flatMap(([p]) => p)).flatMap((p) => (p.startsWith(":root[data-ornaments") && p.includes(":is(#timers") ? [p.replace(/:is\((#timers[^,]*),.*$/, "$1")] : p.includes("#timers") ? [p] : []));
+  assert.ok(themes.length >= 8, themes.join("\n"));
+  const most = (of) => Math.max(...themes.filter(of).map(weight));
+  const fill = '.widget[data-widget] > #timers[data-look] li.about .fill', card = '.widget[data-widget] > #timers[data-look="ladder"] li';
+  assert.match(said(fill), /background: linear-gradient\(90deg, var\(--acc-bar\) 30%, transparent\)/);
+  assert.ok(weight(fill) > most((p) => p.includes(".fill")), `${weight(fill)} ${most((p) => p.includes(".fill"))}`);
+  assert.match(said(card), /background: none; box-shadow: none/);
+  assert.ok(weight(card) > most((p) => !p.includes(".fill")), `${weight(card)} ${most((p) => !p.includes(".fill"))}`);
+  // Tier 1's slanted end isn't on a bar that's scaled.
+  assert.ok(partsAndBodies(read("themes/tier1.css")).every(([p, b]) => !p.some((x) => x.includes("#timers")) || !b.includes("105deg")));
+  // Too narrow for the whole stagger row, neither what it is nor its time is cut.
+  for (const [p, what] of [['#timers:not([data-look="tags"]) li.down .name', "flex: none"], ["#timers li.down .left b", "flex: none"], ["#timers li.down .words", "text-overflow: ellipsis"]]) assert.ok(said(p).includes(what), p);
+  // The rows' looks are the three hud.js draws.
+  const looks = new Set(selectors.flatMap((s) => [...s.matchAll(/#timers\[data-look="(\w+)"\]/g)].map((m) => m[1])));
+  assert.deepEqual([...looks].sort(), JSON.parse(read("hud.js").match(/const TIMER_LOOKS = (\[[^\]]*\]);/)[1]).sort());
 });
 
 test("the fight's widgets, quiet and bold: whose they are in the accent with Bold, the cast's bar thicker in a frame no taller, and in a quiet death which is you still told", () => {

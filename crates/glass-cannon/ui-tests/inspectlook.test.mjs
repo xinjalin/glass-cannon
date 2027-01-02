@@ -145,7 +145,7 @@ const DETAIL = {
   5: { ...NONE, grade: { score: 30, letter: "A" }, ideal, plan: plan(35, { rerolls: [], potential: { score: 30.1, letter: "A" } }), lines: [{ id: "HP", name: "HP", value: "100", part: part(0.5) }] },
   10: { error: true },
   22: { ...NONE, max_enchant: 10, max_exceed: 0, rerolls: 0, main: [{ name: "Penetration", value: "700", extra: "300" }] },
-  41: { ...NONE, max_enchant: 5, level: 80, grade: { score: 40, letter: "S" }, ideal: null, plan: { ...plan(0), rerolls: [], potential: null, room: 0, room_adds: 0 }, skills: [{ id: 8, name: "Made-up Blow", level: 3, icon: null, part: part(0.1) }], main: [{ name: "Time [Siel]", value: "20", extra: "5" }], set: { name: "Test Vigor", worn: 2, bonuses: [{ pieces: 2, text: "+60 Attack" }, { pieces: 4, text: "+150 Attack" }] } },
+  41: { ...NONE, category: "Chalice", max_enchant: 5, level: 80, grade: { score: 40, letter: "S" }, ideal: { have: 0, lines: [{ name: "Made-up Slam", value: "+4", skill: true, share: 0.8, elsewhere: false, have: false }, { name: "Made-up Cut", value: "+3", skill: true, share: 0.003, elsewhere: false, have: false }] }, plan: { ...plan(0), rerolls: [{ name: "Made-up Blow", now: 9 }], hopes: [{ name: "Made-up Slam", skill: true, share: 0.8, adds: 0, elsewhere: false }], potential: null, room: 0, room_adds: 0 }, skills: [{ id: 8, name: "Made-up Blow", level: 3, icon: null, part: part(0.1) }], main: [{ name: "Time [Siel]", value: "20", extra: "5" }], set: { name: "Test Vigor", worn: 2, bonuses: [{ pieces: 2, text: "+60 Attack" }, { pieces: 4, text: "+150 Attack" }] } },
 };
 const WHO = (name, more) => ({
   key: `key-${name}`, name, server: 2503, server_name: "Testholm", region: "Test", class: "Chanter", level: 45, race: "Asmodians", legion: "Made-up Legion", title: "Made-up Vanguard", title_grade: "Special",
@@ -194,7 +194,7 @@ await run({
     says(p.text("piece"), /Made-up Blow\+310%.*GivesTime Siel 20 \(\+5\).*Test Vigor, 2 worn2 pieces: \+60 Attack4 pieces/);
     look();
     await p.click('[data-tab="upgrades"]');
-    says(p.text("up-list"), /^Most to gain.*1TTest HelmHelmet\+542TTest BladeWeapon\+12To fill in.*UnnamedHope for, add a line, enchant.*Test ChaliceEnchant, few carry, wanted$/);
+    says(p.text("up-list"), /^Most to gain.*1TTest HelmHelmet\+542TTest BladeWeapon\+12To fill in.*UnnamedHope for, add a line, enchant.*Test ChaliceEnchant, fewest carry, wanted$/);
     says(p.text("up-plan"), /Test HelmUp next.*B16S\+70Reroll.*Hope forCarried byAddsCombat Speed100%\+16Impact Hit \+140%\+8\.2Add a lineRoom for 1 more line.*up to \+12\.Bind76\.1% bound\. Bind its lines fully once the rerolls have landed\.Enchant\+12 of \+15Stones2 manastone slots empty of 3TheostoneNone set/);
     look();
     await p.click('[data-tab="daevanion"]');
@@ -273,6 +273,62 @@ await run({
     assert.equal(p.$("piece").querySelector(".ip-faces").hidden, true);
     await p.click('[data-piece="1"]');
     assert.deepEqual(up(), [true, "true", "true"], "as it was left");
+  },
+
+  async "an Arcana's best is of its own kind of card, and a skill is wanted only when it lacks a better one"() {
+    const back = (p) => p.find(".in-face.back");
+    const all = (p) => p.$("piece").textContent;
+    const p = await full();
+    await p.click('[data-piece="41"]');
+    says(back(p).textContent, /Best Chalice for a ChanterTheirs has 0 of these 2BiS100.*SkillLevelCarried by.*Made-up Slam\+480%Made-up Cut\+3<1%$/);
+    assert.match(p.find(".in-face.back .in-card-sub").title, /^Of the skills a Chalice can carry, the ones top Chanters carry most on their gear$/);
+    assert.match(p.find(".in-flip").title, /^The best Chalice for a Chanter: the skills to aim for/);
+    says(all(p), /Enchant\+3 of \+5\. Each level raises one of its skills\.Fewest carryMade-up BlowWantedCarried byMade-up Slam80%/);
+    assert.ok(!/It can hold/.test(back(p).textContent));
+    assert.ok(p.words().every((w) => !/four most carried|every enchant on/.test(w)));
+    // One with the best skills there are for it, few as carry them: nothing to want. A lower
+    // grade is named, and one of stats only has no skills to raise and no best.
+    const card = (gear, detail) => full({ inspect_lookup: ({ name }) => WHO(name, { gear: [{ ...GEAR[5], ...gear }] }), inspect_piece: ({ slot }) => ({ slot, ...DETAIL[41], ...detail }) });
+    const q = await card({ grade: "Legend" }, { plan: { ...DETAIL[41].plan, rerolls: [], hopes: [] } });
+    says(back(q).textContent, /Best Legend Chalice for a Chanter/);
+    says(all(q), /Each level adds a skill or raises one\./);
+    assert.ok(!/Fewest carry|Wanted/.test(all(q)));
+    // Its score is of its own grade's best, and its badge says so; a Unique one's needn't.
+    const badgeOf = (page) => page.$("gear").querySelector('[data-piece="41"] .in-grade').title;
+    assert.match(badgeOf(q), /100 is the best Legend Chalice there can be.*\nA Unique one is held against a better card than that, so the two scores don't compare$/);
+    assert.ok(!/two scores/.test(badgeOf(p)));
+    const r = await card({ name: "Test Key" }, { category: "Key", grade: null, plan: null, ideal: null, skills: [] });
+    says(all(r), /Enchant\+3 of \+5\.$/);
+    assert.ok(!back(r) && !r.$("piece").querySelector(".in-flip"));
+  },
+
+  async "compared: an Arcana below Unique says its score is of its own grade"() {
+    const p = await full({ inspect_lookup: ({ name }) => WHO(name, { gear: GEAR.map((g) => (g.slot === 41 && name === "Player-B" ? { ...g, grade: "Legend" } : g)) }) });
+    await p.click('[data-tab="compare"]');
+    await p.click('#cmp-picker [data-look="Player-B"]');
+    const sides = p.$("cmp-list").querySelectorAll(".cmp-piece").filter((c) => /Test Chalice/.test(c.textContent));
+    assert.equal(sides.length, 2);
+    const [mine, theirs] = sides;
+    says(mine.textContent, /S40.*Level 80/);
+    says(theirs.textContent, /S40.*Level 80, scored as a Legend/);
+    assert.ok(!/scored as/.test(mine.textContent));
+    assert.match(mine.querySelector(".in-grade").title, /^Grade S, 40\.0 of 100, our own estimate\n100 is the best Chalice there can be$/);
+    assert.match(theirs.querySelector(".in-grade").title, /\n100 is the best Legend Chalice there can be\nA Unique one is held/);
+    // A piece of gear has its gear grade, whatever its rarity.
+    const blade = p.$("cmp-list").querySelectorAll(".cmp-piece").find((c) => /Test Blade/.test(c.textContent));
+    assert.match(blade.querySelector(".in-grade").title, /^Gear grade S, 48\.0 of 100$/);
+  },
+
+  async "the best piece says when theirs can't hold all its lines"() {
+    const six = { have: 1, lines: [0, 1, 2, 3, 4, 5].map((n) => ({ ...ideal.lines[n % 2], name: `Line ${n}` })) };
+    const shown = async (system, rerolls) => {
+      const p = await full({ inspect_setup: { ...SETUP, grades: { ...SETUP.grades, system } }, inspect_piece: ({ slot }) => ({ slot, ...DETAIL[1], rerolls, ideal: six }) });
+      return p.find(".in-face.back .in-card-sub").textContent;
+    };
+    assert.equal(await shown("kisk", 3), "Theirs has 1 of these 6It can hold 4");
+    assert.equal(await shown("kisk", 5), "Theirs has 1 of these 6");
+    // (aion2index's best piece has only as many as theirs does.)
+    assert.equal(await shown("aion2index", 3), "Theirs has 1 of these 6");
   },
 
   async "compared: levels are written whole, only what differs on asking, and someone else without losing the two"() {

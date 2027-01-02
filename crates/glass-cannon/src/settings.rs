@@ -13,7 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize
 use crate::layout::{self, Rect, Side};
 
 use crate::shell::{self, Page};
-use crate::store::{Appearance, AppearanceChange, NameStylesChange};
+use crate::store::{Appearance, AppearanceChange, BossTimers, NameStylesChange};
 use crate::{hud, lock, restyle_windows, AppState, BLACK_MARKET, LAUNCHER};
 
 /// Child processes run without flashing a console window.
@@ -53,6 +53,7 @@ pub struct SettingsStatus {
     boss_hp: bool,
     boss_casts: bool,
     boss_mechanics: bool,
+    boss_timers: BossTimers,
     boss_on_you: bool,
     /// Hidden cubes only with a key, and how many keys you have (when known).
     cubes_need_key: bool,
@@ -195,6 +196,7 @@ pub fn settings_status(app: State<'_, Arc<AppState>>) -> SettingsStatus {
         boss_hp: s.boss_hp,
         boss_casts: s.boss_casts,
         boss_mechanics: s.boss_mechanics,
+        boss_timers: s.boss_timers,
         boss_on_you: s.boss_on_you,
         cubes_need_key: s.cubes_need_key,
         cube_keys,

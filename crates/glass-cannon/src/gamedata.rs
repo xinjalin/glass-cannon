@@ -27,6 +27,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use meter_core::bossscript::{Script, ScriptFile};
+use meter_core::dungeon::{level_mode, parse_event_place};
 use meter_core::meter::{EncounterView, Snapshot};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
@@ -40,8 +42,11 @@ const HELD_CASTS: [(u32, u32); 1] = [(17_390_000, 2000)];
 const THEOSTONES_FILE: &str = "theostones.json";
 const DUNGEONS_FILE: &str = "dungeons.json";
 /// The places the scraped dungeon list doesn't have (Sealed Dungeons, Dimensional
-/// Invasions, and a raid's mode the scrape misses), written by hand in the same shape.
+/// Invasions, and a raid's mode the scrape misses), written by hand in the same shape, and
+/// the corrections to what it has wrong.
 const PLACES_FILE: &str = "places.json";
+/// Which dungeon and mode each dungeon map is, as our own recordings have them.
+const MAPS_FILE: &str = "maps.json";
 const PETS_FILE: &str = "pets.json";
 const PET_SPAWNS_FILE: &str = "pet-spawns.json";
 const BOSS_SKILLS_FILE: &str = "boss-skills.json";
@@ -93,6 +98,8 @@ fn tidy(label: &mut String) {
 const PLAYER_SKILL_MIN: u32 = 10_000_000;
 const FIELD_BOSSES_FILE: &str = "field-bosses.json";
 const MECHANICS_FILE: &str = "boss-mechanics.json";
+/// When a boss casts what, for the boss timers: HP marks, moves' lengths, follow-ups.
+const SCRIPTS_FILE: &str = "boss-scripts.json";
 /// Boss casts' names, and whether each warns and has a timer, as the app has them at first
 /// (an exported boss cast mapping, made the default): yours from the boss casts window win.
 const CAST_DEFAULTS_FILE: &str = "boss-cast-defaults.json";
@@ -393,6 +400,9 @@ struct DungeonFile {
     dungeons: BTreeMap<String, DungeonEntry>,
     #[serde(default)]
     mobs: BTreeMap<u32, DungeonMob>,
+    /// What the scrape has wrong (places.json only): these win over both files' `mobs`.
+    #[serde(default)]
+    corrections: Corrections,
     /// Filled in on loading: for each block of 100 mob types (the type / 100), the dungeon
     /// and mode every listed mob in it is in, when there are two or more and they agree.
     #[serde(skip)]
@@ -401,8 +411,8 @@ struct DungeonFile {
 
 impl DungeonFile {
     /// Works out this file's blocks, then adds `other`'s dungeons and mobs (never over
-    /// this file's own). Only the scrape's mobs make blocks: the hand-kept places list
-    /// bosses one by one.
+    /// this file's own), and last its corrections, over everything. Only the scrape's mobs
+    /// make blocks: the hand-kept places list bosses one by one.
     fn merge(&mut self, other: DungeonFile) {
         self.find_blocks();
         for (id, d) in other.dungeons {
@@ -411,6 +421,7 @@ impl DungeonFile {
         for (id, m) in other.mobs {
             self.mobs.entry(id).or_insert(m);
         }
+        self.mobs.extend(other.corrections.mobs);
     }
 
     /// The scrape misses a few of a dungeon's mobs (Vakron, the last boss of Vakron Sky
@@ -436,6 +447,23 @@ impl DungeonFile {
     }
 }
 
+/// See [`DungeonFile::corrections`].
+#[derive(Debug, Default, Deserialize)]
+struct Corrections {
+    #[serde(default)]
+    mobs: BTreeMap<u32, DungeonMob>,
+}
+
+/// The dungeon maps somebody has been on, by map number, and the keys our lists have for the
+/// dungeons the game names otherwise (`FierceHornCave` is their `HornCave`).
+#[derive(Debug, Default, Deserialize)]
+struct MapFile {
+    #[serde(default)]
+    aliases: BTreeMap<String, String>,
+    #[serde(default)]
+    maps: BTreeMap<u32, DungeonMob>,
+}
+
 #[derive(Debug, Deserialize)]
 struct DungeonEntry {
     name: String,
@@ -443,13 +471,15 @@ struct DungeonEntry {
     kind: Option<String>,
 }
 
+/// Where a mob type (or a map) is, as the files have it.
 #[derive(Debug, Deserialize)]
 struct DungeonMob {
     dungeon: String,
     mode: Option<String>,
 }
 
-/// Where a mob type is: its dungeon (ID and name), the dungeon's type and the mode.
+/// Where a mob type, a map or a fight is: its dungeon (ID and name), the dungeon's type and
+/// the mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DungeonPlace<'a> {
     pub id: &'a str,
@@ -562,6 +592,8 @@ pub struct GameData {
     theostones: TheostoneFile,
     /// Dungeon mobs, for the history's dungeon runs (optional).
     dungeons: DungeonFile,
+    /// Dungeons by map number (optional).
+    maps: MapFile,
     /// Field bosses on the world map (optional).
     field_bosses: FieldBossFile,
     /// Pets' names (optional).
@@ -578,6 +610,8 @@ pub struct GameData {
     arcana: Arc<crate::arcana::Book>,
     /// Dungeon bosses' mechanics, for the boss warnings (optional).
     mechanics: meter_core::mechanics::Book,
+    /// What each boss is known to cast when, by mob type (optional).
+    boss_scripts: BTreeMap<u32, Arc<Script>>,
     cast_defaults: CastMapping,
     /// Why no skills are loaded (missing files, unreadable, bad JSON…).
     problem: Option<String>,
@@ -615,6 +649,7 @@ impl GameData {
             groups: meter_core::skillgroups::SkillGroups::default(),
             theostones: TheostoneFile::default(),
             dungeons: DungeonFile::default(),
+            maps: MapFile::default(),
             field_bosses: FieldBossFile::default(),
             pets: PetFile::default(),
             pet_spawns: PetSpawnFile::default(),
@@ -626,6 +661,7 @@ impl GameData {
             pantheon: PantheonFile::default(),
             arcana: Arc::default(),
             mechanics: meter_core::mechanics::Book::default(),
+            boss_scripts: BTreeMap::new(),
             cast_defaults: CastMapping::default(),
             problem: None,
             last_attempt: None,
@@ -666,6 +702,7 @@ impl GameData {
                     self.theostones = read_json::<TheostoneFile>(&dir.join(THEOSTONES_FILE)).unwrap_or_default();
                     self.dungeons = read_json::<DungeonFile>(&dir.join(DUNGEONS_FILE)).unwrap_or_default();
                     self.dungeons.merge(read_json::<DungeonFile>(&dir.join(PLACES_FILE)).unwrap_or_default());
+                    self.maps = read_json::<MapFile>(&dir.join(MAPS_FILE)).unwrap_or_default();
                     self.field_bosses = read_json::<FieldBossFile>(&dir.join(FIELD_BOSSES_FILE)).unwrap_or_default();
                     self.pets = read_json::<PetFile>(&dir.join(PETS_FILE)).unwrap_or_default();
                     self.pet_spawns = read_json::<PetSpawnFile>(&dir.join(PET_SPAWNS_FILE)).unwrap_or_default();
@@ -677,6 +714,7 @@ impl GameData {
                     self.pantheon = read_json::<PantheonFile>(&dir.join(PANTHEON_FILE)).unwrap_or_default();
                     self.arcana = Arc::new(read_json(&dir.join(ARCANA_FILE)).unwrap_or_default());
                     self.mechanics = read_json(&dir.join(MECHANICS_FILE)).unwrap_or_default();
+                    self.boss_scripts = read_json::<ScriptFile>(&dir.join(SCRIPTS_FILE)).unwrap_or_default().scripts();
                     self.cast_defaults = read_json(&dir.join(CAST_DEFAULTS_FILE)).unwrap_or_default();
                     self.enrage = read_json(&dir.join(crate::enrage::FILE)).unwrap_or_default();
                     self.cleansable = read_json(&dir.join(crate::cleanse::FILE)).unwrap_or_default();
@@ -773,14 +811,42 @@ impl GameData {
     }
 
     /// The dungeon (or Sealed Dungeon, Dimensional Invasion…) a mob type belongs to, if any:
-    /// the data's word for it, else its block's (see [`DungeonFile::find_blocks`]).
+    /// the data's word for it (a correction first), else its block's (see
+    /// [`DungeonFile::find_blocks`]).
     pub fn dungeon(&self, mob_type: u32) -> Option<DungeonPlace<'_>> {
         let (dungeon, mode) = match self.dungeons.mobs.get(&mob_type) {
             Some(m) => (&m.dungeon, m.mode.as_deref()),
             None => self.dungeons.blocks.get(&(mob_type / 100)).map(|(d, m)| (d, m.as_deref()))?,
         };
-        let (id, d) = self.dungeons.dungeons.get_key_value(dungeon)?;
+        self.place(dungeon, mode)
+    }
+
+    /// The dungeon with this key, in this mode; none when no list has it.
+    fn place<'a>(&'a self, key: &str, mode: Option<&'a str>) -> Option<DungeonPlace<'a>> {
+        let (id, d) = self.dungeons.dungeons.get_key_value(key)?;
         Some(DungeonPlace { id, name: &d.name, kind: d.kind.as_deref(), mode })
+    }
+
+    /// Where a fight was: by the game's own name for the dungeon it was in (`event`, a map
+    /// event's: `DeadDramataNest_Hard_MapEvent`), else by the map's number, else by the mob's
+    /// type ([`Self::dungeon`]). So a dungeon's mobs the lists lack, or have in another mode,
+    /// are where the game said you were.
+    ///
+    /// A name whose level no mode is known for (`G_01`, something new) still says which
+    /// dungeon: the mode is then the mob's, if the lists have it there, else the map's, else
+    /// none. A name no list has a dungeon for says nothing.
+    pub fn place_of(&self, event: Option<&str>, map: Option<u32>, mob: Option<u32>) -> Option<DungeonPlace<'_>> {
+        let by_name = event.and_then(parse_event_place).and_then(|(key, level)| {
+            let key = self.maps.aliases.get(key).map_or(key, String::as_str);
+            self.place(key, level_mode(level))
+        });
+        let by_map = map.and_then(|m| self.maps.maps.get(&m)).and_then(|m| self.place(&m.dungeon, m.mode.as_deref()));
+        let by_mob = mob.and_then(|m| self.dungeon(m));
+        let mut place = by_name.or_else(|| by_map.clone()).or_else(|| by_mob.clone())?;
+        if place.mode.is_none() {
+            place.mode = [by_mob, by_map].into_iter().flatten().filter(|p| p.id == place.id).find_map(|p| p.mode);
+        }
+        Some(place)
     }
 
     /// Every boss the dungeon lists place (dungeons, raids, strongholds…), with where.
@@ -944,8 +1010,10 @@ impl GameData {
     pub fn annotate_target(&self, t: &mut meter_core::meter::TargetView) {
         if let Some((name, boss)) = t.mob_type.and_then(|m| self.npc(m)) {
             t.name = name;
-            t.boss = boss;
+            t.boss |= boss;
         }
+        // (A boss the meter learnt from the traffic is one, though the data doesn't say so.)
+        t.boss &= !t.mob_type.is_some_and(|m| self.is_dummy(m));
         tidy(&mut t.name);
         // Its target, when that's a mob, by name too (not "Mob 2400123").
         if let Some(a) = t.attacking.as_mut() {
@@ -1082,6 +1150,12 @@ impl GameData {
         self.mechanics.clone()
     }
 
+    /// What each boss is known to cast when, by mob type: a boss in one mode (none without
+    /// the file, or for a boss nobody has worked out).
+    pub fn boss_scripts(&self) -> &BTreeMap<u32, Arc<Script>> {
+        &self.boss_scripts
+    }
+
     /// Boss skills the data says always to warn about.
     /// The app's default warn and timer choices for boss casts (boss-cast-defaults.json).
     pub fn default_cast_warns(&self) -> BTreeMap<u32, bool> {
@@ -1144,6 +1218,12 @@ impl GameData {
             .collect()
     }
 
+    /// The mob types that are training dummies: never to be taken for a boss, whatever the
+    /// traffic says of them.
+    pub fn dummy_types(&self) -> Vec<u32> {
+        self.npcs.npcs.iter().filter(|(_, e)| dummy_entry(e)).map(|(id, _)| *id).collect()
+    }
+
     /// A training dummy (the Training Scarecrow): dummy mode's target.
     pub fn is_dummy(&self, type_id: u32) -> bool {
         self.npcs.npcs.get(&type_id).is_some_and(dummy_entry)
@@ -1186,7 +1266,8 @@ impl GameData {
             if !e.name.is_empty() {
                 enc.target = Some(e.name.clone());
             }
-            enc.target_boss = e.boss && !dummy_entry(e);
+            // (One the meter learnt is a boss stays one, though the data doesn't say so.)
+            enc.target_boss = (e.boss || enc.target_boss) && !dummy_entry(e);
         }
         if let Some(t) = enc.target.as_mut() {
             tidy(t);
@@ -2438,11 +2519,324 @@ mod tests {
         for mob in [2_300_276, 2_300_299] {
             assert_eq!(d.dungeon(mob).map(|p| p.name), Some("Mirror of Scarlet Desire"), "{mob}");
         }
-        // Every mob placed by hand names a dungeon one of the two files has.
+        // Every mob placed or put right by hand names a dungeon one of the two files has.
         let places: DungeonFile = read_json(&PathBuf::from("../../gamedata").join(PLACES_FILE)).unwrap();
-        for (mob, m) in &places.mobs {
+        for (mob, m) in places.mobs.iter().chain(&places.corrections.mobs) {
             assert!(d.place_name(&m.dungeon).is_some(), "{mob}: {}", m.dungeon);
         }
+    }
+
+    #[test]
+    fn the_shipped_files_put_right_what_the_scrape_has_wrong() {
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let at = |mob| d.dungeon(mob).map(|p| (p.id, p.mode.unwrap_or_default()));
+        // Dying Dramata's Nest: its hard mode's mobs, which the scrape has as the normal one's.
+        let hard: Vec<u32> = [2_300_146, 2_300_147].into_iter().chain(2_300_149..=2_300_160).collect();
+        for mob in &hard {
+            assert_eq!(at(*mob), Some(("DeadDramataNest", "Conquest [Hard]")), "{mob}");
+        }
+        // The normal one's are as they were, and the two among the hard ones' numbers that
+        // belong to the Mirror of Scarlet Desire.
+        assert_eq!(at(2_310_507), Some(("DeadDramataNest", "Conquest")));
+        assert_eq!(at(2_300_507), Some(("DeadDramataNest", "Conquest")));
+        for mob in [2_300_148, 2_300_161] {
+            assert_eq!(d.dungeon(mob).map(|p| p.name), Some("Mirror of Scarlet Desire"), "{mob}");
+        }
+        // The Submerged Life Temple: one stage of it.
+        for mob in 2_300_015..=2_300_029 {
+            assert_eq!(at(mob), Some(("SunkenTemple", "Stage 2")), "{mob}");
+        }
+        for mob in [2_300_014, 2_300_030, 2_301_501] {
+            assert_eq!(at(mob), Some(("SunkenTemple", "Ordeal")), "{mob}");
+        }
+        // Nothing else is put right, and each is a mob the scrape has in that dungeon.
+        let dir = PathBuf::from("../../gamedata");
+        let places: DungeonFile = read_json(&dir.join(PLACES_FILE)).unwrap();
+        let scrape: DungeonFile = read_json(&dir.join(DUNGEONS_FILE)).unwrap();
+        assert_eq!(places.corrections.mobs.len(), hard.len() + 15);
+        for (mob, m) in &places.corrections.mobs {
+            let was = &scrape.mobs[mob];
+            assert!(was.dungeon == m.dungeon && was.mode != m.mode, "{mob}");
+        }
+    }
+
+    #[test]
+    fn the_shipped_maps_are_dungeons_the_lists_have() {
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        assert_eq!(d.maps.maps.len(), 18);
+        for (map, m) in &d.maps.maps {
+            let place = d.place_of(None, Some(*map), None).unwrap_or_else(|| panic!("{map}: no dungeon {}", m.dungeon));
+            assert!(*map >= meter_core::dungeon::FIRST_DUNGEON_MAP && place.mode.is_some(), "{map}");
+            // A mode the app shows today: a level's.
+            assert!(["Easy", "Normal", "Hard", "G_03", "G_09"].iter().any(|l| level_mode(l) == place.mode), "{map}: {:?}", place.mode);
+        }
+        for (name, key) in &d.maps.aliases {
+            assert!(d.place_name(key).is_some() && d.place_name(name).is_none(), "{name}: {key}");
+        }
+        let at = |event, map, mob| d.place_of(event, map, mob).map(|p| (p.id, p.mode.unwrap_or_default()));
+        // The Nest by its two maps, whatever the mob.
+        assert_eq!(at(None, Some(610_044), None), Some(("DeadDramataNest", "Conquest [Hard]")));
+        assert_eq!(at(None, Some(600_042), Some(1)), Some(("DeadDramataNest", "Conquest")));
+        // Horn Den, which the game calls something else, and writes its own way.
+        assert_eq!(at(Some("FierceHornCave_Hard_Mapevent"), None, None), Some(("HornCave", "Conquest [Hard]")));
+        // Ludra's hard mode on mobs no list has.
+        assert_eq!(at(Some("ReforgedAbyss_Hard_Ketu_MapEvent"), None, Some(9_999_999)), Some(("ReforgedAbyss", "Conquest [Hard]")));
+        // A stage nobody has proven reads as it did: by the mob.
+        assert_eq!(at(Some("DeusCenter_G_01_MapEvent"), None, Some(2_320_601)), Some(("DeusCenter", "Stage 1")));
+        assert_eq!(at(Some("SunkenTemple_G_06_MapEvent"), None, Some(2_300_060)), Some(("SunkenTemple", "Ordeal")));
+        assert_eq!(at(Some("SunkenTemple_G_03_BossRoom_MapEvent"), Some(610_012), None), Some(("SunkenTemple", "Stage 2")));
+    }
+
+    /// A made-up data folder with three dungeons, a few mobs, corrections and maps.
+    fn with_places(tag: &str, maps: Option<&str>) -> GameData {
+        let dir = temp_dir(tag);
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "18010000": { "name": "Onslaught" } } }"#).unwrap();
+        fs::write(
+            dir.join(DUNGEONS_FILE),
+            r#"{ "dungeons": { "Old_Mill": { "name": "The Old Mill", "type": "Expedition" }, "Tower": { "name": "Tower", "type": "Transcendence" } },
+                 "mobs": { "2990001": { "dungeon": "Old_Mill", "mode": "Conquest" }, "2990002": { "dungeon": "Old_Mill", "mode": "Conquest" },
+                           "2990003": { "dungeon": "Old_Mill", "mode": "Conquest" },
+                           "2980001": { "dungeon": "Tower", "mode": "Ordeal" } } }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join(PLACES_FILE),
+            r#"{ "dungeons": { "Cellar": { "name": "Cellar", "type": "Sealed Dungeon" } },
+                 "mobs": { "2970001": { "dungeon": "Cellar" }, "2990001": { "dungeon": "Cellar" } },
+                 "corrections": { "mobs": { "2990002": { "dungeon": "Old_Mill", "mode": "Conquest [Hard]" }, "2970001": { "dungeon": "Tower", "mode": "Stage 1" },
+                                            "2960001": { "dungeon": "Tower", "mode": "Stage 1" }, "2960002": { "dungeon": "Tower", "mode": "Stage 1" } } } }"#,
+        )
+        .unwrap();
+        if let Some(text) = maps {
+            fs::write(dir.join(MAPS_FILE), text).unwrap();
+        }
+        let d = GameData::load_first(vec![dir.clone()]);
+        assert!(d.problem().is_none());
+        fs::remove_dir_all(dir).ok();
+        d
+    }
+
+    const MADE_UP_MAPS: &str = r#"{ "source": { "note": "made up" }, "aliases": { "DustyMill": "Old_Mill" },
+        "maps": { "700001": { "dungeon": "Old_Mill", "mode": "Exploration" }, "700002": { "dungeon": "Tower", "mode": "Stage 4" },
+                  "700003": { "dungeon": "Cellar" }, "700004": { "dungeon": "Gone", "mode": "Conquest" }, "700005": { "dungeon": "Tower" } } }"#;
+
+    #[test]
+    fn corrections_win_over_the_scrape_and_make_no_block() {
+        let d = with_places("corrections", None);
+        let at = |mob| d.dungeon(mob).map(|p| (p.id, p.mode));
+        assert_eq!(at(2_990_001), Some(("Old_Mill", Some("Conquest"))), "not put right: the scrape's, over the places'");
+        assert_eq!(at(2_990_002), Some(("Old_Mill", Some("Conquest [Hard]"))), "over the scrape");
+        assert_eq!(at(2_970_001), Some(("Tower", Some("Stage 1"))), "over the places' own");
+        assert_eq!(at(2_960_001), Some(("Tower", Some("Stage 1"))), "one neither has");
+        // Two corrected mobs of one block say nothing of a third; and the scrape's block is
+        // as the scrape has it.
+        assert_eq!(at(2_960_003), None);
+        assert_eq!(at(2_990_009), Some(("Old_Mill", Some("Conquest"))));
+    }
+
+    #[test]
+    fn a_fight_is_placed_by_the_games_name_then_the_map_then_the_mob() {
+        let d = with_places("place-of", Some(MADE_UP_MAPS));
+        let at = |event, map, mob| d.place_of(event, map, mob).map(|p| (p.id, p.mode));
+        let mill = |mode| Some(("Old_Mill", Some(mode)));
+        // The game's name, over a map and a mob that say otherwise.
+        assert_eq!(at(Some("Old_Mill_Hard_MapEvent"), Some(700_002), Some(2_980_001)), mill("Conquest [Hard]"));
+        assert_eq!(at(Some("DustyMill_Normal_Attic_Mapevent"), None, None), mill("Conquest"), "by another name of it");
+        // No name, none that says a place, or one no list has: the map, over the mob.
+        for event in [None, Some("BossChallenge_MapEvent"), Some("Old_Mill_Hard"), Some("Nowhere_Hard_MapEvent"), Some("")] {
+            assert_eq!(at(event, Some(700_001), Some(2_990_002)), mill("Exploration"), "{event:?}");
+        }
+        // Nor a map: the mob, as ever.
+        assert_eq!(at(None, None, Some(2_990_002)), mill("Conquest [Hard]"));
+        assert_eq!(at(Some("Nowhere_Hard_MapEvent"), Some(21), Some(2_990_001)), mill("Conquest"));
+        assert_eq!(at(None, Some(700_004), Some(2_990_001)), mill("Conquest"), "a map in a dungeon no list has");
+        assert_eq!(at(None, Some(700_003), Some(2_990_001)), Some(("Cellar", None)), "a place without modes");
+        assert_eq!(at(None, Some(21), Some(5)), None);
+        assert_eq!(at(None, None, None), None);
+        // All of the place, not only its key.
+        let whole = DungeonPlace { id: "Old_Mill", name: "The Old Mill", kind: Some("Expedition"), mode: Some("Exploration") };
+        assert_eq!(d.place_of(Some("Old_Mill_Easy_MapEvent"), None, None), Some(whole));
+    }
+
+    #[test]
+    fn a_level_with_no_mode_takes_the_mobs_then_the_maps() {
+        let d = with_places("no-mode", Some(MADE_UP_MAPS));
+        let at = |event, map, mob| d.place_of(event, map, mob).map(|p| (p.id, p.mode));
+        let first = Some("Tower_G_01_MapEvent");
+        assert_eq!(at(first, Some(700_002), Some(2_980_001)), Some(("Tower", Some("Ordeal"))), "the mob's");
+        assert_eq!(at(first, Some(700_002), Some(2_990_001)), Some(("Tower", Some("Stage 4"))), "a mob of another dungeon: the map's");
+        assert_eq!(at(first, Some(700_001), Some(2_990_001)), Some(("Tower", None)), "neither is there");
+        assert_eq!(at(first, None, None), Some(("Tower", None)));
+        // A level that has one keeps it.
+        assert_eq!(at(Some("Tower_G_09_MapEvent"), None, Some(2_980_001)), Some(("Tower", Some("Stage 4"))));
+        // A map with no mode of its own: the mob's.
+        assert_eq!(at(None, Some(700_005), Some(2_980_001)), Some(("Tower", Some("Ordeal"))));
+    }
+
+    #[test]
+    fn maps_missing_or_unreadable_are_none() {
+        for (tag, maps) in [("no-maps", None), ("bad-maps", Some("{ not json")), ("odd-maps", Some(r#"{ "maps": { "x": 1 } }"#))] {
+            let d = with_places(tag, maps);
+            assert!(d.maps.maps.is_empty() && d.maps.aliases.is_empty(), "{tag}");
+            // Everything else is there, and the name and the mob still place a fight.
+            assert_eq!(d.place_of(None, Some(700_001), Some(2_990_001)).and_then(|p| p.mode), Some("Conquest"), "{tag}");
+            assert_eq!(d.place_of(Some("Tower_G_03_MapEvent"), None, None).and_then(|p| p.mode), Some("Stage 2"), "{tag}");
+        }
+    }
+
+    #[test]
+    fn boss_scripts_are_read_with_the_rest_and_again_with_it() {
+        let dir = temp_dir("boss-scripts");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "11100000": { "name": "Ruinous Blow" } } }"#).unwrap();
+        // No file, or one that doesn't read: no scripts, and everything else as ever.
+        let mut d = GameData::load_first(vec![dir.clone()]);
+        assert!(d.boss_scripts().is_empty() && d.problem().is_none());
+        let file = dir.join(SCRIPTS_FILE);
+        for broken in ["{ not json", r#"{ "bosses": 5 }"#, "[]"] {
+            fs::write(&file, broken).unwrap();
+            d.reload();
+            assert!(d.boss_scripts().is_empty() && d.problem().is_none() && d.skill_count() == 1, "{broken}");
+        }
+        fs::write(&file, r#"{ "bosses": [ { "modes": [{ "type": 2990001 }, { "type": 2990002 }], "casts": [{ "skills": [1990010], "at_hp": 80 }] } ] }"#).unwrap();
+        d.reload();
+        assert_eq!(d.boss_scripts().keys().copied().collect::<Vec<_>>(), [2_990_001, 2_990_002]);
+        assert_eq!(d.boss_scripts()[&2_990_002].casts[0].at_hp, Some(80.0));
+        fs::remove_file(&file).unwrap();
+        d.reload();
+        assert!(d.boss_scripts().is_empty());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_shipped_boss_scripts_hold_together() {
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let raw: serde_json::Value = read_json(&PathBuf::from("../../gamedata").join(SCRIPTS_FILE)).unwrap();
+        let scripts = d.boss_scripts();
+        assert_eq!(scripts.len(), 15);
+        for boss in raw["bosses"].as_array().unwrap() {
+            let name = boss["boss"].as_str().unwrap();
+            let types: Vec<u32> = boss["modes"].as_array().unwrap().iter().map(|m| m["type"].as_u64().unwrap() as u32).collect();
+            for (kind, mode) in types.iter().zip(boss["modes"].as_array().unwrap()) {
+                // A boss the lists have, by this name, in this mode; recorded, not taken over.
+                assert_eq!(d.npc(*kind), Some((name.to_string(), true)), "{kind}");
+                assert_eq!(d.dungeon(*kind).and_then(|p| p.mode), mode["mode"].as_str(), "{kind}");
+                assert!(mode["pulls"].as_u64().unwrap() > 0 && !scripts[kind].taken_over, "{kind}");
+            }
+            // Nothing in the file was left out in reading it, and `types` name its own.
+            let is_for = |e: &serde_json::Value, kind: u32| {
+                let Some(only) = e.get("types") else { return true };
+                let only: Vec<u32> = only.as_array().unwrap().iter().map(|t| t.as_u64().unwrap() as u32).collect();
+                assert!(!only.is_empty() && only.iter().all(|t| types.contains(t)), "{name}: {e}");
+                only.contains(&kind)
+            };
+            let none = Vec::new();
+            let list = |v: &'static str| boss.get(v).and_then(|l| l.as_array()).unwrap_or(&none);
+            let count = |v: &'static str| boss.get(v).and_then(|l| l.as_object()).map_or(0, |l| l.len());
+            for kind in &types {
+                let s = &scripts[kind];
+                assert_eq!(s.casts.len(), list("casts").iter().filter(|e| is_for(e, *kind)).count(), "{name}");
+                assert_eq!(s.blocks.len(), list("blocks").iter().filter(|e| is_for(e, *kind)).count(), "{name}");
+                assert_eq!((s.lengths.len(), s.chains.len(), s.forks.len(), s.repeats.len()), (count("lengths"), count("chains"), count("forks"), count("repeats")), "{name}");
+                let leads: usize = list("casts").iter().filter(|e| is_for(e, *kind)).flat_map(|e| e.get("lead").and_then(|l| l.as_array()).unwrap_or(&none)).filter(|l| is_for(l, *kind)).count();
+                assert_eq!(s.casts.iter().map(|c| c.lead.len()).sum::<usize>(), leads, "{name}");
+            }
+        }
+        for (kind, s) in scripts {
+            let has_length = |skill: &u32| assert!(s.lengths.contains_key(skill), "{kind}: {skill} has no length");
+            // What always follows, or may, is a move; and nothing follows itself round.
+            for start in s.chains.keys() {
+                has_length(start);
+                let (mut at, mut steps) = (*start, 0);
+                while let Some(next) = s.chains.get(&at) {
+                    has_length(next);
+                    (at, steps) = (*next, steps + 1);
+                    assert!(steps <= s.chains.len(), "{kind}: {start} goes round");
+                }
+            }
+            for (skill, f) in &s.forks {
+                assert!(!s.chains.contains_key(skill), "{kind}: {skill} is both");
+                [skill, &f.then, &f.other].into_iter().chain(&f.skills).for_each(has_length);
+            }
+            for skill in s.repeats.keys() {
+                has_length(skill);
+                assert!(s.chains.values().any(|then| then == skill) && !s.chains.contains_key(skill), "{kind}: {skill}");
+            }
+            for b in &s.blocks {
+                assert!(s.lengths[&b.skill] < b.s, "{kind}");
+            }
+            assert!(!s.casts.is_empty() && s.casts.iter().any(|c| c.at_hp.is_some()), "{kind}");
+            let mut seen = std::collections::HashSet::new();
+            for c in &s.casts {
+                // A row's name on the page: one a cast.
+                assert!(seen.insert((c.skills[0], c.nth, c.again.is_some())), "{kind}: {c:?}");
+                if let Some(mark) = c.at_hp {
+                    assert!((1.0..=100.0).contains(&mark) && c.nth.is_some(), "{kind}: {c:?}");
+                    c.skills.iter().for_each(has_length);
+                }
+                c.after.iter().flat_map(|a| &a.skills).chain(c.from.iter().flat_map(|f| f.skills.iter().chain(f.via.iter().flatten()))).for_each(has_length);
+                // What a lead announces begins as the lead's own move ends.
+                for l in &c.lead {
+                    for skill in &l.skills {
+                        has_length(skill);
+                        assert!((s.lengths[skill] - l.s).abs() < 0.01, "{kind}: {skill}");
+                    }
+                }
+            }
+        }
+        // Durvati's two modes: the last swamp under another ID, and in hard mode his first
+        // 1604230 isn't counted from 1604140. Nothing else.
+        let (normal, hard) = (&scripts[&2_310_509], &scripts[&2_300_155]);
+        let marks = |s: &Script| s.casts.iter().filter_map(|c| Some((c.skills[0], c.nth?, c.at_hp?))).collect::<Vec<_>>();
+        assert_eq!(marks(normal), [(1_805_110, 1, 66.0), (1_604_330, 1, 30.0), (1_805_110, 2, 15.0)]);
+        assert_eq!(marks(hard), [(1_805_110, 1, 66.0), (1_604_330, 1, 30.0), (1_805_120, 1, 15.0)]);
+        let rest = |s: &Script| s.casts.iter().filter(|c| c.at_hp != Some(15.0) && !c.opening).cloned().collect::<Vec<_>>();
+        assert_eq!(rest(normal), rest(hard));
+        let opening = |s: &Script| s.casts.iter().find(|c| c.opening).unwrap().lead.iter().map(|l| l.skills.clone()).collect::<Vec<_>>();
+        assert_eq!(opening(normal), [vec![1_604_140], vec![1_805_125, 1_805_126]]);
+        assert_eq!(opening(hard), [vec![1_805_125, 1_805_126]]);
+        assert!(normal.lengths == hard.lengths && normal.chains == hard.chains);
+        // What didn't come often enough to count down to: Veltiras' last blast, and in hard
+        // mode the one after Valkan's first pillars.
+        let brings = |kind: u32, skill: u32| scripts[&kind].casts.iter().filter(|c| c.skills.contains(&skill)).filter_map(|c| c.nth).collect::<Vec<_>>();
+        assert!([2_311_302, 2_321_302].iter().all(|k| scripts[k].casts.iter().all(|c| !c.skills.contains(&1_802_235))));
+        assert_eq!((brings(2_311_303, 1_804_120), brings(2_321_303, 1_804_120)), (vec![1], vec![2]));
+    }
+
+    #[test]
+    fn a_boss_the_meter_learnt_stays_one_but_never_a_dummy() {
+        let dir = temp_dir("learnt");
+        fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "11100000": { "name": "Ruinous Blow" } } }"#).unwrap();
+        fs::write(
+            dir.join(NPCS_FILE),
+            r#"{ "npcs": { "2400009": { "name": "Made-up Boss", "boss": true }, "2400010": { "name": "Made-up Mob" }, "2400011": { "name": "" },
+                           "2400012": { "name": "Training Scarecrow", "boss": true }, "2400013": { "name": "", "dummy": true, "boss": true } } }"#,
+        )
+        .unwrap();
+        let d = GameData::load_first(vec![dir.clone()]);
+        // (type, the mark it came with) and the mark it should have.
+        for (kind, marked, boss) in [
+            (2_400_009, false, true),
+            (2_400_009, true, true),
+            (2_400_010, false, false),
+            (2_400_010, true, true), // learnt from the traffic
+            (2_400_011, true, true), // one without a name
+            (2_999_999, true, true), // one the data lacks
+            (2_999_999, false, false),
+            (2_400_012, true, false), // dummies
+            (2_400_012, false, false),
+            (2_400_013, true, false),
+        ] {
+            let mut v = view_with(Some(kind), &[]);
+            v.target_boss = marked;
+            d.annotate_view(&mut v);
+            assert_eq!(v.target_boss, boss, "a fight: {kind} {marked}");
+            let mut t = meter_core::meter::TargetView { name: "Someone".into(), mob_type: Some(kind), boss: marked, ..Default::default() };
+            d.annotate_target(&mut t);
+            assert_eq!(t.boss, boss, "a target: {kind} {marked}");
+        }
+        assert_eq!(d.dummy_types(), [2_400_012, 2_400_013]);
+        assert!(d.dummy_types().iter().all(|t| d.is_dummy(*t) && !d.boss_types().contains(t)));
+        fs::remove_dir_all(dir).ok();
     }
 
     #[test]

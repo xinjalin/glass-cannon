@@ -924,22 +924,125 @@ body[data-panel="farm"] #panel, body[data-panel="market-pins"] #panel { padding:
 #warning.soon #warning-time { font-size: calc(16 * var(--u)); }
 #warning.you #warning-name { font-size: calc(24 * var(--u)); color: var(--t0); }
 
-#timers { gap: 4px; }
-#timers li { height: calc(24 * var(--u)); padding: 0 calc(9 * var(--u)); border: 0; border-radius: 3px; background: var(--card); box-shadow: var(--card-edge); line-height: calc(24 * var(--u)); }
-#timers .fill { opacity: 0.5; }
-#timers li.danger .fill { opacity: 0.6; }
+/* A boss's next casts, in the look picked for them (data-look: hud.js): bars, one card with a ladder of the
+   boss's health marks, or bars with a tag in front. The red line down a row's left says it's a cast, whatever
+   is known of it; a red bar is a real countdown's alone (danger), its ring amber in the last seconds (near). */
+#timers { gap: 4px; --hp-lit: var(--hp); --warn-ink: var(--warn); --fig-ink: var(--fig); }
+/* A dark HP colour of the player's own is lighter there, as a bar's is. On pale glass amber words are too near
+   the glass, and on none the figures' colour can be the game's: both are brought nearer to the words'. */
+@supports (color: oklch(from red l c h)) {
+  :root:not([data-theme="seafoam-light"], [data-own~="turned"]) #timers { --hp-lit: oklch(from var(--hp) max(l, 0.55) c h); }
+}
+[data-own~="turned"] #timers,
+[data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers { --warn-ink: color-mix(in srgb, var(--warn) 50%, var(--t0)); }
+:root:not([data-own~="numbers"]) .widget[data-glass="clear"] > #timers { --fig-ink: color-mix(in srgb, var(--fig) 50%, var(--t0)); }
+#timers li { height: calc(24 * var(--u)); padding: 0 calc(9 * var(--u)) 0 calc(11 * var(--u)); border: 0; border-radius: 3px; background: var(--card); box-shadow: inset 3px 0 0 var(--bad), var(--card-edge); line-height: calc(24 * var(--u)); }
+#timers li.any { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px color-mix(in srgb, var(--warn) 60%, transparent); }
+#timers li.danger { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--bad); }
+#timers li.danger.near { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--warn); }
+#timers li.down { box-shadow: inset 3px 0 0 var(--mark), inset 0 0 0 1px var(--mark); }
+#timers .fill { opacity: 0.32; }
+#timers li.danger .fill { opacity: 0.54; }
 /* (Its red is a dark one there, and so are the words. The light theme's are pale on clear glass.) */
 [data-own~="turned"] #timers li.danger .fill,
 [data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers li.danger .fill { opacity: 0.25; }
+#timers li.down .fill { background: var(--mark); opacity: 0.3; }
+/* A time that isn't sure has no end: its bar fades out. (With weight enough to stand over a theme's own sheet.) */
+.widget[data-widget] > #timers[data-look] li.about .fill { background: linear-gradient(90deg, var(--acc-bar) 30%, transparent); }
 #timers .name { color: var(--t0); font-size: var(--f-name); font-weight: 500; }
-/* (The bar fades out under the seconds: a figure's colour can be close to the fill's, or to red.) */
-#timers .left { margin: 0 calc(-8 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(14 * var(--u)); background: linear-gradient(90deg, rgba(var(--card-rgb), 0), rgba(var(--card-rgb), 0.65) calc(14 * var(--u))) 0 1px / 100% calc(100% - 2px) no-repeat; color: var(--fig); font: 600 var(--f-name)/calc(24 * var(--u)) var(--code); }
-/* (A state's colour wins over the figures': a dangerous one's, and one about to land.) */
-#timers li.danger .left { color: var(--bad); }
-#timers li.soon .left { color: var(--warn); }
-#timers li.danger { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--bad); }
-#timers li.soon { box-shadow: inset 3px 0 0 var(--warn), inset 0 0 0 1px var(--warn); }
-#timers li.danger.soon { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--warn); }
+#timers li:is(.about, .soon) .name { color: var(--t2); }
+#timers li.learnt .name { color: var(--t3); }
+#timers li.down .name { font-weight: 600; }
+/* (Too narrow for all of it, “casts again in” is what gives way: not what it is, nor the time.) */
+#timers:not([data-look="tags"]) li.down .name { flex: none; }
+#timers:not([data-look="tags"]) li.down .left { display: flex; flex: 0 1 auto; align-items: baseline; min-width: 0; }
+#timers li.down .words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#timers li.down .left b { flex: none; }
+#timers .left { color: var(--t2); font: 400 var(--f-text)/calc(24 * var(--u)) var(--sans); }
+#timers .left b { color: var(--fig-ink); font: 600 var(--f-name)/1 var(--code); }
+[data-font="launcher"] #timers .left b,
+[data-font="launcher"] #timers[data-look="tags"] .left { word-spacing: -0.28em; }
+#timers .left small { color: var(--t3); font-size: var(--f-note); }
+#timers .left small:not(:empty) { margin-left: 0.5em; }
+#timers li.about .left, #timers li.about .left b { color: var(--t3); font-weight: 500; }
+/* (A state's colour wins over the figures': a countdown's, one about to end, and a cast that's ready.) */
+#timers li.danger .left b { color: var(--bad); }
+#timers li.danger.near .left b { color: var(--warn-ink); }
+#timers li.any .left { color: var(--warn-ink); font-weight: 600; }
+/* (A bar fades out under the seconds: a figure's colour can be close to the fill's, or to red.) */
+#timers li:is(.danger, .cool, .about, .down) .left { margin: 0 calc(-8 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(14 * var(--u)); background: linear-gradient(90deg, rgba(var(--card-rgb), 0), rgba(var(--card-rgb), 0.65) calc(14 * var(--u))) 0 1px / 100% calc(100% - 2px) no-repeat; }
+/* The boss's health under a bar that waits for it: at full strength on the nearest alone. */
+#timers .track { background: var(--track); }
+#timers .track i { background: var(--hp-lit); opacity: 0.9; }
+#timers .track u { background: var(--t0); }
+#timers li.far .track i { opacity: 0.4; }
+#timers li.far .track u { opacity: 0.75; }
+#timers[data-look="bars"] li.hp :is(.name, .left) { top: -1px; }
+/* While it's staggered the rows under that one are held: what's written in them is dimmed, not their glass. */
+#timers.held li:not(.down, .line) > * { opacity: 0.6; }
+#timers.held li:not(.down, .line) > .fill { opacity: 0.2; }
+[data-own~="turned"] #timers.held li:not(.down, .line) > :not(.fill),
+[data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers.held li:not(.down, .line) > :not(.fill) { opacity: 0.7; }
+/* (On clear glass there's the game behind them.) */
+.widget[data-glass="clear"] > #timers.held li:not(.down, .line) > :not(.fill) { opacity: 0.75; }
+/* (Faint words, and figures in a colour, would be lost with that on top.) */
+#timers.held[data-look] li:not(.down, .line) :is(.tag, .left, .left b) { color: var(--t1); }
+#timers.held[data-look] li.learnt :is(.tag, .name, .left small) { color: var(--t2); }
+
+/* A tag in front: what the cast goes by. */
+#timers[data-look="tags"] li { justify-content: flex-start; gap: calc(8 * var(--u)); padding-left: 3px; }
+#timers[data-look="tags"] li.down { padding-left: calc(11 * var(--u)); }
+#timers[data-look="tags"] .tag { box-sizing: border-box; width: calc(39 * var(--u)); background: var(--chosen); color: var(--t1); text-align: center; font: 600 var(--f-note)/calc(24 * var(--u)) var(--code); }
+#timers[data-look="tags"] .name { flex: 1; }
+#timers[data-look="tags"] .left { font: 600 var(--f-name)/calc(24 * var(--u)) var(--code); }
+#timers[data-look="tags"] li:is(.hp, .about) .left b { color: var(--t2); }
+#timers[data-look="tags"] li.down .left b { color: var(--t0); }
+/* (On the red of a countdown, amber or a fainter word is too weak for letters this small, and so is the red itself
+   with the tag's own ground over it.) */
+#timers[data-look="tags"] li.danger .tag { background: rgba(var(--card-rgb), 0.35); color: var(--t0); }
+#timers[data-look="tags"] li.learnt .tag { color: var(--t3); }
+
+/* The ladder: one card, without a row's own glass (a theme's sheet gives each one its corners: more weight than
+   that). What comes by time is above the line of the boss's health; each mark still to come is a rung below it. */
+#timers[data-look="ladder"] { gap: 0; }
+#timers[data-look="ladder"]:not(:empty) { padding: calc(5 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); border-radius: 4px; background: var(--card); box-shadow: var(--card-edge), var(--card-top); }
+.widget[data-widget] > #timers[data-look="ladder"] li { background: none; box-shadow: none; }
+#timers[data-look="ladder"] li { height: calc(22 * var(--u)); padding: 0; border-radius: 0; overflow: visible; line-height: calc(22 * var(--u)); }
+#timers[data-look="ladder"] .left { line-height: calc(22 * var(--u)); }
+#timers[data-look="ladder"] li:is(.danger, .cool, .about, .down) .left { margin: 0; padding: 0; background: none; }
+#timers[data-look="ladder"] li:is(.danger, .down)::before { content: ""; position: absolute; inset: 1px calc(-5 * var(--u)); border-radius: 3px; }
+#timers[data-look="ladder"] li.danger::before { background: color-mix(in srgb, var(--bad) 14%, transparent); box-shadow: inset 3px 0 0 var(--bad); }
+#timers[data-look="ladder"] li.down::before { background: color-mix(in srgb, var(--mark) 12%, transparent); box-shadow: inset 3px 0 0 var(--mark); }
+#timers[data-look="ladder"] .fill { inset: 1px calc(-5 * var(--u)); border-radius: 3px; }
+#timers[data-look="ladder"] li.danger .fill { opacity: 0.45; }
+/* (With no fade under it there, a red figure would be lost on the red.) */
+#timers[data-look="ladder"] li.danger:not(.near) .left b { color: var(--t0); }
+[data-own~="turned"] #timers[data-look="ladder"] li.danger .fill,
+[data-theme="seafoam-light"] .widget:not([data-glass="clear"]) #timers[data-look="ladder"] li.danger .fill { opacity: 0.2; }
+/* The line goes down from the last mark passed to the next. Its place is kept with room for a row over it, so the
+   first cast that comes by time doesn't move it. */
+#timers[data-look="ladder"] li.line { height: calc(28 * var(--u)); }
+#timers li.line:first-child { margin-top: calc(22 * var(--u)); }
+#timers .now { position: absolute; left: calc(-3 * var(--u)); right: 0; top: calc(6 * var(--u)); height: calc(17 * var(--u)); border-top: 2px solid var(--hp-lit); box-sizing: border-box; }
+#timers .now span { position: absolute; right: 0; top: calc(-9 * var(--u)); padding: 0 calc(5 * var(--u)); border-radius: 3px; background: var(--hp-lit); color: rgb(var(--card-rgb)); font: 600 var(--f-note)/calc(16 * var(--u)) var(--code); text-shadow: none; }
+@supports (color: oklch(from red l c h)) {
+  /* (Dark or white, whichever reads on it.) */
+  #timers .now span { color: oklch(from var(--hp-lit) clamp(0.16, (0.62 - l) * 999, 1) 0 0); }
+}
+[data-font="launcher"] #timers .now span { word-spacing: -0.28em; }
+/* The rail down the left: full below the line. Its first stretch is the line's, and each rung has its own. */
+#timers .rail { position: absolute; left: calc(3 * var(--u)); top: calc(6 * var(--u)); bottom: 0; width: 3px; border-radius: 1px 1px 0 0; background: var(--track); overflow: hidden; }
+#timers .rail i { position: absolute; left: 0; right: 0; top: 0; height: calc(17 * var(--u)); }
+#timers .rail i::after { content: ""; position: absolute; inset: 0 0 calc(-22 * var(--u)); background: var(--hp-lit); opacity: 0.75; }
+#timers[data-look="ladder"] li.hp { justify-content: flex-start; gap: calc(8 * var(--u)); padding-left: calc(18 * var(--u)); }
+#timers[data-look="ladder"] li.hp::after { content: ""; position: absolute; left: calc(3 * var(--u)); top: 0; bottom: 0; width: 3px; background: var(--track); }
+#timers[data-look="ladder"] li.line ~ li.hp::after { background: var(--hp-lit); opacity: 0.75; }
+#timers[data-look="ladder"] li.hp:last-child::after { bottom: calc(4 * var(--u)); border-radius: 0 0 1px 1px; }
+#timers[data-look="ladder"] li.hp::before { content: ""; position: absolute; z-index: 1; left: 0; top: calc(50% - 4.5 * var(--u)); width: calc(9 * var(--u)); height: calc(9 * var(--u)); box-sizing: border-box; border: 2px solid rgb(var(--card-rgb)); border-radius: 50%; background: var(--t0); }
+#timers[data-look="ladder"] li.hp.learnt::before { border-color: var(--t3); background: rgb(var(--card-rgb)); }
+#timers[data-look="ladder"] li.hp .tag { width: calc(30 * var(--u)); color: var(--fig-ink); font: 600 var(--f-name)/calc(22 * var(--u)) var(--code); }
+#timers[data-look="ladder"] li.hp.learnt .tag { color: var(--t3); }
+#timers[data-look="ladder"] li.hp .left { margin-left: auto; }
 
 #cubes { gap: 4px; }
 .cube { gap: calc(8 * var(--u)); padding: calc(6 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)) calc(11 * var(--u)); border-left: 0; background: var(--card); box-shadow: inset 3px 0 0 var(--cube), var(--card-edge), var(--card-top); }

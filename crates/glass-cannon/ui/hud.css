@@ -130,7 +130,7 @@ body {
 
 /* ---------------------------------------------------------------- boss timers */
 
-#timers { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3em; }
+#timers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3em; }
 #timers li {
   position: relative;
   display: flex;
@@ -145,14 +145,20 @@ body {
   line-height: 1.55em;
   font-variant-numeric: tabular-nums;
 }
-/* The bars take the bar colour chosen in the settings (else the theme's), as the meter's do. */
-#timers .fill { position: absolute; inset: 0 auto 0 0; background: var(--bar, var(--accent-fill)); opacity: 0.5; }
-#timers li.danger { border-color: var(--bad); }
+/* The bars take the bar colour chosen in the settings (else the theme's), as the meter's do; only a
+   real countdown's (danger) is red. All of them are as long as their row and scaled (hud.js). */
+#timers .fill { position: absolute; inset: 0; transform-origin: 0 50%; background: var(--bar, var(--accent-fill)); opacity: 0.5; }
 #timers li.danger .fill { background: var(--bad); opacity: 0.6; }
-#timers .name,
-#timers .left { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#timers .left { flex: none; }
-#timers li.soon { box-shadow: 0 0 0 1px var(--warn) inset; }
+/* A name that doesn't fit is cut, what stands at its right never. */
+#timers :is(.tag, .name, .left) { position: relative; white-space: nowrap; }
+#timers .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#timers :is(.tag, .left) { flex: none; }
+#timers .tag:empty { display: none; }
+#timers b { font-weight: inherit; }
+/* The boss's health along the foot of a bar that waits for it, and a tick where it comes. */
+#timers .track { position: absolute; left: 3px; right: 0; bottom: 0; height: 3px; }
+#timers .track i { position: absolute; inset: 0; transform-origin: 0 50%; }
+#timers .track u { position: absolute; bottom: 0; width: 2px; height: 6px; margin-left: -1px; }
 
 /* ---------------------------------------------------------------- hidden cubes */
 

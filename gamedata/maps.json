@@ -1,0 +1,83 @@
+{
+  "source": {
+    "note": "Written by hand from our own recordings: the dungeon maps seen in them, by map number, each with its dungeon (a key of dungeons.json) and mode, as the game's own name for the place said on entering it (0x922e, such as DeadDramataNest_Hard_MapEvent). The app goes by that name first, and by this table for a fight without it (saved before the name was kept, or over before it came). `aliases`: the key our lists have for a dungeon the game names otherwise. Map numbers follow no rule to go by (the Nest's hard mode is 610044, not 600043), so a map nobody has been on stays out. Aion 2 game data; names belong to NCSOFT. Not covered by Glass Cannon's MIT licence.",
+    "checked": "2027-01-02"
+  },
+  "aliases": {
+    "FierceHornCave": "HornCave"
+  },
+  "maps": {
+    "600012": {
+      "dungeon": "Urugugu_Canyon",
+      "mode": "Conquest"
+    },
+    "600022": {
+      "dungeon": "Fire_Temple",
+      "mode": "Conquest"
+    },
+    "600023": {
+      "dungeon": "Fire_Temple",
+      "mode": "Conquest [Hard]"
+    },
+    "600031": {
+      "dungeon": "Draupnir",
+      "mode": "Exploration"
+    },
+    "600042": {
+      "dungeon": "DeadDramataNest",
+      "mode": "Conquest"
+    },
+    "600055": {
+      "dungeon": "DeusCenter",
+      "mode": "Stage 2"
+    },
+    "600071": {
+      "dungeon": "BakronIsland",
+      "mode": "Exploration"
+    },
+    "600072": {
+      "dungeon": "BakronIsland",
+      "mode": "Conquest"
+    },
+    "600082": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest"
+    },
+    "600083": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "600092": {
+      "dungeon": "HornCave",
+      "mode": "Conquest"
+    },
+    "600093": {
+      "dungeon": "HornCave",
+      "mode": "Conquest [Hard]"
+    },
+    "600122": {
+      "dungeon": "CradleNihility",
+      "mode": "Conquest"
+    },
+    "600123": {
+      "dungeon": "CradleNihility",
+      "mode": "Conquest [Hard]"
+    },
+    "610012": {
+      "dungeon": "SunkenTemple",
+      "mode": "Stage 2"
+    },
+    "610044": {
+      "dungeon": "DeadDramataNest",
+      "mode": "Conquest [Hard]"
+    },
+    "610052": {
+      "dungeon": "DeusCenter",
+      "mode": "Stage 4"
+    },
+    "610062": {
+      "dungeon": "Arkanis",
+      "mode": "Stage 4"
+    }
+  }
+}

@@ -196,7 +196,8 @@ and `packet-lab holdup`:
   32 in all.
 - **A staggered boss is crit by nearly every hit**: 16,650 of 16,841 between `0xe005` state 3
   and its next `0xe005` with another state, against 32.3% outside. On 2026-12-17 the 11
-  staggers lasted 5.0 to 5.2 s, each ended by a message. A hit in the same millisecond as
+  staggers lasted 5.0 to 5.2 s, each ended by a message (Ludra's last 10: see
+  [Bosses' casts](#bosses-casts-checked-2027-01-02)). A hit in the same millisecond as
   the break or the gauge's return can't be placed on either side (those crit 28 of 52
   times on 2026-12-17, 52 of 101 in a Fire Temple run), so the [boss] tab leaves it out.
 - **Some specialties make a skill crit on every hit**, but which can't be read from the
@@ -817,7 +818,7 @@ death popup is told them.
 | opcode   | layout | what |
 | -------- | ------ | ---- |
 | `0x8d21` | varint entity, u8 flags, u8 state, flag 1: u64 berserk time (ms since 1970) | in combat (1) or out (0); a boss's carries when it goes berserk (Vakron's: 5 minutes after the pull) |
-| `0x3642` | varint entity, u8 flags, u8 reason, flag 1: u32 | an NPC left view: reason 3 = it died (all 97 deaths in Vakron), 1 and 7 others |
+| `0x3642` | varint entity, u8 flags, u8 reason, flag 1: u32 | an NPC left view: reason 3 = it died (all 97 deaths in Vakron), 7 = the game took it away (of 641 bosses that left so over 60 recordings none came back), 1 = it only went out of view (78 bosses, 53 of them back later as the same mob) |
 | `0x3603` | u16 result, u64 client time, u64 server time | the game's ping coming back, every 10 s |
 
 The client time in a ping is the client's clock: milliseconds since the PC started (its
@@ -831,6 +832,29 @@ Fights end the way the game says: on the boss's death (`0x8d04` / `0x3642` reaso
 when its HP is back to full after taking damage (a reset), when everyone in the party has
 left combat (`0x8d21`), after 15 s without damage (90 s while a boss is alive and in
 combat), or on a map change (`0x4002`).
+
+A boss that leaves alive (checked 2027-01-02 over 60 recordings):
+
+- **Taken away** (`0x3642` reason 7), or out of combat as it leaves: it reset, a wipe at
+  once.
+- **Out of view** (reason 1): the fight waits for it. It always came back by its spawn
+  (`0x3641`), with the same ID and type, and nothing of it was sent in between. That
+  spawn carries its HP: none that came back into the same fight had more than it left
+  with, so one back with over 5% of its max more than it was last known to have reset
+  meanwhile (Veltiras, out of view at 20% and back 53 s later at 77%): a wipe. So it is when
+  it isn't back within 90 s, when you change map, when you or your party hit a boss the
+  fight hasn't got, or when another of its type spawns (Silver Blade Rotan's next try has
+  a new ID). Such a wipe counts as having been when the boss left, and what was hit after
+  that, but for ticks still on the boss, is a fight of its own.
+- With two bosses, one out of view counts as dead once the other, in the fight since
+  before that and with a stagger gauge, is hit after it and dies.
+- **A boss's copy or helper** (types 2,900,000 to 2,979,999 marked as bosses, with no stagger
+  gauge, beside a boss that has one) neither ends a fight nor holds one up.
+
+A mob the data doesn't know as a boss is one all the same once it shows a stagger gauge
+(any `0xe005`), has a berserk time (`0x8d21` flag 1) or its type is named as a middle boss
+killed (`0x572e`): 23, 8 and 10 types in our recordings, every one a boss in the data.
+Training dummies have a gauge too, and are left out.
 
 After a reset nothing more lands on the boss in our recordings (checked 2026-12-19: three
 wipes, Atiel twice and Vakron hard once; the game ends damage over time with the reset).
@@ -879,7 +903,8 @@ Named in Questlog's message list, checked on our captures:
 | opcode   | layout | what |
 | -------- | ------ | ---- |
 | `0x3809` | varint caster, u8 flags, u32 skill, u8 level, target block (as `0x3802`), varint cast time (ms), u8, [flags 1: varint], [flags 2: varint attack speed], … | a cast with a cast time starting, by players and mobs (bosses too) |
-| `0x380c` | varint caster, u16 result, u32 skill, varint cooldown (ms) | that cast stopped before it went off (its cooldown starts) |
+| `0x380c` | varint caster, u16 result, u32 skill, varint cooldown (ms) | that cast stopped before it went off (its cooldown starts). The result says why: `0x1808` a stagger, `0x1813` its target had just died, 0 the caster died or left combat; `0x1802` once, unknown |
+| `0x3806` | varint caster, u32 skill, u8 cast ID (as its `0x3802`), result (u16 since December 2026, u8 in October) | a cast that had gone off is over, everybody's (one of the busiest messages; the meter keeps bosses' that ended early). The result says why: 0 by itself, 3 a stagger, 2 the caster died, `0x10` (`0x0f` in October) it left combat |
 | `0x381c` | varint caster, u8 flags, u32 skill, u8 level, target block (as `0x3802`), f32 charge speed, u8 | a charged skill starting to charge, yours too (`0x3809` never carries your own casts). It goes off (`0x3802`) as the skill's ID plus the level reached in its last digit. To the top of its 3 levels takes 1.5 s over the speed, and 0.7 of that with the skill's "+30% Skill Speed" specialty (1,220 charges checked, 2026-11-19). Summon Resurrection starts this way too, as a 2 s cast at any speed |
 | `0x3821` | as `0x380c` | another player's charge let go (its cooldown starts) |
 | `0x381b`, `0x381e` | u16, u32 skill / u8, u16, u32 skill, u32 level reached, u32 the skill cast | your own charge starting (with its `0x381c`) / let go (with its `0x3802`) |
@@ -901,7 +926,8 @@ the 4 revivals each follow that player's death by 4–8 s, and `0x572e` came the
 Nazmun's (2340615) casts show the pattern the meter's boss cast line follows: a cast time
 (`0x3809`, 1,030 ms), the cast going off on time (`0x3802`), and with it its areas
 (`0x3848`, six at once landing 1.9-2.7 s later). Boss timelines run from the boss's pull
-(its `0x8d21` in combat, or `0x8d52`), so they line up from one fight to the next.
+(its `0x8d21` in combat, or `0x8d52`), so they line up from one fight to the next (see
+[Bosses' casts](#bosses-casts-checked-2027-01-02)).
 The target block of a cast (`0x3802`, `0x3809`) is a u8 of flags, the varint target,
 [flags 1: a u32 part], the f32 facing of the caster (degrees), and [flags 2: 3 × f32, a
 position in cm]. The position is the target's, not the caster's (2026-11-21, one night's
@@ -981,7 +1007,7 @@ data's.
 
 | opcode   | layout | what |
 | -------- | ------ | ---- |
-| `0x922e` | u32 event ID, u8 length, its name, u8 state, varint stage, varint step, … | joining a map event (a dungeon's objectives) |
+| `0x922e` | u32 event ID, u8 length, its name, u8 state, varint stage, varint step, … | joining a map event (a dungeon's objectives). In a dungeon the name says which one and its level: `ReforgedAbyss_Hard_Ketu_MapEvent`, `SunkenTemple_G_03_BossRoom_MapEvent` (see below) |
 | `0x922d` | u32 event ID, u8 state (2 running, 3 done), varint stage, varint step, u8 count, that many objective flags, … | its progress (confirmed 2026-10-23; Vakron's stage goes up after each middle boss, Fire Temple's stays 1 and its step goes up, so stages are split at `0x572e`) |
 | `0x922f` | u32 event ID | leaving it |
 | `0x610b` | varint count, then tickets | every content ticket (confirmed: 73, every byte read) |
@@ -1021,6 +1047,14 @@ and Odyle energy inside each dungeon's own (`Fire_Temple_Normal_MapEvent`,
 `DeusCenter_G_03_MapEvent`, `BakronIsland_Hard_MapEvent`). What each ticket is, and how sure,
 is in `gamedata/tickets.json`.
 
+A dungeon's map event is named `<dungeon>_<level>_…MapEvent` (Horn Den writes `_Mapevent`),
+6 to 30 s after you enter, and again for its parts (`_BossRoom_`, `_Ketu_`). The level is
+`Easy`, `Normal` or `Hard` (Exploration, Conquest and Conquest [Hard] in the app), or
+`G_nn` in a dungeon with stages: `G_03` is Stage 2 and `G_09` Stage 4; `G_01` and `G_06`
+haven't been seen yet, so they aren't named. Solo and open-world events name no level. The
+meter keeps the first such name of each stay with its fights (`map_event`), so a dungeon is
+known by the game's own word before our data has its map or its mobs.
+
 In both Vakron Sky Island runs the main map event (`BakronIsland_Normal_MapEvent`) went to
 stage 2 just after Tiere died and stage 3 about 20 s after Thamon. Fire Temple's
 (`Fire_Temple_Normal_MapEvent`, six runs on 2026-10-23) stays at stage 1, its step going
@@ -1047,8 +1081,50 @@ name of 2-24 letters and digits), drops one at `0x9622` and all of them at `0x96
 the Force's 20 members churned (many `0x9622`), and in its open-world fights most of the
 dozen players nearby weren't in it.
 
+### Bosses' casts (checked 2027-01-02)
+
 Bosses' casts (`0x3802`, and `0x3809` / `0x380c` for those with a cast time) are kept per
-fight for the boss casts window.
+fight for the boss casts window, each with the boss's HP as it began (only when its spawn
+said its max: against the highest HP seen it would be points off), its own cooldown and, when
+it ended early, why and when. Atiel and the Talisra of Stage 4 (2356709) spawn with one max and have
+115% of it about 0.15 s later (17,544,000, then 20,175,600), which is what they're fought with:
+so the max is the spawn's, or the highest HP seen since it when that's more.
+
+- **Why a cast ended early** is the result of `0x380c` (before it went off) or `0x3806`
+  (after). Over 484 boss fights of our recordings: a stagger's `0x1808` came 115 times and 3
+  came 317 times, all but two within 0.14 s after the gauge broke (`0xe005` state 3). Of those
+  two, one boss's gauge was never sent (an open-world one, 2400800), and one is Atiel's
+  1801530 (2026-10-24), with no break at all. 2 came 219 times, each as the boss died;
+  `0x10` 31 times and `0x0f` once, each as it left combat; 0 in `0x380c` 184 times, one or
+  the other; `0x1813` 11 times. What the cast leaves behind can go on after a cut
+  (Nayatman's 1605370 in 4 of 5).
+- **A stagger** is kept from the break to the gauge's next other state. The boss's next
+  cast comes in the same bundle as that state or just after it, and before it in the bundle:
+  so a cast begun in a stagger's last half second isn't one made from inside it. (Casts made
+  from inside: 1000009 and 1001450 at every break, Bakarma's 1804361 at 0.2 and 3.3 s,
+  Siliator's 1606116, and the side casts that run on through it.) On the six bosses of the
+  Nest and the Cradle the next cast came 4.9 to 5.3 s after the break in 207 of 211, and 5.8
+  to 6.5 s in Valkan's other four.
+- **How long a stagger lasts** is said by an effect ("Stagger") the boss puts on itself
+  (`0x382a`) with the break, 0 to 0.13 s after that `0xe005`: `10000002`, or `10000052` at
+  Eternal Ludra's second in normal mode. It came with all 502 breaks of our recordings, and was
+  5,000 ms on every other boss (the gauge was back 5.07 to 5.22 s after the break, 401 times)
+  and 10,000 ms on Ludra, in both modes (10.09 to 10.20 s, 11 times): the meter adds 0.1 s. In
+  the other 90 the fight ended first.
+- **What a stagger cuts goes off the screen with the cut's message** (its line, its countdown,
+  its card), not with the break. Nothing came later of 122 casts cut before they went off. Of
+  those cut after, some go on regardless: they are in `gamedata/boss-mechanics.json`
+  (`lasting_casts`), with what Ludra casts after her first stagger (`after_stagger`: 1803000
+  10.6 to 10.7 s and 1803275 20.65 to 20.75 s after the break, 9 of 9).
+- **The clock** of a fight's boss times starts at the boss's own pull, if that was at most
+  120 s before the first hit on it, else at that hit: whatever else was hit before doesn't
+  count, nor does a boss's copy. In 63 of the 484 fights it had started on trash, or at a
+  pull that came to nothing, by up to 81 s. In combat again while the fight goes on, the pull
+  stays what it was; out of combat before anyone hit it, that pull is forgotten. With two
+  bosses it is the first one's.
+- **The boss's HP as the fight began** is the higher of its last HP before then and its first
+  after: a boss that reset can be pulled again before its healing was sent. Under 99%, you
+  joined late (19 of the 484).
 
 ### Hidden cubes and where you are (confirmed 2026-10-24)
 

@@ -82,9 +82,9 @@ pub struct AnalysisData {
     /// For the skill tooltips: each class skill's cooldown, cost, description and
     /// specialties, with the ones this ID shows were chosen.
     skill_details: BTreeMap<u32, serde_json::Value>,
-    /// Targets the game data marks as bosses.
+    /// Targets that are bosses: by the game data, or (the main one) by the traffic.
     bosses: Vec<u64>,
-    /// The dungeon (and mode) the main target is in, if any.
+    /// The dungeon (and mode) the fight was in, if any.
     place: Option<crate::runs::Place>,
     /// Set when this is a whole dungeon run.
     run: Option<RunInfo>,
@@ -150,6 +150,15 @@ fn killers(here: &[meter_core::meter::DeathView], others: &[&[meter_core::meter:
     let mut rows: Vec<KillerRow> = rows.into_values().collect();
     rows.sort_by(|a, b| b.deaths.cmp(&a.deaths).then(b.here.cmp(&a.here)).then(a.skill.cmp(&b.skill)));
     Killers { fights: 1 + others.len(), deaths: rows.iter().map(|r| r.deaths).sum(), rows }
+}
+
+/// A fight's bosses: the mobs whose type the data marks as one (`flagged`), and the main
+/// target when its view says it's one (a boss the meter learnt from the traffic, which the
+/// data may not know).
+fn bosses(a: &Analysis, flagged: impl Fn(u32) -> bool) -> Vec<u64> {
+    let mut bosses: Vec<u64> = a.mob_types.iter().filter(|(_, mob)| flagged(**mob)).map(|(id, _)| *id).collect();
+    bosses.extend(a.view.target_id.filter(|id| a.view.target_boss && !bosses.contains(id)));
+    bosses
 }
 
 /// Shows the page on a fight and (optionally) a player. From the overlay (the meter's
@@ -301,15 +310,12 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
         };
         killers(&a.view.deaths, &others, |skill| data.move_name(skill))
     };
-    let mut bosses = Vec::new();
     for (id, type_id) in &a.mob_types {
-        if let Some((name, boss)) = data.npc(*type_id) {
+        if let Some((name, _)) = data.npc(*type_id) {
             a.names.insert(*id, name);
-            if boss {
-                bosses.push(*id);
-            }
         }
     }
+    let bosses = bosses(&a, |mob| data.npc(mob).is_some_and(|(_, boss)| boss));
     // Mobs and NPCs with no name show as "Unknown", not a number; players not named yet
     // keep their "#ID", so they stay apart.
     let players: std::collections::HashSet<u64> =
@@ -320,7 +326,7 @@ pub fn analysis_data(app: State<'_, Arc<AppState>>, fight: Option<usize>, run: O
         }
     }
     let hold_up = meter_core::holdup::hold_up(&a, |t| bosses.contains(&t));
-    let place = a.view.target_type.and_then(|t| data.dungeon(t)).as_ref().map(crate::runs::Place::from);
+    let place = data.place_of(a.view.map_event.as_deref(), a.view.map, a.view.target_type).as_ref().map(crate::runs::Place::from);
     let intervals = crate::intervals::fight_reports(&a, |b| crate::intervals::data_cooldown(&data, b));
     // The page draws from the reports and the cooling; every press would only make what it
     // fetches (again each second of a live fight) bigger.
@@ -446,5 +452,27 @@ mod tests {
         // On its own: this fight's.
         let k = killers(&here, &[], |_| None);
         assert_eq!((k.fights, k.deaths, k.rows.len()), (1, 3, 2));
+    }
+
+    /// The main target counts when the view says it's a boss, though the data doesn't know
+    /// its type: so a boss learnt from the traffic has its held-up table.
+    #[test]
+    fn a_learnt_boss_is_one_of_the_fights_bosses() {
+        // Two mobs hit: 41 the most, and 52, whose type the data has as a boss.
+        let fight = |learnt: bool| -> Analysis {
+            serde_json::from_value(serde_json::json!({
+                "view": {
+                    "active": false, "duration_s": 10.0, "total_damage": 100, "total_dps": 10.0,
+                    "target": "Mob 9999902", "target_id": 41, "target_type": 9_999_902, "target_boss": learnt, "target_count": 2,
+                    "start_us": 0, "end_us": 10_000_000, "players": []
+                },
+                "hits": [], "effects": [], "names": {}, "mob_types": { "41": 9_999_902, "52": 7 }, "hold": { "staggers": [] }
+            }))
+            .unwrap()
+        };
+        assert_eq!(bosses(&fight(true), |mob| mob == 7), [52, 41]);
+        assert_eq!(bosses(&fight(false), |mob| mob == 7), [52]);
+        // Once each, when the data has it too.
+        assert_eq!(bosses(&fight(true), |_| true), [41, 52]);
     }
 }

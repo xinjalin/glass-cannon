@@ -20,7 +20,7 @@ use meter_core::npcap::Npcap;
 use meter_core::pcapfile::PcapReader;
 use meter_core::pipeline::{Matcher, Pipeline};
 use meter_core::recorder::{Recorder, Side};
-use meter_core::session::{self, FlowMessages};
+use meter_core::session::{self, FlowMessages, TimedMessage};
 use meter_core::damage::DamageEvent;
 use meter_core::entities::Registry;
 use meter_core::meter::{Meter, Scope, Snapshot};
@@ -51,6 +51,7 @@ mod merge;
 mod market_icons;
 mod dups;
 mod party_uses;
+mod first_night;
 mod holdup;
 mod summon_names;
 mod unknown;
@@ -169,6 +170,8 @@ enum Cmd {
         /// Stop automatically after this many seconds
         #[arg(long)]
         seconds: Option<u64>,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// List buff and debuff spans in a recorded session (who, what, from whom, how long)
     Buffs {
@@ -181,15 +184,17 @@ enum Cmd {
     /// List the scrolling combat text's events in a recorded session: what you dealt, took
     /// and healed, hit by hit, with each kind's count and total
     Text {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
         /// How many of the last events to list
         #[arg(long, default_value_t = 30)]
         limit: usize,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// Run the meter over a recorded session and print each fight
     Meter {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
         #[arg(long, default_value_t = 15)]
         idle: u64,
@@ -209,6 +214,8 @@ enum Cmd {
         /// as the app saves its fights
         #[arg(long, conflicts_with_all = ["json", "analysis"])]
         fights: Option<PathBuf>,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// Download skill, mob/boss and class data for the overlay (from the GPL-3.0 NOIA2 project)
     #[command(alias = "import-skills")]
@@ -287,6 +294,9 @@ enum Cmd {
         items: PathBuf,
         #[arg(long, default_value = "gamedata/line-shares.json")]
         out: PathBuf,
+        /// The folder with arcana.json and skills.json (which skills are each class's own)
+        #[arg(long, default_value = "gamedata")]
+        data: PathBuf,
         /// The day cielui's counts are of (its page says; recorded in the file)
         #[arg(long)]
         taken: String,
@@ -670,6 +680,19 @@ enum Cmd {
         /// Session folders (all their game connections) or flow folders
         paths: Vec<PathBuf>,
     },
+    /// Turn a recording of new content into a draft for the game data: the dungeon maps and the
+    /// game's names for them, the mob types our data lacks, each boss's casts, staggers and
+    /// enrage limit, and what killed players. Numbers and our own names of mobs and dungeons
+    /// only, no players' names. Writes nothing into the game data
+    FirstNight {
+        /// A session folder (all its game connections) or a flow folder
+        path: PathBuf,
+        /// Write the draft to this file (default: print it)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[command(flatten)]
+        data: DataAt,
+    },
     /// List the items, skins, wings, pets and Pantheon decorations in recordings that our
     /// data lacks: what an update of the game brought. IDs and counts only, no names
     Unknown {
@@ -683,7 +706,7 @@ enum Cmd {
     /// How each boss held up against each player in a recording's fights: parried hits from
     /// the front or side, crits outside staggers, crowd control resisted (the [boss] tab)
     Holdup {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
         /// Count every player fighting nearby, not just your targets
         #[arg(long)]
@@ -691,6 +714,8 @@ enum Cmd {
         /// Count only your party or group (targets any of you hit)
         #[arg(long, conflicts_with = "everyone")]
         party: bool,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// Buff and debuff uptime of a fight saved by `meter --fights`: the party's buffs on
     /// each player (players as P1, P2, ... in the meter's order) and the debuffs on the
@@ -718,28 +743,36 @@ enum Cmd {
     /// Follow each boss's enrage as the target frame would show it: the game's berserk
     /// times on the PC's clock, the limit, hidden after a wipe, and its Frenzy
     Enrage {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// List the effects cleanses took off (as the party frames' cleanse marks learn them),
     /// and count every removal by its reason and every skill removal by its skill family
     Cleanses {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// List each death of you or your party as the death popup is given it (polled every
     /// 0.25 s): when, who (an entity number), by what, in a fight or not, the HP before,
     /// the hits kept and the effects on them
     Deaths {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// List the summon spawns that name their owner by name (`07 02 01 07`): the names,
     /// the fields between them, who has that name then (class, in view or not) and the
     /// classes of the summon's hits. Prints players' names: keep the output out of the repo
     SummonNames {
-        /// A session folder or a flow folder
+        /// A session folder (all its game connections) or a flow folder
         path: PathBuf,
+        #[command(flatten)]
+        data: DataAt,
     },
     /// List the Duty Mission boards (0x8d1c) in recordings: whether each reads to its end,
     /// when its offers were last drawn (always a 07:00 UTC reset so far), and whose it is
@@ -786,6 +819,15 @@ impl SideArg {
             SideArg::Out => Side::Out,
         }
     }
+}
+
+/// Where the commands that run a meter find the game's data.
+#[derive(clap::Args)]
+struct DataAt {
+    /// The game data folder, for its boss list (npcs.json) and skills. Default: the
+    /// `gamedata` in or above the current folder, else in or above this program's
+    #[arg(long, value_name = "FOLDER")]
+    gamedata: Option<PathBuf>,
 }
 
 /// Where a merge reads our files and writes them, and the commit theirs are from.
@@ -900,7 +942,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Wings { wings, out, scraped } => wings::run(&wings, &out, &scraped),
         Cmd::Pantheon { pantheon, out, commit } => pantheon::run(&pantheon, &out, &commit),
         Cmd::ItemNames { items, out, scraped } => item_names::run(&items, &out, &scraped),
-        Cmd::LineShares { items, out, taken, scraped } => line_shares::run(&out, &taken, &items, &scraped),
+        Cmd::LineShares { items, out, data, taken, scraped } => line_shares::run(&out, &data, &taken, &items, &scraped),
         Cmd::NpcNames { npcs, out, scraped } => npc_names::run(&npcs, &out, &scraped),
         Cmd::ShopItems { items, pets, gear, theostones, out, scraped } => shop_items::run(&items, &pets, &gear, &theostones, &out, &scraped),
         Cmd::MergeShopItems { names, at } => merge::shop_items(&names, &at.place()),
@@ -917,7 +959,8 @@ fn run(cli: Cli) -> Result<()> {
             everyone,
             party,
             seconds,
-        } => live_cmd(process, record, out, idle, scope(everyone, party), seconds),
+            data,
+        } => with_data(&data, |d| live_cmd(d, process, record, out, idle, scope(everyone, party), seconds)),
         Cmd::Meter {
             path,
             idle,
@@ -926,9 +969,10 @@ fn run(cli: Cli) -> Result<()> {
             json,
             analysis,
             fights,
-        } => meter_cmd(&path, idle, scope(everyone, party), json, analysis, fights.as_deref()),
+            data,
+        } => with_data(&data, |d| meter_cmd(d, &path, idle, scope(everyone, party), json, analysis, fights.as_deref())),
         Cmd::Buffs { path, on } => buffs_cmd(&path, on),
-        Cmd::Text { path, limit } => text_cmd(&path, limit),
+        Cmd::Text { path, limit, data } => with_data(&data, |d| text_cmd(d, &path, limit)),
         Cmd::Find { path, value, side } => find(&path, value, side),
         Cmd::Hp { path, on, limit } => hp_cmd(&path, on, limit),
         Cmd::Messages {
@@ -944,15 +988,145 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Trades { paths, json } => trades_cmd(&paths, json),
         Cmd::Dups { path } => dups::run(&path),
         Cmd::PartyUses { paths } => party_uses::run(&paths),
+        Cmd::FirstNight { path, out, data } => with_data(&data, |d| first_night::run(d, &path, out.as_deref())),
         Cmd::Unknown { paths, gamedata } => unknown::run(&paths, &gamedata),
-        Cmd::Holdup { path, everyone, party } => holdup::run(&path, scope(everyone, party)),
+        Cmd::Holdup { path, everyone, party, data } => with_data(&data, |d| holdup::run(d, &path, scope(everyone, party))),
         Cmd::Uptime { fight, json } => uptime_cmd(&fight, json),
         Cmd::Intervals { fight, from, to } => intervals_cmd(&fight, from, to),
-        Cmd::Enrage { path } => enrage_cmd(&path),
-        Cmd::Cleanses { path } => cleanses_cmd(&path),
-        Cmd::Deaths { path } => deaths_cmd(&path),
-        Cmd::SummonNames { path } => summon_names::run(&path, &mut new_meter(15, Scope::Everyone)),
+        Cmd::Enrage { path, data } => with_data(&data, |d| enrage_cmd(d, &path)),
+        Cmd::Cleanses { path, data } => with_data(&data, |d| cleanses_cmd(d, &path)),
+        Cmd::Deaths { path, data } => with_data(&data, |d| deaths_cmd(d, &path)),
+        Cmd::SummonNames { path, data } => with_data(&data, |d| summon_names::run(&path, &mut d.meter(15, Scope::Everyone))),
     }
+}
+
+const BOSS_LIST: &str = "npcs.json";
+const SKILL_LIST: &str = "skills.json";
+const MECHANICS: &str = "boss-mechanics.json";
+
+/// What a command that runs a meter gives it of the game's data, as the app does.
+struct LabData {
+    /// The folder it's from.
+    dir: Option<PathBuf>,
+    /// Mob types that are bosses, so a fight ends on a boss's death; and the training dummies,
+    /// which the data marks as bosses too but which aren't fought as one.
+    bosses: Vec<u32>,
+    dummies: Vec<u32>,
+    /// Which skill IDs are one skill, so rows are one per skill.
+    groups: meter_core::skillgroups::SkillGroups,
+    mechanics: meter_core::mechanics::Book,
+    /// Said at the start and again at the end: there's no boss list.
+    warning: Option<String>,
+    /// Said once, at the start: a line for each other file that's missing.
+    notes: Vec<String>,
+}
+
+/// The game data folder: the one given, else the first `gamedata` with a boss list in or
+/// above each place to start from.
+fn find_data(given: Option<&Path>, starts: &[PathBuf]) -> Option<PathBuf> {
+    if let Some(dir) = given {
+        return Some(dir.to_path_buf());
+    }
+    starts.iter().flat_map(|s| s.ancestors()).map(|a| a.join("gamedata")).find(|d| d.join(BOSS_LIST).is_file())
+}
+
+impl LabData {
+    /// From the folder given, else from in and above the current folder, else from in and
+    /// above this program's own.
+    fn load(given: Option<&Path>) -> Self {
+        let program = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+        let starts: Vec<PathBuf> = std::env::current_dir().ok().into_iter().chain(program).collect();
+        Self::read(find_data(given, &starts))
+    }
+
+    fn read(dir: Option<PathBuf>) -> Self {
+        let json = |name: &str| -> Result<Value, String> {
+            let Some(dir) = &dir else { return Err("no gamedata folder found".into()) };
+            let path = dir.join(name);
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        let (mut bosses, mut dummies, mut warning, mut notes) = (Vec::new(), Vec::new(), None, Vec::new());
+        match json(BOSS_LIST) {
+            Ok(list) => {
+                for (id, npc) in list["npcs"].as_object().into_iter().flatten() {
+                    let Ok(id) = id.parse::<u32>() else { continue };
+                    // The app's own rule for a training dummy.
+                    if npc["dummy"].as_bool() == Some(true) || npc["name"].as_str().is_some_and(|n| n.contains("Training Scarecrow")) {
+                        dummies.push(id);
+                    } else if npc["boss"].as_bool() == Some(true) {
+                        bosses.push(id);
+                    }
+                }
+                if bosses.is_empty() {
+                    let at = dir.as_ref().map(|d| d.join(BOSS_LIST).display().to_string()).unwrap_or_default();
+                    warning = Some(no_bosses(&format!("{at}: no boss in it")));
+                }
+            }
+            Err(why) => warning = Some(no_bosses(&why)),
+        }
+        let skills = json(SKILL_LIST).unwrap_or_else(|why| {
+            notes.push(format!("no skill list ({why}): skills are put together by their IDs alone, so some rows won't be the app's"));
+            Value::Null
+        });
+        let names = skills["skills"].as_object().into_iter().flatten();
+        let groups = meter_core::skillgroups::SkillGroups::from_names(
+            names.filter_map(|(id, e)| Some((id.parse().ok()?, e["name"].as_str().unwrap_or("")))),
+        );
+        let mechanics = json(MECHANICS).and_then(|v| serde_json::from_value(v).map_err(|e| format!("{MECHANICS}: {e}"))).unwrap_or_else(|why| {
+            notes.push(format!("no boss mechanics ({why}): what the app knows of single bosses' casts is left out"));
+            Default::default()
+        });
+        Self { dir, bosses, dummies, groups, mechanics, warning, notes }
+    }
+
+    fn meter(&self, idle_s: u64, scope: Scope) -> Meter {
+        let mut m = Meter::new(idle_s * 1_000_000);
+        m.set_scope(scope);
+        m.set_boss_types(self.bosses.iter().copied());
+        m.set_never_bosses(self.dummies.iter().copied());
+        m.set_mechanics(self.mechanics.clone());
+        m.set_skill_groups(self.groups.clone());
+        m
+    }
+}
+
+/// The warning that there's no boss list, and why, in a box that can't be missed.
+fn no_bosses(why: &str) -> String {
+    boxed(&[
+        "WARNING: NO BOSS LIST, so these may not be the fights the app would show.",
+        why,
+        "Bosses are then told by the traffic alone. A fight with one it can't tell is",
+        "split wherever the hitting stops, and its kill or wipe is missing.",
+        "Run packet-lab from the repo, or give it the data: --gamedata <folder>",
+    ])
+}
+
+fn boxed(lines: &[&str]) -> String {
+    let width = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let edge = format!("+{}+", "=".repeat(width + 2));
+    let mut out = edge.clone();
+    for l in lines {
+        out.push_str(&format!("\n| {l}{} |", " ".repeat(width - l.chars().count())));
+    }
+    out + "\n" + &edge
+}
+
+/// Runs a command that runs a meter with the game's data, saying first what of it is missing,
+/// and last, once more, if that's the boss list: what it printed may be wrong then.
+fn with_data(at: &DataAt, cmd: impl FnOnce(&LabData) -> Result<()>) -> Result<()> {
+    let data = LabData::load(at.gamedata.as_deref());
+    if let Some(w) = &data.warning {
+        eprintln!("{w}");
+    }
+    for note in &data.notes {
+        eprintln!("{note}");
+    }
+    let done = cmd(&data);
+    if let Some(w) = &data.warning {
+        eprintln!("{w}");
+    }
+    done
 }
 
 /// Runs the meter over a recording and polls its death feed every 0.25 s, as the death
@@ -961,13 +1135,13 @@ fn run(cli: Cli) -> Result<()> {
 /// fight was on, the HP before the killing blow, what it hit for in all and in how many
 /// hits (those that landed with the killing one), the last HP above 0, the hits kept,
 /// and each effect on them (id, from a mob, stacks, left and age in ms). Then the counts.
-fn deaths_cmd(path: &Path) -> Result<()> {
-    let (_, m) = load_messages(path, SideArg::In)?;
+fn deaths_cmd(data: &LabData, path: &Path) -> Result<()> {
+    let m = load_recording(path)?;
     let Some(t0) = m.messages.first().map(|msg| msg.ts_us) else {
         bail!("no messages in this session");
     };
     let secs = |us: u64| us as f64 / 1e6 - t0 as f64 / 1e6;
-    let mut meter = new_meter(15, Scope::Party);
+    let mut meter = data.meter(15, Scope::Party);
     let (mut seq, mut next_poll) = (0, t0);
     let (mut told, mut fights, mut scripted, mut with_effects, mut mob_effects, mut late_ms) = (0, 0, 0, 0, 0, 0u64);
     for msg in &m.messages {
@@ -1014,26 +1188,27 @@ fn deaths_cmd(path: &Path) -> Result<()> {
 /// the skill removals by skill family, and the cleanses by effect. Removals by a cleanse
 /// skill that aren't taken for a cleanse are listed too, with why. Times are seconds from
 /// the recording's first message; everyone is an entity number. Last, the party frames as
-/// polled every 0.25 s with the cleanse mark on (by `gamedata/cleansable.json`, read from
-/// the current folder, alone: nothing learned): how often a member was marked, and the
-/// incoming damage they showed.
-fn cleanses_cmd(path: &Path) -> Result<()> {
+/// polled every 0.25 s with the cleanse mark on (by the game data's `cleansable.json` alone:
+/// nothing learned): how often a member was marked, and the incoming damage they showed.
+fn cleanses_cmd(data: &LabData, path: &Path) -> Result<()> {
     use meter_core::buffs::{parse_removals, OPCODE_BUFF_REMOVE};
     use meter_core::cleanse::{is_cleanse_skill, teaches};
     use std::collections::{BTreeMap, BTreeSet};
-    let (_, m) = load_messages(path, SideArg::In)?;
+    let m = load_recording(path)?;
     let Some(t0) = m.messages.first().map(|msg| msg.ts_us) else {
         bail!("no messages in this session");
     };
     let secs = |us: u64| us as f64 / 1e6 - t0 as f64 / 1e6;
-    let mut meter = new_meter(15, Scope::Everyone);
+    let mut meter = data.meter(15, Scope::Everyone);
     let mut seq = 0;
     let mut reasons: BTreeMap<(u8, bool), usize> = BTreeMap::new();
     let mut families: BTreeMap<u32, usize> = BTreeMap::new();
     let mut cleansed: BTreeMap<u32, (usize, BTreeSet<u32>)> = BTreeMap::new();
     let mut casts: BTreeMap<u32, usize> = BTreeMap::new();
-    let known: BTreeSet<u32> = std::fs::read_to_string("gamedata/cleansable.json")
-        .ok()
+    let known: BTreeSet<u32> = data
+        .dir
+        .as_ref()
+        .and_then(|d| std::fs::read_to_string(d.join("cleansable.json")).ok())
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v["effects"].as_object().map(|o| o.keys().filter_map(|k| k.parse().ok()).collect()))
         .unwrap_or_default();
@@ -1136,13 +1311,13 @@ fn cleanses_cmd(path: &Path) -> Result<()> {
 /// berserk time, prints what the target frame's enrage shows whenever that changes (the
 /// boss picked as the target, a second at a time, from 30 s before its pull is told so
 /// its first hits show too). Times are seconds from the recording's first message.
-fn enrage_cmd(path: &Path) -> Result<()> {
-    let (_, m) = load_messages(path, SideArg::In)?;
+fn enrage_cmd(data: &LabData, path: &Path) -> Result<()> {
+    let m = load_recording(path)?;
     let Some(t0) = m.messages.first().map(|msg| msg.ts_us) else {
         bail!("no messages in this session");
     };
     let secs = |us: u64| us as f64 / 1e6 - t0 as f64 / 1e6;
-    let mut meter = new_meter(15, Scope::Everyone);
+    let mut meter = data.meter(15, Scope::Everyone);
     // The pulls told with a berserk time, to follow each boss from a little before.
     let pulls: Vec<(u64, u64)> = m
         .messages
@@ -1218,18 +1393,159 @@ fn game_flows(path: &Path) -> Result<Vec<PathBuf>> {
     if path.join("index.jsonl").is_file() {
         return Ok(vec![path.to_path_buf()]);
     }
-    let mut flows = Vec::new();
-    for entry in std::fs::read_dir(path.join("flows")).with_context(|| format!("{} has no flows folder", path.display()))? {
+    let mut flows = tcp_flows(path)?.0;
+    flows.retain(|dir| session::read_messages(dir, Side::In).is_ok_and(|m| is_the_games(&m)));
+    Ok(flows)
+}
+
+/// A session's TCP connections in the order they were opened (by their number: past 999 the
+/// names don't sort that way), and how many others it has (UDP, which the game doesn't use).
+fn tcp_flows(session: &Path) -> Result<(Vec<PathBuf>, usize)> {
+    let (mut tcp, mut others) = (Vec::new(), 0);
+    for entry in std::fs::read_dir(session.join("flows")).with_context(|| format!("{} is neither a session nor a flow folder", session.display()))? {
         let dir = entry?.path();
-        if !dir.file_name().is_some_and(|n| n.to_string_lossy().contains("-tcp-")) {
-            continue;
-        }
-        if session::read_messages(&dir, Side::In).is_ok_and(|m| m.messages.len() >= 20 && m.resyncs * 10 < m.messages.len() as u64) {
-            flows.push(dir);
+        if flow_name(&dir).contains("-tcp-") {
+            tcp.push(dir);
+        } else {
+            others += 1;
         }
     }
-    flows.sort();
-    Ok(flows)
+    tcp.sort_by_cached_key(|dir| {
+        let name = flow_name(dir);
+        (name.split('-').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(u32::MAX), name)
+    });
+    Ok((tcp, others))
+}
+
+fn flow_name(dir: &Path) -> String {
+    dir.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Fewer messages than this are too few to tell a connection of the game's by: a web
+/// connection loses the framing almost at once, but a few "messages" can come of it.
+const FEW: usize = 20;
+
+fn is_the_games(m: &FlowMessages) -> bool {
+    m.messages.len() >= FEW && m.resyncs * 10 < m.messages.len() as u64
+}
+
+/// How cleanly a connection splits into game messages, as `session::find_game_flow` has it.
+fn cleanness(m: &FlowMessages) -> i64 {
+    m.messages.len() as i64 - 100 * m.resyncs as i64
+}
+
+fn told(flow: &Path, m: &FlowMessages) -> String {
+    format!(
+        "{}: {} messages ({} gaps, {} framing resyncs, {} bad bundles)",
+        flow_name(flow),
+        m.messages.len(),
+        m.gaps,
+        m.resyncs,
+        m.bad_bundles
+    )
+}
+
+/// A session's connections, each read once.
+struct Survey {
+    /// The game's, in the order they were opened. When none is for sure, the one that splits
+    /// best, if any does at all.
+    game: Vec<(PathBuf, FlowMessages)>,
+    /// What was left out and why, a line each.
+    left_out: Vec<String>,
+}
+
+impl Survey {
+    fn of(session: &Path) -> Result<Self> {
+        let (flows, not_tcp) = tcp_flows(session)?;
+        let (mut game, mut others, mut left_out) = (Vec::new(), Vec::new(), Vec::new());
+        for dir in flows {
+            match session::read_messages(&dir, Side::In) {
+                Ok(m) if is_the_games(&m) => game.push((dir, m)),
+                Ok(m) => others.push((dir, m)),
+                Err(e) => left_out.push(format!("{}: can't be read ({e:#})", flow_name(&dir))),
+            }
+        }
+        if game.is_empty() {
+            let best = (0..others.len()).rev().max_by_key(|i| cleanness(&others[*i].1)).filter(|i| cleanness(&others[*i].1) > 0);
+            game.push(others.remove(best.with_context(|| format!("no game connection found in {}", session.display()))?));
+        }
+        // The many small ones (web and local connections) in one line, the rest each.
+        let (few, lost): (Vec<_>, Vec<_>) = others.into_iter().partition(|(_, m)| m.messages.len() < FEW);
+        for (dir, m) in &lost {
+            left_out.push(format!("{}: not the game's (the framing was lost {} times in {} messages)", flow_name(dir), m.resyncs, m.messages.len()));
+        }
+        if let Some(most) = few.iter().map(|(_, m)| m.messages.len()).max() {
+            left_out.push(format!("{} TCP connection(s) with too little to be the game's (under {FEW} messages; the most: {most})", few.len()));
+        }
+        if not_tcp > 0 {
+            left_out.push(format!("{not_tcp} connection(s) that aren't TCP, as the game's are"));
+        }
+        Ok(Survey { game, left_out })
+    }
+}
+
+/// A recording's messages as the app's meter would have been given them: every game
+/// connection's (there's a new one at each login and zone change), in time order.
+struct Recording {
+    messages: Vec<TimedMessage>,
+    /// Which of `flows` each message came on.
+    from: Vec<usize>,
+    flows: Vec<PathBuf>,
+    /// What each of `flows` lost.
+    lost: Vec<Lost>,
+}
+
+/// What's missing of a connection's traffic: gaps in it, times the framing was lost, and
+/// bundles that wouldn't unpack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Lost {
+    gaps: u64,
+    resyncs: u64,
+    bad_bundles: u64,
+}
+
+impl Lost {
+    fn of(m: &FlowMessages) -> Self {
+        Self { gaps: m.gaps, resyncs: m.resyncs, bad_bundles: m.bad_bundles }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.gaps + self.resyncs + self.bad_bundles == 0
+    }
+}
+
+/// Reads every game connection of a session, or the one flow given, and says on stderr which
+/// were read and which left out.
+fn load_recording(path: &Path) -> Result<Recording> {
+    if path.join("index.jsonl").is_file() {
+        let m = session::read_messages(path, Side::In)?;
+        eprintln!("{}", told(path, &m));
+        return Ok(Recording { from: vec![0; m.messages.len()], lost: vec![Lost::of(&m)], messages: m.messages, flows: vec![path.to_path_buf()] });
+    }
+    let survey = Survey::of(path)?;
+    eprintln!("{} game connection(s), read as one in time order:", survey.game.len());
+    for (dir, m) in &survey.game {
+        eprintln!("read      {}", told(dir, m));
+    }
+    for line in &survey.left_out {
+        eprintln!("left out  {line}");
+    }
+    let lost = survey.game.iter().map(|(_, m)| Lost::of(m)).collect();
+    let (flows, read): (Vec<_>, Vec<_>) = survey.game.into_iter().map(|(dir, m)| (dir, m.messages)).unzip();
+    let (from, messages) = in_time_order(read).into_iter().unzip();
+    Ok(Recording { messages, from, flows, lost })
+}
+
+/// Connections' messages as one run, each with its connection's place in the list: by time,
+/// each connection's own in the order they came, and at the same time the earlier
+/// connection's first.
+fn in_time_order(connections: Vec<Vec<TimedMessage>>) -> Vec<(usize, TimedMessage)> {
+    let mut out = Vec::with_capacity(connections.iter().map(Vec::len).sum());
+    let mut rest: Vec<_> = connections.into_iter().map(|c| c.into_iter().peekable()).collect();
+    while let Some((_, i)) = rest.iter_mut().enumerate().filter_map(|(i, c)| Some((c.peek()?.ts_us, i))).min() {
+        out.extend(rest[i].next().map(|m| (i, m)));
+    }
+    out
 }
 
 fn export(paths: &[PathBuf], out: &Path) -> Result<()> {
@@ -1253,17 +1569,27 @@ fn export(paths: &[PathBuf], out: &Path) -> Result<()> {
     Ok(())
 }
 
+/// One connection's messages, for the commands that look at them raw: the flow given, or the
+/// one of a session's game connections that splits best, naming the others on stderr.
 fn load_messages(path: &Path, side: SideArg) -> Result<(PathBuf, FlowMessages)> {
-    let flow = session::resolve_flow(path)?;
-    let m = session::read_messages(&flow, side.side())?;
-    eprintln!(
-        "{}: {} messages ({} gaps, {} framing resyncs, {} bad bundles)",
-        flow.file_name().unwrap_or_default().to_string_lossy(),
-        m.messages.len(),
-        m.gaps,
-        m.resyncs,
-        m.bad_bundles
-    );
+    if path.join("index.jsonl").is_file() {
+        let m = session::read_messages(path, side.side())?;
+        eprintln!("{}", told(path, &m));
+        return Ok((path.to_path_buf(), m));
+    }
+    let mut game = Survey::of(path)?.game;
+    let best = (0..game.len()).rev().max_by_key(|i| cleanness(&game[*i].1)).context("no game connection found")?;
+    let (flow, mut m) = game.remove(best);
+    if let SideArg::Out = side {
+        m = session::read_messages(&flow, Side::Out)?;
+    }
+    eprintln!("{}", told(&flow, &m));
+    if !game.is_empty() {
+        eprintln!("only that one is read; this session's other game connections (give one's folder to read it):");
+        for (dir, m) in &game {
+            eprintln!("  {} ({} messages received)", dir.display(), m.messages.len());
+        }
+    }
     Ok((flow, m))
 }
 
@@ -1482,49 +1808,6 @@ fn scope(everyone: bool, party: bool) -> Scope {
     }
 }
 
-fn new_meter(idle_s: u64, scope: Scope) -> Meter {
-    let mut m = Meter::new(idle_s * 1_000_000);
-    m.set_scope(scope);
-    m.set_boss_types(boss_types());
-    m.set_skill_groups(skill_groups());
-    m
-}
-
-/// Which skill IDs are one skill, from `gamedata/skills.json` (in or above the current
-/// folder), so rows are one per skill as in the app. By base alone when it isn't there.
-fn skill_groups() -> meter_core::skillgroups::SkillGroups {
-    let found = std::env::current_dir()
-        .ok()
-        .and_then(|d| d.ancestors().map(|a| a.join("gamedata/skills.json")).find(|p| p.exists()));
-    let json = found
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    let names = json.as_ref().and_then(|j| j["skills"].as_object()).into_iter().flatten();
-    meter_core::skillgroups::SkillGroups::from_names(
-        names.filter_map(|(id, e)| Some((id.parse().ok()?, e["name"].as_str().unwrap_or("")))),
-    )
-}
-
-/// Boss mob types from `gamedata/npcs.json` (in or above the current folder), so fights
-/// end on a boss's death as they do in the app. None when it isn't there.
-fn boss_types() -> Vec<u32> {
-    let found = std::env::current_dir()
-        .ok()
-        .and_then(|d| d.ancestors().map(|a| a.join("gamedata/npcs.json")).find(|p| p.exists()));
-    let Some(text) = found.and_then(|p| std::fs::read_to_string(p).ok()) else { return Vec::new() };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
-    json["npcs"]
-        .as_object()
-        .map(|npcs| {
-            npcs.iter()
-                // Training dummies are marked bosses but aren't fought as one (as in the app).
-                .filter(|(_, n)| n["boss"].as_bool() == Some(true) && n["dummy"].as_bool() != Some(true))
-                .filter_map(|(id, _)| id.parse().ok())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 fn render_meter(snap: &Snapshot) -> String {
     let mut out = String::new();
     let you = match (&snap.self_name, snap.self_id) {
@@ -1550,6 +1833,9 @@ fn render_meter(snap: &Snapshot) -> String {
         human_num(e.total_damage),
         human_num(e.total_dps as u64)
     ));
+    if let Some(event) = &e.map_event {
+        out.push_str(&format!("   in {event}\n"));
+    }
     for d in &e.deaths {
         out.push_str(&format!(
             "☠ {} died at {:.0}s (killed by {} with {}): {:.1}s to death, {} direct, {} over time, {} healed
@@ -1647,7 +1933,7 @@ fn human_num(n: u64) -> String {
     }
 }
 
-fn live_cmd(process: String, record: bool, out: PathBuf, idle: u64, scope: Scope, seconds: Option<u64>) -> Result<()> {
+fn live_cmd(data: &LabData, process: String, record: bool, out: PathBuf, idle: u64, scope: Scope, seconds: Option<u64>) -> Result<()> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     ctrlc::set_handler(move || flag.store(true, Ordering::Relaxed)).context("installing Ctrl+C handler")?;
@@ -1661,7 +1947,7 @@ fn live_cmd(process: String, record: bool, out: PathBuf, idle: u64, scope: Scope
         decode: true,
         follow_adapter: false,
     };
-    let mut meter = new_meter(idle, scope);
+    let mut meter = data.meter(idle, scope);
     let mut last_render = std::time::Instant::now();
     let mut status = String::from("starting…");
     let mut last_wait = String::new();
@@ -1701,12 +1987,12 @@ fn live_cmd(process: String, record: bool, out: PathBuf, idle: u64, scope: Scope
     Ok(())
 }
 
-fn meter_cmd(path: &Path, idle: u64, scope: Scope, json: bool, analysis: bool, fights: Option<&Path>) -> Result<()> {
-    let (_, m) = load_messages(path, SideArg::In)?;
+fn meter_cmd(data: &LabData, path: &Path, idle: u64, scope: Scope, json: bool, analysis: bool, fights: Option<&Path>) -> Result<()> {
+    let m = load_recording(path)?;
     if let Some(dir) = fights {
         std::fs::create_dir_all(dir)?;
     }
-    let mut meter = new_meter(idle, scope);
+    let mut meter = data.meter(idle, scope);
     let mut seen = 0;
     if analysis {
         for msg in &m.messages {
@@ -1804,10 +2090,10 @@ fn render_stay(i: &meter_core::dungeon::Instance) -> String {
 
 /// The combat text's events over a recording: each kind's count and total, and the last
 /// `limit` of them; and how many of your hits landed from where (the attack direction).
-fn text_cmd(path: &Path, limit: usize) -> Result<()> {
+fn text_cmd(data: &LabData, path: &Path, limit: usize) -> Result<()> {
     use meter_core::combattext::{Kind, TextEvent};
-    let (_, m) = load_messages(path, SideArg::In)?;
-    let mut meter = new_meter(15, Scope::Mine);
+    let m = load_recording(path)?;
+    let mut meter = data.meter(15, Scope::Mine);
     let mut seen = 0;
     let mut all: Vec<TextEvent> = Vec::new();
     // The attack direction widget's answers: how many of each, and how often it cleared.
@@ -2799,4 +3085,184 @@ fn trades_cmd(paths: &[PathBuf], json: bool) -> Result<()> {
     );
     println!("{statuses} broker status blocks (0xe262) read, {unread_statuses} not; {moved} with a value other than 0, {apart} whose entries' times differ");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::SocketAddr;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A folder of a test's own (the process's number and a counter), gone when it ends.
+    pub(crate) struct Scratch(PathBuf);
+
+    impl Scratch {
+        pub(crate) fn new() -> Self {
+            static MADE: AtomicUsize = AtomicUsize::new(0);
+            let n = MADE.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("packet-lab-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        /// A folder in it, with a `gamedata` holding this boss list if there's one.
+        pub(crate) fn folder(&self, name: &str, npcs: Option<Value>) -> PathBuf {
+            let dir = self.0.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            if let Some(npcs) = npcs {
+                std::fs::create_dir_all(dir.join("gamedata")).unwrap();
+                std::fs::write(dir.join("gamedata").join(BOSS_LIST), json!({ "npcs": npcs }).to_string()).unwrap();
+            }
+            dir
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    fn one_boss(id: u32) -> Option<Value> {
+        Some(json!({ id.to_string(): { "name": "Madeup the Boss", "boss": true }, "5": { "name": "Madeup Rat" } }))
+    }
+
+    #[test]
+    fn the_boss_list_is_looked_for_from_the_current_folder_then_from_the_programs() {
+        let s = Scratch::new();
+        let (repo, program) = (s.folder("repo", one_boss(7)), s.folder("program", one_boss(8)));
+        let deep = s.folder("repo/a/b", None);
+        let bin = s.folder("program/target/release", None);
+        let bare = s.folder("bare", None);
+        // In and above the current folder first.
+        let data = LabData::read(find_data(None, &[deep, bin.clone()]));
+        assert_eq!((data.dir, data.bosses, data.warning), (Some(repo.join("gamedata")), vec![7], None));
+        // Nothing there: in and above the program's own.
+        let data = LabData::read(find_data(None, &[bare.clone(), bin]));
+        assert_eq!((data.dir, data.bosses, data.warning), (Some(program.join("gamedata")), vec![8], None));
+        // The one given is the one used, whatever else there is; and with no list in it, that's said.
+        let data = LabData::read(find_data(Some(&program.join("gamedata")), std::slice::from_ref(&repo)));
+        assert_eq!(data.bosses, [8]);
+        let data = LabData::read(find_data(Some(&bare), &[repo]));
+        assert!(data.bosses.is_empty() && data.warning.is_some());
+    }
+
+    #[test]
+    fn no_boss_list_at_all_is_said_in_a_box() {
+        let data = LabData::read(None);
+        assert!(data.bosses.is_empty());
+        let warning = data.warning.unwrap();
+        assert!(warning.contains("NO BOSS LIST") && warning.contains("--gamedata <folder>"));
+        let widths: HashSet<usize> = warning.lines().map(|l| l.chars().count()).collect();
+        assert_eq!(widths.len(), 1, "{warning}");
+        // A line for the skills, one for the mechanics.
+        assert_eq!(data.notes.len(), 2);
+        assert!(data.notes.iter().all(|n| !n.contains('\n')));
+    }
+
+    #[test]
+    fn a_list_with_no_boss_in_it_is_no_boss_list_and_dummies_are_never_bosses() {
+        let s = Scratch::new();
+        let dummies = json!({
+            "1": { "name": "Madeup Bag", "dummy": true },
+            "2": { "name": "Training Scarecrow (Madeup)", "boss": true },
+            "3": { "name": "Madeup Rat" },
+        });
+        let dir = s.folder("x", Some(dummies));
+        let data = LabData::read(find_data(None, &[dir]));
+        assert!(data.bosses.is_empty());
+        assert_eq!(data.dummies, [1, 2]);
+        assert!(data.warning.unwrap().contains("no boss in it"));
+    }
+
+    /// The repo's own data has every file these commands use, and reads.
+    #[test]
+    fn the_repos_own_data_has_nothing_missing() {
+        let data = LabData::read(Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gamedata")));
+        assert_eq!((data.warning, data.notes), (None, vec![]));
+        assert!(data.bosses.len() > 1000 && data.bosses.iter().all(|b| !data.dummies.contains(b)));
+    }
+
+    fn message(ts_us: u64, opcode: u16) -> TimedMessage {
+        TimedMessage { ts_us, opcode, payload: Vec::new() }
+    }
+
+    #[test]
+    fn connections_are_put_in_time_order_each_keeping_its_own() {
+        // The second has a message whose time is before the one it came after: it stays after.
+        let first = vec![message(10, 1), message(30, 2), message(30, 3)];
+        let second = vec![message(5, 4), message(30, 5), message(20, 6), message(40, 7)];
+        let got: Vec<(usize, u16)> = in_time_order(vec![first, Vec::new(), second]).iter().map(|(i, m)| (*i, m.opcode)).collect();
+        assert_eq!(got, [(2, 4), (0, 1), (0, 2), (0, 3), (2, 5), (2, 6), (2, 7)]);
+        assert!(in_time_order(Vec::new()).is_empty());
+    }
+
+    /// One short message as the server frames it.
+    fn framed(opcode: u16, payload: &[u8]) -> Vec<u8> {
+        let mut out = encode_varint(payload.len() as u64 + 2 + 4);
+        out.extend(opcode.to_le_bytes());
+        out.extend(payload);
+        out
+    }
+
+    /// A made-up session: two game connections, the second opened while the first still talks,
+    /// one with too little to tell by, one with nothing in it, and a UDP one.
+    fn session(at: &Path) {
+        let mut rec = Recorder::create(at, &json!({})).unwrap();
+        let local: SocketAddr = "10.0.0.2:50000".parse().unwrap();
+        let remote: SocketAddr = "192.0.2.1:13328".parse().unwrap();
+        for (id, proto, messages, from_us, every_us) in [(2, "tcp", 30u64, 1_000, 10), (1000, "tcp", 40, 1_205, 10), (101, "tcp", 3, 0, 1), (4, "tcp", 0, 0, 1), (5, "udp", 0, 0, 1)] {
+            let mut flow = rec.open_flow(id, proto, local, remote).unwrap();
+            for n in 0..messages {
+                flow.data(from_us + n * every_us, Side::In, "data", Some(0), &framed(0x3600, &[id as u8, n as u8])).unwrap();
+            }
+            flow.flush().unwrap();
+        }
+        rec.flush().unwrap();
+    }
+
+    #[test]
+    fn a_session_is_read_whole_and_a_flow_alone() {
+        let s = Scratch::new();
+        session(&s.0);
+        let m = load_recording(&s.0).unwrap();
+        // By their numbers, not their names: 1000 came after 101.
+        let names: Vec<String> = m.flows.iter().map(|f| flow_name(f)[..4].to_string()).collect();
+        assert_eq!(names, ["002-", "1000"]);
+        assert_eq!((m.messages.len(), m.from.len()), (70, 70));
+        assert!(m.messages.windows(2).all(|w| w[0].ts_us <= w[1].ts_us));
+        for (i, id) in [(0, 2u8), (1, 1000u32 as u8)] {
+            let own: Vec<&TimedMessage> = m.messages.iter().zip(&m.from).filter(|(_, f)| **f == i).map(|(m, _)| m).collect();
+            assert!(own.iter().enumerate().all(|(n, m)| m.payload == [id, n as u8]), "connection {i}");
+        }
+        // They overlap, so they're mixed.
+        assert!(m.from.windows(2).filter(|w| w[0] != w[1]).count() > 2);
+        let left_out = Survey::of(&s.0).unwrap().left_out;
+        assert_eq!(left_out.len(), 2, "{left_out:?}");
+        assert!(left_out[0].starts_with("2 TCP") && left_out[0].contains("the most: 3"));
+        assert!(left_out[1].starts_with("1 connection(s) that aren't TCP"));
+        // One flow: that one.
+        let one = load_recording(&m.flows[0]).unwrap();
+        assert_eq!((one.messages.len(), one.flows.len()), (30, 1));
+        // The raw commands read one, the longer, as before.
+        let (flow, raw) = load_messages(&s.0, SideArg::In).unwrap();
+        assert_eq!((flow_name(&flow), raw.messages.len()), (flow_name(&m.flows[1]), 40));
+        assert_eq!(flow, session::resolve_flow(&s.0).unwrap());
+        assert_eq!(game_flows(&s.0).unwrap(), m.flows);
+    }
+
+    /// A recording too short to be sure of still reads, as it did.
+    #[test]
+    fn with_no_sure_connection_the_best_is_read() {
+        let s = Scratch::new();
+        session(&s.0);
+        for name in ["002-", "1000-"] {
+            for dir in std::fs::read_dir(s.0.join("flows")).unwrap().map(|d| d.unwrap().path()).filter(|d| flow_name(d).starts_with(name)) {
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+        assert_eq!(load_recording(&s.0).unwrap().messages.len(), 3);
+        assert!(game_flows(&s.0).unwrap().is_empty());
+        assert!(load_recording(&s.0.join("flows")).is_err());
+    }
 }

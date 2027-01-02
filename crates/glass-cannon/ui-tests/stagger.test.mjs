@@ -48,6 +48,8 @@ for (const [reading, slid] of [
   [{ ...boss, left: 0, locked: true }, -100],
   [{ ...boss, left: 500 }, 0],
   [{ ...boss, left: 0, staggered: true, stagger_ms: 5000, stagger_left_ms: 2000 }, -60],
+  // (A boss whose stagger lasts 10 s: by its own length.)
+  [{ ...boss, left: 0, staggered: true, stagger_ms: 10_100, stagger_left_ms: 7575 }, -25],
   // (How long it lasts isn't known: full.)
   [{ ...boss, left: 0, staggered: true, stagger_left_ms: 2000 }, 0],
 ]) {
@@ -59,3 +61,17 @@ for (const [reading, slid] of [
   assert.ok(m && Math.abs(Number(m[1]) - slid) < 1e-9, `${style.transform}, not ${slid}%`);
 }
 console.log("ok it stands where the gauge does, or the time left of the stagger");
+
+// What it says of a stagger: the time left, and how long this one lasts, whichever that is.
+for (const [reading, text, lasts] of [
+  [{ stagger_ms: 5100, stagger_left_ms: 4200 }, "staggered 4.2", / \(this one lasts about 5 seconds\)$/],
+  [{ stagger_ms: 10_100, stagger_left_ms: 9900 }, "staggered 9.9", / \(this one lasts about 10 seconds\)$/],
+  [{ stagger_ms: 10_100, stagger_left_ms: 0 }, "staggered!", / \(this one lasts about 10 seconds\)$/],
+  [{}, "staggered!", /how long is left of it$/],
+]) {
+  answer = { ...boss, left: 0, staggered: true, ...reading };
+  await tick();
+  assert.equal($("text").textContent, text);
+  assert.match($("text").title, lasts);
+}
+console.log("ok a stagger says how long is left of it, and how long this one lasts");

@@ -2,7 +2,10 @@
 //! dungeon and name, with the distinct casts the meter has seen it make. Each cast can be
 //! renamed (names.json, as anywhere) and set to show or not in the boss warnings and the
 //! boss timers; left on auto, it goes by the general rule (a long cast, or one that marks
-//! the ground, or one our data says to warn of), or as the app's defaults have it.
+//! the ground, or one our data says to warn of), or as the app's defaults have it. A timer
+//! left on auto is on for the casts the boss's script has (`gamedata/boss-scripts.json`, but
+//! for the few it keeps off), unless you turned the cast's warning off; a boss with a script has
+//! no timer for its other casts but those marked to warn.
 //!
 //! A boss cast mapping (your names and choices) can be exported to a file and imported
 //! from one; one made the app's `gamedata/boss-cast-defaults.json` is everyone's start.
@@ -41,7 +44,7 @@ pub struct CastSetup {
     pub fights: u32,
     pub last_ms: u64,
     /// Your choices (None: auto), and what auto does for each (the app's default, else the
-    /// rule).
+    /// rule; for the timer, before the rule, your warning turned off, then the boss's script).
     pub warn: Option<bool>,
     pub timer: Option<bool>,
     pub auto_warn: bool,
@@ -148,7 +151,8 @@ pub fn view(data: &GameData, book: &BossCastBook, warn: &BTreeMap<u32, bool>, ti
                     name,
                     bosses: bosses
                         .into_iter()
-                        .map(|(name, g)| BossSetup {
+                        .map(|(name, g)| (name, scripted_timers(data, &g.types), g))
+                        .map(|(name, scripted, g)| BossSetup {
                             name,
                             types: g.types.into_iter().collect(),
                             modes: g.modes.into_iter().collect(),
@@ -170,9 +174,16 @@ pub fn view(data: &GameData, book: &BossCastBook, warn: &BTreeMap<u32, bool>, ti
                                         .get(&skill)
                                         .copied()
                                         .unwrap_or_else(|| warn_casts.contains(&skill) || crate::dangerous(&BTreeMap::new(), skill, s.cast_ms, s.lands_ms)),
-                                    auto_timer: default_timers.get(&skill).copied().unwrap_or_else(|| {
-                                        warn.get(&skill).copied().or_else(|| default_warns.get(&skill).copied()).unwrap_or_else(|| warn_casts.contains(&skill) || crate::dangerous(&BTreeMap::new(), skill, s.cast_ms, s.lands_ms))
-                                    }),
+                                    auto_timer: default_timers
+                                        .get(&skill)
+                                        .copied()
+                                        .or_else(|| warn.get(&skill).copied().filter(|on| !on))
+                                        .or_else(|| scripted.as_ref().and_then(|s| s.get(&skill).copied()))
+                                        .or_else(|| warn.get(&skill).copied())
+                                        .or_else(|| default_warns.get(&skill).copied())
+                                        .unwrap_or_else(|| {
+                                            warn_casts.contains(&skill) || scripted.is_none() && crate::dangerous(&BTreeMap::new(), skill, s.cast_ms, s.lands_ms)
+                                        }),
                                     sound: sound.get(&skill).cloned(),
                                 })
                                 .collect(),
@@ -185,6 +196,21 @@ pub fn view(data: &GameData, book: &BossCastBook, warn: &BTreeMap<u32, bool>, ti
     let order = |k: &str| KINDS.iter().position(|x| *x == k).unwrap_or(KINDS.len());
     kinds.sort_by_key(|k| order(&k.kind));
     BossCastsView { kinds, built_in: crate::sounds::built_in_names(), sounds: Vec::new(), alert_sound: true, default_sound: crate::sounds::CHIME.into(), volume: 100 }
+}
+
+/// The casts the scripts of these mob types (one boss's, a mode each) have a timer for, and
+/// whether it's on by itself: off only where every entry with the cast is. None: none of them
+/// has a script.
+fn scripted_timers(data: &GameData, types: &BTreeSet<u32>) -> Option<BTreeMap<u32, bool>> {
+    let mut scripts = types.iter().filter_map(|t| data.boss_scripts().get(t)).peekable();
+    scripts.peek()?;
+    let mut on = BTreeMap::new();
+    for cast in scripts.flat_map(|s| &s.casts) {
+        for skill in &cast.skills {
+            *on.entry(*skill).or_insert(false) |= !cast.off;
+        }
+    }
+    Some(on)
 }
 
 /// Your boss cast mapping: your names for boss skills, and your warn and timer choices.
@@ -391,6 +417,66 @@ mod tests {
         assert!(ludra.types.contains(&2_301_014));
         assert!(["Conquest", "Conquest [Hard]"].iter().all(|m| ludra.modes.iter().any(|x| x == m)), "{:?}", ludra.modes);
         assert_eq!(ludra.casts.iter().map(|c| (c.skill, c.auto_warn)).collect::<Vec<_>>(), [(1_803_110, true)]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_timer_on_auto_goes_by_the_bosss_script() {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gc-bosscasts-script-{}-{n}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("skills.json"), r#"{ "skills": { "1990010": { "name": "Attack" } } }"#).unwrap();
+        fs::write(
+            dir.join("npcs.json"),
+            r#"{ "npcs": { "2990001": { "name": "Made-up Boss", "boss": true }, "2990002": { "name": "Made-up Boss", "boss": true }, "2990003": { "name": "Another", "boss": true } } }"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.join("dungeons.json"),
+            r#"{ "dungeons": { "Mill": { "name": "Made-up Mill", "type": "Expedition" } },
+                 "mobs": { "2990001": { "dungeon": "Mill", "mode": "Low" }, "2990002": { "dungeon": "Mill", "mode": "High" }, "2990003": { "dungeon": "Mill", "mode": "Low" } } }"#,
+        )
+        .unwrap();
+        fs::write(dir.join("boss-cast-defaults.json"), r#"{ "casts": { "1990050": { "timer": false }, "1990060": { "warn": false } } }"#).unwrap();
+        fs::write(
+            dir.join("boss-scripts.json"),
+            r#"{ "bosses": [ { "boss": "Made-up Boss", "modes": [{ "type": 2990001 }, { "type": 2990002 }], "casts": [
+                { "skills": [1990010, 1990011], "nth": 1, "at_hp": 80 }, { "skills": [1990020], "at_hp": 60, "off": true },
+                { "skills": [1990030], "at_hp": 50, "off": true }, { "skills": [1990030], "again": { "s": 30, "pick": "any" } },
+                { "skills": [1990040], "at_hp": 15, "types": [2990002] }, { "skills": [1990050], "at_hp": 10 }, { "skills": [1990060], "at_hp": 5 } ] } ] }"#,
+        )
+        .unwrap();
+        let data = GameData::load_for_tests(dir.clone());
+        let mut book = BossCastBook::load(&dir, &crate::store::History::load(&dir));
+        let seen = |cast_ms| SeenCast { cast_ms, lands_ms: 0, seen: 1, fights: 1, last_ms: 5 };
+        // Short casts and long ones: the rule alone would have only the long ones on.
+        let casts: BTreeMap<u32, SeenCast> = [(1_990_010, 500), (1_990_011, 500), (1_990_020, 4000), (1_990_030, 500), (1_990_040, 500), (1_990_050, 500), (1_990_060, 500), (1_990_070, 500), (1_990_080, 4000)]
+            .map(|(skill, ms)| (skill, seen(ms)))
+            .into();
+        book.bosses.insert(2_990_001, casts.clone().into_iter().collect());
+        book.bosses.insert(2_990_003, casts.into_iter().collect());
+        let autos = |warn: &BTreeMap<u32, bool>, boss: &str| -> BTreeMap<u32, bool> {
+            let v = view(&data, &book, warn, &BTreeMap::new(), &BTreeMap::new());
+            let b = v.kinds.iter().flat_map(|k| &k.places).flat_map(|p| &p.bosses).find(|b| b.name == boss).unwrap();
+            b.casts.iter().map(|c| (c.skill, c.auto_timer)).collect()
+        };
+        let auto = autos(&BTreeMap::new(), "Made-up Boss");
+        // In the script: on, either of two IDs, and one only its other mode casts.
+        assert!(auto[&1_990_010] && auto[&1_990_011] && auto[&1_990_040]);
+        // Kept off there: off, though it's long; on when another entry has it.
+        assert!(!auto[&1_990_020] && auto[&1_990_030]);
+        // The app's own default comes first; its default for the warning doesn't.
+        assert!(!auto[&1_990_050] && auto[&1_990_060]);
+        // Not in it: none, however long it is (bosstimers.rs has no row for it), unless it's marked to warn.
+        assert!(!auto[&1_990_070] && !auto[&1_990_080]);
+        // Your warning off takes the timer off; on, it doesn't bring one the script keeps off.
+        // One not in it has a timer as you mark it to warn.
+        let auto = autos(&[(1_990_010, false), (1_990_020, true), (1_990_070, true), (1_990_080, false)].into(), "Made-up Boss");
+        assert_eq!([1_990_010, 1_990_011, 1_990_020, 1_990_070, 1_990_080].map(|s| auto[&s]), [false, true, false, true, false]);
+        // A boss without a script: the rule, for the same casts.
+        let auto = autos(&BTreeMap::new(), "Another");
+        assert_eq!(auto.iter().filter(|(_, on)| **on).map(|(s, _)| *s).collect::<Vec<_>>(), [1_990_020, 1_990_080]);
         fs::remove_dir_all(dir).ok();
     }
 

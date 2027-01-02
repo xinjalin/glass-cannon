@@ -65,7 +65,8 @@ pub fn view(attempts: &Attempts, data: &GameData, you: Option<String>) -> Attemp
         .map(|(name, bosses)| {
             let mut places: BTreeMap<(String, Option<String>), PlaceAttempts> = BTreeMap::new();
             for (&boss, tally) in bosses {
-                let place = data.dungeon(boss);
+                // One the data doesn't place: where it was last fought.
+                let place = data.dungeon(boss).or_else(|| data.place_of(tally.map_event.as_deref(), tally.map, None));
                 let key = place.as_ref().map_or((String::new(), None), |p| (p.name.to_string(), p.mode.map(str::to_string)));
                 let p = places.entry(key).or_insert_with(|| PlaceAttempts {
                     name: place.as_ref().map_or_else(|| "field bosses & others".to_string(), |p| p.name.to_string()),
@@ -118,4 +119,54 @@ pub fn attempts_list(app: State<'_, Arc<AppState>>) -> AttemptsView {
 #[tauri::command]
 pub fn clear_attempts(app: State<'_, Arc<AppState>>, character: String) {
     lock(&app.attempts).clear(&character);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::History;
+
+    #[test]
+    fn a_boss_the_data_doesnt_place_is_under_the_dungeon_it_was_fought_in() {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("meter-attempts-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut attempts = Attempts::load(&dir, &History::load(&dir));
+        let mut wipe = |at: u64, boss: u32, map: Option<u32>, event: Option<&str>| {
+            let view = serde_json::from_value(serde_json::json!({
+                "active": false, "duration_s": 60.0, "total_damage": 0, "total_dps": 0.0,
+                "target": null, "target_id": 1, "target_type": boss, "target_boss": true, "target_count": 1,
+                "start_us": 0, "end_us": 0, "players": [], "end": "wipe", "map": map, "map_event": event
+            }))
+            .unwrap();
+            attempts.record(&view, at, Some("Nene"));
+        };
+        // The Nest's hard mode: one of its bosses, and two no file has, one by the game's
+        // name for the place and one by its map.
+        wipe(1, 2_300_153, None, None);
+        wipe(2, 9_999_901, None, Some("DeadDramataNest_Hard_MapEvent"));
+        wipe(3, 9_999_902, Some(610_044), None);
+        // One the data places stays there, wherever it was fought.
+        wipe(4, 2_310_507, Some(610_044), Some("DeadDramataNest_Hard_MapEvent"));
+        // One nothing places.
+        wipe(5, 9_999_903, Some(21), None);
+        let data = GameData::load_for_tests(std::path::PathBuf::from("../../gamedata"));
+        let view = view(&attempts, &data, None);
+        std::fs::remove_dir_all(dir).ok();
+        let nest = data.place_name("DeadDramataNest").unwrap();
+        let places: Vec<_> = view.characters[0]
+            .places
+            .iter()
+            .map(|p| (p.name.as_str(), p.mode.as_deref(), p.attempts, p.bosses.iter().map(|b| b.boss).collect::<Vec<_>>()))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                ("field bosses & others", None, 1, vec![9_999_903]),
+                (nest, Some("Conquest"), 1, vec![2_310_507]),
+                (nest, Some("Conquest [Hard]"), 3, vec![2_300_153, 9_999_901, 9_999_902]),
+            ]
+        );
+    }
 }

@@ -697,7 +697,8 @@ async function loadAgainst(mine) {
 
 const MODES = { pve: "PvE", pvp: "PvP", all: "All" };
 const MODE_NAMES = { pve: "the PvE gear", pvp: "the PvP gear", all: "all the gear" };
-const pct = (share) => `${Math.round(share * 100)}%`;
+// (A share that rounds to nothing is still somebody.)
+const pct = (share) => (share > 0 && share < 0.005 ? "<1%" : `${Math.round(share * 100)}%`);
 const gradeClass = (letter) => ` g-${letter.toLowerCase().replace("+", "plus")}`;
 function letterOf(score) {
   const letters = setup.grades.letters;
@@ -795,7 +796,7 @@ function drawOverall() {
   const count = {};
   for (const d of graded) count[d.grade.letter] = (count[d.grade.letter] || 0) + 1;
   const spread = setup.grades.letters.map(([, l]) => (count[l] ? `${count[l]} × ${l}` : "")).filter(Boolean).join(", ");
-  const title = `The graded pieces' scores, averaged (${graded.length} pieces: weapons, armour, necklace, earrings and rings)\n${spread}\nThe Arcana have grades of their own, not counted here`;
+  const title = `The graded pieces' scores, averaged (${graded.length} pieces: the weapons, armour and accessories with lines to reroll)\n${spread}\nThe Arcana have grades of their own, not counted here`;
   const b = el("b");
   b.append(badge({ score, letter: letterOf(score) }, title));
   slot.append(b, cut("Gear grade", "", title));
@@ -829,6 +830,19 @@ function drawTabs() {
   }
 }
 
+// What a piece is called where the best of its kind is meant: an Arcana by its kind of card
+// ("Bell"), and by its grade too when that isn't the highest, since each kind carries skills
+// of its own and each grade its own number of levels.
+function kindOf(p, d) {
+  if (p.group !== "arcana") return p.label;
+  const kind = (d && d.category) || "arcana";
+  return p.grade && p.grade !== "Unique" ? `${p.grade} ${kind}` : kind;
+}
+
+// An Arcana below Unique is held against the best of its own grade: a word for its badge,
+// since a Unique beside it can be the better card and score less.
+const ownScale = (p) => (p.group === "arcana" && p.grade && p.grade !== "Unique" ? `\nA Unique one is held against a better card than that, so the two scores don't compare` : "");
+
 // What there is to do to a piece: steps (a label with what to say, or with the lines to
 // hope for), and how much its grade stands to gain by the rerolls.
 function upgradesOf(p, d) {
@@ -837,10 +851,13 @@ function upgradesOf(p, d) {
   const plan = d.plan;
   let gain = 0;
   if (p.group === "arcana") {
-    if (d.max_enchant && p.enchant < d.max_enchant) step("Enchant", `+${p.enchant} of +${d.max_enchant}. Each level raises one of its skills.`);
-    const weak = d.skills.filter((s) => s.part && s.part.share < 0.25).map((s) => s.name);
-    if (weak.length) step("Few carry", weak.join(", "));
-    if (plan && plan.hopes.length && (weak.length || (d.grade && d.grade.score < 55))) step("Wanted", "", plan.hopes);
+    // (One that carries stats has no skills to raise; one below Unique starts with fewer than
+    // it can have.)
+    const raises = !d.skills.length ? "" : p.grade === "Unique" ? " Each level raises one of its skills." : " Each level adds a skill or raises one.";
+    if (d.max_enchant && p.enchant < d.max_enchant) step("Enchant", `+${p.enchant} of +${d.max_enchant}.${raises}`);
+    // (Only skills this kind of card can carry, and only where they'd be better than its own.)
+    if (plan && plan.rerolls.length) step("Fewest carry", plan.rerolls.map((r) => r.name).join(", "));
+    if (plan && plan.hopes.length) step("Wanted", "", plan.hopes);
     return { steps, gain };
   }
   if (plan && d.grade) {
@@ -1331,7 +1348,7 @@ function pieceBody(p, d) {
 // What a grade says, in its title.
 function gradeSaid(p, d) {
   const g = d.grade;
-  if (p.group === "arcana") return `Grade ${g.letter}, ${g.score.toFixed(1)} of 100 (our own estimate, not kisk's Arcana grade)\nEach skill counts how widely top ${classWord(character.class)}s carry it on their gear, times its level\n100 is their four most carried skills, with every enchant on the first`;
+  if (p.group === "arcana") return `Grade ${g.letter}, ${g.score.toFixed(1)} of 100 (our own estimate, not kisk's Arcana grade)\nEach skill counts how widely top ${classWord(character.class)}s carry it on their gear, times its level\n100 is the best ${kindOf(p, d)} there can be: of the skills it can carry, the ones they carry most, at the highest levels it can reach${ownScale(p)}`;
   return held()
     ? `${g.letter}, ${g.score.toFixed(1)} of 100: its lines against the best this ${p.label} could hold\n(100 is every line it holds among the ones top ${classWord(character.class)}s carry most there; how big a line rolled doesn't count)`
     : `Grade ${g.letter}, ${g.score.toFixed(1)} of 100: its lines against the best ${p.label} top ${classWord(character.class)}s could wear\n(100 is the lines they carry most, all at the largest roll)`;
@@ -1410,8 +1427,8 @@ function drawIdeal(li, p, d) {
     back = el("div", "in-face back");
     faces.append(back);
   }
-  back.replaceChildren(...idealFace(p, ideal));
-  radios(choice, [["own", "This piece", `The ${p.label} they wear`], ["best", "Best in slot", `The best ${p.label} for ${aClass()}: the lines to aim for`]], flipped.has(p.slot) ? "best" : "own", (to) => {
+  back.replaceChildren(...idealFace(p, d));
+  radios(choice, [["own", "This piece", `The ${kindOf(p, d)} they wear`], ["best", "Best in slot", `The best ${kindOf(p, d)} for ${aClass()}: ${aims(p)}`]], flipped.has(p.slot) ? "best" : "own", (to) => {
     if ((to === "best") !== flipped.has(p.slot)) flip(li, p);
   });
   choice.lastElementChild.append(el("span", "gk-count", `${ideal.have} of ${ideal.lines.length}`));
@@ -1423,6 +1440,9 @@ function drawIdeal(li, p, d) {
   }
   if (!li.classList.contains("flipping")) settle(li, p);
 }
+
+// What the best piece shows: an Arcana has skills, not lines.
+const aims = (p) => (p.group === "arcana" ? "the skills to aim for" : "the lines to aim for");
 
 // Draws a band once, still and as good as unseen, in the first card that gets a corner:
 // the graphics driver's first-time wait for one (see inspect.css) then falls here, in
@@ -1449,7 +1469,8 @@ function settle(li, p) {
   // (The stylesheet shows the face that's up.)
   li.classList.toggle("flipped", on);
   corner.setAttribute("aria-pressed", String(on));
-  corner.title = on ? `Back to this ${p.label}` : `The best ${p.label} for ${aClass()}: the lines to aim for, and which of them this one has`;
+  const kind = kindOf(p, pieces[p.slot]);
+  corner.title = on ? `Back to this ${kind}` : `The best ${kind} for ${aClass()}: ${aims(p)}, and which of them this one has`;
   corner.setAttribute("aria-label", corner.title);
 }
 
@@ -1482,15 +1503,21 @@ function flip(li, p) {
 }
 
 // The best piece's face: named, at the top grade, its lines the most carried first.
-function idealFace(p, ideal) {
+function idealFace(p, d) {
+  const ideal = d.ideal;
   const arcana = p.group === "arcana";
+  const kind = kindOf(p, d);
   const who = `top ${classWord(character.class)}s`;
   const title = el("div", "in-card-title");
-  title.append(cut(`Best ${p.label} for ${aClass()}`, "in-card-name"));
+  title.append(cut(`Best ${kind} for ${aClass()}`, "in-card-name"));
   const words = el("div", "in-card-words");
   const sub = el("div", "gk-facts in-card-sub");
   sub.append(el("span", "", `Theirs has ${ideal.have} of these ${ideal.lines.length}`));
-  sub.title = arcana ? `The skills ${who} carry most on their gear` : held() ? `The lines ${who} carry most on their ${p.label}` : `The lines ${who} carry most on their ${p.label}, at the largest each rolls there`;
+  // (kisk's best piece has the most lines there are, which only crafted gear holds.)
+  const holds = Math.max((d.rerolls || 0) + 1, d.lines.length + d.skills.length);
+  if (!arcana && !held() && holds < ideal.lines.length) sub.append(el("span", "", `It can hold ${holds}`));
+  const rest = arcana && ideal.lines.length < d.skills.length ? "\nAny others it can carry fill it up: too few carry those for the counts to have them" : "";
+  sub.title = arcana ? `Of the skills a ${kind} can carry, the ones ${who} carry most on their gear${rest}` : held() ? `The lines ${who} carry most on their ${p.label}` : `The lines ${who} carry most on their ${p.label}, at the largest each rolls there`;
   words.append(title, sub);
   const head = el("div", "in-card-head");
   const sign = el("span", "in-icon in-ideal-icon");
@@ -1501,7 +1528,7 @@ function idealFace(p, ideal) {
     badge(
       { letter: letterOf(100), score: 100 },
       arcana
-        ? `What 100 is for an Arcana (our own estimate): the four skills ${who} carry most on their gear, with every enchant on the first`
+        ? `What 100 is for a ${kind} (our own estimate): of the skills it can carry, the ones ${who} carry most on their gear, at the highest levels it can reach`
         : held()
           ? `What 100 is: every line the ${p.label} holds among the ones ${who} carry most there`
           : `What 100 is: the lines ${who} carry most on their ${p.label}, all at the largest roll`,
@@ -1509,7 +1536,7 @@ function idealFace(p, ideal) {
   );
   const lines = el("div", "gk-rows ip-ideal");
   const top = el("div", "gk-rhead");
-  top.append(el("span", "", "Has it"), el("span", "", "Line"), headNum(arcana ? "Level" : "Largest", arcana ? "The level it would have" : "The largest it rolls on this slot"), headNum("Carried by", `The share of ${who} who carry it`));
+  top.append(el("span", "", "Has it"), el("span", "", arcana ? "Skill" : "Line"), headNum(arcana ? "Level" : "Largest", arcana ? "The level it would have, fully enchanted: a skill goes no higher than 4 on a card" : "The largest it rolls on this slot"), headNum("Carried by", `The share of ${who} who carry it`));
   lines.append(top, ...ideal.lines.map((l) => idealLine(l, p, arcana)));
   const body = el("div", "in-card-body");
   body.append(lines);

@@ -1590,9 +1590,10 @@ tauri.event.listen("hud-edit", (e) => setEditing(!!e.payload));
 
 // The meter's page sends its height (it fits its rows), whether the fight widgets are
 // faded (settings → fade outside combat), and, each refresh, the boss's cast and what's
-// ahead.
+// ahead, with the look picked for the timers.
 let boss = null;
 let bossAt = 0;
+let timerLook = "bars";
 window.addEventListener("message", (e) => {
   const m = e.data || {};
   if (m.type === "gc-empty" && m.widget) {
@@ -1648,6 +1649,7 @@ window.addEventListener("message", (e) => {
   } else if (m.type === "gc-boss") {
     boss = m.boss;
     bossAt = performance.now();
+    timerLook = m.look || "bars";
     mechanics = m.mechanics || [];
     mechanicSound = !!m.sound;
     setSounds(m.sounds);
@@ -1658,16 +1660,16 @@ window.addEventListener("message", (e) => {
 // ---------------------------------------------------------------- boss warnings and timers
 
 const PRE_WARN_S = 5;
-const TIMER_SPAN_S = 30;
 // A cast's name; most boss skills have none in any data we have (name one on Analysis's
-// Boss tab), so then the boss's name. With `long`, how long it takes to cast
-// too (the timers' bars; the warnings count it down instead).
+// Boss tab), so then the boss's name. With `long`, which one it is before it, as a name that doesn't
+// fit loses its end: the health it comes at, or how long it takes to cast (the timers' rows; the
+// warnings count it down instead).
 function castName(c, long = true) {
   if (c.skill_name) return c.skill_name;
   const who = boss && boss.name ? boss.name : "the boss";
   if (!long) return who;
-  const what = c.cast_ms ? `${(c.cast_ms / 1000).toFixed(1)} s cast` : "a cast";
-  return `${who} · ${what}`;
+  const what = c.mark ? `${c.mark} cast` : c.cast_ms ? `${(c.cast_ms / 1000).toFixed(1)} s cast` : "a cast";
+  return `${what} · ${who}`;
 }
 
 // Shrinks a line's font until it fits `width` (the box's padding included), down to a
@@ -1739,7 +1741,8 @@ function alertSound(alert, notes, skill) {
   playChoice((skill != null && sounds.casts[skill]) || sounds.alerts[alert] || "chime", notes, gainOf(ALERT_WIDGETS[alert]));
 }
 
-// A warning stays this long once it's over, dimmed, so it can be read to the end.
+// A warning stays this long once it's over, dimmed, so it can be read to the end (but not
+// one whose cast a stagger cut: nothing comes of it).
 const WARNING_HOLD_MS = 1500;
 let warnedFor = "";
 let lastShown = null;
@@ -1747,6 +1750,17 @@ let lastShown = null;
 // the meter last sent them.
 let mechanics = [];
 let mechanicSound = false;
+
+// A quiet mechanic has no sound but one you gave its cast yourself: once a cast, as it starts (a key is
+// the mechanic, when it began, and its step).
+let quietFor = "";
+function quietSound(m) {
+  const [what, at, step] = m.key.split(":");
+  const cast = `${what}:${at}`;
+  if (cast === quietFor) return false;
+  quietFor = cast;
+  return (!step || step === "0") && m.skill != null && !!sounds.casts[m.skill];
+}
 
 // A mechanic as a card: what it is (and on whom, for an ally's), what to do, and its time
 // left when known.
@@ -1774,8 +1788,9 @@ let onYou = { key: 0, at: 0 };
 function drawWarnings(elapsed) {
   const box = $("warning");
   const live = boss && boss.cast;
-  // A mechanic goes before the boss's casts: it says what to do.
-  let show = mechanics.length ? mechanicCard(mechanics[0], elapsed) : null;
+  // A mechanic goes before the boss's casts: it says what to do. (A quiet one after all else.)
+  const first = mechanics.find((m) => !m.quiet);
+  let show = first ? mechanicCard(first, elapsed) : null;
   const turned = boss ? boss.onYou : 0;
   if (turned && turned !== onYou.key) onYou = { key: turned, at: performance.now() };
   if (!show && live && boss.ahead.cast_danger) {
@@ -1790,13 +1805,18 @@ function drawWarnings(elapsed) {
     show = { cls: "now you", what: boss.name || "the boss", title: "on you", time: "", key: `you:${turned}`, done: "", alert: "on_you" };
   }
   if (!show && boss) {
-    const next = boss.ahead.upcoming.find((c) => c.danger);
-    const left = next && next.in_s - elapsed / 1000;
-    if (next && left > 0 && left <= PRE_WARN_S) show = { cls: "soon", what: "coming", title: castName(next, false), time: `in ${Math.ceil(left)} s`, key: "" };
+    const left = (r) => r.in_s - elapsed / 1000;
+    const next = ((boss.ahead && boss.ahead.rows) || []).find((r) => r.card && r.in_s != null && left(r) > 0 && left(r) <= PRE_WARN_S);
+    if (next) show = { cls: "soon", what: "coming", title: castName({ skill_name: next.name }, false), time: `in ${Math.ceil(left(next))} s`, key: "" };
   }
+  const quiet = show ? null : mechanics.find((m) => m.quiet);
+  if (quiet) show = { ...mechanicCard(quiet, elapsed), key: "", quiet };
   const now = performance.now();
   if (show) {
-    lastShown = { ...show, at: now };
+    lastShown = { ...show, at: now, cut: boss ? boss.cut : 0 };
+  } else if (lastShown && boss && boss.cut && boss.cut !== lastShown.cut) {
+    // A cast was cut since the card was up: it goes at once.
+    lastShown = null;
   } else if (lastShown && now - lastShown.at < WARNING_HOLD_MS && lastShown.cls !== "soon") {
     // Just over: the same card, dimmed, a moment longer.
     show = { ...lastShown, cls: `${lastShown.cls} over`, time: lastShown.done || (lastShown.cls.includes("lands") ? "landed" : "now"), key: "" };
@@ -1819,31 +1839,168 @@ function drawWarnings(elapsed) {
     // Only with the warning to see: not while the boss warnings widget is turned off.
     if ((show.sound ?? boss.sound) && !box.closest(".widget").hidden) alertSound(show.alert || "boss", CHIMES[show.alert || "boss"], show.skill);
   }
+  if (show.quiet && show.sound && !box.closest(".widget").hidden && quietSound(show.quiet)) alertSound("boss", CHIMES.boss, show.skill);
 }
 
+// A time left, as a row says it: in tenths under 10 s, then by the second, minutes from one on.
+function timeLeft(s) {
+  if (s < 9.95) return `${s.toFixed(1)} s`;
+  const whole = Math.round(s);
+  return whole < 60 ? `${whole} s` : clockLeft(whole);
+}
+const clockLeft = (whole) => `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+
+// What a row says (bosstimers.rs, `rows`), in the look picked for the timers: its classes, its tag (its
+// mark on the ladder), the cast, the words and the figure at its right, and how full its bar is. Null
+// when it has nothing to say: an earlier fight's second that has gone by.
+function timerWords(r, elapsed, look) {
+  const left = Math.max(0, (r.in_s ?? 0) - elapsed / 1000);
+  const mark = r.mark == null ? "" : `${Math.ceil(r.mark)}%`;
+  const tags = look === "tags";
+  const row = { cls: r.kind, tag: "", name: "", words: "", figure: "", learnt: !tags && !!r.learnt, share: 0 };
+  if (r.kind !== "down") row.name = castName({ skill_name: r.name, cast_ms: r.cast_ms, mark });
+  if (r.learnt) row.cls += " learnt";
+  const share = r.of_s > 0 ? left / r.of_s : 0;
+  switch (r.kind) {
+    case "down":
+      row.share = share;
+      row.figure = left > 0 ? timeLeft(left) : "now";
+      row.name = !tags ? "Staggered" : left > 0 ? "Staggered, casts again in" : "Staggered, casts again";
+      if (!tags) row.words = left > 0 ? "casts again in " : "casts again ";
+      break;
+    case "count":
+      // (`danger` is the red of a real countdown, and of nothing else: the themes' sheets go by it too.)
+      row.cls += left <= PRE_WARN_S ? " danger near" : " danger";
+      row.share = share;
+      row.figure = left > 0 ? timeLeft(left) : "now";
+      if (tags) row.tag = mark || "in";
+      break;
+    case "next":
+    case "soon":
+      row.words = r.kind;
+      if (tags) row.tag = mark ? mark + (r.learnt ? "?" : "") : r.kind === "next" ? "cd" : "~";
+      break;
+    case "cool":
+      if (tags) row.tag = "cd";
+      if (left > 0) {
+        row.share = share;
+        row.figure = timeLeft(left);
+        if (!tags) row.words = "ready in ";
+        break;
+      }
+      row.cls = "any";
+      row.words = "any moment";
+      break;
+    case "any":
+      row.words = "any moment";
+      if (tags) row.tag = "cd";
+      break;
+    case "about":
+      if (!left) return null;
+      row.share = share;
+      if (tags) row.tag = "~";
+      else row.words = "about ";
+      row.figure = clockLeft(Math.max(1, Math.round(left)));
+      break;
+    case "hp":
+      if (tags) row.tag = mark + (r.learnt ? "?" : "");
+      else if (look === "ladder") row.tag = mark;
+      else {
+        row.words = "at ";
+        row.figure = mark;
+      }
+      break;
+    default:
+      return null;
+  }
+  // (On the ladder's card only a countdown and the stagger have a bar.)
+  if (look === "ladder" && (r.kind === "cool" || r.kind === "about")) row.share = 0;
+  return row;
+}
+
+const madeEl = (tag, className, ...kids) => {
+  const el = Object.assign(document.createElement(tag), { className });
+  el.append(...kids);
+  return el;
+};
+// A style written as it changes: the page is looked at twenty times a second.
+const setStyle = (el, what, value) => {
+  if (el.style[what] !== value) el.style[what] = value;
+};
+const shownOf = (share, steps) => Math.round(Math.max(0, Math.min(1, share)) * steps) / steps;
+
+// The rows made so far, used again by their place: none moves, what they say does.
+const timerRows = [];
+function timerRow(i) {
+  if (!timerRows[i]) {
+    const parts = { fill: madeEl("span", "fill"), hp: madeEl("i", ""), tick: madeEl("u", ""), tag: madeEl("span", "tag"), name: madeEl("span", "name"), words: madeEl("span", "words"), figure: madeEl("b", ""), learnt: madeEl("small", "") };
+    parts.track = madeEl("span", "track", parts.hp, parts.tick);
+    parts.li = madeEl("li", "", parts.fill, parts.track, parts.tag, parts.name, madeEl("span", "left", parts.words, parts.figure, parts.learnt));
+    timerRows[i] = parts;
+  }
+  return timerRows[i];
+}
+// The ladder's line for the boss's HP, with the rail's first stretch under it.
+let hpLine = null;
+function theHpLine() {
+  if (!hpLine) {
+    hpLine = { below: madeEl("i", ""), says: madeEl("span", "") };
+    hpLine.now = madeEl("span", "now", hpLine.says);
+    hpLine.li = madeEl("li", "line", madeEl("span", "rail", hpLine.below), hpLine.now);
+  }
+  return hpLine;
+}
+
+// The boss's next casts, in the look picked for them: bars, a ladder of its health marks, or bars with
+// a tag in front. All three say the same rows, in the order they're sent; none of them makes a sound.
+const TIMER_LOOKS = ["bars", "ladder", "tags"];
 function drawTimers(elapsed) {
   const list = $("timers");
-  // The casts worth a warning (2.5 s or more to cast, or marking the ground), as the
-  // warnings themselves, unless set otherwise for the timers (the boss casts window).
-  const items = boss ? boss.ahead.upcoming.filter((c) => c.timer).map((c) => ({ c, left: c.in_s - elapsed / 1000 })).filter((x) => x.left > 0) : [];
-  while (list.children.length > items.length) list.lastChild.remove();
-  items.forEach(({ c, left }, i) => {
-    let li = list.children[i];
-    if (!li) {
-      li = document.createElement("li");
-      li.append(Object.assign(document.createElement("span"), { className: "fill" }));
-      li.append(Object.assign(document.createElement("span"), { className: "name" }));
-      li.append(Object.assign(document.createElement("span"), { className: "left" }));
-      list.append(li);
+  const look = TIMER_LOOKS.includes(timerLook) ? timerLook : "bars";
+  if (list.dataset.look !== look) list.dataset.look = look;
+  const ahead = (boss && boss.ahead) || {};
+  const rows = [];
+  for (const r of ahead.rows || []) {
+    const say = r.bar !== false && timerWords(r, elapsed, look);
+    if (say) rows.push({ r, say, hp: r.kind === "hp" });
+  }
+  const held = rows.length > 0 && rows[0].r.kind === "down";
+  list.classList.toggle("held", held);
+  // Its HP by the whole percent, rounded up: a cast that waits for 50% doesn't stand beside “50%”.
+  const hp = ahead.hp_pct == null ? null : Math.ceil(ahead.hp_pct);
+  // The marks still to come are last, the nearest first.
+  const nearest = rows.findIndex((x) => x.hp);
+  const lis = rows.map(({ r, say, hp: waits }, i) => {
+    const row = timerRow(i);
+    const cls = waits && i !== nearest ? `${say.cls} far` : say.cls;
+    if (row.li.className !== cls) row.li.className = cls;
+    // (The bar by half a percent.)
+    setStyle(row.fill, "transform", `scaleX(${shownOf(say.share, 200)})`);
+    const track = waits && look === "bars" && hp != null;
+    if (row.track.hidden === track) row.track.hidden = !track;
+    if (track) {
+      setStyle(row.hp, "transform", `scaleX(${shownOf(hp / 100, 100)})`);
+      setStyle(row.tick, "left", `${Math.round(r.mark * 10) / 10}%`);
     }
-    const cls = `${c.danger ? "danger" : ""} ${left <= PRE_WARN_S ? "soon" : ""}`;
-    if (li.className !== cls) li.className = cls;
-    // The bar by half a percent.
-    const width = `${Math.round(Math.max(0, Math.min(1, left / TIMER_SPAN_S)) * 200) / 2}%`;
-    if (li.children[0].style.width !== width) li.children[0].style.width = width;
-    setText(li.children[1], castName(c));
-    setText(li.children[2], left >= 60 ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}` : left.toFixed(left < 10 ? 1 : 0));
+    setText(row.tag, say.tag);
+    setText(row.name, say.name);
+    setText(row.words, say.words);
+    setText(row.figure, waits && look === "tags" && i === nearest && hp != null ? `HP ${hp}%` : say.figure);
+    setText(row.learnt, say.learnt ? "learnt" : "");
+    return row.li;
   });
+  if (look === "ladder" && nearest >= 0 && hp != null) {
+    // How far it is from the last mark passed to the next: the rungs are evenly spaced, so the
+    // line is no scale of its whole health, and jumps back up as a mark is passed.
+    const line = theHpLine();
+    const from = ahead.passed_pct ?? 100, next = rows[nearest].r.mark;
+    const down = `translateY(${Math.round(shownOf(from > next ? (from - hp) / (from - next) : 1, 100) * 100)}%)`;
+    setStyle(line.below, "transform", down);
+    setStyle(line.now, "transform", down);
+    setText(line.says, `HP ${hp}%`);
+    lis.splice(nearest, 0, line.li);
+  }
+  if (lis.length !== list.children.length || lis.some((li, i) => li !== list.children[i])) list.replaceChildren(...lis);
 }
 
 // ---------------------------------------------------------------- hidden cubes

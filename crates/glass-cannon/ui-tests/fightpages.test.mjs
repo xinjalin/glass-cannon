@@ -517,6 +517,19 @@ await test("analysis: a boss's move is named and warned of from its row, and a n
   assert.equal(field(), undefined);
 });
 
+await test("analysis: a boss's casts are on the fight's own timeline, whichever began first", async () => {
+  const p = open("analysis", { ...ANSWERS.analysis, analysis_data: FIGHT([1]) }, { session: new Map([["analysis-tab", "deaths"]]) });
+  await settled();
+  const at = (view) => p.within(`bossCastMs(${JSON.stringify({ duration_s: 60, start_us: 5_000_000, ...view })}, { at_s: 4 })`);
+  // The boss's fight began 10 s after trash was hit, or 1.5 s before its first hit.
+  assert.equal(at({ boss_zero_us: 15_000_000, boss_now_s: 50 }), 14000);
+  assert.equal(at({ boss_zero_us: 3_500_000, boss_now_s: 61.5 }), 2500);
+  // Fights saved before that was kept: as they were.
+  assert.equal(at({ boss_now_s: 61.5 }), 2500);
+  assert.equal(at({ boss_now_s: 50 }), 4000);
+  assert.equal(at({}), 4000);
+});
+
 await test("analysis: a player remembered who isn't in the fight doesn't have it read again at every visit", async () => {
   const p = open("analysis", { ...ANSWERS.analysis, analysis_selection: { fight: 4, run: null, player: 99 }, analysis_data: FIGHT([2, 1]) }, { session: new Map([["analysis-tab", "deaths"]]) });
   await settled();

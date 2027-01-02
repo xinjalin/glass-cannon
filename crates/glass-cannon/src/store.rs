@@ -203,7 +203,8 @@ pub struct Settings {
     /// The boss's HP and enrage timer under the target's name.
     #[serde(default = "default_true")]
     pub boss_hp: bool,
-    /// Under that, what the boss is casting, else what it cast next last time.
+    /// Under that, what the boss is casting, else when it casts again after a stagger, or
+    /// what it cast next in an earlier fight.
     #[serde(default = "default_true")]
     pub boss_casts: bool,
     /// A notice for each pet soul from a kill, with the pet's progress.
@@ -246,6 +247,10 @@ pub struct Settings {
     /// Dungeon bosses' mechanics in the boss warnings (`gamedata/boss-mechanics.json`).
     #[serde(default = "default_true")]
     pub boss_mechanics: bool,
+    /// How the boss timers widget looks, and whether it shows marks learnt from your own
+    /// fights.
+    #[serde(default, deserialize_with = "boss_timers_read")]
+    pub boss_timers: BossTimers,
     /// How the party cooldowns widget looks, and what it shows.
     #[serde(default)]
     pub party_cooldowns_look: crate::widgets::PartyCooldownsLook,
@@ -523,6 +528,51 @@ pub struct Settings {
     pub invasion_from_game: bool,
 }
 
+
+/// The boss timers widget's looks: a bar for each cast, one card with the boss's HP marks as
+/// rungs, or a short tag before each cast.
+pub const BOSS_TIMER_LOOKS: [&str; 3] = ["bars", "ladder", "tags"];
+
+/// The boss timers widget, as you set it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BossTimers {
+    /// One of [`BOSS_TIMER_LOOKS`].
+    pub look: String,
+    /// For a boss we have no marks for, those learnt from your own fights
+    /// ([`crate::learntmarks`]).
+    pub learnt: bool,
+}
+
+impl Default for BossTimers {
+    fn default() -> Self {
+        Self { look: BOSS_TIMER_LOOKS[0].into(), learnt: true }
+    }
+}
+
+impl BossTimers {
+    /// Changes what's given. A look there isn't is refused, and nothing is changed.
+    pub fn change(&mut self, look: Option<String>, learnt: Option<bool>) -> Result<(), String> {
+        if let Some(look) = look {
+            if !BOSS_TIMER_LOOKS.contains(&look.as_str()) {
+                return Err(format!("no such look: {look}"));
+            }
+            self.look = look;
+        }
+        self.learnt = learnt.unwrap_or(self.learnt);
+        Ok(())
+    }
+}
+
+/// The boss timers' settings as the file has them. What doesn't read is as at first, and an
+/// unknown look (a later version's) is the first one: neither may cost the other settings.
+fn boss_timers_read<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BossTimers, D::Error> {
+    let mut read: BossTimers = serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default();
+    if !BOSS_TIMER_LOOKS.contains(&read.look.as_str()) {
+        read.look = BossTimers::default().look;
+    }
+    Ok(read)
+}
 
 /// The party view's orders.
 pub const PARTY_SORTS: [&str; 5] = ["roster", "cp_desc", "cp_asc", "gs_desc", "gs_asc"];
@@ -2120,6 +2170,11 @@ pub struct Tally {
     /// Time in its fights, seconds.
     #[serde(default)]
     pub fight_s: f64,
+    /// Where the latest try that says so was: its map, and the game's name for the dungeon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_event: Option<String>,
 }
 
 impl Tally {
@@ -2248,6 +2303,13 @@ impl Attempts {
         let t = self.by_character.entry(character.unwrap_or("").to_string()).or_default().entry(boss).or_default();
         if t.attempts() == 0 || ended_ms < t.first_ms {
             t.first_ms = ended_ms;
+        }
+        if ended_ms >= t.last_ms && (view.map.is_some() || view.map_event.is_some()) {
+            // (Without a name on the map it was on already, the name it had is still right.)
+            if view.map_event.is_some() || view.map != t.map {
+                t.map_event.clone_from(&view.map_event);
+            }
+            t.map = view.map;
         }
         t.last_ms = t.last_ms.max(ended_ms);
         t.fight_s += view.duration_s;
@@ -2450,6 +2512,12 @@ pub struct FightSummary {
     pub target_type: Option<u32>,
     /// When you entered the map it was on (the same for a dungeon run's fights).
     pub instance_us: Option<u64>,
+    /// That map, and the game's name for the dungeon it is: what says where the fight was
+    /// (see [`crate::gamedata::GameData::place_of`]). The page has no use for them.
+    #[serde(skip)]
+    pub map: Option<u32>,
+    #[serde(skip)]
+    pub map_event: Option<String>,
     pub target_boss: bool,
     pub duration_s: f64,
     pub total_damage: u64,
@@ -2460,7 +2528,7 @@ pub struct FightSummary {
     pub my_damage: Option<u64>,
     /// A full analysis is saved for it (the newest fights only).
     pub has_details: bool,
-    /// Where it was, when its mob is a dungeon's (filled in by [`crate::runs`]).
+    /// Where it was, when that's a dungeon (filled in by [`crate::runs`]).
     pub dungeon: Option<crate::runs::Place>,
     /// The dungeon run it's part of: a position in the list's runs.
     pub run: Option<usize>,
@@ -2621,6 +2689,8 @@ impl History {
                 target: f.view.target.clone(),
                 target_type: f.view.target_type,
                 instance_us: f.view.instance_us,
+                map: f.view.map,
+                map_event: f.view.map_event.clone(),
                 target_boss: f.view.target_boss,
                 duration_s: f.view.duration_s,
                 total_damage: f.view.total_damage,
@@ -2851,6 +2921,38 @@ mod tests {
         assert_eq!((s.widgets.len(), s.system_widgets_off.len(), s.shown_widgets().len()), (1, 1, 1));
         // Every system widget is one of the overlay's.
         assert!(crate::widgets::SYSTEM_WIDGETS.iter().all(|w| crate::widgets::WIDGETS.contains(w)));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_boss_timers_settings_load_whatever_is_in_the_file() {
+        let dir = temp_dir("boss-timers");
+        let load = |text: &str| {
+            fs::write(dir.join("settings.json"), text).unwrap();
+            let s = Settings::load(&dir);
+            // Nothing else in the file is lost to them.
+            assert_eq!(s.hide_after_s, 30, "{text}");
+            assert!(!dir.join("settings.json.bad").exists(), "{text}");
+            (s.boss_timers.look, s.boss_timers.learnt)
+        };
+        let first = ("bars".to_string(), true);
+        // From before there were any.
+        assert_eq!(load(r#"{ "hide_after_s": 30 }"#), first);
+        // Half of them, and all.
+        assert_eq!(load(r#"{ "hide_after_s": 30, "boss_timers": { "learnt": false } }"#), ("bars".into(), false));
+        assert_eq!(load(r#"{ "hide_after_s": 30, "boss_timers": { "look": "tags" } }"#), ("tags".into(), true));
+        assert_eq!(load(r#"{ "hide_after_s": 30, "boss_timers": { "look": "ladder", "learnt": false } }"#), ("ladder".into(), false));
+        // A look there isn't is the first; the rest of them stays.
+        assert_eq!(load(r#"{ "hide_after_s": 30, "boss_timers": { "look": "spiral", "learnt": false } }"#), ("bars".into(), false));
+        // Junk.
+        for junk in ["[1]", r#"{ "look": 5 }"#, r#"{ "learnt": "no" }"#, "null", r#""bars""#] {
+            assert_eq!(load(&format!(r#"{{ "hide_after_s": 30, "boss_timers": {junk} }}"#)), first, "{junk}");
+        }
+        // Saved and read again.
+        let mut s = Settings { hide_after_s: 30, ..Settings::default() };
+        s.boss_timers.change(Some("tags".into()), Some(false)).unwrap();
+        s.save(&dir);
+        assert_eq!(Settings::load(&dir).boss_timers, s.boss_timers);
         fs::remove_dir_all(dir).ok();
     }
 
@@ -3097,7 +3199,7 @@ mod tests {
     fn boss_casts_are_kept_per_boss_and_skill() {
         use meter_core::meter::BossCastView;
         let dir = temp_dir("boss-casts");
-        let cast = |skill, cast_ms, lands_ms| BossCastView { at_s: 1.0, boss: "Ludra".into(), boss_type: Some(7), skill, skill_name: None, cast_ms, stopped: false, lands_ms, areas: 0 };
+        let cast = |skill, cast_ms, lands_ms| BossCastView { at_s: 1.0, boss: "Ludra".into(), boss_type: Some(7), skill, skill_name: None, cast_ms, stopped: false, lands_ms, areas: 0, ..Default::default() };
         let mut view = snap(None, Some(18)).encounter.unwrap();
         view.boss_casts = vec![cast(1, 1500, 0), cast(1, 2500, 4000), cast(2, 0, 0)];
         let mut book = BossCastBook::load(&dir, &History::load(&dir));
@@ -3863,6 +3965,66 @@ mod tests {
         let mut again = again;
         again.clear("Alt");
         assert!(Attempts::load(&dir, &History::load(&dir)).get(Some("Alt"), 7).is_none());
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn attempts_keep_where_the_latest_try_was() {
+        let dir = temp_dir("attempts-place");
+        let mut a = Attempts::load(&dir, &History::load(&dir));
+        let mut add = |at: u64, map: Option<u32>, event: Option<&str>| {
+            let mut v = boss_try(FightEnd::Wipe, None, 60.0);
+            (v.map, v.map_event) = (map, event.map(str::to_string));
+            a.record(&v, at, Some("Nene"));
+            let t = a.get(Some("Nene"), 7).unwrap();
+            (t.map, t.map_event.clone())
+        };
+        let hard = Some("MadeUpKeep_Hard_MapEvent".to_string());
+        assert_eq!(add(1000, None, None), (None, None));
+        assert_eq!(add(2000, Some(700_001), hard.as_deref()), (Some(700_001), hard.clone()));
+        // A try nothing is known of, or on the same map before its name came: as it was.
+        assert_eq!(add(3000, None, None), (Some(700_001), hard.clone()));
+        assert_eq!(add(4000, Some(700_001), None), (Some(700_001), hard.clone()));
+        // One counted late doesn't win over the latest; another map takes the name with it.
+        assert_eq!(add(500, Some(700_009), None), (Some(700_001), hard));
+        assert_eq!(add(5000, Some(700_002), None), (Some(700_002), None));
+        // Kept in the file, and what isn't known is left out of it.
+        let again = Attempts::load(&dir, &History::load(&dir));
+        assert_eq!(again.get(Some("Nene"), 7).map(|t| (t.map, t.attempts())), Some((Some(700_002), 6)));
+        let text = fs::read_to_string(dir.join("attempts.json")).unwrap();
+        assert!(text.contains("\"map\": 700002") && !text.contains("map_event"), "{text}");
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn attempts_and_fights_saved_before_the_place_was_kept_load() {
+        let dir = temp_dir("place-before");
+        let old = r#"{ "characters": { "Nene": { "7": { "kills": 2, "wipes": 1, "first_ms": 10, "last_ms": 30, "first_kill_ms": 20, "fastest_kill_s": 61.5, "best_wipe": 0.25, "best_wipe_ms": 10, "fight_s": 200.0 } } } }"#;
+        fs::write(dir.join("attempts.json"), old).unwrap();
+        let line = r#"{"ended_ms":10000,"self_name":"Nene","view":{"active":false,"duration_s":10.0,"total_damage":100,"total_dps":10.0,"target":null,"target_id":1,"target_type":7,"target_count":1,"start_us":0,"end_us":10000000,"players":[]}}"#;
+        let on_a_map = line.replace("\"players\"", "\"map\":700001,\"instance_us\":5,\"players\"").replace("\"ended_ms\":10000", "\"ended_ms\":20000");
+        fs::write(dir.join("history.jsonl"), format!("{line}\n{on_a_map}\n")).unwrap();
+        let history = History::load(&dir);
+        let t = Attempts::load(&dir, &history).get(Some("Nene"), 7).unwrap().clone();
+        assert_eq!((t.kills, t.wipes, t.fastest_kill_s, t.map, t.map_event), (2, 1, Some(61.5), None, None));
+        let fights = history.summaries(&FightDetails::new(&dir), usize::MAX);
+        let places: Vec<_> = fights.iter().map(|f| (f.ended_ms, f.instance_us, f.map, f.map_event.clone())).collect();
+        assert_eq!(places, [(20_000, Some(5), Some(700_001), None), (10_000, None, None, None)]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_fights_line_has_its_place_but_doesnt_send_it_to_the_page() {
+        let dir = temp_dir("line-place");
+        let mut h = History::load(&dir);
+        let mut view = boss_try(FightEnd::Kill, None, 60.0);
+        (view.map, view.map_event) = (Some(700_001), Some("MadeUpKeep_Hard_MapEvent".into()));
+        h.push(Fight { ended_ms: 7, self_name: None, view, slim: false });
+        // (From the file, so what it says is kept there.)
+        let line = History::load(&dir).summaries(&FightDetails::new(&dir), 1).remove(0);
+        assert_eq!((line.map, line.map_event.as_deref()), (Some(700_001), Some("MadeUpKeep_Hard_MapEvent")));
+        let sent = serde_json::to_value(&line).unwrap();
+        assert!(sent.get("map").is_none() && sent.get("map_event").is_none() && sent.get("dungeon").is_some());
         fs::remove_dir_all(dir).ok();
     }
 

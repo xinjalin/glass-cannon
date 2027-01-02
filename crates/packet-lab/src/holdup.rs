@@ -10,10 +10,10 @@ use anyhow::Result;
 use meter_core::holdup::{self, HoldUp, Rate};
 use meter_core::meter::{Analysis, Scope, TimelineHit};
 
-pub fn run(path: &Path, scope: Scope) -> Result<()> {
-    let (_, m) = super::load_messages(path, super::SideArg::In)?;
-    let bosses: HashSet<u32> = super::boss_types().into_iter().collect();
-    let mut meter = super::new_meter(15, scope);
+pub fn run(data: &super::LabData, path: &Path, scope: Scope) -> Result<()> {
+    let m = super::load_recording(path)?;
+    let bosses: HashSet<u32> = data.bosses.iter().copied().collect();
+    let mut meter = data.meter(15, scope);
     let mut seen = 0;
     let mut total = Total::default();
     for msg in &m.messages {

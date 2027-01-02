@@ -54,7 +54,15 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   (Legaeon's Sealed Dungeons list, aion2data.com's Stronghold Commanders, ExpCarry's
   Dimensional Invasion guide), matched by name to the boss types in `npcs.json`. The
   names are NCSOFT's. Its 14 other mobs, the hard mode of Abyssal Forge: Ludra, are from
-  our own recording of 2027-01-01.
+  our own recording of 2027-01-01. Its 29 `corrections`, mobs whose mode `dungeons.json` has
+  wrong (14 of the hard mode of Dying Dramata's Nest, 15 of Stage 2 of the Submerged Life
+  Temple), are from our own recordings of 2026-12-23 to 2026-12-27.
+- `maps.json` (which dungeon and mode each of 18 dungeon maps is, and one other name the game
+  has for a dungeon) is written by hand from our own recordings. The map numbers and the names
+  are NCSOFT's.
+- `boss-scripts.json` (when nine dungeon bosses cast what: HP marks, the lengths of their moves
+  and what follows what, by skill ID and mob type) is written by hand from our own recordings of
+  2026-12-23 to 2026-12-27. The IDs and the bosses' names are NCSOFT's.
 - `tickets.json` (which content ticket ID is which, and how sure) is written by hand from
   what each ticket did in our own recordings, matched to the caps in public daily and
   weekly checklists (mobalytics.gg, metaroad.gg, expcarry.com, mmopixel.com). The names
@@ -235,7 +243,8 @@ The Inspect page's gear grades follow the method [kisk.app](https://kisk.app/sco
 publishes for its own, on
 [cielui.com](https://cielui.com/stats/engrave)'s counts of which lines Korea's ranked
 players carry (`gamedata/line-shares.json`: the counts only, fetched once with
-`packet-lab line-shares`). cielui publishes no licence for them; they're used without
+`packet-lab line-shares`; the skills it files under another class's ID are put under the
+class's own). cielui publishes no licence for them; they're used without
 one, credited on the page, and removed on request. The largest roll of each line on
 each slot, in the same file, is from the scraped item database the other item data
 comes from. The other way of grading the page offers follows how
