@@ -249,7 +249,10 @@ The widgets:
 - **meter**: the players, below.
 - **boss warnings**: a dangerous cast in the middle of the screen, as a card like the other
   alerts: casting, then landing (move), the skill's name, and its time left, with a chime;
-  a heads-up 5 s before one is due. Once over, it stays dimmed for 1.5 s. A cast is dangerous when
+  before one, in its timer's last 5 s, a silent heads-up (**coming**): for the bosses whose health
+  marks the app knows (**boss timers**, below) often only 1 to 3 s ahead, for others by the time
+  it came in an earlier fight. Once over, it stays dimmed for 1.5 s; when a stagger cuts
+  the cast, its card goes at once. A cast is dangerous when
   it marks the ground or takes 2.5 s or more; set any cast to always or never warn on the
   **Boss casts** page (or in the Analysis page's **Boss** tab, for one fight's). Dungeon bosses'
   mechanics come first (**Boss mechanics** in its settings, which are on the Widgets page and,
@@ -258,18 +261,23 @@ The widgets:
   They go off on a buff on the boss (Lakshmi's reflect: stop attacking), a debuff on you
   (a bomb or pool to carry away from the party, then "out of the fire") or on an ally (who
   to free, with their name), the boss's cue casts, its stagger check (while the gauge can
-  be broken), and a pool you're standing in: 58 mechanics of 23 bosses in 11 dungeons and
+  be broken), and a pool you're standing in: 62 mechanics of 25 bosses in 13 dungeons and
   raids (`gamedata/boss-mechanics.json`). A few casts that killed the most in our runs
   always warn, though short: in the Ludra raid, Rahu's, Ketu's, the Fusion Reactor's and
   eight of Eternal Ludra's (1.5 to 2.3 s); in the Corroded Decontamination Facility,
-  Terminator Bargott's three shared slams. While a mechanic's card is up you see that, not
+  Terminator Bargott's three shared slams; Manager Nasium's blades, and Deep Sea Pydeon's five
+  slams and his two big hits. Four of the mechanics are quiet ones, because they come often: Nasium's
+  four hits in a row and the ground he leaves, and when each hit of those two casts of
+  Pydeon's lands. Their cards show only while no other warning does, and make no sound
+  but one you gave that cast yourself. While any other mechanic's card is up you see that, not
   the cast: Ludra's heavy strike comes mostly in her Trial, so you'll seldom see it warned of,
   and her breath warns only outside the script below.
   **What a move is called**: the game's own name for it when it has one (Ludra's Trial,
   Abyssal Gaze, Wheel of Torment). The game calls most boss moves only "Attack"; for the
   deadliest of those in the Ludra raid the card shows our own short label for what the
   move does, from our runs (the Corroded Decontamination Facility's bosses have some too,
-  Bargott most of all): *raid-wide* (it hits most of the raid), *area blast*,
+  Bargott most of all, and ten casts of Dying Dramata's Nest, Cradle of Nihility and Submerged Life
+  Temple: *blades*, *tether*, *rift* and the like): *raid-wide* (it hits most of the raid), *area blast*,
   *strike* (one player), *heavy* (half a health bar or more), *pulses* (again and again),
   *marked ground* (the game marks where it lands), *frontal*, *side* or *around her* (where
   it lands from the boss), *orbs* (falling orbs to catch), *sweeping blasts* (bands crossing
@@ -283,6 +291,9 @@ The widgets:
   A boss that was already up when the meter started (a raid boss stays up through every
   wipe) shows as **Boss**: the meter never saw its spawn, so it can't name it, but it
   knows it's a boss by its stagger gauge, and its HP, wipes, casts and warnings work.
+  So does a boss newer than the app's data: once the game has shown it to be one, it's
+  remembered. Should something ever be taken for a boss by mistake, close the app and delete
+  `learnt-bosses.json` in its settings folder.
   A mechanic that opens a fixed script counts down to each of its steps in turn, saying
   what comes and what to do. Eternal Ludra has three: her arena closing in (the orbs and
   tornado lanes, the breath, the lightning on everyone, and the red circle, over 37 s), her
@@ -293,8 +304,55 @@ The widgets:
   flash; Black Blood Blatt's colour phase (each of its two checks) and his slimes, step by
   step up to the Wave. Bargott also has cards for his bomb phase at half health, his
   spinning chains (your own when they're on you) and a puddle under you.
-- **boss timers**: the boss's next casts from your last fight against it, as bars counting
-  down: those worth a warning, unless set otherwise on the Boss casts page.
+- **boss timers**: the boss's next casts, up to five, with what's known of when each one comes. A
+  solid red bar is a real countdown, and nothing else is.
+  The app knows nine dungeon bosses' big casts, worked out from recorded fights: the three of
+  Dying Dramata's Nest and the three of Cradle of Nihility, in Conquest and Conquest [Hard], and the three
+  of Submerged Life Temple (from three fights each, in Stage 2). Most of those casts come at a mark of the
+  boss's health, once it's done with the move it's on. So a row says:
+  - **at 50%**: the cast waits for the boss's health to fall to that.
+  - **3.2 s** on a red bar: a countdown. It starts only once the health mark is passed, and runs to
+    when the boss is done with its move, so it's short: often under 3 s. In its last 5 s its edge and its
+    seconds turn amber. In our recordings about nine in ten of those were right to a second as they began.
+    Some casts without a mark count down too, for instance one that always follows another.
+  - **next**: its mark is passed and it comes first, but the second isn't known: the boss is staggered,
+    say, or is on a move it sometimes makes twice.
+  - **ready in 12 s**, then **any moment**: a cast that comes again on a cooldown of its own.
+  - **soon**: it will come, and no more than that can be said. It can take a while.
+  - **about 0:14**, on a bar that fades out: when it came in an earlier fight. For these nine only at
+    the start of a pull, up to the first cast at a mark or the first stagger.
+  - **Staggered, casts again in 3.4 s**, then **now**: on every boss. It's the first row while the
+    boss is staggered, with the others dimmed under it.
+
+  A cast nobody has a name for says what's known of it, then whose it is: **50% cast · Broodkeeper
+  Nayatman**, or how long it takes to cast.
+  Where your accent, your bars' colour or the theme's own is a red like the countdown's (Scarlet,
+  Rose), the other bars and the stagger's are grey here.
+
+  **Any other boss** has what it cast in an earlier fight against it, as **about**, up to a minute ahead:
+  the casts worth a warning, unless set otherwise on the Boss casts page. They go by your newest
+  kill, or a newer try that lasted as long; before the first kill, by your newest try that wasn't a
+  short one. A fight you joined late is never gone by. They're a guide, not a promise: a boss doesn't keep to
+  the same seconds every time, and at its first stagger of a pull they go, since after one it starts on
+  something else. After Ludra's first stagger of a pull, two casts that followed it in every fight
+  we recorded count down.
+  **Learnt health marks** (in the timers' settings, on at first) adds to those bosses the health a cast came
+  at in your own fights: an **at 50%** row marked **learnt**. It takes your newest fights against that boss seen
+  from the start, up to 12 of them, and at least five in which the cast came within a few percent of the
+  same health. A learnt row never counts down, never warns and never sounds; once its mark is passed it says
+  **soon**. They're worked out on your PC, from your history, and now and then one is wrong: in our recordings
+  the cast came where the mark said about four times in five. They show in the places the times of the
+  earlier fight leave. A boss with no marks, known or learnt, has just those times.
+  **Look**, in the same settings, is how the rows are drawn; all three say the same:
+  - **Bars**: a bar for each cast. One that waits for the boss's health has a thin line along its
+    foot, filled as far as that health, with a tick where the cast comes.
+  - **Ladder**: one card. What comes by time is above a line with the boss's health on it; each
+    health mark still to come is a rung below (a hollow dot is a learnt one). The line goes
+    down from the last mark to the next, then starts again at the top: how far
+    it has gone isn't a scale of the whole health. With no marks there's no line, just the list.
+  - **Tags**: a short tag in front of each cast: **50%** is the health it comes at, **cd** a
+    cooldown of its own, **~** not sure, **in** a countdown without a mark, and a **?** is a learnt mark.
+    The nearest one that waits has the boss's health at its right.
 - **Boss casts** (the page of that name in the menu, or **Set up** beside **Boss casts** in
   the boss warnings' or boss timers' settings): on the left the bosses of one kind of content,
   picked over the list (expeditions, transcendence, raids, the arena, sealed dungeons,
@@ -303,8 +361,12 @@ The widgets:
   time, when it lands, how often seen), the likeliest mechanics first. Click a cast's name
   to rename it (anywhere it shows), and set it for the warnings (**Warn**) and the timers
   (**Timer**): **Auto** (as the rule above goes; what it does now is said under it), **On** or
-  **Off**; the timers on Auto follow the warnings. **Fought** lists the bosses with casts
-  seen, **All** every one (a boss you haven't fought with the meter running has none yet),
+  **Off**. A timer on Auto goes as the cast's warning does, but for the nine bosses the boss timers
+  know by their health marks: theirs are on for the casts the app has timings for, however short
+  (all but one that's done no harm we've seen), unless you turn the cast's warning off; their
+  other casts have no timer but where you set it, or the cast's warning, to On. **Fought**
+  lists the bosses with casts seen, **All** every one (a boss you haven't fought
+  with the meter running has none yet),
   **Changed** the casts you've named or set. Changed, and the search, look in all content, and
   show every cast they find under its boss. A cast's **Sound** is what its warning plays:
   **Default** (what the boss warnings play: Settings → Alerts), the **Chime**, a built-in
@@ -393,8 +455,8 @@ The widgets:
 - **stagger bar**: the boss's stagger gauge as a bar of its own, to put where you look in
   a fight, so you needn't watch the boss's bars to know whether to hold a skill for the
   stagger. It empties as the boss is hit and turns red in its last fifth. Broken, it
-  turns to the accent, says **staggered** and counts the stagger down, the bar running out with it (about
-  5 seconds: the game doesn't say, but every stagger we've recorded lasted that).
+  turns to the accent, says **staggered** and counts the stagger down, the bar running out with it
+  (the game says how long: about 5 seconds for most bosses, 10 for Ludra).
   **Locked** (the boss's gauge takes nothing for a while: the game says when, not for
   how long) it's striped and says so, with what's left; the target frame and the meter
   say locked too. A stagger check's gauge that can't be broken yet is grey. It shows your target's gauge, else that of the boss you're fighting, so it stays
@@ -1262,8 +1324,8 @@ style, colours and order), **Names** (a look of their own for the players' names
   colours do: the meter's rows with **Bars** on **Class**, party frames, party cooldowns, a player
   you target, and the launcher's pages; **Reset** brings back the built-in ones.
 - **Bars** (in the meter's settings, under **Rows**): the rows' colour: the theme's, each player's
-  class colour, or one of your own. The boss timers and the cooldowns' bars go by a colour picked
-  here too; cast bars don't.
+  class colour, or one of your own. The boss timers (but for a red) and the cooldowns' bars go by a
+  colour picked here too; cast bars don't.
 - **Row style** (in the meter's settings, under **Rows**, with the bars' colour, which rows are
   filled, the party's order and combat power): how each row shows its player's share.
   - **Blocks**: a strip of blocks beside the numbers. **Bars**: the row itself filled that
@@ -1354,6 +1416,9 @@ style, colours and order), **Names** (a look of their own for the players' names
 - A fight ends on the boss's kill (**kill** beside its name), when the boss resets (**wipe**),
   when your party leaves combat, on a map change, or after 15 s of quiet (90 s while a boss
   in it still fights); **▷|** ends it now. A skull marks who died.
+  A boss that only goes out of your view hasn't reset: the fight goes on when it's back. It
+  ends as a wipe if the boss comes back with more health than it had, or isn't back in 90 s;
+  what you fought since it left is then a fight of its own.
   While the target frame widget is off, a live fight shows its target's HP, time to kill,
   stagger and enrage under the fight's name (and its name, when it's one you picked), and what
   it's casting under that (the meter's settings → **Target HP, stagger & more**).
@@ -1559,7 +1624,9 @@ before 0.42.0, which kept the analysis of the newest 50 only.
 Fights in a dungeon are grouped into **runs** (click one to show or hide its fights) with the
 dungeon, mode, bosses, players, your DPS and, when the game says it was completed, **Cleared**
 with the clear time (else the time spent in its fights) and each stage's
-time; your fastest clear and stages of a dungeon and mode get a ★. Right-click a run for
+time; your fastest clear and stages of a dungeon and mode get a ★. The dungeon and its mode are
+the ones the game itself names as you go in; where it names none, or in older fights, they go by
+the map and the bosses. Right-click a run for
 one analysis of all its fights, or a fight for that fight. A run is one entry into the
 dungeon (older fights: no break over 10 minutes and no boss fought twice). **Clear history** at
 the bottom deletes every fight, dungeon run and PvP session (it asks first); a dungeon
@@ -2599,9 +2666,16 @@ character's from the first time, so it knows them even when started in between.
 
 **Boss casts on the meter**: under the boss's HP (the meter's settings → **Boss casts**; the
 target frame has them instead while it shows), what it's casting with a bar and the time left, then,
-for skills that mark the ground, how long until they land; between casts, what it cast
-next the last time you fought it, with a countdown. Times run from the
-boss's pull, so they line up from one fight to the next; its routine skills are left out.
+for skills that mark the ground, how long until they land. While it's staggered it says
+**staggered · casts again**, with about how long until then, and **any moment** once that's
+over; a cast the stagger cut is gone from the line at once. Between casts it says what comes next. For
+the nine bosses whose health marks the app knows (**boss timers**, above) that's a countdown once one runs,
+else the next mark (**at 50%**), and nothing while the cast that comes first has no second. For any
+other boss, up to its first stagger of the pull, it's what the boss cast next in an earlier fight (the
+one the boss timers go by), with a countdown. Those times run from the boss's pull, not from a first
+hit on its adds. They don't line up exactly from one fight to the next: a boss's big moves go more by its
+health than by the clock, and a stagger puts them off. Its routine skills are left out, and
+learnt marks aren't on this line.
 With two under way at once (marked ground still to land as it casts again), it shows the one
 that comes first.
 The Analysis page's **Boss** tab lists a fight's casts (its plain attacks and routine

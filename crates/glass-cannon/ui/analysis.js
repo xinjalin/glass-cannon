@@ -3035,6 +3035,16 @@ function drawKillers() {
   );
 }
 
+// When a boss's cast began, in ms from the fight's first hit. The casts' clock starts with the
+// boss's own fight: a moment before that hit, or well after it when other mobs were hit first.
+// Older fights don't say when, only how far the clock had got by the last hit, and theirs never
+// started after the first.
+function bossCastMs(view, cast) {
+  if (view.boss_zero_us != null) return (view.boss_zero_us - view.start_us) / 1000 + cast.at_s * 1000;
+  const lead = view.boss_now_s != null ? Math.max(0, view.boss_now_s - view.duration_s) : 0;
+  return (cast.at_s - lead) * 1000;
+}
+
 // The fight from end to end: the boss's HP, each death (the picked one bright), and the
 // casts the overlay warns of along the top.
 function drawDeathStrip() {
@@ -3062,12 +3072,10 @@ function drawDeathStrip() {
     drawHpArea(ctx, hp, x, (f) => bottom - (bottom - top) * f, endMs, 0.22, css("--faint"));
     ctx.restore();
   }
-  // The boss's casts are timed from the pull, a moment before the first hit.
-  const lead = data.view.boss_now_s != null ? Math.max(0, data.view.boss_now_s - data.view.duration_s) : 0;
   ctx.fillStyle = css("--warn");
   for (const c of data.view.boss_casts || []) {
     if (!(c.cast_ms >= 2500 || c.lands_ms > 0)) continue;
-    const t = (c.at_s - lead) * 1000;
+    const t = bossCastMs(data.view, c);
     if (t >= 0 && t <= end) ctx.fillRect(Math.round(x(t)), top - 0.45 * fs, 2, 0.4 * fs);
   }
   ctx.font = canvasFont(0.8);

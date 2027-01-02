@@ -22,17 +22,17 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0x3804` | 661,697 | damage / heal / effect hit | SkillEffect_NT |  |
 | `0x382b` | 626,123 | buff / debuff active (refresh) | AbnormalChange_NT |  |
 | `0x8d00` | 223,624 | HP update | CharPointUpdate_NT |  |
-| `0x382a` | 116,857 | buff / debuff added | AbnormalAdd_NT |  |
+| `0x382a` | 116,857 | buff / debuff added; on a boss, `10000002` or `10000052` says how long its stagger lasts | AbnormalAdd_NT |  |
 | `0x3805` | 112,290 | damage and heals over time | SkillEffectByAbnormal_NT |  |
 | `0x382c` | 74,360 | buffs removed | AbnormalRemoveList_NT |  |
 | `0x364a` | 36,857 | your stats, as they change (about once a second at times, at others not for minutes): names your entity | CharStatsUpdate_NT | A2Tools: stats changed |
-| `0xe005` | 25,004 | a mob's stagger gauge | UpdateGroggyInfo_NT | a2_protocol-research: groggy or guard |
+| `0xe005` | 25,004 | a mob's stagger gauge: broken (state 3, a stagger begins) and back | UpdateGroggyInfo_NT | a2_protocol-research: groggy or guard |
 | `0x920e` | 24,399 | a party member's effects: entity, n, n × u32 effect (24,098 of 24,345 were applied to it before). With one effect, it has just been put on that member, wherever they are (only your own group of up to five: none came for the other five of a ten-player raid in two hours, 2027-01-01); with several (or none), it's all that's on them, sent as they come back to your side. For a skill that puts an effect on its caster alone it tells of a cast out of view (the party cooldowns; 2026-12-30: 1,074 with the cast seen beside it, at most 0.4 s apart, 126 without, none counted twice: `packet-lab party-uses`) |  | Aion DPS Meter: target, count, buff IDs (a summary, not a removal) |
 | `0x921b` | 23,249 | a party member's HP and MP: varint entity, varint HP, varint max HP, u32 MP, u32 max MP, 17 bytes (checked 2026-10-30: HP = the member's `0x8d00` in 11,227 of 11,309; the party frames) | PartyUpdateMemberHPMP_NT | Aion2Flow: party status; A2Tools: HP / MP update |
 | `0x921c` | 18,434 | a party member's update (level, gear score, combat power, position) | PartyUpdateMemberStatus_NT |  |
 | `0x8d21` | 17,257 | in / out of combat; a boss's berserk time | CombatStateUpdate_NT | Aion2Flow: battle toggle |
 | `0x3641` | 15,931 | mob / NPC appears: entity, type, position, HP, max HP; summons; boss copies of players | NpcAppear_NT |  |
-| `0x3642` | 15,531 | NPC leaves view: reason 3 = died | NpcDisappear_NT | A2Tools: death; a2_protocol-research: entity removed or death |
+| `0x3642` | 15,531 | NPC leaves view: reason 3 = died, 7 = taken away (a boss that reset), 1 = out of view | NpcDisappear_NT | A2Tools: death; a2_protocol-research: entity removed or death |
 | `0x3645` | 8,064 | another player appears: entity, name, character data, gear (since Season 2 the weapon's entry leads with `0x10`, not `0x0f`: protocol.md) | CharAppear_NT |  |
 | `0x8d04` | 4,739 | a death: who, by which skill, killer | CharDie_NT | Aion2Flow: nickname; A2Tools: summon ownership; RATmeter: entity death |
 | `0x3847` | 3,992 | your cooldowns changing (reset, reduction) | SkillCooltimeUpdate_NT | Aion2Flow: cooldowns; RATmeter: skill cooldown |
@@ -43,7 +43,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0x3834` | 723 | your target | SetMainTarget_RS |  |
 | `0x9702` | 653 | party finder group roster (ready, inside, leader) | PartyFinderGroup_NT | A2Tools: party roster; RATmeter: party info; a2_protocol-research: party state |
 | `0x9101` | 246 | world map contents: field boss timers | WorldMapContentsInfo_RS | A2Tools: field boss map |
-| `0x380c` | 184 | a cast stopped before it went off | SkillCastingStop_NT |  |
+| `0x380c` | 184 | a cast stopped before it went off, and why (a stagger, its target dead, the caster dead or out of combat) | SkillCastingStop_NT |  |
 | `0x8d26` | 144 | a player came back to life | UseRebirth_NT |  |
 | `0x610c` | 110 | one content ticket changed | ContentsTicketUpdate_NT | A2Tools: Odyle energy update |
 | `0x6100` | 85 | dungeon progress: entered, countdown over, complete | DungeonState_NT | Aion DPS Meter: instance timer (map, phase, start, end) |
@@ -54,7 +54,7 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0x3616` | 33 | you're being moved to another game server (its address): the loading screen starts |  | a2_protocol-research: game server info |
 | `0x970b` | 50 | a member joined the finder group | PartyFinderJoin_NT |  |
 | `0x5100` | 41 | your skills, at login and entering a dungeon | MySkillList_NT |  |
-| `0x922e` | 40 | joining a dungeon's objectives (map event) | MapEventJoin_NT | Aion2Flow: map |
+| `0x922e` | 40 | joining a dungeon's objectives (map event): its name says which dungeon, and which mode or stage | MapEventJoin_NT | Aion2Flow: map |
 | `0x610b` | 39 | every content ticket; Odyle energy is 60000001 | ContentsTickets_NT | A2Tools: Odyle energy list |
 | `0x9716` | 34 | a group member readied up / stopped | PartyFinderReady_NT |  |
 | `0x9221` | 29 | a member left the party |  |  |
@@ -114,7 +114,7 @@ Checked on our captures with our own code (2026-10-25 unless the row says otherw
 | `0x3819` | 4,893 | the chain skill window closed: 01, the follow-up a `0x3818` opened (4,893 of 4,893) |  | Aion DPS Meter: chain window closed |
 | `0x3724` | 3,980 | a player moving: x y z, heading, velocity |  | Aion DPS Meter: gliding or falling |
 | `0x3725` | 3,786 | a player moving: dx dy dz, heading, velocity |  | Aion DPS Meter: position change (delta) |
-| `0x7f01` | 7,460 and 966 | the answer to your skill press, likely (the raids of 2026-12-30 and 2027-01-01). 7 bytes (7,394 and 959): u8 0, u32 skill, u16 result. The result is 0 in 7,179 and 920, each with your own cast of that skill within 0.3 s; another code in 215 and 39, 194 and 32 of them with no such cast: refused, it seems. `0x1813` and `0x1802` are also `0x380c`'s results; what each means isn't known. 8 bytes (66 and 7): u8 2, u32, 3 bytes (`01 00 00` in 62 and 7, `00 00 00` in 4), never with a cast of yours near: unsettled |  |  |
+| `0x7f01` | 7,460 and 966 | the answer to your skill press, likely (the raids of 2026-12-30 and 2027-01-01). 7 bytes (7,394 and 959): u8 0, u32 skill, u16 result. The result is 0 in 7,179 and 920, each with your own cast of that skill within 0.3 s; another code in 215 and 39, 194 and 32 of them with no such cast: refused, it seems. `0x1813` and `0x1802` are also `0x380c`'s results: there `0x1813` is the cast's target just dead; what `0x1802` means isn't known. 8 bytes (66 and 7): u8 2, u32, 3 bytes (`01 00 00` in 62 and 7, `00 00 00` in 4), never with a cast of yours near: unsettled |  |  |
 | `0x610a` | 253 and 27 | revives used in this attempt, likely (the raids of 2026-12-30 and 2027-01-01): u8 n, n × (u32 character ID, u32, u8 how many), u8. 212 of 221 single ones came within 0.5 s of a revive (`0x8d26`); never above 2, in either mode |  |  |
 | `0x3656` | 1,770 | your combat power (u32) | CharCombatPowerUpdate_NT |  |
 | `0x3638` | 1,684 | a world object used: object (from `0x3634`), who (a player or you), u8 |  | Aion DPS Meter: world object in use |
@@ -151,9 +151,11 @@ Checked on our captures with our own code (2026-10-25 unless the row says otherw
 
 Where a row says "ours:", that much was looked at on our captures; the name itself is still a lead.
 
+`0x3806` is the exception here: checked, and read by the meter since 2027-01-02 for bosses' casts (when one that had gone off ended early, and why; see [protocol.md](protocol.md)). Its row stays in this table, and in its count above, for now.
+
 | opcode | count | sessions | avg bytes | entity first | Questlog's name | other projects |
 | --- | ---: | ---: | ---: | --- | --- | --- |
-| `0x3806` | 367,627 | 25 | 8.5 | some | SkillEnd_NT | Aion2Flow: compact control; a2_protocol-research: cast end or defence; Aion DPS Meter: skill end |
+| `0x3806` | 367,627 | 25 | 8.5 | some | SkillEnd_NT | ours: a cast that had gone off is over, with why; Aion2Flow: compact control; a2_protocol-research: cast end or defence; Aion DPS Meter: skill end |
 | `0x3803` | 99,552 | 20 | 35.0 | yes |  | a2_protocol-research: NPC position; Aion DPS Meter: a hit notice, about 0.3 s before the damage (`0x3804`), with the attacker's position |
 | `0x383b` | 31,512 | 16 | 2.0 |  |  | Aion DPS Meter: comes with your skill acknowledgement `0x3801` (ours: 73 % within 0.3 s), `0000` or `0100` |
 | `0x383d` | 31,383 | 16 | 2.0 |  |  | a2_protocol-research: combat batch; Aion DPS Meter: comes with your skill acknowledgement `0x3801` (ours: 73 % within 0.3 s) |

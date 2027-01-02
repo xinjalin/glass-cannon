@@ -46,9 +46,10 @@ use serde::{Deserialize, Serialize};
 use crate::meter::{Analysis, TimelineHit};
 use crate::state::STAGGER_US;
 
-/// The longest a stagger is taken to last: its usual length and a second more, should the
-/// message that ends it be missed.
-pub const STAGGER_MAX_US: u64 = STAGGER_US + 1_000_000;
+/// A stagger is over this long after it should be, should the message that ends it be missed.
+pub const STAGGER_LATE_US: u64 = 1_000_000;
+/// The longest a stagger is taken to last when the game didn't say how long it does.
+pub const STAGGER_MAX_US: u64 = STAGGER_US + STAGGER_LATE_US;
 /// A skill that crit on at least this many hits outside a stagger, and on every one, crits
 /// by a specialty, not by chance (at a 50% chance, 30 in a row is one in a billion; at 80%,
 /// one in a thousand).
@@ -209,31 +210,58 @@ impl CritLog {
     }
 }
 
-/// Staggers as the gauge tells them: (target, from, to) in capture µs, `to` None while it
-/// lasts.
+/// One stagger as the gauge tells it, in capture µs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StaggerTime {
+    pub target: u64,
+    pub from_us: u64,
+    /// None while it lasts.
+    pub to_us: Option<u64>,
+    /// How long it lasts, as far as the game has said.
+    pub lasts_us: u64,
+}
+
+impl StaggerTime {
+    /// When it's over at the latest, should the message that ends it be missed.
+    pub fn latest_end(&self) -> u64 {
+        self.from_us + self.lasts_us + STAGGER_LATE_US
+    }
+}
+
+/// Staggers as the gauge tells them, oldest first.
 #[derive(Debug, Clone, Default)]
-pub struct StaggerLog(Vec<(u64, u64, Option<u64>)>);
+pub struct StaggerLog(Vec<StaggerTime>);
 
 impl StaggerLog {
     /// A target's stagger gauge said whether it's staggered: a stagger starts or ends. One
     /// open for longer than a stagger lasts lost its end, and ends there.
     pub fn note(&mut self, target: u64, ts_us: u64, staggered: bool) {
-        let open = self.0.iter_mut().rev().find(|(t, _, to)| *t == target && to.is_none());
-        match open {
-            Some(s) if !staggered => s.2 = Some(ts_us),
-            Some(s) if ts_us.saturating_sub(s.1) > STAGGER_MAX_US => {
-                s.2 = Some(s.1 + STAGGER_MAX_US);
-                self.0.push((target, ts_us, None));
+        let began = StaggerTime { target, from_us: ts_us, to_us: None, lasts_us: STAGGER_US };
+        match self.open(target) {
+            Some(s) if !staggered => s.to_us = Some(ts_us),
+            Some(s) if ts_us > s.latest_end() => {
+                s.to_us = Some(s.latest_end());
+                self.0.push(began);
             }
-            None if staggered => self.0.push((target, ts_us, None)),
+            None if staggered => self.0.push(began),
             _ => {}
         }
     }
 
-    /// Whether a stagger may still be going on at `at_us` or after (one whose end was
-    /// missed is over a stagger's length after it began).
-    fn lasts_to(span: &(u64, u64, Option<u64>), at_us: u64) -> bool {
-        span.2.unwrap_or(span.1 + STAGGER_MAX_US) >= at_us
+    /// How long the stagger going on lasts.
+    pub fn lasts(&mut self, target: u64, lasts_us: u64) {
+        if let Some(s) = self.open(target) {
+            s.lasts_us = lasts_us;
+        }
+    }
+
+    fn open(&mut self, target: u64) -> Option<&mut StaggerTime> {
+        self.0.iter_mut().rev().find(|s| s.target == target && s.to_us.is_none())
+    }
+
+    /// Whether a stagger may still be going on at `at_us` or after.
+    fn lasts_to(s: &StaggerTime, at_us: u64) -> bool {
+        s.to_us.unwrap_or(s.latest_end()) >= at_us
     }
 
     /// Forgets the staggers over before `at_us`.
@@ -247,7 +275,7 @@ impl StaggerLog {
         StaggerLog(self.0.iter().filter(|s| Self::lasts_to(s, at_us)).copied().collect())
     }
 
-    pub fn spans(&self) -> impl Iterator<Item = &(u64, u64, Option<u64>)> {
+    pub fn spans(&self) -> impl Iterator<Item = &StaggerTime> {
         self.0.iter()
     }
 }
@@ -672,7 +700,7 @@ mod tests {
         log.note(BOSS, 7 * S, false);
         log.note(MOB, 10 * S, true);
         log.note(MOB, 10 * S + 500_000, true); // still the same stagger
-        let spans = |l: &StaggerLog| l.spans().copied().collect::<Vec<_>>();
+        let spans = |l: &StaggerLog| l.spans().map(|s| (s.target, s.from_us, s.to_us)).collect::<Vec<_>>();
         // From 5 s: both; from 8 s: only the one still going.
         assert_eq!(spans(&log.since(5 * S)), [(BOSS, 2 * S, Some(7 * S)), (MOB, 10 * S, None)]);
         assert_eq!(spans(&log.since(8 * S)), [(MOB, 10 * S, None)]);
@@ -680,6 +708,30 @@ mod tests {
         assert!(spans(&log.since(10 * S + STAGGER_MAX_US + 1)).is_empty());
         log.forget_before(8 * S);
         assert_eq!(spans(&log), [(MOB, 10 * S, None)]);
+    }
+
+    #[test]
+    fn a_stagger_lasts_as_long_as_the_game_says() {
+        const S: u64 = 1_000_000;
+        let mut log = StaggerLog::default();
+        log.note(BOSS, 10 * S, true);
+        log.note(MOB, 10 * S, true);
+        log.lasts(BOSS, 10 * S + 100_000);
+        // Still staggered 8 s on, and no end yet: one of 10 s goes on, one of 5 s lost its
+        // end and the message opens the next.
+        log.note(BOSS, 18 * S, true);
+        log.note(MOB, 18 * S, true);
+        let spans = |l: &StaggerLog| l.spans().map(|s| (s.target, s.from_us, s.to_us)).collect::<Vec<_>>();
+        assert_eq!(spans(&log), [(BOSS, 10 * S, None), (MOB, 10 * S, Some(10 * S + STAGGER_MAX_US)), (MOB, 18 * S, None)]);
+        // Its own end is a second after it should be over.
+        assert_eq!(spans(&log.since(21 * S)), [(BOSS, 10 * S, None), (MOB, 18 * S, None)]);
+        assert!(spans(&log.since(25 * S)).is_empty());
+        log.note(BOSS, 20 * S + 150_000, false);
+        // One that's over keeps its length, and the next has its own.
+        log.note(BOSS, 40 * S, true);
+        log.lasts(BOSS, 5 * S);
+        let lengths: Vec<u64> = log.spans().filter(|s| s.target == BOSS).map(|s| s.lasts_us).collect();
+        assert_eq!(lengths, [10 * S + 100_000, 5 * S]);
     }
 
     #[test]

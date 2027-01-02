@@ -14,7 +14,7 @@ use meter_core::classes::class_code_of_skill;
 use meter_core::entities::{name_fit, OPCODE_MOB_SPAWN, OPCODE_PLAYER_SPAWN};
 use meter_core::meter::{Meter, Scope};
 use meter_core::protocol::{read_varint, OPCODE_DAMAGE, OPCODE_DOT};
-use meter_core::{damage, session};
+use meter_core::damage;
 
 const MARK: [u8; 16] = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x80, 0x75, 0xd5, 0x2a, 0xbb, 0x03, 0x00, 0x00];
 const NAME_TAG: [u8; 4] = [0x07, 0x02, 0x01, 0x07];
@@ -23,6 +23,8 @@ const NPC_GONE: u16 = 0x3642;
 const MAP_ENTERED: u16 = 0x4002;
 
 struct Found {
+    /// Which of the recording's connections it came on.
+    from: usize,
     at_s: f64,
     before: HashMap<u32, u32>,
     before_damage: u64,
@@ -52,9 +54,7 @@ fn name_at(p: &[u8], i: usize) -> Option<(String, usize)> {
 }
 
 pub fn run(path: &Path, meter: &mut Meter) -> Result<()> {
-    let flow = session::resolve_flow(path)?;
-    let m = session::read_messages(&flow, meter_core::recorder::Side::In)?;
-    let flow_name = flow.to_string_lossy().to_string();
+    let m = super::load_recording(path)?;
     let t0 = m.messages.first().map_or(0, |msg| msg.ts_us);
     meter.set_scope(Scope::Everyone);
     // Players seen on this map (a spawn or a hit since the last map change), and seen leaving.
@@ -81,7 +81,7 @@ pub fn run(path: &Path, meter: &mut Meter) -> Result<()> {
     let mut named_all: HashMap<String, Vec<f64>> = HashMap::new();
     let mut gone_at: HashMap<u64, Vec<f64>> = HashMap::new();
     let mut maps: Vec<f64> = Vec::new();
-    for msg in &m.messages {
+    for (msg, from) in m.messages.iter().zip(&m.from) {
         let p = &msg.payload;
         let at_s = (msg.ts_us - t0) as f64 / 1e6;
         match msg.opcode {
@@ -144,7 +144,7 @@ pub fn run(path: &Path, meter: &mut Meter) -> Result<()> {
                 let mut i = 0;
                 let id = read_varint(p, &mut i).unwrap_or(0);
                 let (before, before_damage, first) = pending.remove(&id).map_or((HashMap::new(), 0, None), |(c, d, f)| (c, d, Some(f)));
-                found.push(Found { at_s, before, before_damage, first_before_s: first, id, line, classes: HashMap::new(), damage: 0, open: true, owner_then: None, owner_last: None });
+                found.push(Found { from: *from, at_s, before, before_damage, first_before_s: first, id, line, classes: HashMap::new(), damage: 0, open: true, owner_then: None, owner_last: None });
             }
         }
         if matches!(msg.opcode, OPCODE_PLAYER_SPAWN | 0x3633) {
@@ -177,6 +177,7 @@ pub fn run(path: &Path, meter: &mut Meter) -> Result<()> {
         let left = gone_at.get(&f.id).and_then(|v| v.iter().find(|t| **t >= f.at_s)).map(|t| t - f.at_s);
         let map = maps.iter().find(|t| **t >= f.at_s).map(|t| t - f.at_s);
         let later = format!("{later:?} next named +{next:?} summon left +{left:?} next map +{map:?} owner then {:?} last {:?}", f.owner_then, f.owner_last);
+        let flow_name = m.flows[f.from].display();
         println!(
             "{flow_name}\t{:.3}\t{}\t{}\thits after {:?} damage {}\tbefore {:?} damage {} first {:?}\tname {:?}",
             f.at_s, f.id, f.line, cl, f.damage, bl, f.before_damage, f.first_before_s, later

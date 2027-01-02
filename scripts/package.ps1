@@ -94,7 +94,12 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   "  kind of scraped databases and Aion DPS Meter's copy of the game's tables; removed on request."
   '- places.json (Sealed Dungeon, Stronghold and Dimensional Invasion bosses), written by hand from'
   '  community guides (Legaeon, aion2data.com, ExpCarry) and matched by name to the bosses in npcs.json;'
-  '  the hard mode of Abyssal Forge: Ludra is from our own recording.'
+  '  the hard mode of Abyssal Forge: Ludra, and 29 corrections of the modes in dungeons.json (the hard'
+  '  mode of Dying Dramata''s Nest, Stage 2 of the Submerged Life Temple), are from our own recordings.'
+  '- maps.json (which dungeon and mode each of 18 dungeon maps is, and one other name of a dungeon),'
+  '  written by hand from our own recordings; the map numbers and names are NCSOFT''s.'
+  '- boss-scripts.json (when nine dungeon bosses cast what: HP marks, the lengths of their moves and'
+  '  what follows what), written by hand from our own recordings; the IDs and names are NCSOFT''s.'
   '- tickets.json (which content ticket is which, and how sure), written by hand from our own'
   '  recordings and the caps in public daily and weekly checklists.'
   "- items.json (names of materials, consumables and currencies), from the same kind of scraped"

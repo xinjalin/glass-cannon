@@ -92,7 +92,9 @@ function shareNote(text, how = "") {
 // ---------------------------------------------------------------- a cast
 
 // Auto, On, Off for one setting of a cast, and under Auto what it does now.
-function choice(key, label, value, auto, words, set, title) {
+// (`why`: what Auto goes by, for its title; the timers' has more to it than how the cast looks.)
+const LOOKS_SO = [" (a long cast, or one that marks the ground)", " (short, and marks no ground)"];
+function choice(key, label, value, auto, words, set, title, why = LOOKS_SO) {
   const box = el("div", "bw-set");
   const seg = el("div", "gk-seg");
   seg.setAttribute("role", "radiogroup");
@@ -104,7 +106,7 @@ function choice(key, label, value, auto, words, set, title) {
     b.dataset.key = `${key} ${label} ${text}`;
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(value === v));
-    if (v === null) b.title = auto ? "Auto: shown now (a long cast, or one that marks the ground)" : "Auto: not shown now (short, and marks no ground)";
+    if (v === null) b.title = auto ? `Auto: shown now${why[0]}` : `Auto: not shown now${why[1]}`;
     b.addEventListener("click", async () => {
       await set(v).catch(() => {});
       await load(true);
@@ -246,7 +248,7 @@ function castRow(id, c) {
     often,
     el("span", "gk-num bw-widest", c.fights.toLocaleString("en-US")),
     choice(key, "Warn", c.warn, c.auto_warn, ["warns", "quiet"], (v) => invoke("set_boss_skill_alert", { skill: c.skill, alert: v }), "In the boss warnings: as it looks (Auto), always, or never"),
-    choice(key, "Timer", c.timer, c.auto_timer ?? c.warn ?? c.auto_warn, ["shown", "hidden"], (v) => invoke("set_boss_skill_timer", { skill: c.skill, timer: v }), "In the boss timers (its countdown before it comes): as its warning goes (Auto), always, or never"),
+    choice(key, "Timer", c.timer, c.auto_timer ?? c.warn ?? c.auto_warn, ["shown", "hidden"], (v) => invoke("set_boss_skill_timer", { skill: c.skill, timer: v }), "In the boss timers, before it comes: by the boss's known timings, else as its warning goes (Auto), always, or never", ["", ""]),
     soundChoice(key, c),
   );
   return li;

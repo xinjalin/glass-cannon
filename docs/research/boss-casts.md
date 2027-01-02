@@ -477,6 +477,107 @@ laser and black holes, and the casts not matched; whether 12000600 is the number
 deaths with no damage; whether Blatt's 1804568 and 1804420 open their phases every time
 (one fight).
 
+## When nine dungeon bosses cast what (Nest, Cradle, Temple)
+
+The numbers in `gamedata/boss-scripts.json`, which the boss timers go by, and how they were
+found (2027-01-02). Recordings of 2026-12-23 to 2026-12-27: 85 pulls of Dying Dramata's Nest and
+49 of Cradle of Nihility, each in Conquest and Conquest [Hard], and 9 of one stage of Submerged
+Life Temple. "First pick" = the first move the boss chose after its HP passed the mark, fixed
+follow-ups aside.
+
+**Four things hold for all nine.**
+
+1. **A move has a fixed length.** The next move starts that long after the last one started, the
+   same in both modes: within 1 s in 95 to 99 of 100 when lengths learnt from some pulls were
+   held against the others. Nothing runs from the pull's start. Found as the middle value of the
+   gaps between casts, staggers left out. Looser ones: Nasium's 1606200 (3.1 to 6.45 s), Durvati's
+   1805110 (12.55 to 14.1), Valkan's 1804180 in hard mode (4.5 to 8.0), Pydeon's 1804840 (7.8 to
+   9.5).
+2. **The big casts come at HP marks, and none is ever skipped**, however fast the kill. The mark
+   lies between the highest HP the cast was seen at and the lowest at which the boss was free and
+   did something else (Nasium's 80%: cast at 79.99, something else at 80.18). The boss finishes
+   its move and what always follows it first, so the cast itself can come well after the mark (16 s
+   behind Durvati's longest pair of moves, 34 s behind Valkan's set piece).
+3. **Other casts go by their own cooldown**, which the game sends with the cast (`0x3802`) and
+   which runs on during a stagger. None came again sooner; how much later varies.
+4. **A stagger cuts the move under way**, which isn't made again, and the boss's next move comes
+   about 5.15 s after the break.
+
+| boss (mob types) | at an HP mark | by a fixed time, or its cooldown |
+| --- | --- | --- |
+| Manager Nasium (2310507; hard 2300153) | 1606200 at 80%; 1606150 at 60% (no damage to anyone in 28 pulls); 1606200 again at 40%, and 61 s after the first: kills under about 85 s don't see it | A third 1606200 10.2 s after the second. The player copies' blow (1606235) 1.65 s after 1606230, so 6.6 s after 1606210 |
+| Broodkeeper Nayatman (2310508; 2300154) | 1605370 at 80, 66 and 33%, the last two not at the first pick (12 of 32 in the pulls that tested it); 1605390 at 50%, and 10 s after the last 1605370 | 1605390 again from 17.5 s after the last, if 10 s have passed since a 1605370. 1605325, which always follows 1605320, is made twice in a row in 23 of 37 (Conquest) and 61 of 93 (hard) when 1605320 began under 70%, and never above it; what decides it isn't known. His helper's blow (1605395) 3.75 s after each |
+| Decaying Durvati (2310509; 2300155) | 1805110 at 66%; 1604330 at 30%; at 15% 1805110 again, in hard mode 1805120 | 1604230 first 3.75 s after 1604140 (not in hard mode, where 1805125 or 1805126 mostly comes between) or 8.0 s after 1805125 or 1805126; again from 63.5 s after the last. The swamp's blow (1604300) 7.1 s after 1805110 or 1805120 |
+| Multiverse Veltiras (2311302; 2321302) | 1802220 at 81%, 1802270 at 50%, 1802220 at 31%, each 0.75 s after an instant 1802350 | None in the file. The last blast (1802235) hits 11.3 s after 1802220 when it comes, which was after 11 of 31: in the others each helper's cast of it was stopped first |
+| Afflicted Bakarma (2311301; 2321301) | 1804290 at 80%; 1804300 at 55% | 1804240 or 1804241 (one cast, two IDs) 2.0 s after 1804231 when 44 s have passed since the last, else 1804220 comes. It was never sooner than 54 s after the last, and up to 156 s in hard mode, so its timer only says "soon" until 1804231. Hard mode only: 1804350 2.0 s after 1804234, 1804235 or 1804236, first 7.6 s after the first 1804290, again from 45.5 s after the last |
+| Solemn Valkan (2311303; 2321303) | 1804012 at 81%; 1804160 at 50.5% (cast at 50.3% once, and something else at 50.9%) | 1804061 4.5 s after 1804020. From 1804012 he is busy for 34.65 s (the second time, in hard mode, 42.4 s), and the pillars' blast (1804120) comes 34.8 s (42.5 s) after it, unless every pillar is broken: after the first in 11 of 11 in Conquest but 2 of 5 in hard mode, where it has no timer; after the second in the 2 that lasted so long |
+| Submerged Emon (2300015) | 1803570 at 75%, 1803610 at 50%, 1803571 at 25%, each 3.95 s after 1803511 | After a stagger he makes one ordinary move before one that is due |
+| Deep Sea Pydeon (2300016) | 1804890 to 1804893 (one cast, four IDs) at 80%; 1804880 at 70%; 1804860 at 50%, 4.7 s after 1804821; 1804850 at about 33% | 1804860 again from 60 s after the last, the 1804890 group from 45 s |
+| Singing Ellyde (2300017) | 1804660 at 80%, 3.5 s after 1804671; 1804680 at 70% | 1804660 again from 46.5 s after the last |
+
+Every mark but Nayatman's was the first pick in nearly every pull: Nasium's and Durvati's in 138
+of 140, Veltiras' in 37 of 40, Bakarma's in 24 of 30.
+
+**How sure.** The Nest's and Cradle's marks were read from some evenings and held on others. The
+Temple's rest on three pulls of each boss and were tested on no others; its other stages have
+other mob types and weren't recorded, so they have no script. All of it is from one player's
+groups.
+
+**Known misses**, left as they are: Nayatman's later 1605390 came 8.9 and 9.5 s after a 1605370
+in 2 of 54; Bakarma's 1804231 brought 1804220 once though 61 s had passed (as his first move after a stagger, where it
+is no longer counted down from; it held the other time); Nasium left
+1606220 out of 1606210 > 1606220 > 1606230 in 5 of 51; Emon followed 1803650 with 1803510 in
+place of 1803600 in 1 of 11.
+
+**Not proven, so not in the file:** whether Veltiras' last blast comes, and in hard mode the one after Valkan's first pillars (both above), when Valkan's second 1804012 comes (30% was right in 2 of 6),
+Bakarma's second 1804290 and his 1804250, and the order of any boss's ordinary moves.
+
+### What kills at Nasium, Valkan and Pydeon
+
+The three that had no warning, or theirs on the wrong casts: hardly any of their casts takes the
+2.5 s the general rule asks for, and what hits comes later or from helper mobs. Seconds run from
+the start of the cast named.
+
+**Manager Nasium** (28 pulls, both modes, 92 deaths)
+
+| what kills | deaths | when it hits | what warns of it |
+| --- | --- | --- | --- |
+| 1606200, blades | 35, in 66 casts | from about 1.7 s on, the last hit mostly 5 to 8 s in (14 at most) | its timer, and it is always warned of |
+| 1606160 | 19, in 125 casts | 1.65, 2.65, 3.65 and 4.65 s | a quiet card, hit by hit |
+| 1606235, the copies of players | 16 | 1.65 s after 1606230, about 3 players at once | its timer, 6.6 s ahead from 1606210 |
+| 1606195, the ground 1606180 leaves | 11 | every second from 1.75 to 11.75 s (the first within 0.1 s of 1.75 in 76 of 79) | a quiet card, up to the first tick |
+| 1606120 | 5 | 0.5 s, and it comes every 6 s | nothing: no time to |
+| others | 6 | | |
+
+1606160 and 1606180 come several times a minute, often with the blades about, which is why their
+cards are quiet (behind every other warning, and silent).
+
+**Solemn Valkan** (17 pulls, 47 deaths)
+
+| what kills | deaths | when it hits | what warns of it |
+| --- | --- | --- | --- |
+| 1804061, the rift, and the swing with it (1804060) | 17 | 4.5 s after 1804020, and again at 6.05 s (32 of 33) | its timer |
+| the blast that ends the pillars (1804120, 1804125) | 7: it leaves players low, and the next hit finishes them | 34.8 s after the first 1804012, 42.5 s after the second | its timer, but not for the first in hard mode |
+| ordinary swings | 15 | 0.6 to 2.6 s | nothing: no time to |
+| the rest of the pillars' phase | 4 | | the timer for 1804012, at 81% |
+| others or unknown | 4 | | |
+
+1804160, the pulse at 50%, hits each second and ended at his next stagger in 12 of 12; it killed
+one player. It has a timer and no card, which would stand before everything else for 30 s.
+
+**Deep Sea Pydeon** (3 pulls of one stage, 12 deaths: few)
+
+| what kills | deaths | when it hits | what warns of it |
+| --- | --- | --- | --- |
+| 1804850, five slams (helpers' 1804851, then 1804852) | 6, in 3 casts | 1.8, 2.8, 3.8, 4.7 and 5.95 s, each again 1.2 s later: the same in 3 of 3 | its timer, always warned of, and a quiet card, slam by slam |
+| 1804860 (helpers' 1804861, 1804871) | 3, in 4 casts | 1.9 and 7.9 s, the same in 4 of 4 | the same |
+| 1804840, 1804880's stones, 1804891 | 1 each | | 1804880 and 1804891 have timers |
+
+His 1804820 and 1804821, which had the timers because they mark ground, killed nobody.
+
+**Not known:** the shape of any of these, so which way to go: the cards say when it hits and give
+no advice. Nor what Nasium's 1606150 at 60% does.
+
 ## Seen in captures, still unidentified
 
 | IDs | what would settle it |
@@ -503,10 +604,10 @@ deaths with no damage; whether Blatt's 1804568 and 1804420 open their phases eve
 | 1801973 | Eruption of Power | A second ID of Ketu's Eruption; only 1801970 is ever cast |
 | 1802680, 1802720, 1802900, 1802980, 1802981 | Refracting Spear, Soul Strike, Wheel of Torment, Feeding Time (twice) | Rahu: no capture |
 | 1803020 | Condensed Forcefield | Ludra, later phases |
-| 1803570, 1803571 | Screaming Storm | Ludra, later phases |
+| 1803570, 1803571 | Screaming Storm | Ludra, later phases; Submerged Emon (2300015) casts both (above) |
 | 1803615 | Judgement of the Distorted Soul | Ludra, later phases |
 | 1802000 to 1802160 (21 IDs) | Attack; 1802153 Blue Light of Destruction | Not this raid's: Ferocious Horn Nuakum's (2320910). The app's record has him casting 27 IDs in this range in one fight (2026-11-21; the capture `glass-cannon-test-20261120d\captures\20261121-000908` has it), three of them long: 1802131 (5.5 s, four times), 1802141 (5 s) and 1802154 (3 s). Ketu's mark borrows two of his effects: 18021302 and 18020008 on players, whose IDs point at his 1802130 and 1802000. What each of his casts does is not worked out |
-| 1802220, 1802270 | Nebular Collapse, Supernova Explosion | Owner unknown |
+| 1802220, 1802270 | Nebular Collapse, Supernova Explosion | Not this raid's: Multiverse Veltiras' (2311302; above) |
 | 1802430 to 1802504 (18 IDs) | Rapid Slice, Sword Aura Blast, Smite Ground, Chain Blade Rampage, Greatsword Plunge, Whirling Rush, Backstep Slice, Shatter Ground | Another boss, not this raid's (the Reactor's casts are 1802510 to 1802580 and none of them is in our data) |
 
 The other way round: 93 IDs between 1801800 and 1803999 were seen in captures and have

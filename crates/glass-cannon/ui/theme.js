@@ -569,6 +569,32 @@ const ownParts = (a, theme) => [
   (EDGES[a.text_edge] || (isHexColor(a.edge_color) && a.edge_color !== "#000000")) && "edge",
 ].filter(Boolean).join(" ");
 
+// A solid red bar of the boss timers is a real countdown's alone. Where the accent, or what fills their other
+// bars, is as good as the danger colour's red (Scarlet's and Rose's own, or one the player picked), its root
+// has a word for it (data-red), by which theme.css has those bars grey.
+const SAME_HUE = 22; // (degrees)
+const PLAIN_GREY = 0.2; // (less vivid than that has no hue to speak of)
+function hueOf(hex) {
+  const [r, g, b] = rgbOf(hex);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  if (!max || d / max < PLAIN_GREY) return null;
+  return ((max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+}
+function sameHue(a, b) {
+  const [x, y] = [a, b].map((hex) => (hex ? hueOf(hex) : null));
+  return x != null && y != null && Math.abs(((x - y + 540) % 360) - 180) <= SAME_HUE;
+}
+// (After every colour is on `root`, and only on the page the timers are on.)
+function wearReds(root) {
+  delete root.dataset.red;
+  const worn = document.getElementById("timers") && window.getComputedStyle?.(root);
+  if (!worn) return;
+  const has = (v) => hexIn(worn.getPropertyValue(v) || "");
+  const red = (v) => sameHue(has(v), has("--bad"));
+  const words = [red("--accent") && "accent", red(has("--bar") ? "--bar" : "--accent-fill") && "bars"].filter(Boolean);
+  if (words.length) root.dataset.red = words.join(" ");
+}
+
 // What a page in the launcher's look has of those that are the widgets' alone: nothing.
 const WIDGETS_ONLY = { ...Object.fromEntries([...Object.keys(STATE_FIELDS), ...Object.keys(BAR_FIELDS)].map((field) => [field, "theme"])), line_strength: "normal", color_amount: "themed", ornaments: "none" };
 
@@ -655,6 +681,7 @@ function applyAppearance(a) {
   root.style.setProperty("--mono", `${font}"Cascadia Mono", "Cascadia Code", Consolas, monospace`);
   root.style.setProperty("--alpha", (a.opacity / 100).toFixed(2));
   root.dataset.own = ownParts(a, root.dataset.theme);
+  wearReds(root);
   applyText(root, a);
   // Class colours of your own, and the text that reads on each.
   const palette = a.class_palette || {};

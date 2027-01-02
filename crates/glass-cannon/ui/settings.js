@@ -223,6 +223,7 @@ async function refresh() {
     setToggle("boss-casts", state.boss_casts);
     setToggle("boss-mechanics", state.boss_mechanics);
     setToggle("boss-on-you", state.boss_on_you);
+    drawBossTimers(state.boss_timers);
     setToggle("cubes-need-key", state.cubes_need_key);
     // How many keys the game has said you have; not known when you logged in before
     // Glass Cannon started.
@@ -1348,6 +1349,26 @@ $("boss-mechanics").addEventListener("click", async () => {
   await invoke("set_boss_mechanics", { on: !(state && state.boss_mechanics) });
   refresh();
 });
+
+// The boss timers' look, and the health marks learnt from your own fights. (An app that says
+// nothing of them has the bars, and learns. A look there isn't is drawn as bars: hud.js.)
+const timerLooks = [...document.querySelectorAll("[data-boss-timers-look]")];
+function drawBossTimers(now) {
+  const { look, learnt = true } = now || {};
+  const picked = timerLooks.find((b) => b.dataset.bossTimersLook === look) || timerLooks[0];
+  for (const b of timerLooks) {
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(b === picked));
+  }
+  sayPicked(picked.parentElement);
+  setToggle("boss-timers-learnt", learnt);
+}
+async function setBossTimers(change) {
+  await invoke("set_boss_timers", change).catch((e) => say(String(e), "error"));
+  refresh();
+}
+for (const b of timerLooks) b.addEventListener("click", () => setBossTimers({ look: b.dataset.bossTimersLook }));
+$("boss-timers-learnt").addEventListener("click", () => setBossTimers({ learnt: $("boss-timers-learnt").getAttribute("aria-pressed") !== "true" }));
 
 for (const b of document.querySelectorAll("[data-widget]")) {
   b.addEventListener("click", async () => {

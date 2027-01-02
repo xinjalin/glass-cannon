@@ -291,6 +291,14 @@
   :root:is([data-theme="elyos"], [data-theme="daeva"])[data-bars="theme"]:is([data-row-style="fill"], [data-row-style="cards"], [data-row-style="podium"], [data-row-style="tiles"]):not([data-own~="turned"]) #rows .row,
   :root:is([data-theme="elyos"], [data-theme="daeva"])[data-bars="theme"][data-row-style="ledger"][data-highlight="self"]:not([data-own~="turned"]) #rows .row.self { --row: var(--fill-deep); }
 }
+/* A boss's timers under a theme's own sheet (themes/…, which has a card's corners a row): the ladder, one card,
+   has one card's. */
+[data-ornaments="regalia"] .widget:not([data-glass="clear"]) > #timers[data-look="ladder"]:not(:empty) { background: var(--at-small, var(--t1-corners-small)), var(--card); }
+/* A red bar there is a real countdown's alone. Where the accent or what fills the other bars is that red too (a
+   theme's own or the player's: theme.js, wearReds, says which), they're the fainter words' grey. (With weight
+   enough to stand over the factions' own bar, above.) */
+:root[data-theme][data-bars][data-red][data-red~="bars"] #timers { --acc-bar: var(--t2); }
+:root[data-red~="accent"] #timers li.down { --mark: var(--t2); }
 /* The Daevas' on the meter, as style.css has the factions': the small word by a combat power on a filled row; the
    Ledger's strip and your mark in the pearl, as they stand on the glass and not on your plate; and the numbers
    nearer the text's colour where a fill is under them. */

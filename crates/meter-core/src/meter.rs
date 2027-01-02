@@ -22,15 +22,15 @@ use crate::direction::{Directions, Landed, LandedFrom};
 use crate::dungeon::{Instance, Maps, OPCODE_MAP_ENTERED};
 use crate::entities::{name_fit, parse_death, parse_summon_owner_name, Change, Death, NameFit, OwnerByName, PartyMember, Registry, OPCODE_DEATH};
 use crate::cast::{
-    parse_cast, parse_cast_start, parse_cast_stop, parse_charge_start, parse_telegraph, CHARGE_FULL_MS, CHARGE_LEAD_MS, CHARGE_LEVELS, OPCODE_CAST, OPCODE_CAST_START,
-    OPCODE_CAST_STOP, OPCODE_CHARGE_START, OPCODE_CHARGE_STOP, OPCODE_OWN_CHARGE_END, OPCODE_TELEGRAPH,
+    parse_cast, parse_cast_end, parse_cast_start, parse_cast_stop, parse_cast_stop_why, parse_charge_start, parse_telegraph, CastStop, CHARGE_FULL_MS, CHARGE_LEAD_MS,
+    CHARGE_LEVELS, OPCODE_CAST, OPCODE_CAST_END, OPCODE_CAST_START, OPCODE_CAST_STOP, OPCODE_CHARGE_START, OPCODE_CHARGE_STOP, OPCODE_OWN_CHARGE_END, OPCODE_TELEGRAPH,
 };
 use crate::cooldowns::{self, CastCooldowns, CasterCooldown, CooldownView, Cooldowns};
 use crate::pvp::{PvpSession, PvpTracker};
 use crate::skillgroups::SkillGroups;
 use crate::fieldboss::{parse_world_map, FieldBoss, OPCODE_WORLD_MAP};
-use crate::holdup::{CritLog, HoldLog, ResistedCc, StaggerLog, StaggerSpan, STAGGER_MAX_US};
-use crate::state::{self, Stagger, REMOVED_DIED};
+use crate::holdup::{CritLog, HoldLog, ResistedCc, StaggerLog, StaggerSpan, STAGGER_LATE_US};
+use crate::state::{self, Stagger, REMOVED_DIED, REMOVED_GONE};
 use crate::hp;
 use crate::protocol::{OPCODE_DAMAGE, OPCODE_DOT};
 
@@ -38,8 +38,24 @@ use crate::protocol::{OPCODE_DAMAGE, OPCODE_DOT};
 const BOSS_IDLE_TIMEOUT_US: u64 = 90_000_000;
 /// How long bosses' casts are kept.
 const BOSS_LOG_US: u64 = 30 * 60 * 1_000_000;
-/// A pull this long before the fight's first hit still starts its boss timeline.
+/// A boss's pull this long before the first hit on it is still that fight's.
 const PULL_LEAD_US: u64 = 120_000_000;
+/// A boss's first aggro is its pull when it goes into combat this soon after.
+const AGGRO_LEAD_US: u64 = 30_000_000;
+/// A cast begun this soon before a stagger ends isn't made from inside it: a boss's next cast
+/// comes in the same bundle as the gauge's return, before it.
+const STAGGER_ENDING_US: u64 = 500_000;
+/// A boss is no longer said to be staggered this long after it should be over, should the
+/// gauge's return be missed.
+const DOWN_LATE_US: u64 = 1_500_000;
+/// A cast due after a stagger is taken off this long after it was, when it didn't come.
+const FOLLOW_LATE_US: u64 = 1_000_000;
+/// A boss with less of its HP than this (in tenths of a percent) as its fight began was
+/// fought before you came.
+const JOINED_LATE_BELOW: u16 = 990;
+/// A cast that went off ends this soon after at most. (Kept long: it only tells it from an
+/// older one of the same skill and ID.)
+const CAST_END_BACK_US: u64 = 120_000_000;
 /// Landing areas belong to the cast with their ID that went off this soon before.
 const TELEGRAPH_WINDOW_US: u64 = 5_000_000;
 /// How far back a boss's cast can have begun and still be under way (the longest cast seen is
@@ -65,6 +81,18 @@ const DEATHS_KEPT_US: u64 = 120_000_000;
 /// [`AFTER_WIPE_HIT_US`] on is the next pull: from then on, its damage counts again.
 const AFTER_WIPE_HIT_US: u64 = 5_000_000;
 const AFTER_WIPE_TICK_US: u64 = 30_000_000;
+/// A boss of the fight that went out of view (`0x3642` reason 1) is waited for this long: 53
+/// of the 78 that left so in our recordings came back as the same mob, all but two of those
+/// within 90 s. Not seen again by then, the try is over.
+const AWAY_US: u64 = 90_000_000;
+/// A boss back in view with more HP than it was last known to have, by over this share of
+/// its max (one in so many), reset out of sight. (Veltiras, 2026-12-23: out of view at 20%,
+/// seen again 53 s later at 77%, the next try under way. None that came back into the same
+/// fight had any more than it left with.)
+const RESET_RISE: u64 = 20;
+/// The mob types of bosses' copies and helpers: many are marked as bosses, but have no
+/// stagger gauge (see [`Meter::is_copy`]). From 2,980,000 on they are Nightmare's real bosses.
+const COPY_TYPES: std::ops::RangeInclusive<u32> = 2_900_000..=2_979_999;
 /// A death recap lists this many of the last hits.
 const RECAP_HITS: usize = 12;
 /// A death's timeline: from the last full HP, but this far back at least and at most.
@@ -312,6 +340,24 @@ struct TargetLog {
     players: HashMap<u64, PlayerStats>,
 }
 
+impl TargetLog {
+    /// The log of these hits, all on one target.
+    fn of<'a>(hits: impl Iterator<Item = &'a (Hit, bool)>) -> Self {
+        let mut log = TargetLog { first_us: u64::MAX, last_us: 0, total: 0, players: HashMap::new() };
+        for (h, new_cast) in hits {
+            log.add(h, *new_cast);
+        }
+        log
+    }
+
+    fn add(&mut self, h: &Hit, new_cast: bool) {
+        self.first_us = self.first_us.min(h.ts_us);
+        self.last_us = self.last_us.max(h.ts_us);
+        self.total += h.damage;
+        self.players.entry(h.by).or_default().add(h, new_cast);
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Encounter {
     /// Last time something happened in your fight.
@@ -346,6 +392,9 @@ struct Encounter {
     end: Option<FightEnd>,
     /// Staggers in it, and any going on when it began.
     staggers: StaggerLog,
+    /// Once it's over: when its targets had been pulled ([`Meter::pulls`] goes on to the next
+    /// try's).
+    pulls: Option<HashMap<u64, u64>>,
 }
 
 impl Encounter {
@@ -367,6 +416,7 @@ impl Encounter {
             party: HashSet::new(),
             end: None,
             staggers: StaggerLog::default(),
+            pulls: None,
         }
     }
 
@@ -378,18 +428,62 @@ impl Encounter {
     fn record(&mut self, h: &Hit) {
         // A cast counts once, on the target its first hit landed on. A reflect is no cast.
         let new_cast = !h.is_dot && !h.reflected && self.last_cast.insert((h.attacker, h.skill), h.cast_id) != Some(h.cast_id);
-        let t = self.targets.entry(h.target).or_insert(TargetLog {
-            first_us: h.ts_us,
-            last_us: h.ts_us,
-            total: 0,
-            players: HashMap::new(),
-        });
-        t.first_us = t.first_us.min(h.ts_us);
-        t.last_us = t.last_us.max(h.ts_us);
-        t.total += h.damage;
-        t.players.entry(h.by).or_default().add(h, new_cast);
+        self.targets.entry(h.target).or_insert_with(|| TargetLog::of(std::iter::empty())).add(h, new_cast);
         self.attackers.insert(h.attacker);
         self.hits.push((*h, new_cast));
+    }
+
+    /// Takes out what was hit after `left_us`, when the fight's `bosses` had left for good, as
+    /// a fight of its own (and with it what else happened from its first hit on). What still
+    /// lands on the bosses stays, and so do the misses on a mob hit both before and after:
+    /// they aren't kept one by one. None when nothing else was hit.
+    fn split_after(&mut self, left_us: u64, bosses: &HashSet<u64>) -> Option<Encounter> {
+        let (later, kept): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.hits).into_iter().partition(|(h, _)| h.ts_us > left_us && !bosses.contains(&h.target));
+        self.hits = kept;
+        let from = later.iter().map(|(h, _)| h.ts_us).min()?;
+        let mut rest = Encounter { last_activity_us: self.last_activity_us, instance: self.instance, ..Encounter::new(from) };
+        rest.staggers = self.staggers.since(from);
+        for target in later.iter().map(|(h, _)| h.target).collect::<HashSet<u64>>() {
+            let Some(whole) = self.targets.remove(&target) else { continue };
+            if whole.first_us <= left_us {
+                let mut before = TargetLog::of(self.hits.iter().filter(|(h, _)| h.target == target));
+                for (who, p) in &whole.players {
+                    for (skill, s) in &p.skills {
+                        for i in 0..s.outcomes.missed {
+                            before.players.entry(*who).or_default().miss(*skill, i < s.outcomes.cc_resisted);
+                        }
+                    }
+                }
+                self.targets.insert(target, before);
+                rest.targets.insert(target, TargetLog::of(later.iter().filter(|(h, _)| h.target == target)));
+            } else {
+                rest.targets.insert(target, whole);
+            }
+        }
+        rest.engaged = self.engaged.iter().copied().filter(|t| rest.targets.contains_key(t)).collect();
+        self.engaged.retain(|t| self.targets.contains_key(t));
+        rest.attackers = later.iter().map(|(h, _)| h.attacker).collect();
+        self.attackers = self.hits.iter().map(|(h, _)| h.attacker).collect();
+        rest.party = later.iter().map(|(h, _)| h.by).filter(|by| self.party.contains(by)).collect();
+        for (theirs, here) in [(&mut rest.heals, &mut self.heals), (&mut rest.taken, &mut self.taken), (&mut rest.avoided, &mut self.avoided)] {
+            (*theirs, *here) = std::mem::take(here).into_iter().partition(|h| h.ts_us >= from);
+        }
+        (rest.deaths, self.deaths) = std::mem::take(&mut self.deaths).into_iter().partition(|(at, _)| *at >= from);
+        (rest.revived, self.revived) = std::mem::take(&mut self.revived).into_iter().partition(|(at, _)| *at >= from);
+        (rest.death_notes, self.death_notes) = std::mem::take(&mut self.death_notes).into_iter().partition(|((at, _), _)| *at >= from);
+        rest.last_cast = later.iter().map(|(h, _)| ((h.attacker, h.skill), h.cast_id)).collect();
+        rest.hits = later;
+        self.last_activity_us = self.hits.iter().map(|(h, _)| h).chain(&self.taken).map(|h| h.ts_us).max().unwrap_or(left_us);
+        Some(rest)
+    }
+
+    /// The last thing that happened before the first time nothing did for longer than
+    /// `quiet_us`.
+    fn lull(&self, quiet_us: u64) -> Option<u64> {
+        let mut at: Vec<u64> = self.hits.iter().map(|(h, _)| h).chain(&self.taken).map(|h| h.ts_us).collect();
+        at.sort_unstable();
+        at.windows(2).find(|w| w[1] - w[0] > quiet_us).map(|w| w[0])
     }
 
     /// A summon's owner turned up after some of its hits were kept under its own ID (those
@@ -528,7 +622,7 @@ pub struct EncounterView {
     /// Its entity ID, and its mob type when known (for looking up a proper name).
     pub target_id: Option<u64>,
     pub target_type: Option<u32>,
-    /// Set by the app when its mob data marks the target as a boss.
+    /// It's a boss: by the app's mob data, or by the traffic.
     #[serde(default)]
     pub target_boss: bool,
     pub target_count: usize,
@@ -595,6 +689,64 @@ pub struct EncounterView {
     /// far a wipe got. Unknown when its HP wasn't seen, and in fights saved before this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_low_hp: Option<f64>,
+    /// The game's own name for the dungeon it was in, as sent (`0x922e`; see
+    /// [`crate::dungeon::parse_event_place`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_event: Option<String>,
+    /// Its bosses' staggers, on `boss_casts`' clock.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boss_staggers: Vec<BossStagger>,
+    /// The main boss's HP as its fight began, in percent to one decimal. None: its max
+    /// wasn't known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_start_hp: Option<f32>,
+    /// When `boss_casts`' clock reads 0 (capture time): it can be after `start_us`, when
+    /// other mobs were hit before the boss.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_zero_us: Option<u64>,
+    /// When a cast of the main boss's was last cut, by a stagger or by its target's death, so
+    /// that what showed of it is gone (live fights). Not one that goes on regardless.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_cut_us: Option<u64>,
+    /// What the main boss is known to cast after the stagger it's in or was just in,
+    /// soonest first (live fights). Not saved, not sent.
+    #[serde(skip)]
+    pub boss_follows: Vec<BossFollow>,
+    /// The main boss is staggered now (live fights).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_down: Option<BossDown>,
+    /// The main boss's HP now, in percent to one decimal (live fights: not saved). None: its
+    /// max wasn't known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_hp_pct: Option<f32>,
+}
+
+/// A stagger of a boss's, in seconds on [`EncounterView::boss_casts`]' clock.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BossStagger {
+    pub at_s: f64,
+    /// None: the fight ended first, or the game never said it was over.
+    pub end_s: Option<f64>,
+    pub boss_type: Option<u32>,
+}
+
+/// A boss staggered now: since when (capture time), how long it lasts, how long is left.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct BossDown {
+    pub since_us: u64,
+    pub total_ms: u32,
+    pub left_ms: u32,
+}
+
+/// A cast a boss is known to make after a stagger, and in how long.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BossFollow {
+    pub skill: u32,
+    pub in_s: f64,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 /// A boss's cast, from its start (or, with no cast time, when it went off).
@@ -610,10 +762,34 @@ struct BossCast {
     cast_id: Option<u8>,
     /// Stopped before it went off.
     stopped: bool,
+    /// Why it ended early, before or after it went off, and when.
+    stop: Option<(CastStop, u64)>,
     /// The longest time until it lands of the areas the game showed for it (0: none), and
     /// how many areas.
     lands_ms: u32,
     areas: u8,
+    /// The caster's HP as it began, in tenths of a percent of its spawn's max.
+    hp: Option<u16>,
+    /// Its own cooldown, as its `0x3802` said.
+    cooldown_ms: u32,
+    /// Made from inside a stagger.
+    down: bool,
+}
+
+/// What a fight's view says of its bosses (see [`Meter::boss_timeline`]).
+#[derive(Default)]
+struct BossTimeline {
+    casts: Vec<BossCastView>,
+    staggers: Vec<BossStagger>,
+    /// When the clock reads 0, and what it reads now (or read at the last hit).
+    zero_us: Option<u64>,
+    now_s: Option<f64>,
+    start_hp: Option<f32>,
+    hp: Option<f32>,
+    live: Vec<LiveBossCast>,
+    cut_us: Option<u64>,
+    follows: Vec<BossFollow>,
+    down: Option<BossDown>,
 }
 
 /// A boss's run of one instant cast, each under [`FAST_CAST_US`] after the last.
@@ -626,7 +802,7 @@ struct FastCast {
 }
 
 /// A boss's cast, for the cast timeline.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct BossCastView {
     /// Seconds into the fight it began.
     pub at_s: f64,
@@ -637,12 +813,28 @@ pub struct BossCastView {
     #[serde(default)]
     pub skill_name: Option<String>,
     pub cast_ms: u32,
+    /// Stopped before it went off.
     pub stopped: bool,
     /// How long after it went off it landed, from the areas the game showed (0: none).
     #[serde(default)]
     pub lands_ms: u32,
     #[serde(default)]
     pub areas: u8,
+    /// The boss's HP as it began, in percent to one decimal. None: its max isn't its spawn's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hp_pct: Option<f32>,
+    /// Why it ended early, before or after it went off. None: it didn't, or it's not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<CastStop>,
+    /// When it did, on `at_s`' clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_s: Option<f64>,
+    /// Its own cooldown, as the game sent it with the cast.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cooldown_ms: u32,
+    /// Made from inside a stagger (not as it ended): not the boss's next cast.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub down: bool,
 }
 
 /// What the boss is doing now, for the meter's cast line: casting (`cast_left_ms` > 0), or
@@ -669,7 +861,7 @@ pub struct TargetView {
     /// Its label: a player's name, or a mob's "#id" (the app names mobs by `mob_type`).
     pub name: String,
     pub mob_type: Option<u32>,
-    /// Set by the app from its mob data.
+    /// By the app's mob data, or by the traffic.
     pub boss: bool,
     pub hp: Option<u64>,
     pub max_hp: Option<u64>,
@@ -715,8 +907,10 @@ pub struct StaggerView {
     pub name: String,
     pub mob_type: Option<u32>,
     pub stagger: Stagger,
-    /// Staggered: for how long so far (µs). A stagger lasts [`state::STAGGER_US`].
+    /// Staggered: for how long so far (µs).
     pub staggered_us: Option<u64>,
+    /// How long this stagger lasts (µs).
+    pub total_us: u64,
     /// Locked: for how long so far (µs). The game doesn't say when it ends.
     pub locked_us: Option<u64>,
 }
@@ -1002,6 +1196,40 @@ pub struct Glance {
     /// Who died in the fight shown: a player's entity for each death, in order.
     pub fallen: Vec<u64>,
     pub boss_casts: CastCounts,
+    /// The main target's casts in this fight, in order (told by its mob type): for what it
+    /// does next to be worked out from. Empty once the fight's over.
+    pub boss_moves: Vec<BossMove>,
+}
+
+/// A cast of the boss being fought, as far as working out its next one goes (see
+/// [`BossCastView`], which says more of each).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BossMove {
+    pub at_s: f64,
+    pub skill: u32,
+    pub cast_ms: u32,
+    pub cooldown_ms: u32,
+    pub hp_pct: Option<f32>,
+    pub stopped: bool,
+    pub stop: Option<CastStop>,
+    pub stopped_s: Option<f64>,
+    pub down: bool,
+}
+
+impl From<&BossCastView> for BossMove {
+    fn from(c: &BossCastView) -> Self {
+        Self {
+            at_s: c.at_s,
+            skill: c.skill,
+            cast_ms: c.cast_ms,
+            cooldown_ms: c.cooldown_ms,
+            hp_pct: c.hp_pct,
+            stopped: c.stopped,
+            stop: c.stop,
+            stopped_s: c.stopped_s,
+            down: c.down,
+        }
+    }
 }
 
 /// How often a fight's bosses cast each skill, and the first type known of a boss that did.
@@ -1068,6 +1296,14 @@ pub struct FinishedFight {
     /// key. Its kill or wipe was counted then; this replaces what was saved of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replaces: Option<u64>,
+}
+
+/// A boss of the fight that went out of view alive.
+#[derive(Debug, Clone, Copy)]
+struct Away {
+    left_us: u64,
+    /// It's there again, but its HP hasn't come yet to say whether it had reset.
+    back: bool,
 }
 
 /// The last fight as it was given to be saved: its key, and the scope and enrage time it
@@ -1233,8 +1469,17 @@ struct EntityHp {
     max: u64,
     /// (capture time µs, HP), oldest first.
     samples: VecDeque<(u64, u64)>,
-    /// `max` is its spawn's, not the highest HP seen standing in.
-    spawned: bool,
+    /// The max its latest spawn gave, or the highest HP seen since when that's more: Atiel
+    /// and one Talisra spawn with one max and have 115% of it a moment later, which is what
+    /// they're fought with. (0: it never spawned, so `max` is the highest HP seen standing in.)
+    spawn_max: u64,
+}
+
+impl EntityHp {
+    fn tenths(&self, hp: u64) -> Option<u16> {
+        let max = self.spawn_max;
+        (max > 0).then(|| (hp.saturating_mul(1000).saturating_add(max / 2) / max).min(1000) as u16)
+    }
 }
 
 impl HpLog {
@@ -1251,7 +1496,10 @@ impl HpLog {
     fn record(&mut self, ts_us: u64, entity: u64, hp: u64, max: Option<u64>) {
         let e = self.entities.entry(entity).or_default();
         e.max = e.max.max(hp).max(max.unwrap_or(0));
-        e.spawned |= max.is_some();
+        e.spawn_max = max.unwrap_or(e.spawn_max);
+        if e.spawn_max > 0 {
+            e.spawn_max = e.spawn_max.max(hp);
+        }
         e.samples.push_back((ts_us, hp));
         while e.samples.front().is_some_and(|(t, _)| ts_us.saturating_sub(*t) > HP_KEEP_US) {
             e.samples.pop_front();
@@ -1270,9 +1518,26 @@ impl HpLog {
     /// HP can come in the same packet as the hit. False with no HP before then, or none in
     /// the last hour (an idle boss's spawn is let go).
     fn full_at(&self, entity: u64, at: u64) -> bool {
-        let Some(e) = self.entities.get(&entity).filter(|e| e.spawned && e.max > 0) else { return false };
+        let Some(e) = self.entities.get(&entity).filter(|e| e.spawn_max > 0) else { return false };
         let i = e.samples.partition_point(|(t, _)| *t < at);
         i.checked_sub(1).and_then(|i| e.samples.get(i)).is_some_and(|(_, hp)| hp.saturating_mul(100) >= e.max.saturating_mul(99))
+    }
+
+    /// The entity's HP now in tenths of a percent, against the max its spawn gave only: with
+    /// the highest HP seen standing in, it would be points too high.
+    fn tenths(&self, entity: u64) -> Option<u16> {
+        let e = self.entities.get(&entity)?;
+        e.tenths(e.samples.back()?.1)
+    }
+
+    /// How much HP the entity had as its fight began at `at`, as [`Self::tenths`]: the higher
+    /// of its last HP before then and its first after. (The last before can be what the try
+    /// before left it with, its healing never sent.)
+    fn tenths_from(&self, entity: u64, at: u64) -> Option<u16> {
+        let e = self.entities.get(&entity)?;
+        let i = e.samples.partition_point(|(t, _)| *t < at);
+        let before = i.checked_sub(1).and_then(|i| e.samples.get(i));
+        e.tenths(before.into_iter().chain(e.samples.get(i)).map(|(_, hp)| *hp).max()?)
     }
 
     /// The entity's lowest HP during `start..=end`, as a share of its max. (The samples
@@ -1337,6 +1602,14 @@ pub struct Meter {
     classes: HashMap<u64, u32>,
     /// Mob types that are bosses (from the app's mob data).
     bosses: HashSet<u32>,
+    /// Mob types the traffic showed to be bosses though the data doesn't say so (see
+    /// [`Meter::learn_boss`]), those of them not taken by the app yet, and the types that
+    /// are never bosses (training dummies).
+    learnt_bosses: HashSet<u32>,
+    new_bosses: Vec<u32>,
+    never_bosses: HashSet<u32>,
+    /// The fight's bosses that went out of view.
+    away: HashMap<u64, Away>,
     /// Who's in combat, as the game last said, and when.
     combat: HashMap<u64, (bool, u64)>,
     /// When things died (pruned after [`DEATHS_KEPT_US`]).
@@ -1370,6 +1643,9 @@ pub struct Meter {
     /// When each gauge broke, and when it was locked (capture µs), while it is.
     staggered_at: HashMap<u64, u64>,
     stagger_locked_at: HashMap<u64, u64>,
+    /// The newest stagger effect on each boss: when it came, and how long the stagger lasts
+    /// by it (see [`state::STAGGER_EFFECTS`]).
+    stagger_lasts: HashMap<u64, (u64, u64)>,
     /// Field bosses read from a world map since the last [`Meter::take_field_bosses`].
     field_bosses: Vec<FieldBoss>,
     /// When the game last asked for the world map's contents (it does every ~1.2 s while
@@ -1469,6 +1745,10 @@ impl Meter {
             instance_changes: Vec::new(),
             classes: HashMap::new(),
             bosses: HashSet::new(),
+            learnt_bosses: HashSet::new(),
+            new_bosses: Vec::new(),
+            never_bosses: HashSet::new(),
+            away: HashMap::new(),
             combat: HashMap::new(),
             died: HashMap::new(),
             wiped: HashMap::new(),
@@ -1486,6 +1766,7 @@ impl Meter {
             stagger: HashMap::new(),
             staggered_at: HashMap::new(),
             stagger_locked_at: HashMap::new(),
+            stagger_lasts: HashMap::new(),
             field_bosses: Vec::new(),
             world_map_us: None,
             contents: Contents::default(),
@@ -1550,6 +1831,26 @@ impl Meter {
         self.bosses = types.into_iter().collect();
     }
 
+    /// Mob types that are never bosses, whatever the traffic or the data says: training
+    /// dummies, which have a boss's gauge. Given before [`Meter::set_learnt_bosses`].
+    pub fn set_never_bosses(&mut self, types: impl IntoIterator<Item = u32>) {
+        self.never_bosses = types.into_iter().collect();
+        self.learnt_bosses.retain(|t| !self.never_bosses.contains(t));
+        self.new_bosses.retain(|t| !self.never_bosses.contains(t));
+    }
+
+    /// Bosses learnt from the traffic in an earlier session, added to what this one learns.
+    /// New data ([`Meter::set_boss_types`]) doesn't drop them.
+    pub fn set_learnt_bosses(&mut self, types: impl IntoIterator<Item = u32>) {
+        let never = &self.never_bosses;
+        self.learnt_bosses.extend(types.into_iter().filter(|t| !never.contains(t)));
+    }
+
+    /// Mob types learnt to be bosses since the last call: for the app to keep.
+    pub fn take_learnt_bosses(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.new_bosses)
+    }
+
     /// Which skills give shields, by base ID (a skill's ID less its last four digits): for
     /// the shield on a death's timeline.
     pub fn set_shield_bases(&mut self, bases: impl IntoIterator<Item = u32>) {
@@ -1588,6 +1889,7 @@ impl Meter {
                 caster_type: self.registry.mob_type(c.caster),
                 skill: c.skill,
                 cast_ms: c.cast_ms,
+                cut_us: self.cut_us(c),
             })
             .collect();
         let mob_type = |e: u64| self.registry.mob_type(e);
@@ -2057,6 +2359,7 @@ impl Meter {
     /// Feeds one game message.
     pub fn feed(&mut self, ts_us: u64, opcode: u16, payload: &[u8]) {
         self.latest_us = self.latest_us.max(ts_us);
+        self.end_if_lost(ts_us);
         // A summon named by name whose wait is over (see `summons::NAME_SETTLE_US`).
         if self.summons.names_due(ts_us) {
             self.name_owners(ts_us);
@@ -2083,6 +2386,7 @@ impl Meter {
                 // A charge going off is a press (before its charge is forgotten, just below).
                 let charging = self.charging.get(&c.caster).is_some_and(|(skill, _, _)| skill / 10 == c.skill / 10);
                 self.cast_log.cast(ts_us, &c, charging, self.registry.self_id());
+                self.seen_again(ts_us, c.caster, None);
                 // The cast went off, so its cast time is over.
                 if self.casting.get(&c.caster).is_some_and(|(skill, _, _)| *skill == c.skill) {
                     self.casting.remove(&c.caster);
@@ -2101,20 +2405,12 @@ impl Meter {
                         Some(b) => {
                             b.fired_us = Some(ts_us);
                             b.cast_id = Some(c.cast_id);
+                            b.cooldown_ms = c.cooldown_ms;
                         }
                         None => {
                             if self.keep_instant_cast(ts_us, c.caster, c.skill) {
-                                self.log_boss_cast(BossCast {
-                                    at_us: ts_us,
-                                    caster: c.caster,
-                                    skill: c.skill,
-                                    cast_ms: 0,
-                                    fired_us: Some(ts_us),
-                                    cast_id: Some(c.cast_id),
-                                    stopped: false,
-                                    lands_ms: 0,
-                                    areas: 0,
-                                });
+                                let cast = self.boss_cast(ts_us, c.caster, c.skill);
+                                self.log_boss_cast(BossCast { fired_us: Some(ts_us), cast_id: Some(c.cast_id), cooldown_ms: c.cooldown_ms, ..cast });
                             }
                         }
                     }
@@ -2145,6 +2441,9 @@ impl Meter {
         // You appear with the buffs already on you (a mantra turned on before you logged in).
         if opcode == crate::entities::OPCODE_SELF_SPAWN {
             self.effects.self_spawn(ts_us, payload);
+        }
+        if opcode == crate::buffs::OPCODE_BUFF_APPLY {
+            self.stagger_effect(ts_us, payload);
         }
         if self.effects.feed(ts_us, opcode, payload) {
             return;
@@ -2186,6 +2485,7 @@ impl Meter {
             }
             if let Some(u) = hp::parse_hp(payload) {
                 let before = self.hp.last(u.entity);
+                self.seen_again(ts_us, u.entity, self.hp.max(u.entity).map(|max| (u.hp, max)));
                 self.hp.record(ts_us, u.entity, u.hp, None);
                 if let Some(before) = before.filter(|b| *b != u.hp) {
                     self.settle_text(ts_us, u.entity, u.hp < before);
@@ -2200,6 +2500,8 @@ impl Meter {
             return;
         }
         if opcode == hp::OPCODE_MOB_SPAWN {
+            // Before its HP and its type are noted: both are held against what was known.
+            self.on_mob_spawn(ts_us, payload);
             if let Some((entity, now, max)) = hp::parse_spawn_hp(payload) {
                 self.hp.record(ts_us, entity, now, Some(max));
             }
@@ -2223,7 +2525,12 @@ impl Meter {
         }
         if opcode != OPCODE_DAMAGE {
             if opcode == OPCODE_MAP_ENTERED && self.current.is_some() && !self.maps.moving_within(payload) {
-                self.finish(FightEnd::Zone, ts_us);
+                if let Some(left) = self.current.as_ref().and_then(|enc| self.all_away(enc)) {
+                    self.finish_from(FightEnd::Wipe, ts_us, left);
+                }
+                if self.current.is_some() {
+                    self.finish(FightEnd::Zone, ts_us);
+                }
             }
             if let Some(i) = self.maps.feed(ts_us, opcode, payload) {
                 self.instance_changes.push(i);
@@ -2231,13 +2538,19 @@ impl Meter {
             match opcode {
                 state::OPCODE_COMBAT_STATE => {
                     if let Some(s) = state::parse_combat_state(payload) {
+                        // Only a boss's says when it goes berserk. (Before the state is noted:
+                        // the one before it was the pull.)
+                        if s.berserk_ms.is_some() {
+                            self.learn_boss_by(s.entity);
+                        }
+                        self.away_combat(ts_us, &s);
                         // A boss's pull: into combat (unless it took aggro just before).
                         let was_in = self.combat.get(&s.entity).is_some_and(|(c, _)| *c);
                         if s.in_combat && !was_in && self.is_boss(s.entity) {
-                            let aggro = self.pulls.get(&s.entity).is_some_and(|p| ts_us.saturating_sub(*p) < 30_000_000);
-                            if !aggro {
-                                self.pulls.insert(s.entity, ts_us);
-                            }
+                            self.pulled(ts_us, s.entity, false);
+                        } else if !s.in_combat && !self.in_the_fight(s.entity) {
+                            // Let go before you or your party hit it: that pull came to nothing.
+                            self.pulls.remove(&s.entity);
                         }
                         self.combat.insert(s.entity, (s.in_combat, ts_us));
                         // A boss that wiped you, back in combat: the next pull, so its first
@@ -2256,16 +2569,7 @@ impl Meter {
                         self.directions.forget(|t| t == entity);
                         self.check_end(ts_us);
                     }
-                    // A boss of the fight gone while alive: it reset (reason 7 in all three
-                    // in our captures, Atiel's two wipes among them).
-                    Some((entity, _)) => {
-                        let reset = self.current.as_ref().is_some_and(|enc| {
-                            self.is_boss(entity) && !self.died.contains_key(&entity) && self.counted_targets(enc).contains(&entity)
-                        });
-                        if reset {
-                            self.finish(FightEnd::Wipe, ts_us);
-                        }
-                    }
+                    Some((entity, reason)) => self.on_gone(ts_us, entity, reason),
                     None => {}
                 },
                 state::OPCODE_PING => {
@@ -2300,15 +2604,21 @@ impl Meter {
                 }
                 state::OPCODE_STAGGER => {
                     if let Some((mob, s)) = state::parse_stagger(payload) {
+                        // Only bosses have a gauge (and training dummies, never learnt).
+                        self.learn_boss_by(mob);
                         self.mechanics.on_stagger(ts_us, mob, self.registry.mob_type(mob), &s);
                         // A break doesn't say the gauge's size: keep the one it had.
                         let size = if s.size == 0 { self.stagger.get(&mob).map_or(0, |p| p.size) } else { s.size };
                         self.stagger.insert(mob, Stagger { size, ..s });
-                        // Since when it's been staggered, or locked: from the first message that says so.
+                        // Since when it's been staggered, or locked: from the first message that says so
+                        // (of this stagger: one that should be long over lost its end).
                         if s.state == state::STAGGERED {
-                            self.staggered_at.entry(mob).or_insert(ts_us);
-                        } else {
-                            self.staggered_at.remove(&mob);
+                            let on = self.staggered_at.get(&mob).is_some_and(|at| ts_us <= at + self.stagger_length(mob, *at) + STAGGER_LATE_US);
+                            if !on {
+                                self.staggered_at.insert(mob, ts_us);
+                            }
+                        } else if self.staggered_at.remove(&mob).is_some() {
+                            self.not_down(ts_us, mob);
                         }
                         // And in the fight, for how its targets held up (crits outside staggers),
                         // and for a fight that begins soon (one of your hits in it, a late join).
@@ -2317,6 +2627,7 @@ impl Meter {
                         if let Some(enc) = self.current.as_mut() {
                             enc.staggers.note(mob, ts_us, s.state == state::STAGGERED);
                         }
+                        self.note_stagger_length(mob);
                         if s.locked && s.state != state::STAGGERED {
                             self.stagger_locked_at.entry(mob).or_insert(ts_us);
                         } else {
@@ -2352,18 +2663,10 @@ impl Meter {
                 OPCODE_CAST_START => {
                     if let Some(c) = parse_cast_start(payload).filter(|c| c.cast_ms > 0) {
                         self.casting.insert(c.caster, (c.skill, ts_us, c.cast_ms));
+                        self.seen_again(ts_us, c.caster, None);
                         if c.skill < PLAYER_SKILL_MIN && self.is_boss(c.caster) {
-                            self.log_boss_cast(BossCast {
-                                at_us: ts_us,
-                                caster: c.caster,
-                                skill: c.skill,
-                                cast_ms: c.cast_ms,
-                                fired_us: None,
-                                cast_id: None,
-                                stopped: false,
-                                lands_ms: 0,
-                                areas: 0,
-                            });
+                            let cast = self.boss_cast(ts_us, c.caster, c.skill);
+                            self.log_boss_cast(BossCast { cast_ms: c.cast_ms, ..cast });
                         }
                     }
                 }
@@ -2385,12 +2688,28 @@ impl Meter {
                     }
                 }
                 OPCODE_CAST_STOP => {
-                    if let Some((caster, skill)) = parse_cast_stop(payload) {
+                    if let Some((caster, skill, why)) = parse_cast_stop_why(payload) {
                         if self.casting.get(&caster).is_some_and(|(s, _, _)| *s == skill) {
                             self.casting.remove(&caster);
                         }
                         if let Some(b) = self.boss_log.iter_mut().rev().find(|b| b.caster == caster && b.skill == skill && b.fired_us.is_none() && !b.stopped) {
                             b.stopped = true;
+                            b.stop = Some((why, ts_us));
+                        }
+                    }
+                }
+                OPCODE_CAST_END => {
+                    // (Everybody's casts end: a boss's ending early is all that's kept.)
+                    let early = parse_cast_end(payload).and_then(|(caster, skill, id, why)| Some((caster, skill, id, why?)));
+                    if let Some((caster, skill, cast_id, why)) = early.filter(|(c, ..)| self.is_boss(*c)) {
+                        let ended = self
+                            .boss_log
+                            .iter_mut()
+                            .rev()
+                            .take_while(|b| ts_us.saturating_sub(b.at_us) <= CAST_END_BACK_US)
+                            .find(|b| b.caster == caster && b.skill == skill && b.cast_id == Some(cast_id));
+                        if let Some(b) = ended.filter(|b| b.stop.is_none()) {
+                            b.stop = Some((why, ts_us));
                         }
                     }
                 }
@@ -2406,24 +2725,17 @@ impl Meter {
                                 b.lands_ms = b.lands_ms.max(t.lands_ms);
                                 b.areas = b.areas.saturating_add(1);
                             }
-                            None => self.log_boss_cast(BossCast {
-                                at_us: ts_us,
-                                caster: t.caster,
-                                skill: t.skill,
-                                cast_ms: 0,
-                                fired_us: Some(ts_us),
-                                cast_id: Some(t.cast_id),
-                                stopped: false,
-                                lands_ms: t.lands_ms,
-                                areas: 1,
-                            }),
+                            None => {
+                                let cast = self.boss_cast(ts_us, t.caster, t.skill);
+                                self.log_boss_cast(BossCast { fired_us: Some(ts_us), cast_id: Some(t.cast_id), lands_ms: t.lands_ms, areas: 1, ..cast });
+                            }
                         }
                     }
                 }
                 state::OPCODE_FIRST_AGGRO => {
                     if let Some(entity) = state::parse_first_aggro(payload) {
                         if self.is_boss(entity) && !self.combat.get(&entity).is_some_and(|(c, _)| *c) {
-                            self.pulls.insert(entity, ts_us);
+                            self.pulled(ts_us, entity, true);
                         }
                     }
                 }
@@ -2437,6 +2749,7 @@ impl Meter {
                 }
                 state::OPCODE_MIDBOSS_KILLED => {
                     if let Some(kind) = state::parse_midboss_killed(payload) {
+                        self.learn_boss(kind);
                         self.on_boss_killed(ts_us, kind);
                     }
                 }
@@ -2463,11 +2776,13 @@ impl Meter {
                 self.combat.clear();
                 self.died.clear();
                 self.wiped.clear();
+                self.away.clear();
                 self.enrage.clear();
                 self.aggro.clear();
                 self.stagger.clear();
                 self.staggered_at.clear();
                 self.stagger_locked_at.clear();
+                self.stagger_lasts.clear();
                 self.stagger_log = StaggerLog::default();
                 self.crit_log.forget();
                 self.classes.clear();
@@ -2566,6 +2881,11 @@ impl Meter {
         // A boss healing from a player's hit, though it names the player (Thamon's).
         if ev.is_mob_effect_tick() {
             return;
+        }
+        // (A tick may go on with the boss out of sight.)
+        if !ev.is_dot {
+            self.seen_again(ts_us, ev.attacker, None);
+            self.seen_again(ts_us, ev.target, None);
         }
         self.text_of(ts_us, ev);
         self.direction_of(ts_us, ev);
@@ -2734,6 +3054,17 @@ impl Meter {
             .wiped
             .get(&ev.target)
             .is_some_and(|at| ts_us.saturating_sub(*at) < if ev.is_dot { AFTER_WIPE_TICK_US } else { AFTER_WIPE_HIT_US });
+        // You or your party on another boss while every one of the fight's is out of view: that
+        // try is over, and this hit begins the next fight.
+        if player && (by_me || by_party || everyone) && dmg > 1 && !corpse && !after_wipe {
+            if let Some(left) = self.left_for(ev.target) {
+                self.finish_from(FightEnd::Wipe, ts_us, left);
+                // (What was hit on the way to it was no part of this one either.)
+                if self.current.is_some() {
+                    self.finish(FightEnd::Idle, ts_us);
+                }
+            }
+        }
         match &self.current {
             None if dmg <= 1 || corpse || after_wipe || !player => return,
             Some(enc) if corpse && !enc.targets.contains_key(&ev.target) => return,
@@ -2944,9 +3275,14 @@ impl Meter {
     /// Ends the current encounter if it has been idle too long. Call periodically.
     pub fn tick(&mut self, now_us: u64) {
         self.pvp.tick(now_us);
+        self.end_if_lost(now_us);
         let Some(enc) = &self.current else { return };
         let quiet = now_us.saturating_sub(enc.last_activity_us);
         if quiet <= self.idle_timeout_us {
+            return;
+        }
+        // Waiting for its boss to come back into view: that has its own end.
+        if self.all_away(enc).is_some() {
             return;
         }
         // A boss fight gets longer (between phases, or out of reach).
@@ -2985,6 +3321,103 @@ impl Meter {
         keep
     }
 
+    /// A boss's cast beginning now, with what only now can say: its HP, and whether it's
+    /// staggered. Not one that begins as the stagger ends: that's its next cast.
+    fn boss_cast(&self, ts_us: u64, caster: u64, skill: u32) -> BossCast {
+        BossCast {
+            at_us: ts_us,
+            caster,
+            skill,
+            cast_ms: 0,
+            fired_us: None,
+            cast_id: None,
+            stopped: false,
+            stop: None,
+            lands_ms: 0,
+            areas: 0,
+            hp: self.hp.tenths(caster),
+            cooldown_ms: 0,
+            down: self.staggered_at.get(&caster).is_some_and(|at| ts_us + STAGGER_ENDING_US <= at + self.stagger_length(caster, *at)),
+        }
+    }
+
+    /// An effect put on someone: a boss's stagger effect says how long it will be staggered.
+    /// It comes with the break, a moment before or after it.
+    fn stagger_effect(&mut self, ts_us: u64, payload: &[u8]) {
+        let Some((on, e)) = crate::buffs::parse_apply(payload).filter(|(_, e)| state::STAGGER_EFFECTS.contains(&e.effect)) else { return };
+        if e.duration_ms == 0 || e.duration_ms == crate::buffs::NO_END_MS {
+            return;
+        }
+        self.stagger_lasts.insert(on, (ts_us, u64::from(e.duration_ms) * 1000 + state::STAGGER_AFTER_EFFECT_US));
+        self.note_stagger_length(on);
+    }
+
+    /// How long a boss's stagger that began at `broke_us` lasts, as its effect says. (Not one
+    /// that comes when that should be over: the next one's.)
+    fn stagger_said(&self, boss: u64, broke_us: u64) -> Option<u64> {
+        let (at, lasts) = *self.stagger_lasts.get(&boss)?;
+        (at + state::STAGGER_EFFECT_LEAD_US >= broke_us && at <= broke_us + state::STAGGER_US).then_some(lasts)
+    }
+
+    /// The same, or as long as most do until the effect has come.
+    fn stagger_length(&self, boss: u64, broke_us: u64) -> u64 {
+        self.stagger_said(boss, broke_us).unwrap_or(state::STAGGER_US)
+    }
+
+    /// The length of the stagger a boss is in, for the fight's log of them and the last
+    /// seconds', once it's said.
+    fn note_stagger_length(&mut self, boss: u64) {
+        let Some(lasts) = self.staggered_at.get(&boss).and_then(|at| self.stagger_said(boss, *at)) else { return };
+        self.stagger_log.lasts(boss, lasts);
+        if let Some(enc) = self.current.as_mut() {
+            enc.staggers.lasts(boss, lasts);
+        }
+    }
+
+    /// When a boss's cast was cut so that nothing more comes of it: by a stagger, or as its
+    /// target died. Not one the data says goes on doing damage, if it had gone off.
+    fn cut_us(&self, c: &BossCast) -> Option<u64> {
+        let (why, at) = c.stop?;
+        let cut = matches!(why, CastStop::Stagger | CastStop::Target) && (c.stopped || !self.mechanics.outlasts_a_cut(c.skill));
+        cut.then_some(at)
+    }
+
+    /// A boss's stagger is over: its casts begun just before weren't made from inside it.
+    fn not_down(&mut self, ts_us: u64, boss: u64) {
+        for b in self.boss_log.iter_mut().rev().take_while(|b| ts_us.saturating_sub(b.at_us) <= STAGGER_ENDING_US) {
+            b.down &= b.caster != boss;
+        }
+    }
+
+    /// A boss is pulled: its first aggro (`aggro`), or into combat, unless it took aggro just
+    /// before. Already in the fight going on, its pull stays what it was.
+    fn pulled(&mut self, ts_us: u64, boss: u64, aggro: bool) {
+        if self.in_the_fight(boss) {
+            self.pulls.entry(boss).or_insert(ts_us);
+            return;
+        }
+        let just_before = self.pulls.get(&boss).is_some_and(|p| ts_us.saturating_sub(*p) < AGGRO_LEAD_US);
+        if aggro || !just_before {
+            self.pulls.insert(boss, ts_us);
+        }
+    }
+
+    /// The fight going on counts this target.
+    fn in_the_fight(&self, target: u64) -> bool {
+        self.current.as_ref().is_some_and(|enc| enc.targets.contains_key(&target) && self.counts(enc, target))
+    }
+
+    /// When a boss's own fight began: its pull, if that's within [`PULL_LEAD_US`] of the first
+    /// hit on it that counts, else that hit. (Not the first one kept: another player's tick
+    /// going on after a wipe would start the next pull's clock with it.)
+    fn boss_start(&self, e: &Encounter, boss: u64) -> Option<u64> {
+        let t = e.targets.get(&boss)?;
+        let hits = t.players.iter().filter(|(by, _)| self.shown(e, **by)).filter_map(|(_, p)| p.span);
+        let first = hits.map(|(first, _)| first).min().unwrap_or(t.first_us);
+        let pull = e.pulls.as_ref().unwrap_or(&self.pulls).get(&boss).copied();
+        Some(pull.filter(|p| p + PULL_LEAD_US >= first).map_or(first, |p| p.min(first)))
+    }
+
     fn log_boss_cast(&mut self, c: BossCast) {
         self.boss_log.push_back(c);
         while self.boss_log.front().is_some_and(|b| c.at_us.saturating_sub(b.at_us) > BOSS_LOG_US) || self.boss_log.len() > 5000 {
@@ -2992,34 +3425,22 @@ impl Meter {
         }
     }
 
-    /// A fight's boss timeline: its bosses' casts from the pull (the earliest boss's going
-    /// into combat, if within [`PULL_LEAD_US`] of the first hit; else that hit), how long
-    /// since the pull, and, live, what the main boss is casting (see [`Self::live_casts`]).
-    fn boss_timeline(
-        &self,
-        e: &Encounter,
-        counted: &HashSet<u64>,
-        main_target: Option<u64>,
-        first: u64,
-        active: bool,
-    ) -> (Vec<BossCastView>, Option<f64>, Vec<LiveBossCast>) {
+    /// A fight's boss timeline. Its clock starts as the first of its bosses was pulled (see
+    /// [`Self::boss_start`]; their copies don't count, nor does a hit on anything else before).
+    fn boss_timeline(&self, e: &Encounter, counted: &HashSet<u64>, main_target: Option<u64>, active: bool) -> BossTimeline {
         let bosses: HashSet<u64> = counted.iter().copied().filter(|t| self.is_boss(*t)).collect();
-        if bosses.is_empty() {
-            return (Vec::new(), None, Vec::new());
-        }
-        let pull = bosses
-            .iter()
-            .filter_map(|b| self.pulls.get(b).copied())
-            .filter(|p| p + PULL_LEAD_US >= first)
-            .min()
-            .map_or(first, |p| p.min(first));
+        let own: Vec<(u64, u64)> =
+            bosses.iter().filter(|b| !self.is_copy(counted, **b)).filter_map(|b| Some((*b, self.boss_start(e, *b)?))).collect();
+        let Some(zero) = own.iter().map(|(_, at)| *at).min() else { return BossTimeline::default() };
         let end = if active { self.latest_us } else { e.last_activity_us };
+        let secs = |at: u64| at.saturating_sub(zero) as f64 / 1e6;
+        let percent = |tenths: u16| f32::from(tenths) / 10.0;
         let casts = self
             .boss_log
             .iter()
-            .filter(|c| bosses.contains(&c.caster) && c.at_us >= pull && c.at_us <= end)
+            .filter(|c| bosses.contains(&c.caster) && c.at_us >= zero && c.at_us <= end)
             .map(|c| BossCastView {
-                at_s: (c.at_us - pull) as f64 / 1e6,
+                at_s: secs(c.at_us),
                 boss: self.registry.label(c.caster),
                 boss_type: self.registry.mob_type(c.caster),
                 skill: c.skill,
@@ -3028,27 +3449,103 @@ impl Meter {
                 stopped: c.stopped,
                 lands_ms: c.lands_ms,
                 areas: c.areas,
+                hp_pct: c.hp.map(percent),
+                stop: c.stop.map(|(why, _)| why),
+                stopped_s: c.stop.map(|(_, at)| secs(at)),
+                cooldown_ms: c.cooldown_ms,
+                down: c.down,
             })
             .collect();
-        let live = active
-            .then(|| main_target.filter(|t| bosses.contains(t)).or_else(|| bosses.iter().copied().min()))
-            .flatten()
-            .map_or_else(Vec::new, |boss| self.live_casts(boss));
-        (casts, Some(end.saturating_sub(pull) as f64 / 1e6), live)
+        // (One begun before the clock counts from 0: joined in the middle of it.)
+        let staggers = e
+            .staggers
+            .spans()
+            .filter(|s| bosses.contains(&s.target) && s.from_us <= end && s.to_us.unwrap_or(s.from_us) >= zero)
+            .map(|s| BossStagger {
+                at_s: secs(s.from_us),
+                end_s: s.to_us.filter(|t| *t <= end).map(secs),
+                boss_type: self.registry.mob_type(s.target),
+            })
+            .collect();
+        let main = own.iter().max_by_key(|(b, _)| (e.targets.get(b).map_or(0, |t| t.total), std::cmp::Reverse(*b)));
+        let on_show = active.then(|| main_target.filter(|t| bosses.contains(t)).or_else(|| bosses.iter().copied().min())).flatten();
+        // (Gone with the boss, out of view or dead.)
+        let here = on_show.filter(|b| !self.died.contains_key(b) && self.away.get(b).is_none_or(|a| a.back));
+        BossTimeline {
+            casts,
+            staggers,
+            zero_us: Some(zero),
+            now_s: Some(secs(end)),
+            start_hp: main.and_then(|(b, at)| self.hp.tenths_from(*b, *at)).map(percent),
+            hp: on_show.and_then(|boss| self.hp.tenths(boss)).map(percent),
+            live: on_show.map_or_else(Vec::new, |boss| self.live_casts(boss)),
+            cut_us: on_show.and_then(|boss| self.last_cut(boss, zero)),
+            follows: here.map_or_else(Vec::new, |boss| self.follows(e, boss)),
+            down: here.and_then(|boss| self.boss_down(boss)),
+        }
+    }
+
+    /// When a cast of this boss's was last cut, of those since `from_us` that had something to
+    /// show: a cast time, marked ground or a card.
+    fn last_cut(&self, boss: u64, from_us: u64) -> Option<u64> {
+        self.boss_log
+            .iter()
+            .filter(|c| c.caster == boss && c.at_us >= from_us)
+            .filter_map(|c| Some((c, self.cut_us(c)?)))
+            .filter(|(c, _)| c.cast_ms > 0 || c.lands_ms > 0 || self.mechanics.is_cue(c.skill))
+            .map(|(_, at)| at)
+            .max()
+    }
+
+    /// The boss is staggered now: until its gauge is back, or for want of that a moment after
+    /// it should be.
+    fn boss_down(&self, boss: u64) -> Option<BossDown> {
+        let since_us = *self.staggered_at.get(&boss)?;
+        let total = self.stagger_length(boss, since_us);
+        let ms = |us: u64| u32::try_from(us / 1000).unwrap_or(u32::MAX);
+        (self.latest_us < since_us + total + DOWN_LATE_US).then(|| BossDown {
+            since_us,
+            total_ms: ms(total),
+            left_ms: ms((since_us + total).saturating_sub(self.latest_us)),
+        })
+    }
+
+    /// What the data says this boss casts after its first stagger of a pull, soonest first,
+    /// less what it has cast since: nothing once it's staggered again, nor when you joined
+    /// late (then it isn't known to be the first).
+    fn follows(&self, e: &Encounter, boss: u64) -> Vec<BossFollow> {
+        let Some(start) = self.boss_start(e, boss) else { return Vec::new() };
+        let mut staggers = e.staggers.spans().filter(|s| s.target == boss && s.to_us.unwrap_or(s.from_us) >= start).map(|s| s.from_us);
+        let (Some(broke), None) = (staggers.next(), staggers.next()) else { return Vec::new() };
+        if self.hp.tenths_from(boss, start).is_some_and(|hp| hp < JOINED_LATE_BELOW) {
+            return Vec::new();
+        }
+        let Some(kind) = self.registry.mob_type(boss) else { return Vec::new() };
+        let cast_since = |skill: u32| self.boss_log.iter().rev().take_while(|c| c.at_us >= broke).any(|c| c.caster == boss && c.skill == skill);
+        let mut out: Vec<BossFollow> = self
+            .mechanics
+            .after_stagger(kind)
+            .map(|f| (f.skill, broke + (f.at_s * 1e6) as u64))
+            .filter(|(skill, due)| self.latest_us < due + FOLLOW_LATE_US && !cast_since(*skill))
+            .map(|(skill, due)| BossFollow { skill, in_s: due.saturating_sub(self.latest_us) as f64 / 1e6 })
+            .collect();
+        out.sort_by(|a, b| a.in_s.total_cmp(&b.in_s));
+        out
     }
 
     /// A boss's casts under way, the one that comes first before the rest (the newer, at the
     /// same moment). Not just its newest: an instant cast logged 0.1 s later isn't the end of
-    /// the one it's casting, nor is its next cast that of the ground still to land.
+    /// the one it's casting, nor is its next cast that of the ground still to land. One that was
+    /// cut is gone at once, and what it casts from inside a stagger is never what it's casting.
     fn live_casts(&self, boss: u64) -> Vec<LiveBossCast> {
         let now = self.latest_us;
         // (Nothing from before the last kill or wipe.)
         let from = now.saturating_sub(LIVE_CAST_BACK_US).max(self.mechanics_from_us);
         let mut live: Vec<(u64, LiveBossCast)> = Vec::new();
         let mut newer_timed = false;
-        for c in self.boss_log.iter().rev().take_while(|c| c.at_us >= from).filter(|c| c.caster == boss) {
+        for c in self.boss_log.iter().rev().take_while(|c| c.at_us >= from).filter(|c| c.caster == boss && !c.down) {
             let cast_end = c.at_us + u64::from(c.cast_ms) * 1000;
-            let lands = c.fired_us.map_or(0, |f| f + u64::from(c.lands_ms) * 1000);
+            let lands = c.fired_us.filter(|_| self.cut_us(c).is_none()).map_or(0, |f| f + u64::from(c.lands_ms) * 1000);
             // A boss casts one at a time: a newer one with a cast time means this one's end
             // never came.
             let casting = c.fired_us.is_none() && !c.stopped && cast_end > now && !newer_timed;
@@ -3076,9 +3573,159 @@ impl Meter {
 
     fn is_boss(&self, entity: u64) -> bool {
         match self.registry.mob_type(entity) {
-            Some(t) => self.bosses.contains(&t),
+            Some(t) => (self.bosses.contains(&t) || self.learnt_bosses.contains(&t)) && !self.never_bosses.contains(&t),
             None => self.registry.unseen_boss(entity),
         }
+    }
+
+    /// The traffic shows that mobs of this type are bosses, whatever the data says (it never
+    /// says that a mob is *not* one): one has a stagger gauge or a berserk time, or the game
+    /// counted it as a middle boss. In our recordings 23, 8 and 10 types do, every one a boss
+    /// in the data. So a dungeon newer than the data has its kills, wipes and casts.
+    fn learn_boss(&mut self, kind: u32) {
+        if self.bosses.contains(&kind) || self.never_bosses.contains(&kind) || !self.learnt_bosses.insert(kind) {
+            return;
+        }
+        self.new_bosses.push(kind);
+        // One in combat already was pulled when it went in.
+        for (mob, (in_combat, at)) in &self.combat {
+            if *in_combat && self.registry.mob_type(*mob) == Some(kind) {
+                self.pulls.insert(*mob, *at);
+            }
+        }
+    }
+
+    fn learn_boss_by(&mut self, mob: u64) {
+        if let Some(kind) = self.registry.mob_type(mob) {
+            self.learn_boss(kind);
+        }
+    }
+
+    /// A boss's copy, or a helper marked as a boss: its type is one of theirs, it has shown no
+    /// stagger gauge, and another boss among `targets` has. Its damage counts, but it neither
+    /// ends a fight nor holds one up.
+    fn is_copy(&self, targets: &HashSet<u64>, id: u64) -> bool {
+        self.registry.mob_type(id).is_some_and(|t| COPY_TYPES.contains(&t))
+            && self.is_boss(id)
+            && !self.stagger.contains_key(&id)
+            && targets.iter().any(|t| *t != id && self.stagger.contains_key(t) && self.is_boss(*t))
+    }
+
+    /// The bosses a fight is about: those it counts, without their copies.
+    fn fight_bosses(&self, enc: &Encounter) -> Vec<u64> {
+        let targets = self.counted_targets(enc);
+        targets.iter().copied().filter(|t| self.is_boss(*t) && !self.is_copy(&targets, *t)).collect()
+    }
+
+    /// A boss of the fight out of view counts as dead once another with a stagger gauge, in
+    /// the fight since before it left, was hit after that and died: they end together. (Not
+    /// one without a gauge, which may be a helper marked as a boss.)
+    fn died_unseen(&self, enc: &Encounter, bosses: &[u64], id: u64) -> bool {
+        let Some(left) = self.away.get(&id).filter(|a| !a.back).map(|a| a.left_us) else { return false };
+        bosses.iter().any(|b| {
+            *b != id
+                && self.stagger.contains_key(b)
+                && self.died.get(b).is_some_and(|d| *d > left)
+                && enc.targets.get(b).is_some_and(|t| t.first_us <= left && t.last_us > left)
+        })
+    }
+
+    /// When the last of the fight's living bosses went out of view, if every one of them has.
+    fn all_away(&self, enc: &Encounter) -> Option<u64> {
+        if self.away.is_empty() {
+            return None;
+        }
+        let bosses = self.fight_bosses(enc);
+        let mut last = None;
+        for b in bosses.iter().filter(|b| !self.died.contains_key(b) && !self.died_unseen(enc, &bosses, **b)) {
+            let a = self.away.get(b).filter(|a| !a.back)?;
+            last = last.max(Some(a.left_us));
+        }
+        last
+    }
+
+    /// An NPC left view alive. A boss of the fight that the game took away (reason 7: none of
+    /// 641 came back in our recordings), or that was out of combat as it left, reset: a wipe.
+    /// One that only went out of view may come back: the fight waits for it.
+    fn on_gone(&mut self, ts_us: u64, entity: u64, reason: u8) {
+        let Some(enc) = &self.current else { return };
+        let targets = self.counted_targets(enc);
+        if !targets.contains(&entity) || !self.is_boss(entity) || self.died.contains_key(&entity) || self.is_copy(&targets, entity) {
+            return;
+        }
+        let first = enc.targets.get(&entity).map_or(0, |t| t.first_us);
+        let out = self.combat.get(&entity).is_some_and(|(c, at)| !*c && *at >= first);
+        let left = self.away.get(&entity).filter(|a| !a.back).map_or(ts_us, |a| a.left_us);
+        if reason == REMOVED_GONE || out {
+            self.finish_from(FightEnd::Wipe, ts_us, left);
+        } else {
+            self.away.insert(entity, Away { left_us: left, back: false });
+        }
+    }
+
+    /// A sign of a boss that had gone out of view: it's back, and with its HP (now, max) it's
+    /// known whether it reset meanwhile. Call before that HP is noted.
+    fn seen_again(&mut self, ts_us: u64, entity: u64, hp: Option<(u64, u64)>) {
+        let Some(a) = self.away.get_mut(&entity) else { return };
+        a.back = true;
+        let left = a.left_us;
+        let Some((now, max)) = hp else { return };
+        self.away.remove(&entity);
+        if self.hp.last(entity).is_some_and(|before| now > before + max / RESET_RISE) {
+            self.finish_from(FightEnd::Wipe, ts_us, left);
+        }
+    }
+
+    /// A boss out of view went in or out of combat. Out: it reset out there.
+    fn away_combat(&mut self, ts_us: u64, s: &state::CombatState) {
+        if !self.away.contains_key(&s.entity) {
+            return;
+        }
+        match self.current.as_ref().and_then(|enc| self.all_away(enc)) {
+            Some(left) if !s.in_combat => self.finish_from(FightEnd::Wipe, ts_us, left),
+            _ => self.seen_again(ts_us, s.entity, None),
+        }
+    }
+
+    /// A mob spawned: a boss of the fight back in view, or a sign that it won't be (its ID is
+    /// another mob's now, or another of its kind is up, as Silver Blade Rotan's next try).
+    fn on_mob_spawn(&mut self, ts_us: u64, payload: &[u8]) {
+        let Some((mob, kind)) = crate::entities::parse_mob_spawn(payload) else { return };
+        let was = self.registry.mob_type(mob);
+        if self.away.contains_key(&mob) && was.is_none_or(|t| t == kind) {
+            self.seen_again(ts_us, mob, hp::parse_spawn_hp(payload).map(|(_, now, max)| (now, max)));
+            return;
+        }
+        if self.away.contains_key(&mob) || self.away.keys().any(|a| self.registry.mob_type(*a) == Some(kind)) {
+            match self.current.as_ref().and_then(|enc| self.all_away(enc)) {
+                Some(left) => self.finish_from(FightEnd::Wipe, ts_us, left),
+                None => {
+                    self.away.remove(&mob);
+                }
+            }
+        }
+        // Another mob has the ID now: the gauge it had isn't this one's.
+        if was.is_some_and(|t| t != kind) {
+            self.stagger.remove(&mob);
+            self.staggered_at.remove(&mob);
+        }
+    }
+
+    /// Ends the fight as a wipe when its bosses went out of view too long ago.
+    fn end_if_lost(&mut self, now_us: u64) {
+        let Some(left) = self.current.as_ref().and_then(|enc| self.all_away(enc)) else { return };
+        if now_us.saturating_sub(left) >= AWAY_US {
+            self.finish_from(FightEnd::Wipe, now_us, left);
+        }
+    }
+
+    /// A hit on `target` leaves the fight's bosses behind: it's a boss the fight hasn't got
+    /// (no copy), and every one it has is out of view. When the last of them left, then.
+    fn left_for(&self, target: u64) -> Option<u64> {
+        let enc = self.current.as_ref()?;
+        let left = self.all_away(enc)?;
+        let targets = self.counted_targets(enc);
+        (self.is_boss(target) && !targets.contains(&target) && !self.is_copy(&targets, target)).then_some(left)
     }
 
     /// Something died: a player's death goes in the fight's recap, and it may end the fight.
@@ -3161,7 +3808,8 @@ impl Meter {
 
     /// A boss of the fight is alive.
     fn boss_alive(&self, enc: &Encounter) -> bool {
-        self.counted_targets(enc).into_iter().any(|t| self.is_boss(t) && !self.died.contains_key(&t))
+        let bosses = self.fight_bosses(enc);
+        bosses.iter().any(|t| !self.died.contains_key(t) && !self.died_unseen(enc, &bosses, *t))
     }
 
     /// Ends the fight when the game says it's over, as Questlog does: its bosses died; or
@@ -3175,7 +3823,7 @@ impl Meter {
         let first = |t: &u64| enc.targets.get(t).map_or(u64::MAX, |l| l.first_us);
         let dead = |t: &u64| self.died.get(t).is_some_and(|d| *d >= first(t));
         let out = |t: &u64| self.combat.get(t).is_some_and(|(c, at)| !*c && *at >= first(t));
-        let bosses: Vec<u64> = targets.iter().copied().filter(|t| self.is_boss(*t)).collect();
+        let bosses = self.fight_bosses(enc);
         let party = self.party_out_of_combat(enc);
         // Whether the game has ever said if any of you is in combat (Questlog goes by the
         // mobs alone only then; watching others fight, you're known to be out).
@@ -3185,9 +3833,10 @@ impl Meter {
             .copied()
             .chain(self.registry.self_id())
             .any(|id| self.registry.in_party(id) && self.combat.contains_key(&id));
-        let settled = !targets.is_empty() && targets.iter().all(|t| dead(t) || out(t));
+        // (A boss's copy still up holds nothing up.)
+        let settled = !targets.is_empty() && targets.iter().all(|t| dead(t) || out(t) || self.is_copy(&targets, *t));
         let all_dead = targets.iter().all(dead);
-        let end = if !bosses.is_empty() && bosses.iter().all(dead) {
+        let end = if !bosses.is_empty() && bosses.iter().all(|b| dead(b) || self.died_unseen(enc, &bosses, *b)) {
             Some(FightEnd::Kill)
         } else if !bosses.is_empty() {
             settled.then_some(FightEnd::Wipe)
@@ -3209,12 +3858,23 @@ impl Meter {
             && self.is_boss(entity)
             && !self.died.contains_key(&entity)
             && enc.targets.get(&entity).is_some_and(|t| t.total > 0)
-            && self.counted_targets(enc).contains(&entity)
+            && self.fight_bosses(enc).contains(&entity)
     }
 
     fn finish(&mut self, end: FightEnd, now_us: u64) {
+        self.finish_from(end, now_us, now_us);
+    }
+
+    /// Ends the fight now, `over_us` being when it was really over: a wipe told only after its
+    /// boss had been out of view for a while was one as the boss left. What counts from the
+    /// wipe (the hits that still land on the boss, the warnings of the fight before) counts
+    /// from then, or the next try's first hits would be taken for late ones. And what you hit
+    /// since is no part of it: it's the fight going on now, unless that's over too.
+    fn finish_from(&mut self, end: FightEnd, now_us: u64, over_us: u64) {
+        let rest = if over_us < now_us { self.fought_since(over_us) } else { None };
         let Some(enc) = self.current.as_mut() else { return };
         enc.end = Some(end);
+        enc.pulls = Some(enc.targets.keys().filter_map(|t| Some((*t, *self.pulls.get(t)?))).collect());
         let Some(enc) = &self.current else { return };
         self.last_saved = None;
         if let Some(view) = self.view(enc, false) {
@@ -3232,16 +3892,56 @@ impl Meter {
             });
         }
         if matches!(end, FightEnd::Kill | FightEnd::Wipe) && self.counted_targets(enc).into_iter().any(|t| self.is_boss(t)) {
-            self.mechanics_from_us = now_us;
+            self.mechanics_from_us = over_us;
             self.mechanics.fight_over();
         }
-        if end == FightEnd::Wipe {
-            let bosses: Vec<u64> = self.counted_targets(enc).into_iter().filter(|t| self.is_boss(*t)).collect();
+        if matches!(end, FightEnd::Kill | FightEnd::Wipe) {
+            // After a kill only the boss's copies still up: what lands on one as the boss dies
+            // is no fight of its own.
+            let targets = self.counted_targets(enc);
+            let late: Vec<u64> = targets
+                .iter()
+                .copied()
+                .filter(|t| if end == FightEnd::Wipe { self.is_boss(*t) } else { !self.died.contains_key(t) && self.is_copy(&targets, *t) })
+                .collect();
+            if end == FightEnd::Wipe {
+                // That pull is over: the next try has its own.
+                self.pulls.retain(|b, _| !late.contains(b));
+            }
             self.wiped.retain(|_, at| now_us.saturating_sub(*at) < AFTER_WIPE_TICK_US);
-            self.wiped.extend(bosses.into_iter().map(|b| (b, now_us)));
+            self.wiped.extend(late.into_iter().map(|b| (b, over_us)));
         }
+        self.away.clear();
         self.last = self.current.take();
         self.completed += 1;
+        // (Each a fight that went idle where there was a lull, as any other.)
+        let mut going_on = rest;
+        while let Some(mut enc) = going_on {
+            let next = enc.lull(self.idle_timeout_us).and_then(|at| enc.split_after(at, &HashSet::new()));
+            let idle = next.is_some() || now_us.saturating_sub(enc.last_activity_us) > self.idle_timeout_us;
+            self.current = Some(enc);
+            self.check_end(now_us);
+            if idle && self.current.is_some() {
+                self.finish(FightEnd::Idle, now_us);
+            }
+            going_on = next;
+        }
+    }
+
+    /// Takes what was fought since the fight's bosses left, at `left_us`, out of it: a fight
+    /// of its own, when any of it counts.
+    fn fought_since(&mut self, left_us: u64) -> Option<Encounter> {
+        let enc = self.current.as_ref()?;
+        let bosses: HashSet<u64> =
+            enc.targets.iter().filter(|(id, t)| t.first_us <= left_us && self.is_boss(**id)).map(|(id, _)| *id).collect();
+        let counts = enc.hits.iter().any(|(h, _)| {
+            h.ts_us > left_us && !bosses.contains(&h.target) && self.counts(enc, h.target) && self.shown(enc, h.by)
+        });
+        // (The bosses were hit before they left, so there's a fight left without it.)
+        if !counts {
+            return None;
+        }
+        self.current.as_mut()?.split_after(left_us, &bosses)
     }
 
     /// Ends the current encounter now, as if it had gone idle: it goes to the finished
@@ -3266,6 +3966,7 @@ impl Meter {
         self.last = None;
         self.last_saved = None;
         self.lookback.clear();
+        self.away.clear();
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -3275,12 +3976,16 @@ impl Meter {
     /// The meter without the fight's long lists (see [`Glance`]).
     pub fn glance(&self) -> Glance {
         let mut snapshot = self.snapshot_with(false);
-        let (mut fallen, mut boss_casts) = (Vec::new(), CastCounts::default());
+        let (mut fallen, mut boss_casts, mut boss_moves) = (Vec::new(), CastCounts::default(), Vec::new());
         if let (Some(view), Some(e)) = (snapshot.encounter.as_mut(), self.current.as_ref().or(self.last.as_ref())) {
             fallen = e.deaths.iter().map(|(_, d)| d.entity).filter(|id| self.shown(e, *id)).collect();
-            boss_casts = CastCounts::of(&std::mem::take(&mut view.boss_casts));
+            let casts = std::mem::take(&mut view.boss_casts);
+            boss_casts = CastCounts::of(&casts);
+            if let Some(boss) = view.target_type.filter(|_| view.active) {
+                boss_moves = casts.iter().filter(|c| c.boss_type == Some(boss)).map(BossMove::from).collect();
+            }
         }
-        Glance { snapshot, fallen, boss_casts }
+        Glance { snapshot, fallen, boss_casts, boss_moves }
     }
 
     fn snapshot_with(&self, recaps: bool) -> Snapshot {
@@ -3643,10 +4348,10 @@ impl Meter {
         let staggers = e
             .staggers
             .spans()
-            .filter(|(t, ..)| counted.contains(t))
-            .filter_map(|(target, from, to)| {
-                let to = to.unwrap_or(end).min(from + STAGGER_MAX_US).min(end.max(*from));
-                (to >= start).then(|| StaggerSpan { target: *target, start: ms(*from), end: ms(to) })
+            .filter(|s| counted.contains(&s.target))
+            .filter_map(|s| {
+                let to = s.to_us.unwrap_or(end).min(s.latest_end()).min(end.max(s.from_us));
+                (to >= start).then(|| StaggerSpan { target: s.target, start: ms(s.from_us), end: ms(to) })
             })
             .collect();
         let mut resisted: Vec<ResistedCc> = e
@@ -3790,7 +4495,7 @@ impl Meter {
             .iter()
             .max_by_key(|(id, t)| (t.total, std::cmp::Reverse(**id)))
             .map(|(id, _)| **id);
-        let (boss_casts, boss_now_s, boss_live) = self.boss_timeline(e, &counted_ids, main_target, first, active);
+        let boss = self.boss_timeline(e, &counted_ids, main_target, active);
 
         // Healing and damage taken for the people whose damage counts: in everyone scope,
         // everyone dealing damage here, and anyone healing them.
@@ -3835,8 +4540,8 @@ impl Meter {
             target: main_target.map(|id| self.registry.label(id)),
             target_id: main_target,
             target_type: main_target.and_then(|id| self.registry.mob_type(id)),
-            // The app sets it from its mob data by type; a boss we never saw spawn has none.
-            target_boss: main_target.is_some_and(|id| self.registry.unseen_boss(id)),
+            // (The app's mob data can only add to it.)
+            target_boss: main_target.is_some_and(|id| self.is_boss(id)),
             target_count: counted.len(),
             start_us: first,
             end_us: last,
@@ -3858,16 +4563,24 @@ impl Meter {
             berserk_corrected: main_target.and_then(|t| self.enrage.berserk_us(t)).is_some() && self.enrage.offset_ms().is_some(),
             target_hp: main_target.filter(|_| active).and_then(|t| self.hp.last(t)),
             target_max_hp: main_target.filter(|_| active).and_then(|t| self.hp.max(t)),
-            boss_casts,
-            boss_now_s,
-            boss_cast: boss_live.first().cloned(),
-            boss_live,
+            boss_casts: boss.casts,
+            boss_now_s: boss.now_s,
+            boss_cast: boss.live.first().cloned(),
+            boss_live: boss.live,
             boss_on_you_us: main_target.filter(|_| active).and_then(|t| self.on_you_since(t)),
             // Up to a second after the last hit, for its HP to come in (a wipe's reset to
             // full comes later); a kill is 0 even when its last HP came later still.
             target_low_hp: main_target
                 .and_then(|t| self.hp.lowest(t, first, last + LOW_HP_AFTER_US))
                 .map(|low| if e.end == Some(FightEnd::Kill) { 0.0 } else { low }),
+            map_event: e.instance.and_then(|(_, at)| self.maps.event_of(at)).map(str::to_string),
+            boss_staggers: boss.staggers,
+            boss_start_hp: boss.start_hp,
+            boss_zero_us: boss.zero_us,
+            boss_cut_us: boss.cut_us,
+            boss_follows: boss.follows,
+            boss_down: boss.down,
+            boss_hp_pct: boss.hp,
         })
     }
 
@@ -3897,6 +4610,7 @@ impl Meter {
             mob_type: self.registry.mob_type(entity),
             stagger: gauge(&entity)?,
             staggered_us: since(&self.staggered_at),
+            total_us: self.staggered_at.get(&entity).map_or(state::STAGGER_US, |at| self.stagger_length(entity, *at)),
             locked_us: since(&self.stagger_locked_at),
         })
     }
@@ -3947,7 +4661,7 @@ impl Meter {
             entity,
             name: self.registry.label(entity),
             mob_type: self.registry.mob_type(entity),
-            boss: self.registry.unseen_boss(entity),
+            boss: self.is_boss(entity),
             hp,
             max_hp: self.hp.max(entity),
             berserk_us: enrage.as_ref().and_then(|v| v.at_us),
@@ -6658,7 +7372,7 @@ mod tests {
         m.set_scope(Scope::Party);
         // Nobody down and nothing cast yet: nothing to leave out.
         m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
-        assert_eq!(m.glance(), Glance { snapshot: m.snapshot(), fallen: Vec::new(), boss_casts: CastCounts::default() });
+        assert_eq!(m.glance(), Glance { snapshot: m.snapshot(), fallen: Vec::new(), boss_casts: CastCounts::default(), boss_moves: Vec::new() });
         // Then a cast every second, two skills in turn, and a party member who dies and is
         // brought back every twenty.
         let bytes = |s: &Snapshot| serde_json::to_string(s).unwrap().len();
@@ -6684,6 +7398,7 @@ mod tests {
         assert_eq!((enc.deaths.len(), enc.boss_casts.len()), (20, 400));
         assert_eq!(glance.fallen, enc.deaths.iter().map(|d| d.entity).collect::<Vec<_>>());
         assert_eq!(glance.boss_casts, CastCounts::of(&enc.boss_casts));
+        assert_eq!(glance.boss_moves, enc.boss_casts.iter().map(BossMove::from).collect::<Vec<_>>());
         assert_eq!((glance.boss_casts.boss_type, glance.boss_casts.times(100_010), glance.boss_casts.times(100_020), glance.boss_casts.times(7)), (Some(2_400_002), 100, 300, 0));
         // All the rest is the snapshot's own, to the byte.
         let mut rest = whole.clone();
@@ -8011,7 +8726,7 @@ mod tests {
         // The fight took in their hits, and the stagger they fell in.
         let enc = m.current.as_ref().unwrap();
         assert_eq!(enc.hits.len(), 3);
-        assert_eq!(enc.staggers.spans().copied().collect::<Vec<_>>(), [(BOSS, 11 * S, Some(16 * S))]);
+        assert_eq!(enc.staggers.spans().map(|s| (s.target, s.from_us, s.to_us)).collect::<Vec<_>>(), [(BOSS, 11 * S, Some(16 * S))]);
         // Shown here are only your hits, after it: it isn't this fight's.
         assert_eq!(m.analysis(18 * S).unwrap().hold.unwrap().staggers, []);
     }
@@ -8539,5 +9254,970 @@ mod tests {
         now.extend(state(true, 2, OPENS + 180_000, OPENS + 780_000));
         m.feed(800 * S, OPCODE_EVENTS_NOW, &now);
         assert_eq!(m.world_events().len(), 1);
+    }
+
+    // Made-up mobs: two bosses, a helper marked as a boss, a boss's copy, and trash.
+    const KING: (u64, u32) = (50_001, 9_100_001);
+    const QUEEN: (u64, u32) = (50_002, 9_100_002);
+    const HELPER: (u64, u32) = (50_003, 9_100_003);
+    const COPY: (u64, u32) = (50_004, 2_900_500);
+    const TRASH: (u64, u32) = (50_005, 9_100_005);
+    const MAX_HP: u64 = 100_000;
+
+    /// A mob's spawn (`0x3641`), made up: its HP and max are `hp` and [`MAX_HP`].
+    fn mob_spawn(id: u64, kind: u32, hp: u64) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.extend([5, 1, 2]);
+        p.extend(kind.to_le_bytes());
+        p.extend([0x40, 2]);
+        p.extend([0; 18]);
+        p.push(1);
+        p.extend(encode_varint(hp));
+        p.extend(encode_varint(MAX_HP));
+        p.extend([0x64, 0, 0, 0]);
+        p
+    }
+
+    /// A stagger gauge (`0xe005`) of 300, not broken.
+    fn gauge_of(id: u64) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.extend([3, 1, 0x2c, 1, 0, 0, 0x2c, 1, 0, 0, 2]);
+        p
+    }
+
+    /// An NPC leaving (`0x3642`) for `reason`.
+    fn leaves(id: u64, reason: u8) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.extend([0, reason]);
+        p
+    }
+
+    /// Messages at their seconds, in order, and what the fights that end do end as.
+    fn play(m: &mut Meter, messages: &[(u64, u16, Vec<u8>)]) -> Vec<FightEnd> {
+        for (at_s, opcode, p) in messages {
+            m.feed(at_s * S, *opcode, p);
+        }
+        ends(m)
+    }
+
+    fn your_hit(at_s: u64, id: u64) -> (u64, u16, Vec<u8>) {
+        (at_s, OPCODE_DAMAGE, hit(id, ME, 18_010_340, 5000))
+    }
+
+    /// You, the mobs above in view (the king and the queen with a gauge), and a hit on the
+    /// king at 1 s that leaves it at 20%.
+    fn meter_on_the_king() -> Meter {
+        let mut m = meter_as_me();
+        m.set_boss_types([KING.1, QUEEN.1, HELPER.1, COPY.1]);
+        for (id, kind) in [KING, QUEEN, HELPER, COPY, TRASH] {
+            m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(id, kind, MAX_HP));
+        }
+        for (id, _) in [KING, QUEEN] {
+            m.feed(0, state::OPCODE_STAGGER, &gauge_of(id));
+        }
+        let started = play(&mut m, &[your_hit(1, KING.0), (1, hp::OPCODE_HP, hp_update(KING.0, MAX_HP / 5))]);
+        assert!(started.is_empty());
+        m
+    }
+
+    const OUT_OF_VIEW: u8 = 1;
+
+    #[test]
+    fn a_boss_out_of_view_and_back_is_one_fight() {
+        let mut m = meter_on_the_king();
+        let end = play(
+            &mut m,
+            &[
+                (10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW)),
+                // 18 s on it's back, a little lower than it left.
+                (28, hp::OPCODE_MOB_SPAWN, mob_spawn(KING.0, KING.1, MAX_HP / 6)),
+                your_hit(29, KING.0),
+            ],
+        );
+        assert!(end.is_empty());
+        // Nor does being back for good end it later.
+        m.tick(40 * S);
+        m.feed(140 * S, OPCODE_DEATH, &death(KING.0, 18_010_340, ME));
+        let done = m.take_finished();
+        assert_eq!(done.len(), 1);
+        assert_eq!((done[0].view.end, done[0].view.duration_s, done[0].view.total_damage), (Some(FightEnd::Kill), 28.0, 10_000));
+    }
+
+    #[test]
+    fn a_boss_back_with_more_hp_had_reset() {
+        // At full, and at 77% when it left at 20% (the next try already under way).
+        for hp in [MAX_HP, MAX_HP * 77 / 100] {
+            let mut m = meter_on_the_king();
+            let leaves = leaves(KING.0, OUT_OF_VIEW);
+            assert!(play(&mut m, &[(10, state::OPCODE_NPC_REMOVED, leaves)]).is_empty());
+            assert_eq!(play(&mut m, &[(28, hp::OPCODE_MOB_SPAWN, mob_spawn(KING.0, KING.1, hp))]), [FightEnd::Wipe]);
+            // The next try's first hit counts: the wipe was as the boss left, not just now.
+            m.feed(28 * S + 1, OPCODE_DAMAGE, &hit(KING.0, ME, 18_010_340, 700));
+            let e = m.snapshot().encounter.unwrap();
+            assert!(e.active && e.total_damage == 700, "{hp}");
+        }
+        // Up by 5% at most: it healed a little. Its HP alone tells too, when that comes first.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert!(play(&mut m, &[(20, hp::OPCODE_MOB_SPAWN, mob_spawn(KING.0, KING.1, MAX_HP / 4))]).is_empty());
+        m.feed(30 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert!(play(&mut m, &[your_hit(40, KING.0)]).is_empty());
+        assert_eq!(play(&mut m, &[(40, hp::OPCODE_HP, hp_update(KING.0, MAX_HP / 2))]), [FightEnd::Wipe]);
+    }
+
+    #[test]
+    fn a_boss_out_of_combat_or_taken_away_as_it_leaves_is_a_wipe_at_once() {
+        // Trash still up keeps its leaving combat from ending the fight.
+        let mut m = meter_on_the_king();
+        let end = play(&mut m, &[your_hit(2, TRASH.0), (9, state::OPCODE_COMBAT_STATE, combat(KING.0, false))]);
+        assert!(end.is_empty());
+        assert_eq!(play(&mut m, &[(10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW))]), [FightEnd::Wipe]);
+        // Out of combat before the fight (as every mob is) says nothing.
+        let mut m = meter_as_me();
+        m.set_boss_types([KING.1]);
+        m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(KING.0, KING.1, MAX_HP));
+        m.feed(S, state::OPCODE_COMBAT_STATE, &combat(KING.0, false));
+        let end = play(&mut m, &[your_hit(2, KING.0), (10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW))]);
+        assert!(end.is_empty());
+        // Told so while it's out of view: the same.
+        assert_eq!(play(&mut m, &[(12, state::OPCODE_COMBAT_STATE, combat(KING.0, false))]), [FightEnd::Wipe]);
+        // Reason 7: the game took it away, whether or not it was in view.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert_eq!(play(&mut m, &[(12, state::OPCODE_NPC_REMOVED, leaves(KING.0, state::REMOVED_GONE))]), [FightEnd::Wipe]);
+    }
+
+    #[test]
+    fn a_boss_never_back_in_view_is_a_wipe() {
+        // After 90 s with nothing going on, not sooner (nor idle before), ...
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        m.tick(99 * S);
+        assert!(ends(&mut m).is_empty());
+        m.tick(100 * S);
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+        // ... with trash hit all the while, ...
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        for at in 11..100 {
+            m.feed(at * S, OPCODE_DAMAGE, &hit(TRASH.0, ME, 18_010_340, 100));
+        }
+        assert!(ends(&mut m).is_empty());
+        m.feed(100 * S, OPCODE_DAMAGE, &hit(TRASH.0, ME, 18_010_340, 100));
+        // (None of which is the wipe's: it's a fight of its own, from its first hit.)
+        let wipe = m.take_finished().remove(0).view;
+        assert_eq!((wipe.end, wipe.total_damage, wipe.target_count, wipe.end_us), (Some(FightEnd::Wipe), 5000, 1, S));
+        let trash = m.snapshot().encounter.unwrap();
+        assert_eq!((trash.active, trash.total_damage, trash.start_us, trash.target_id), (true, 9000, 11 * S, Some(TRASH.0)));
+        // ... and on another map.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert_eq!(play(&mut m, &[(20, OPCODE_MAP_ENTERED, vec![0x56, 4, 0, 0, 1])]), [FightEnd::Wipe]);
+        // By hand it stays that.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        m.end_fight(20 * S);
+        assert_eq!(ends(&mut m), [FightEnd::Manual]);
+    }
+
+    #[test]
+    fn what_was_fought_after_the_boss_left_is_a_fight_of_its_own() {
+        const MOB: u64 = 50_020;
+        // Trash hit before and after the boss left, a new mob after, you hurt by both, and a
+        // tick still on the boss.
+        let hurt = |at: u64, dmg: u64| (at, OPCODE_DAMAGE, hit(ME, TRASH.0, 1_234_560, dmg));
+        let mut m = meter_on_the_king();
+        let end = play(
+            &mut m,
+            &[
+                your_hit(3, TRASH.0),
+                hurt(4, 70),
+                (10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW)),
+                (11, OPCODE_DOT, dot(KING.0, 50)),
+                your_hit(20, TRASH.0),
+                hurt(21, 30),
+                your_hit(22, MOB),
+            ],
+        );
+        assert!(end.is_empty());
+        // While it may still come back, it's all one fight.
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 20_050);
+        m.tick(100 * S);
+        let done: Vec<_> = m.take_finished().into_iter().map(|f| f.view).collect();
+        let of = |v: &EncounterView| (v.end, v.start_us / S, v.end_us / S, v.total_damage, v.target_count, v.total_taken);
+        assert_eq!(done.iter().map(of).collect::<Vec<_>>(), [(Some(FightEnd::Wipe), 1, 11, 10_050, 2, 70), (Some(FightEnd::Idle), 20, 22, 10_000, 2, 30)]);
+        assert_eq!((done[0].players[0].hits, done[1].players[0].hits), (3, 2));
+        assert_eq!(done[0].boss_now_s, Some(10.0));
+
+        // Nothing but a tick on the boss: no other fight.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        m.feed(11 * S, OPCODE_DOT, &dot(KING.0, 50));
+        m.tick(100 * S);
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+        assert!(!m.snapshot().encounter.unwrap().active);
+
+        // With a lull in it, two.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert!(play(&mut m, &[your_hit(20, MOB), your_hit(22, MOB), your_hit(38, MOB), your_hit(98, TRASH.0)]).is_empty());
+        m.tick(100 * S);
+        let done: Vec<_> = m.take_finished().into_iter().map(|f| f.view).collect();
+        let spans: Vec<_> = done.iter().map(|v| (v.end, v.start_us / S, v.end_us / S)).collect();
+        assert_eq!(spans, [(Some(FightEnd::Wipe), 1, 1), (Some(FightEnd::Idle), 20, 22), (Some(FightEnd::Idle), 38, 38)]);
+        // (The last of it still going on.)
+        let on = m.snapshot().encounter.unwrap();
+        assert_eq!((on.active, on.start_us / S, on.total_damage), (true, 98, 5000));
+
+        // On another map, both are over.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert_eq!(play(&mut m, &[your_hit(20, MOB), (25, OPCODE_MAP_ENTERED, vec![0x56, 4, 0, 0, 1])]), [FightEnd::Wipe, FightEnd::Zone]);
+    }
+
+    #[test]
+    fn a_tick_on_a_boss_out_of_view_does_not_bring_it_back() {
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        m.feed(11 * S, OPCODE_DOT, &dot(KING.0, 50));
+        m.tick(100 * S);
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+    }
+
+    #[test]
+    fn another_boss_after_one_that_left_is_a_new_fight() {
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        // Trash is no such sign.
+        assert!(play(&mut m, &[your_hit(20, TRASH.0)]).is_empty());
+        // (And it's the trash's own fight, not the king's nor the queen's.)
+        assert_eq!(play(&mut m, &[your_hit(30, QUEEN.0)]), [FightEnd::Wipe, FightEnd::Idle]);
+        let e = m.snapshot().encounter.unwrap();
+        assert_eq!((e.active, e.target_id, e.total_damage), (true, Some(QUEEN.0), 5000));
+
+        // Its own kind under another ID: the next try's.
+        let mut m = meter_on_the_king();
+        let again = 50_009;
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert_eq!(play(&mut m, &[(83, hp::OPCODE_MOB_SPAWN, mob_spawn(again, KING.1, MAX_HP))]), [FightEnd::Wipe]);
+        assert!(play(&mut m, &[your_hit(84, again)]).is_empty());
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 5000);
+
+        // Its ID given to another mob: it won't be back.
+        let mut m = meter_on_the_king();
+        m.feed(10 * S, state::OPCODE_NPC_REMOVED, &leaves(KING.0, OUT_OF_VIEW));
+        assert_eq!(play(&mut m, &[(40, hp::OPCODE_MOB_SPAWN, mob_spawn(KING.0, TRASH.1, MAX_HP))]), [FightEnd::Wipe]);
+    }
+
+    #[test]
+    fn a_boss_out_of_view_dies_with_the_other() {
+        // Both in the fight, the king out of view, then the queen hit and killed.
+        let both = |m: &mut Meter| play(m, &[your_hit(2, QUEEN.0), (10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW))]);
+        let mut m = meter_on_the_king();
+        assert!(both(&mut m).is_empty());
+        let end = play(&mut m, &[your_hit(20, QUEEN.0), (30, OPCODE_DEATH, death(QUEEN.0, 18_010_340, ME))]);
+        assert_eq!(end, [FightEnd::Kill]);
+        // The queen dead before the king left: the king is still to come.
+        let mut m = meter_on_the_king();
+        let end = play(
+            &mut m,
+            &[
+                your_hit(2, QUEEN.0),
+                (5, OPCODE_DEATH, death(QUEEN.0, 18_010_340, ME)),
+                (10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW)),
+            ],
+        );
+        assert!(end.is_empty());
+        m.tick(100 * S);
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+        // One with no gauge may be a helper marked as a boss: its death says nothing.
+        let mut m = meter_on_the_king();
+        let end = play(
+            &mut m,
+            &[
+                your_hit(2, HELPER.0),
+                (10, state::OPCODE_NPC_REMOVED, leaves(KING.0, OUT_OF_VIEW)),
+                your_hit(20, HELPER.0),
+                (30, OPCODE_DEATH, death(HELPER.0, 18_010_340, ME)),
+            ],
+        );
+        assert!(end.is_empty(), "no false kill");
+        m.tick(100 * S);
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+    }
+
+    #[test]
+    fn a_bosss_copy_neither_ends_a_fight_nor_holds_one_up() {
+        let with_copy = || {
+            let mut m = meter_on_the_king();
+            assert!(play(&mut m, &[your_hit(2, COPY.0), (2, hp::OPCODE_HP, hp_update(COPY.0, MAX_HP / 2))]).is_empty());
+            m
+        };
+        // Gone alive, or back to full.
+        let mut m = with_copy();
+        assert!(play(&mut m, &[(5, state::OPCODE_NPC_REMOVED, leaves(COPY.0, state::REMOVED_GONE))]).is_empty());
+        let mut m = with_copy();
+        assert!(play(&mut m, &[(5, hp::OPCODE_HP, hp_update(COPY.0, MAX_HP))]).is_empty());
+        assert_eq!(m.snapshot().encounter.unwrap().total_damage, 10_000, "its damage counts");
+        // The boss killed with its copy still up; what lands on the copy then is no fight.
+        assert_eq!(play(&mut m, &[(9, OPCODE_DEATH, death(KING.0, 18_010_340, ME))]), [FightEnd::Kill]);
+        m.feed(10 * S, OPCODE_DAMAGE, &hit(COPY.0, ME, 18_010_340, 5000));
+        assert!(!m.snapshot().encounter.unwrap().active);
+        // The boss out of combat with its copy still in it.
+        let mut m = with_copy();
+        assert_eq!(play(&mut m, &[(9, state::OPCODE_COMBAT_STATE, combat(KING.0, false))]), [FightEnd::Wipe]);
+        // Alone it's a boss like any other, and so is one with a gauge of its own.
+        let mut m = meter_as_me();
+        m.set_boss_types([COPY.1]);
+        m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(COPY.0, COPY.1, MAX_HP));
+        let end = play(&mut m, &[your_hit(1, COPY.0), (5, state::OPCODE_NPC_REMOVED, leaves(COPY.0, state::REMOVED_GONE))]);
+        assert_eq!(end, [FightEnd::Wipe]);
+        let mut m = with_copy();
+        m.feed(3 * S, state::OPCODE_STAGGER, &gauge_of(COPY.0));
+        assert_eq!(play(&mut m, &[(5, state::OPCODE_NPC_REMOVED, leaves(COPY.0, state::REMOVED_GONE))]), [FightEnd::Wipe]);
+    }
+
+    #[test]
+    fn bosses_are_learnt_from_the_traffic() {
+        // A mob the data doesn't say is a boss, hit at 2 s, in combat since 1 s.
+        let fight = || {
+            let mut m = meter_as_me();
+            m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(KING.0, KING.1, MAX_HP));
+            m.feed(S, state::OPCODE_COMBAT_STATE, &combat(KING.0, true));
+            m.feed(2 * S, OPCODE_DAMAGE, &hit(KING.0, ME, 18_010_340, 5000));
+            assert!(!m.snapshot().encounter.unwrap().target_boss && m.take_learnt_bosses().is_empty());
+            m
+        };
+        let mut berserk = encode_varint(KING.0);
+        berserk.extend([1, 1]);
+        berserk.extend(1_800_000_000_000u64.to_le_bytes());
+        for sign in [(state::OPCODE_STAGGER, gauge_of(KING.0)), (state::OPCODE_COMBAT_STATE, berserk)] {
+            let mut m = fight();
+            m.feed(3 * S, sign.0, &sign.1);
+            assert_eq!(m.take_learnt_bosses(), [KING.1]);
+            assert!(m.take_learnt_bosses().is_empty(), "told once");
+            let s = m.snapshot();
+            assert!(s.encounter.unwrap().target_boss && s.target.unwrap().boss);
+            // Its pull was its going into combat, and its casts are kept from now on.
+            m.feed(4 * S, OPCODE_CAST_START, &cast_start(KING.0, 1_234_567, ME, 2000));
+            let e = m.snapshot().encounter.unwrap();
+            assert_eq!(e.boss_casts.iter().map(|c| c.at_s).collect::<Vec<_>>(), [3.0]);
+            // New data that still doesn't know it drops nothing.
+            m.set_boss_types([QUEEN.1]);
+            assert_eq!(play(&mut m, &[(9, state::OPCODE_NPC_REMOVED, leaves(KING.0, state::REMOVED_GONE))]), [FightEnd::Wipe]);
+        }
+        // A middle boss killed, before the fight is checked for its end: in case its own
+        // death was missed.
+        let mut m = fight();
+        assert_eq!(play(&mut m, &[(3, state::OPCODE_MIDBOSS_KILLED, KING.1.to_le_bytes().to_vec())]), [FightEnd::Kill]);
+        assert_eq!(m.take_learnt_bosses(), [KING.1]);
+        // Learnt in an earlier session: a boss from the start, and not news.
+        let mut m = meter_as_me();
+        m.set_learnt_bosses([KING.1]);
+        m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(KING.0, KING.1, MAX_HP));
+        m.feed(S, OPCODE_DAMAGE, &hit(KING.0, ME, 18_010_340, 5000));
+        m.feed(S, state::OPCODE_STAGGER, &gauge_of(KING.0));
+        assert!(m.snapshot().encounter.unwrap().target_boss && m.take_learnt_bosses().is_empty());
+        // A training dummy has a gauge too.
+        let mut m = fight();
+        m.set_never_bosses([KING.1]);
+        m.set_learnt_bosses([KING.1]);
+        m.feed(3 * S, state::OPCODE_STAGGER, &gauge_of(KING.0));
+        assert!(!m.snapshot().encounter.unwrap().target_boss && m.take_learnt_bosses().is_empty());
+    }
+
+    /// A mob's cast of `skill` going off (`0x3802`) with a cast ID and a cooldown.
+    fn fires(mob: u64, skill: u32, cast_id: u8, cooldown_ms: u64) -> Vec<u8> {
+        let mut p = encode_varint(mob);
+        p.push(0);
+        p.extend(skill.to_le_bytes());
+        p.extend([cast_id, 0]);
+        p.extend(encode_varint(ME));
+        p.extend([0, 0, 0, 0, 0, 0]);
+        p.extend(encode_varint(cooldown_ms));
+        p
+    }
+
+    /// Its cast stopped before going off (`0x380c`).
+    fn stops(mob: u64, skill: u32, result: u16) -> Vec<u8> {
+        let mut p = encode_varint(mob);
+        p.extend(result.to_le_bytes());
+        p.extend(skill.to_le_bytes());
+        p.push(0);
+        p
+    }
+
+    /// Its cast that had gone off is over (`0x3806`).
+    fn is_over(mob: u64, skill: u32, cast_id: u8, result: u16) -> Vec<u8> {
+        let mut p = encode_varint(mob);
+        p.extend(skill.to_le_bytes());
+        p.push(cast_id);
+        p.extend(result.to_le_bytes());
+        p
+    }
+
+    /// A stagger gauge broken.
+    fn broken(id: u64) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.extend([0, state::STAGGERED, 2]);
+        p
+    }
+
+    /// You, and the king, the copy and trash in view: nobody hit yet.
+    fn meter_by_the_king(hp: u64) -> Meter {
+        let mut m = meter_as_me();
+        m.set_boss_types([KING.1, COPY.1]);
+        for (id, kind) in [KING, COPY, TRASH] {
+            m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(id, kind, hp));
+        }
+        m.feed(0, state::OPCODE_STAGGER, &gauge_of(KING.0));
+        m
+    }
+
+    fn fight(m: &Meter) -> EncounterView {
+        m.snapshot().encounter.unwrap()
+    }
+
+    #[test]
+    fn a_bosss_cast_keeps_why_and_when_it_ended() {
+        const A: u32 = 1_234_560;
+        let k = KING.0;
+        let mut m = meter_on_the_king();
+        let end = play(
+            &mut m,
+            &[
+                // Cut by a stagger before it goes off.
+                (2, OPCODE_CAST_START, cast_start(k, A, ME, 3000)),
+                (3, OPCODE_CAST_STOP, stops(k, A, 0x1808)),
+                // Cut after: another cast's end, and a player's with the same numbers, aren't its.
+                (10, OPCODE_CAST_START, cast_start(k, A, ME, 1000)),
+                (11, OPCODE_CAST, fires(k, A, 7, 20_000)),
+                (12, OPCODE_CAST_END, is_over(k, A, 6, 2)),
+                (12, OPCODE_CAST_END, is_over(ME, A, 7, 2)),
+                (13, OPCODE_CAST_END, is_over(k, A, 7, 3)),
+                // Its target died.
+                (20, OPCODE_CAST_START, cast_start(k, A, ME, 3000)),
+                (21, OPCODE_CAST_STOP, stops(k, A, 0x1813)),
+                // An instant one that ends by itself, and one the boss's death ends.
+                (30, OPCODE_CAST, fires(k, A + 1, 8, 9_000)),
+                (32, OPCODE_CAST_END, is_over(k, A + 1, 8, 0)),
+                (40, OPCODE_CAST, fires(k, A + 1, 9, 9_000)),
+                your_hit(42, k),
+                (42, OPCODE_CAST_END, is_over(k, A + 1, 9, 2)),
+                (42, OPCODE_DEATH, death(k, 18_010_340, ME)),
+            ],
+        );
+        assert_eq!(end, [FightEnd::Kill]);
+        // (The clock starts at the first hit, at 1 s.)
+        let e = fight(&m);
+        let got: Vec<_> = e.boss_casts.iter().map(|c| (c.at_s, c.stopped, c.stop, c.stopped_s, c.cooldown_ms)).collect();
+        assert_eq!(
+            got,
+            [
+                (1.0, true, Some(CastStop::Stagger), Some(2.0), 0),
+                (9.0, false, Some(CastStop::Stagger), Some(12.0), 20_000),
+                (19.0, true, Some(CastStop::Target), Some(20.0), 0),
+                (29.0, false, None, None, 9_000),
+                (39.0, false, Some(CastStop::Over), Some(41.0), 9_000),
+            ]
+        );
+        // Saved and read back, all of it.
+        assert_eq!(serde_json::from_value::<EncounterView>(serde_json::to_value(&e).unwrap()).unwrap(), e);
+    }
+
+    #[test]
+    fn a_bosss_cast_keeps_its_hp_when_the_max_is_known() {
+        // Its HP as the cast begins, not as it goes off.
+        let casts = |spawn: &[u8]| {
+            let mut m = meter_as_me();
+            m.set_boss_types([KING.1]);
+            m.feed(0, hp::OPCODE_MOB_SPAWN, spawn);
+            m.feed(S, OPCODE_DAMAGE, &hit(KING.0, ME, 18_010_340, 5000));
+            let end = play(
+                &mut m,
+                &[
+                    (1, hp::OPCODE_HP, hp_update(KING.0, 79_260)),
+                    (2, OPCODE_CAST_START, cast_start(KING.0, 1_234_560, ME, 3000)),
+                    (3, hp::OPCODE_HP, hp_update(KING.0, 50_000)),
+                    (5, OPCODE_CAST, fires(KING.0, 1_234_560, 7, 0)),
+                    (6, OPCODE_CAST, fires(KING.0, 1_234_561, 8, 0)),
+                ],
+            );
+            assert!(end.is_empty());
+            let e = fight(&m);
+            (e.boss_casts.iter().map(|c| c.hp_pct).collect::<Vec<_>>(), e.boss_start_hp)
+        };
+        let spawn = mob_spawn(KING.0, KING.1, MAX_HP);
+        assert_eq!(casts(&spawn), (vec![Some(79.3), Some(50.0)], Some(100.0)));
+        // A spawn that doesn't say its HP: the highest seen isn't its max.
+        assert_eq!(casts(&spawn[..12]), (vec![None, None], None));
+    }
+
+    #[test]
+    fn a_bosss_hp_now_is_told_while_its_fought_and_not_saved() {
+        let pull = |spawn: &[u8]| {
+            let mut m = meter_as_me();
+            m.set_boss_types([KING.1]);
+            m.feed(0, hp::OPCODE_MOB_SPAWN, spawn);
+            m.feed(S, OPCODE_DAMAGE, &hit(KING.0, ME, 18_010_340, 5000));
+            m.feed(2 * S, hp::OPCODE_HP, &hp_update(KING.0, 79_260));
+            m
+        };
+        let spawn = mob_spawn(KING.0, KING.1, MAX_HP);
+        let mut m = pull(&spawn);
+        let live = fight(&m);
+        assert_eq!(live.boss_hp_pct, Some(79.3));
+        // (To one decimal as it's written, too.)
+        assert!(serde_json::to_string(&live).unwrap().contains("\"boss_hp_pct\":79.3"));
+        // With nothing but the highest HP seen to go by, its max isn't known.
+        let unseen = fight(&pull(&spawn[..12]));
+        assert!(unseen.target_hp.is_some() && unseen.boss_hp_pct.is_none());
+        // Over: neither shown nor saved, and nothing of its casts is handed on.
+        m.feed(3 * S, OPCODE_CAST, &fires(KING.0, 1_234_560, 7, 9_000));
+        assert_eq!(m.glance().boss_moves.len(), 1);
+        m.feed(4 * S, OPCODE_DAMAGE, &hit(KING.0, ME, 18_010_340, 5000));
+        m.feed(4 * S, OPCODE_DEATH, &death(KING.0, 18_010_340, ME));
+        let over = fight(&m);
+        assert!(!over.active && over.boss_hp_pct.is_none() && over.boss_casts.len() == 1 && m.glance().boss_moves.is_empty());
+        let saved = serde_json::to_value(&m.take_finished().remove(0).view).unwrap();
+        assert!(saved.get("boss_hp_pct").is_none());
+        // (As every fight saved before this was sent.)
+        assert!(serde_json::from_value::<EncounterView>(saved).unwrap().boss_hp_pct.is_none());
+    }
+
+    #[test]
+    fn the_moves_handed_on_are_the_main_bosss_alone() {
+        const A: u32 = 1_234_560;
+        let (k, q) = (KING.0, QUEEN.0);
+        let mut m = meter_as_me();
+        m.set_boss_types([KING.1, QUEEN.1]);
+        for (id, kind) in [KING, QUEEN] {
+            m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(id, kind, MAX_HP));
+        }
+        let end = play(
+            &mut m,
+            &[
+                your_hit(1, k),
+                your_hit(1, k),
+                your_hit(1, q),
+                (2, OPCODE_CAST_START, cast_start(k, A, ME, 3000)),
+                (3, OPCODE_CAST, fires(q, A + 1, 6, 0)),
+                (4, OPCODE_CAST_STOP, stops(k, A, 0x1808)),
+                (5, hp::OPCODE_HP, hp_update(k, 50_000)),
+                (6, OPCODE_CAST, fires(k, A + 2, 7, 9_000)),
+            ],
+        );
+        assert!(end.is_empty());
+        let glance = m.glance();
+        let cut = BossMove { at_s: 1.0, skill: A, cast_ms: 3000, cooldown_ms: 0, hp_pct: Some(100.0), stopped: true, stop: Some(CastStop::Stagger), stopped_s: Some(3.0), down: false };
+        let whole = BossMove { at_s: 5.0, skill: A + 2, cast_ms: 0, cooldown_ms: 9_000, hp_pct: Some(50.0), stopped: false, stop: None, stopped_s: None, down: false };
+        assert_eq!(glance.boss_moves, [cut, whole]);
+        // The counts are of both bosses', as they were.
+        assert_eq!(glance.boss_casts.times(A + 1), 1);
+        assert_eq!(glance.snapshot.encounter.unwrap().boss_hp_pct, Some(50.0));
+    }
+
+    #[test]
+    fn a_boss_whose_max_rises_after_its_spawn_is_measured_against_that() {
+        // Full at its spawn's max, at 115% of it a moment later, and that is its full HP.
+        let pull = |first_seen: u64| {
+            let mut m = meter_as_me();
+            m.set_boss_types([KING.1]);
+            m.feed(0, hp::OPCODE_MOB_SPAWN, &mob_spawn(KING.0, KING.1, MAX_HP));
+            m.feed(150_000, hp::OPCODE_HP, &hp_update(KING.0, MAX_HP * 115 / 100));
+            m.feed(S, hp::OPCODE_HP, &hp_update(KING.0, first_seen));
+            let end = play(
+                &mut m,
+                &[
+                    your_hit(2, KING.0),
+                    (3, OPCODE_CAST, fires(KING.0, 1_234_561, 7, 0)),
+                    (4, hp::OPCODE_HP, hp_update(KING.0, MAX_HP * 575 / 1000)),
+                    (5, OPCODE_CAST, fires(KING.0, 1_234_562, 8, 0)),
+                ],
+            );
+            assert!(end.is_empty());
+            let e = fight(&m);
+            (e.boss_casts.iter().map(|c| c.hp_pct).collect::<Vec<_>>(), e.boss_start_hp)
+        };
+        assert_eq!(pull(MAX_HP * 115 / 100), (vec![Some(100.0), Some(50.0)], Some(100.0)));
+        // Joined late, though with more than its spawn's max would be.
+        assert_eq!(pull(MAX_HP * 1035 / 1000), (vec![Some(90.0), Some(50.0)], Some(90.0)));
+    }
+
+    #[test]
+    fn a_cast_from_inside_a_stagger_is_told_from_the_next_one() {
+        let down = |messages: &[(u64, u16, Vec<u8>)]| {
+            let mut m = meter_on_the_king();
+            for (at_ms, opcode, p) in messages {
+                m.feed(at_ms * 1000, *opcode, p);
+            }
+            fight(&m).boss_casts.iter().map(|c| c.down).collect::<Vec<_>>()
+        };
+        let cast = |at_ms: u64| (at_ms, OPCODE_CAST_START, cast_start(KING.0, 1_234_560, ME, 2000));
+        let (falls, rises) = ((10_000, state::OPCODE_STAGGER, broken(KING.0)), |at_ms: u64| (at_ms, state::OPCODE_STAGGER, gauge_of(KING.0)));
+        // At 0.2 and 3.3 s of 5.1 s; the next one just before the gauge's return, at the same time.
+        assert_eq!(down(&[cast(9_000), falls.clone(), cast(10_200), cast(13_300), cast(15_100), rises(15_100), cast(16_000)]), [false, true, true, false, false]);
+        // Also when the gauge is back sooner than it should be: only its last half second.
+        assert_eq!(down(&[falls.clone(), cast(12_400), cast(12_600), rises(13_000)]), [true, false]);
+        // A return that never came doesn't hold for the rest of the fight.
+        assert_eq!(down(&[falls.clone(), cast(14_500), cast(14_700), cast(30_000)]), [true, false, false]);
+        // Another boss's stagger is not this one's.
+        assert_eq!(down(&[(10_000, state::OPCODE_STAGGER, broken(QUEEN.0)), cast(11_000)]), [false]);
+    }
+
+    #[test]
+    fn a_fight_keeps_its_bosses_staggers() {
+        let mut m = meter_on_the_king();
+        let gauge = |at: u64, p: Vec<u8>| (at, state::OPCODE_STAGGER, p);
+        // Two of the king's, the last one still going on at the end; the queen isn't in it.
+        let end = play(
+            &mut m,
+            &[
+                gauge(11, broken(KING.0)),
+                gauge(12, broken(QUEEN.0)),
+                gauge(16, gauge_of(KING.0)),
+                gauge(20, gauge_of(QUEEN.0)),
+                gauge(31, broken(KING.0)),
+                your_hit(33, KING.0),
+            ],
+        );
+        assert!(end.is_empty());
+        let of_king = |at_s: f64, end_s: Option<f64>| BossStagger { at_s, end_s, boss_type: Some(KING.1) };
+        let staggers = [of_king(10.0, Some(15.0)), of_king(30.0, None)];
+        assert_eq!(fight(&m).boss_staggers, staggers);
+        // The app goes by them: left in when the casts are taken out.
+        assert_eq!(m.glance().snapshot.encounter.unwrap().boss_staggers, staggers);
+        m.feed(34 * S, OPCODE_DEATH, &death(KING.0, 18_010_340, ME));
+        m.feed(36 * S, state::OPCODE_STAGGER, &gauge_of(KING.0));
+        assert_eq!(fight(&m).boss_staggers, staggers, "over before the gauge came back");
+    }
+
+    /// The stagger effect (`0x382a`) of `ms` a boss puts on itself as its gauge breaks.
+    fn stagger_effect_on(id: u64, effect: u32, ms: u32) -> Vec<u8> {
+        let mut p = encode_varint(id);
+        p.extend([1, 0x11, 5]);
+        p.extend(effect.to_le_bytes());
+        p.extend(u64::from(ms).to_le_bytes());
+        p.extend([0; 8]);
+        p.extend(encode_varint(id));
+        p.push(1);
+        p
+    }
+
+    /// Where a cast of the king's lands, `lands` ms on.
+    fn marks(skill: u32, cast_id: u8, lands: u16) -> Vec<u8> {
+        let mut p = encode_varint(KING.0);
+        p.extend(skill.to_le_bytes());
+        p.push(cast_id);
+        p.extend([0; 22]);
+        p.extend(lands.to_le_bytes());
+        p
+    }
+
+    const TENTH: u64 = S / 10;
+    const SKILL: u32 = 1_234_560;
+    /// Made up: a cast that goes on after a cut, one that doesn't with a card, and what the
+    /// king casts after his first stagger.
+    const CUTS: &str = r#"{"lasting_casts":[1234570],"after_stagger":[{"bosses":[9100001],"casts":[{"skill":1234590,"at_s":20.7},{"skill":1234580,"at_s":10.6}]}],
+        "mechanics":[{"id":"card","when":{"kind":"cast","skills":[1234560,1234570]},"what":"x","say":"kill it","max_s":30},
+        {"id":"bare","when":{"kind":"cast","skills":[1234565]},"what":"x","say":"hide","max_s":30}]}"#;
+
+    /// The king, hit, with [`CUTS`] and these messages at tenths of a second.
+    fn king_plays(messages: &[(u64, u16, Vec<u8>)]) -> Meter {
+        let mut m = meter_on_the_king();
+        m.set_mechanics(serde_json::from_str(CUTS).unwrap());
+        for (at, opcode, p) in messages {
+            m.feed(at * TENTH, *opcode, p);
+        }
+        m
+    }
+
+    /// (skill, casting for, landing in) of each cast under way, whether a card is up, and when
+    /// one was last cut (tenths).
+    fn shows(m: &Meter) -> (Vec<(u32, u32, u32)>, bool, Option<u64>) {
+        let e = fight(m);
+        let live = e.boss_live.iter().map(|c| (c.skill, c.cast_left_ms, c.lands_left_ms)).collect();
+        (live, !m.mechanics(m.latest_us).is_empty(), e.boss_cut_us.map(|at| at / TENTH))
+    }
+
+    #[test]
+    fn a_cut_cast_goes_at_once() {
+        let k = KING.0;
+        let begins = |skill: u32| (20, OPCODE_CAST_START, cast_start(k, skill, ME, 3000));
+        let breaks = (39, state::OPCODE_STAGGER, broken(k));
+        // Before it goes off: the break alone says nothing, its stop does. Of a lasting one too,
+        // and of one whose target died; not of one stopped for a reason not known.
+        for (skill, why) in [(SKILL, 0x1808), (SKILL + 10, 0x1808), (SKILL, 0x1813)] {
+            assert_eq!(shows(&king_plays(&[begins(skill), breaks.clone()])), (vec![(skill, 1100, 0)], true, None));
+            assert_eq!(shows(&king_plays(&[begins(skill), breaks.clone(), (40, OPCODE_CAST_STOP, stops(k, skill, why))])), (vec![], false, Some(40)));
+        }
+        let other = [begins(SKILL), (40, OPCODE_CAST_STOP, stops(k, SKILL, 0x1802))];
+        assert_eq!(shows(&king_plays(&other)), (vec![], true, None), "its card as before");
+
+        // After: its marked ground and its card, but not a lasting one's.
+        let fired = |skill: u32| [begins(skill), (50, OPCODE_CAST, fires(k, skill, 7, 0)), (50, OPCODE_TELEGRAPH, marks(skill, 7, 4000)), (59, state::OPCODE_STAGGER, broken(k))];
+        let cut = |skill: u32, result: u16| (60, OPCODE_CAST_END, is_over(k, skill, 7, result));
+        for (skill, goes) in [(SKILL, true), (SKILL + 10, false)] {
+            let on = vec![(skill, 0, 3100)];
+            assert_eq!(shows(&king_plays(&fired(skill))), (on, true, None));
+            let after = shows(&king_plays(&[&fired(skill)[..], &[cut(skill, 3)]].concat()));
+            assert_eq!(after, if goes { (vec![], false, Some(60)) } else { (vec![(skill, 0, 3000)], true, None) });
+        }
+        // Ended by itself: what it left is still to land.
+        assert_eq!(shows(&king_plays(&[&fired(SKILL)[..], &[cut(SKILL, 0)]].concat())), (vec![(SKILL, 0, 3000)], true, None));
+
+        // One with nothing to show cuts nothing off the screen; a bare one with a card does.
+        for (skill, at) in [(SKILL + 1, None), (SKILL + 5, Some(60))] {
+            assert_eq!(shows(&king_plays(&[(50, OPCODE_CAST, fires(k, skill, 7, 0)), cut(skill, 3)])), (vec![], false, at));
+        }
+        // Another boss's isn't the main one's; over with the fight.
+        let queens = [(20, OPCODE_CAST_START, cast_start(QUEEN.0, SKILL, ME, 3000)), (40, OPCODE_CAST_STOP, stops(QUEEN.0, SKILL, 0x1808))];
+        assert_eq!(shows(&king_plays(&queens)).2, None);
+        let killed = [begins(SKILL), (40, OPCODE_CAST_STOP, stops(k, SKILL, 0x1808)), (50, OPCODE_DEATH, death(k, 18_010_340, ME))];
+        assert_eq!(shows(&king_plays(&killed)), (vec![], false, None));
+    }
+
+    #[test]
+    fn what_it_casts_while_down_is_never_what_it_is_casting() {
+        let k = KING.0;
+        let begins = |at: u64, skill: u32, ms: u64| (at, OPCODE_CAST_START, cast_start(k, skill, ME, ms));
+        let live = |messages: &[(u64, u16, Vec<u8>)]| shows(&king_plays(messages)).0.iter().map(|c| c.0).collect::<Vec<_>>();
+        // A lasting one goes on beside it; the next cast shows from its own message on, before
+        // the gauge's return at the same time.
+        let (fire, mark) = ((90, OPCODE_CAST, fires(k, SKILL + 10, 7, 0)), (90, OPCODE_TELEGRAPH, marks(SKILL + 10, 7, 9500)));
+        let down = [fire, mark, (100, state::OPCODE_STAGGER, broken(k)), begins(102, SKILL + 1, 30_000)];
+        assert_eq!(live(&down), [SKILL + 10]);
+        let next = [&down[..], &[begins(151, SKILL + 2, 3000)]].concat();
+        assert_eq!(live(&next), [SKILL + 2, SKILL + 10]);
+        assert_eq!(live(&[&next[..], &[(151, state::OPCODE_STAGGER, gauge_of(k))]].concat()), [SKILL + 2, SKILL + 10]);
+        // Nor does it end the one before it, whose cut hasn't been told.
+        assert_eq!(live(&[begins(95, SKILL, 3000), (100, state::OPCODE_STAGGER, broken(k)), begins(102, SKILL + 1, 2000)]), [SKILL]);
+        // In a stagger of 10 s it's made from inside for longer.
+        let long = [(99, crate::buffs::OPCODE_BUFF_APPLY, stagger_effect_on(k, 10_000_002, 10_000)), (100, state::OPCODE_STAGGER, broken(k)), begins(180, SKILL, 3000)];
+        assert!(live(&long).is_empty());
+        assert_eq!(live(&[&long[..], &[begins(201, SKILL + 1, 3000)]].concat()), [SKILL + 1]);
+    }
+
+    #[test]
+    fn a_stagger_says_how_long_it_lasts() {
+        use crate::buffs::OPCODE_BUFF_APPLY;
+        let k = KING.0;
+        let at = |at: u64, messages: &[(u64, u16, Vec<u8>)]| {
+            let mut m = king_plays(messages);
+            m.latest_us = m.latest_us.max(at * TENTH);
+            let down = fight(&m).boss_down.map(|d| (d.since_us / TENTH, d.total_ms, d.left_ms));
+            (down, m.stagger_view(m.latest_us).unwrap().total_us / 1000)
+        };
+        let breaks = (100, state::OPCODE_STAGGER, broken(k));
+        let effect = |at: u64, id: u32, ms: u32| (at, OPCODE_BUFF_APPLY, stagger_effect_on(k, id, ms));
+        // No effect yet, or none: as most last.
+        assert_eq!(at(100, std::slice::from_ref(&breaks)), (Some((100, 5100, 5100)), 5100));
+        // Either of them, just before the break or just after it.
+        for (id, when) in [(10_000_002, 98), (10_000_002, 101), (10_000_052, 99), (10_000_052, 101)] {
+            let mut messages = [breaks.clone(), effect(when, id, 10_000)];
+            messages.sort_by_key(|m| m.0);
+            assert_eq!(at(140, &messages), (Some((100, 10_100, 6100)), 10_100), "{id} at {when}");
+        }
+        assert_eq!(at(140, &[effect(99, 10_000_002, 5000), breaks.clone()]), (Some((100, 5100, 1100)), 5100));
+        // Not another effect, one from before, one of no length, nor another boss's.
+        let queens = (101, OPCODE_BUFF_APPLY, stagger_effect_on(QUEEN.0, 10_000_002, 10_000));
+        for other in [effect(99, 10_000_003, 10_000), effect(96, 10_000_002, 10_000), effect(99, 10_000_002, 0), effect(99, 10_000_002, u32::MAX)] {
+            assert_eq!(at(110, &[other, breaks.clone()]).1, 5100);
+        }
+        assert_eq!(at(110, &[breaks.clone(), queens]).1, 5100);
+
+        // Over with the gauge's return, which can come late; gone 1.5 s after it should be.
+        let back = |at: u64| (at, state::OPCODE_STAGGER, gauge_of(k));
+        assert_eq!(at(155, std::slice::from_ref(&breaks)).0, Some((100, 5100, 0)));
+        assert_eq!(at(152, &[breaks.clone(), back(152)]), (None, 5100));
+        assert_eq!(at(165, std::slice::from_ref(&breaks)).0.map(|d| d.2), Some(0));
+        assert_eq!(at(166, std::slice::from_ref(&breaks)).0, None);
+        // Broken again with the first's return lost: a stagger of its own.
+        assert_eq!(at(310, &[breaks.clone(), (300, state::OPCODE_STAGGER, broken(k))]).0, Some((300, 5100, 4100)));
+        // Said again while it lasts: the same one.
+        assert_eq!(at(130, &[breaks.clone(), (120, state::OPCODE_STAGGER, broken(k))]).0, Some((100, 5100, 2100)));
+        // Gone with the boss out of view, or dead; another boss's isn't the main one's.
+        assert_eq!(at(120, &[breaks.clone(), (110, state::OPCODE_NPC_REMOVED, leaves(k, OUT_OF_VIEW))]).0, None);
+        assert_eq!(king_plays(&[breaks.clone(), (110, OPCODE_DEATH, death(k, 18_010_340, ME))]).snapshot().encounter.unwrap().boss_down, None);
+        assert_eq!(at(120, &[(100, state::OPCODE_STAGGER, broken(QUEEN.0))]).0, None);
+    }
+
+    #[test]
+    fn a_long_stagger_is_kept_whole() {
+        // 10.2 s, with its effect just after the break; one whose end is missed is over a second
+        // after it should be.
+        let long = (101, crate::buffs::OPCODE_BUFF_APPLY, stagger_effect_on(KING.0, 10_000_052, 10_000));
+        let breaks = (100, state::OPCODE_STAGGER, broken(KING.0));
+        let last = |at: u64| (at, OPCODE_DAMAGE, hit(KING.0, ME, 18_010_340, 100));
+        let spans = |messages: &[(u64, u16, Vec<u8>)]| {
+            let m = king_plays(messages);
+            let a = m.analysis(m.latest_us).unwrap();
+            a.hold.unwrap().staggers.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>()
+        };
+        let back = (202, state::OPCODE_STAGGER, gauge_of(KING.0));
+        assert_eq!(spans(&[breaks.clone(), long.clone(), back.clone(), last(250)]), [(9_000, 19_200)]);
+        assert_eq!(spans(&[breaks.clone(), long.clone(), last(250)]), [(9_000, 20_100)]);
+        assert_eq!(spans(&[breaks.clone(), last(250)]), [(9_000, 15_100)]);
+        // Begun before the fight on it did: the same.
+        let mut m = meter_by_the_king(MAX_HP);
+        for (at, opcode, p) in [breaks, long, last(190), back, last(250)] {
+            m.feed(at * TENTH, opcode, &p);
+        }
+        assert_eq!(m.analysis(m.latest_us).unwrap().hold.unwrap().staggers, [StaggerSpan { target: KING.0, start: 0, end: 1_200 }]);
+    }
+
+    #[test]
+    fn what_a_boss_casts_after_its_first_stagger() {
+        let k = KING.0;
+        let (first, second) = (SKILL + 20, SKILL + 30);
+        let at = |at: u64, messages: &[(u64, u16, Vec<u8>)]| {
+            let mut m = king_plays(messages);
+            m.latest_us = m.latest_us.max(at * TENTH);
+            fight(&m).boss_follows.iter().map(|f| (f.skill, (f.in_s * 10.0).round() as i64)).collect::<Vec<_>>()
+        };
+        let (breaks, back) = (|at: u64| (at, state::OPCODE_STAGGER, broken(k)), |at: u64| (at, state::OPCODE_STAGGER, gauge_of(k)));
+        assert!(at(100, &[]).is_empty());
+        // From the break on, soonest first, and after the gauge is back.
+        assert_eq!(at(100, &[breaks(100)]), [(first, 106), (second, 207)]);
+        let up = [breaks(100), back(201)];
+        assert_eq!(at(203, &up), [(first, 3), (second, 104)]);
+        // Each goes once cast, early or not, or a second after it was due.
+        let cast = |at: u64, skill: u32| (at, OPCODE_CAST_START, cast_start(k, skill, ME, 2000));
+        assert_eq!(at(204, &[&up[..], &[cast(204, first)]].concat()), [(second, 103)]);
+        assert_eq!(at(215, &up), [(first, 0), (second, 92)]);
+        assert_eq!(at(216, &up), [(second, 91)]);
+        assert!(at(317, &up).is_empty());
+        // One it made before the break says nothing.
+        assert_eq!(at(100, &[cast(90, first), breaks(100)]).len(), 2);
+        // Staggered again: nothing more, then or for the rest of the pull.
+        assert!(at(250, &[&up[..], &[breaks(250)]].concat()).is_empty());
+        assert!(at(500, &[&up[..], &[breaks(450), back(501)]].concat()).is_empty());
+        // Another boss's stagger; gone with the boss out of view.
+        assert!(at(100, &[(100, state::OPCODE_STAGGER, broken(QUEEN.0))]).is_empty());
+        assert!(at(120, &[breaks(100), (110, state::OPCODE_NPC_REMOVED, leaves(k, OUT_OF_VIEW))]).is_empty());
+        // The next pull's first stagger has them again; one joined late may not be at its first.
+        let pull = |hp: u64| {
+            let mut m = meter_by_the_king(hp);
+            m.set_mechanics(serde_json::from_str(CUTS).unwrap());
+            assert!(play(&mut m, &[your_hit(5, k), (10, state::OPCODE_STAGGER, broken(k))]).is_empty());
+            m
+        };
+        assert!(fight(&pull(MAX_HP * 64 / 100)).boss_follows.is_empty());
+        let mut m = pull(MAX_HP);
+        assert_eq!(fight(&m).boss_follows.len(), 2);
+        m.feed(15 * S, state::OPCODE_STAGGER, &gauge_of(k));
+        assert_eq!(play(&mut m, &[(16, state::OPCODE_COMBAT_STATE, combat(k, false))]), [FightEnd::Wipe]);
+        assert!(fight(&m).boss_follows.is_empty(), "over");
+        assert!(play(&mut m, &[(40, state::OPCODE_COMBAT_STATE, combat(k, true)), your_hit(41, k)]).is_empty());
+        assert!(fight(&m).boss_follows.is_empty());
+        m.feed(50 * S, state::OPCODE_STAGGER, &broken(k));
+        assert_eq!(fight(&m).boss_follows.len(), 2);
+    }
+
+    #[test]
+    fn a_boss_starts_at_the_higher_of_its_hp_before_and_after() {
+        let start = |spawned: u64, before: Option<u64>, after: u64| {
+            let mut m = meter_by_the_king(spawned);
+            if let Some(hp) = before {
+                m.feed(S, hp::OPCODE_HP, &hp_update(KING.0, hp));
+            }
+            let end = play(&mut m, &[your_hit(5, KING.0), (5, hp::OPCODE_HP, hp_update(KING.0, after)), (9, hp::OPCODE_HP, hp_update(KING.0, 1000))]);
+            assert!(end.is_empty());
+            fight(&m).boss_start_hp
+        };
+        // Left at 60% by the try before, its healing never sent: started full.
+        assert_eq!(start(MAX_HP, Some(60_000), 99_600), Some(99.6));
+        // Full, and a first hit that took a lot.
+        assert_eq!(start(MAX_HP, None, 90_000), Some(100.0));
+        // First seen at 64%: joined late.
+        assert_eq!(start(64_000, None, 63_500), Some(64.0));
+    }
+
+    #[test]
+    fn the_boss_clock_starts_with_the_boss() {
+        let cast = |at: u64| (at, OPCODE_CAST_START, cast_start(KING.0, 1_234_560, ME, 2000));
+        let goes = |at: u64, in_combat: bool| (at, state::OPCODE_COMBAT_STATE, combat(KING.0, in_combat));
+        let clock = |messages: &[(u64, u16, Vec<u8>)]| {
+            let mut m = meter_by_the_king(MAX_HP);
+            assert!(play(&mut m, messages).is_empty());
+            let e = fight(&m);
+            (e.start_us / S, e.boss_zero_us.map(|z| z / S), e.boss_casts.iter().map(|c| c.at_s).collect::<Vec<_>>(), e.boss_now_s)
+        };
+        // Trash from 10 s before the pull: the first cast is at its own second.
+        let pull = [your_hit(10, TRASH.0), goes(20, true), cast(22), your_hit(24, KING.0)];
+        assert_eq!(clock(&pull), (10, Some(20), vec![2.0], Some(4.0)));
+        // Never said to be in combat: the first hit on it.
+        assert_eq!(clock(&[your_hit(10, TRASH.0), your_hit(20, KING.0), cast(22)]), (10, Some(20), vec![2.0], Some(2.0)));
+        // Out of combat and in again with the trash still up: the same fight, the same clock.
+        let again = [&pull[..], &[goes(30, false), goes(31, true), cast(33), your_hit(34, KING.0)]].concat();
+        assert_eq!(clock(&again), (10, Some(20), vec![2.0, 13.0], Some(14.0)));
+        // Its pull more than two minutes before anyone hit it says nothing.
+        assert_eq!(clock(&[goes(1, true), your_hit(130, KING.0), cast(132)]), (130, Some(130), vec![2.0], Some(2.0)));
+        // Its copy hit first doesn't start it.
+        assert_eq!(clock(&[your_hit(10, COPY.0), your_hit(20, KING.0), cast(22)]), (10, Some(20), vec![2.0], Some(2.0)));
+        // No boss, no clock.
+        assert_eq!(clock(&[your_hit(10, TRASH.0)]), (10, None, vec![], None));
+    }
+
+    #[test]
+    fn a_wiped_bosss_next_pull_has_its_own_clock() {
+        // A 10 s try, and the next pull within half a minute of the first.
+        let goes = |at: u64, in_combat: bool| (at, state::OPCODE_COMBAT_STATE, combat(KING.0, in_combat));
+        let mut m = meter_by_the_king(MAX_HP);
+        assert_eq!(play(&mut m, &[goes(10, true), your_hit(12, KING.0), goes(20, false)]), [FightEnd::Wipe]);
+        assert!(play(&mut m, &[goes(28, true)]).is_empty());
+        // The try that's over, still on show, keeps the clock it had.
+        let over = fight(&m);
+        assert_eq!((over.active, over.boss_zero_us, over.boss_now_s), (false, Some(10 * S), Some(2.0)));
+        assert!(play(&mut m, &[your_hit(30, KING.0)]).is_empty());
+        let next = fight(&m);
+        assert_eq!((next.active, next.boss_zero_us, next.boss_now_s), (true, Some(28 * S), Some(2.0)));
+        // Pulled, let go before anyone hit it, and pulled again: the second one.
+        let mut m = meter_by_the_king(MAX_HP);
+        assert!(play(&mut m, &[goes(10, true), goes(15, false), goes(20, true), your_hit(22, KING.0)]).is_empty());
+        assert_eq!(fight(&m).boss_zero_us, Some(20 * S));
+        // The same with your hit before the game says it's in combat: that hit.
+        let mut m = meter_by_the_king(MAX_HP);
+        assert!(play(&mut m, &[goes(10, true), goes(15, false), your_hit(60, KING.0), goes(60, true)]).is_empty());
+        assert_eq!(fight(&m).boss_zero_us, Some(60 * S));
+        // Another player's tick on it after a wipe, kept in the fight on trash going on, isn't
+        // the next pull's start.
+        let mut m = meter_by_the_king(MAX_HP);
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testchanter"));
+        assert_eq!(play(&mut m, &[goes(10, true), your_hit(12, KING.0), goes(20, false)]), [FightEnd::Wipe]);
+        let end = play(&mut m, &[your_hit(21, TRASH.0), (22, OPCODE_DOT, dot_by(KING.0, 15772, 400)), goes(30, true), your_hit(31, KING.0)]);
+        assert!(end.is_empty());
+        assert_eq!(fight(&m).boss_zero_us, Some(30 * S));
+    }
+
+    #[test]
+    fn a_fight_carries_the_games_name_for_its_dungeon() {
+        let enter = |map: u32| [&map.to_le_bytes()[..], &[0, 1]].concat();
+        let join = |name: &str| [&7u32.to_le_bytes()[..], &[name.len() as u8], name.as_bytes(), &[2, 1, 1]].concat();
+        let mut m = meter_as_me();
+        m.feed(S, OPCODE_MAP_ENTERED, &enter(699_001));
+        m.feed(2 * S, OPCODE_DAMAGE, &hit(DUMMY, ME, 18_010_340, 5000));
+        assert_eq!(m.snapshot().encounter.unwrap().map_event, None, "not sent yet");
+        // It comes after the fight began, and the next part's doesn't take its place.
+        m.feed(9 * S, crate::dungeon::OPCODE_MAP_EVENT_JOIN, &join("MadeUpKeep_Hard_MapEvent"));
+        m.feed(10 * S, crate::dungeon::OPCODE_MAP_EVENT_JOIN, &join("MadeUpKeep_Hard_BossRoom_MapEvent"));
+        m.feed(20 * S, OPCODE_MAP_ENTERED, &enter(699_002));
+        let fight = m.take_finished().remove(0);
+        assert_eq!(fight.view.map_event.as_deref(), Some("MadeUpKeep_Hard_MapEvent"));
+        // Still its own once you're somewhere else with a name of its own.
+        m.feed(21 * S, crate::dungeon::OPCODE_MAP_EVENT_JOIN, &join("OtherKeep_Normal_MapEvent"));
+        assert_eq!(m.snapshot().encounter.unwrap().map_event.as_deref(), Some("MadeUpKeep_Hard_MapEvent"));
+        // A fight saved before this was read loads, and is saved without any of the new keys.
+        let new = ["map_event", "boss_staggers", "boss_start_hp", "boss_zero_us", "boss_down", "boss_cut_us", "boss_follows"];
+        let mut old = serde_json::to_value(&fight.view).unwrap();
+        for key in new {
+            old.as_object_mut().unwrap().remove(key);
+        }
+        old["boss_casts"] = serde_json::json!([{
+            "at_s": 1.5, "boss": "Madeup", "boss_type": 9_100_001, "skill": 1_234_567, "skill_name": null, "cast_ms": 2000, "stopped": false, "lands_ms": 0, "areas": 0
+        }]);
+        let back: EncounterView = serde_json::from_value(old.clone()).unwrap();
+        assert!(back.map_event.is_none() && back.boss_staggers.is_empty() && back.boss_casts[0].stop.is_none());
+        assert_eq!(serde_json::to_value(&back).unwrap(), old);
     }
 }

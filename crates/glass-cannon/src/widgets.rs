@@ -1,6 +1,7 @@
 //! The overlay's widgets: which show (settings → overlay), and what the side widgets
 //! (cooldowns, world timers, target frame, party cooldowns) and the history window read.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,7 @@ use meter_core::fieldboss::FieldBoss;
 use meter_core::meter::TargetView;
 use meter_core::pvp::PvpSession;
 
-use crate::store::TIMER_REGIONS;
+use crate::store::{BossTimers, Settings, TIMER_REGIONS};
 use crate::{hud, lock, AppState};
 
 /// Every widget the overlay has, in the settings' order.
@@ -281,7 +282,8 @@ pub struct StaggerBar {
     /// doesn't say when it ends.
     locked: bool,
     locked_ms: Option<u32>,
-    /// Staggered: how long is left of it (ms), and how long a stagger lasts.
+    /// Staggered: how long is left of it (ms), and how long this one lasts (most bosses' 5 s,
+    /// Ludra's 10 s).
     stagger_left_ms: Option<u32>,
     stagger_ms: u32,
 }
@@ -292,7 +294,7 @@ pub fn stagger(app: State<'_, Arc<AppState>>) -> Option<StaggerBar> {
     let view = app.engine.meter().stagger_view(app.engine.now())?;
     let name = view.mob_type.and_then(|m| lock(&app.data).npc_label(m)).unwrap_or(view.name);
     let s = view.stagger;
-    let lasts = meter_core::state::STAGGER_US;
+    let lasts = view.total_us;
     let ms = |us: u64| u32::try_from(us / 1000).unwrap_or(u32::MAX);
     Some(StaggerBar {
         name,
@@ -408,6 +410,20 @@ pub fn set_boss_mechanics(app: State<'_, Arc<AppState>>, on: bool) {
     let mut s = lock(&app.settings);
     s.boss_mechanics = on;
     s.save(&app.config_dir);
+}
+
+/// The boss timers widget's look (one of `store::BOSS_TIMER_LOOKS`), and whether it shows
+/// marks learnt from your own fights; what isn't given stays. The overlay has them with its
+/// next look.
+#[tauri::command]
+pub fn set_boss_timers(app: State<'_, Arc<AppState>>, look: Option<String>, learnt: Option<bool>) -> Result<BossTimers, String> {
+    change_boss_timers(&mut lock(&app.settings), &app.config_dir, look, learnt)
+}
+
+fn change_boss_timers(s: &mut Settings, dir: &Path, look: Option<String>, learnt: Option<bool>) -> Result<BossTimers, String> {
+    s.boss_timers.change(look, learnt)?;
+    s.save(dir);
+    Ok(s.boss_timers.clone())
 }
 
 /// Marks a boss skill: always warn (true), never (false), or as it looks (None).
@@ -1833,6 +1849,29 @@ mod pin_tests {
         let body = &src[from..from + src[from..].find("\n}\n").unwrap()];
         let (learner, meter, data) = (body.find("crate::cleanse::learner(").unwrap(), body.find("app.engine.meter()").unwrap(), body.find("lock(&app.data)").unwrap());
         assert!(learner < meter && learner < data);
+    }
+
+    #[test]
+    fn a_boss_timers_look_there_isnt_is_refused_and_nothing_saved() {
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("glass-cannon-boss-timers-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Settings::default();
+        let mut set = |look: Option<&str>, learnt| {
+            let now = change_boss_timers(&mut s, &dir, look.map(String::from), learnt);
+            (now.map(|b| (b.look, b.learnt)), s.boss_timers.clone())
+        };
+        let (now, kept) = set(Some("spiral"), Some(false));
+        assert_eq!((now, kept), (Err("no such look: spiral".into()), BossTimers::default()));
+        assert!(!dir.join("settings.json").exists());
+        // What's left out stays.
+        assert_eq!(set(Some("ladder"), None).0, Ok(("ladder".into(), true)));
+        assert_eq!(set(None, Some(false)).0, Ok(("ladder".into(), false)));
+        assert_eq!(set(Some("tags"), Some(true)).0, Ok(("tags".into(), true)));
+        assert_eq!(set(None, None).0, Ok(("tags".into(), true)));
+        assert_eq!(Settings::load(&dir).boss_timers.look, "tags");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

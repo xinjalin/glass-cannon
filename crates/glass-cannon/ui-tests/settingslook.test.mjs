@@ -46,7 +46,7 @@ const check = (text, level = "ok") => ({ level, text });
 const STATUS = () => ({
   version: "0.0.0", npcap: check("1.80"), data: check("7,105 skills · 9,000 mobs & NPCs"), details: check("4,000 skills"), record: false, recording_now: false, scope: "party", auto_scope: true, party_size: 0,
   appearance: { ...APPEARANCE(), highlight: "self", bar_color: "theme", info_bar: false, quiet_notes: true, combat_power: true, odyle: true, fill_tint: false, row_motion: true, row_style: "blocks", glass: {}, ledger_look: "table", ledger_columns: ["crit", "back", "max"], skill_columns: ["damage", "share", "hits"] },
-  refresh_ms: 500, boss_hp: true, boss_casts: true, boss_mechanics: true, boss_on_you: true, cubes_need_key: true, cube_keys: 3, timer_region: "eu", alert_lead_min: 5, pet_souls: true,
+  refresh_ms: 500, boss_hp: true, boss_casts: true, boss_mechanics: true, boss_on_you: true, boss_timers: { look: "bars", learnt: true }, cubes_need_key: true, cube_keys: 3, timer_region: "eu", alert_lead_min: 5, pet_souls: true,
   widgets: ["meter", "target"], arranging: false, alert_sound: true, hide_after_s: 10, meter_hide_after_s: null, launcher_close: "ask", close_with_game: false, start_with_windows: { state: "off", path: null }, hide_for_menus: true, hide_for_arena: true, hide_for_loading: false,
   click_through: false, meter_fit: true, black_market_auto: true, history_keep: 200, inspect_lookups: true, inspect_own: false, inspect_ahead: true, inspect_grades: "pve", inspect_grading: "kisk", legion_lookups: true, battle_lookups: false,
   search_lookups: true, market_prices: false, update_lookups: true, legion_members: "aion2index", party_sort: "roster", menu_checks: [], menu_share: [80, 80], window_look: null, faction_artifacts: true, checklist_daily: true, invasion_from_game: true,
@@ -1485,10 +1485,53 @@ await run({
     says(cast.$("cb-fx-always"), "Needs the bar shown between casts");
     says(cast.$("cb-colour"), "The theme's");
     assert.deepEqual((await shown("cubes"))[1].map(([l]) => l), ["", "sound"]);
-    assert.deepEqual((await shown("boss-timers"))[1].map(([l]) => l), ["boss warnings"], "another widget's name is said");
+    assert.deepEqual((await shown("boss-timers"))[1].map(([l, k]) => [l, k.slice(0, 2)]), [["", ["Look", "Learnt health marks"]], ["boss warnings", ["Boss mechanics", "Boss on you"]]], "another widget's name is said");
+    assert.deepEqual((await shown("boss-warnings"))[1].map(([l]) => l), ["", "sound"], "the timers' look is the timers' alone");
     assert.deepEqual((await shown("target"))[1][0][1].slice(0, 4), ["Class colour", "Rank", "HP %", "Class"]);
     const [death] = await shown("death-popup");
     assert.deepEqual([death.$("dp-seconds-value").textContent, on(death.$("dp-sound"))], ["8 s", "true"]);
+  },
+
+  async "the boss timers' look is one of three, each with its line, and a switch has the learnt marks"() {
+    const p = await open({ frame: "boss-timers" });
+    const looks = p.root.querySelectorAll("[data-boss-timers-look]");
+    const part = looks[0].closest(".box");
+    const now = () => [looks.filter((b) => b.ariaChecked === "true").map((b) => b.dataset.bossTimersLook).join(), on(p.$("boss-timers-learnt"))];
+    const line = part.querySelector(".st-picked");
+    // (The overlay knows the same three, and draws any other word as the first of them.)
+    assert.deepEqual(looks.map((b) => b.dataset.bossTimersLook), JSON.parse(/const TIMER_LOOKS = (\[[^\]]*\])/.exec(read("hud.js"))[1]));
+    const rust = readFileSync(new URL("../src/store.rs", import.meta.url), "utf8");
+    assert.deepEqual(looks.map((b) => b.dataset.bossTimersLook), [.../pub const BOSS_TIMER_LOOKS: \[&str; 3\] = \[([^\]]*)\]/.exec(rust)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]));
+    assert.deepEqual(looks.map((b) => [b.textContent, b.getAttribute("role")]), [["Bars", "radio"], ["Ladder", "radio"], ["Tags", "radio"]]);
+    assert.equal(looks[0].parentElement.getAttribute("role"), "radiogroup");
+    assert.deepEqual(looks.map((b) => /^[A-Z].{40,}\.$/.test(b.title)), [true, true, true]);
+    assert.deepEqual([now(), line.textContent], [["bars", "true"], looks[0].title]);
+    says(p.$("boss-timers-learnt"), "For bosses the app has no marks for", "once five agree", "Marked learnt, and silent");
+    p.calls.length = 0;
+    await p.click(looks[1]);
+    await p.click("boss-timers-learnt");
+    assert.deepEqual(p.sent(), [["set_boss_timers", { look: "ladder" }], ["set_boss_timers", { learnt: false }]], "only what changed");
+    // What's drawn is what the app says, not what was clicked.
+    assert.deepEqual(now(), ["bars", "true"]);
+    p.status.boss_timers = { look: "tags", learnt: false };
+    await p.poll();
+    assert.deepEqual([now(), line.textContent], [["tags", "false"], looks[2].title]);
+    await p.click("boss-timers-learnt");
+    assert.deepEqual(p.sent(), [["set_boss_timers", { learnt: true }]]);
+    // An app from before them, and a look there isn't.
+    for (const old of [undefined, { look: "made-up", learnt: true }]) {
+      p.status.boss_timers = old;
+      await p.poll();
+      assert.deepEqual([now(), line.textContent], [["bars", "true"], looks[0].title]);
+    }
+    p.refuse.set_boss_timers = "no such look";
+    await p.click(looks[2]);
+    assert.equal(p.$("message").textContent, "No such look");
+    // It's over the part the timers share with the warnings, and no search of the settings finds it.
+    assert.deepEqual(p.root.querySelectorAll(".frame-show").map((b) => b.dataset.for), ["boss-timers", "boss-warnings boss-timers"]);
+    const all = await open();
+    await all.type("learnt health marks");
+    assert.ok(!all.found().includes("Learnt health marks"));
   },
 
   async "the glass says how many widgets have their own, and one click has them all follow again"() {

@@ -1,7 +1,8 @@
 {
   "source": {
-    "note": "Written by hand: the bosses of the Sealed Dungeons, Strongholds and Dimensional Invasions, which the scraped dungeon list (dungeons.json) doesn't have. Places and their bosses from Legaeon's Sealed Dungeons guide (https://legaeon.co.uk/guides/sealed-dungeons.html), aion2data.com's boss list (https://aion2data.com/bosses: its Stronghold Commanders; a stronghold it doesn't name goes by its commander) and ExpCarry's Dimensional Invasion guide (https://expcarry.com/aion-2-dimensional-invasion-guide), matched by name to the boss types in npcs.json. And a raid's mode the scrape misses: the hard mode of Abyssal Forge: Ludra (ReforgedAbyss, which dungeons.json has), from our own recording of 2027-01-01, its mobs matched to the normal mode's by their names in npcs.json. Aion 2 game data; names belong to NCSOFT. Not covered by Glass Cannon's MIT licence.",
-    "checked": "2026-11-08"
+    "note": "Written by hand: the bosses of the Sealed Dungeons, Strongholds and Dimensional Invasions, which the scraped dungeon list (dungeons.json) doesn't have. Places and their bosses from Legaeon's Sealed Dungeons guide (https://legaeon.co.uk/guides/sealed-dungeons.html), aion2data.com's boss list (https://aion2data.com/bosses: its Stronghold Commanders; a stronghold it doesn't name goes by its commander) and ExpCarry's Dimensional Invasion guide (https://expcarry.com/aion-2-dimensional-invasion-guide), matched by name to the boss types in npcs.json. And a raid's mode the scrape misses: the hard mode of Abyssal Forge: Ludra (ReforgedAbyss, which dungeons.json has), from our own recording of 2027-01-01, its mobs matched to the normal mode's by their names in npcs.json. `corrections` goes over the scrape's own word, where our recordings show it wrong (2026-12-23 to 2026-12-27): the hard mode of Dying Dramata's Nest, which it has as the normal one (the game names their map DeadDramataNest_Hard), and the Submerged Life Temple's Stage 2, which it calls Ordeal like every other stage (the game names it SunkenTemple_G_03; G_03 is Stage 2 in the Deus Research Base). Aion 2 game data; names belong to NCSOFT. Not covered by Glass Cannon's MIT licence.",
+    "checked": "2026-11-08",
+    "corrections_checked": "2027-01-02"
   },
   "dungeons": {
     "Invasion_AccursedSword": {
@@ -709,6 +710,126 @@
     },
     "2701578": {
       "dungeon": "Sealed_ShulakCave"
+    }
+  },
+  "corrections": {
+    "mobs": {
+      "2300015": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300016": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300017": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300018": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300019": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300020": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300021": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300022": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300023": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300024": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300025": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300026": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300027": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300028": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300029": {
+        "dungeon": "SunkenTemple",
+        "mode": "Stage 2"
+      },
+      "2300146": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300147": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300149": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300150": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300151": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300152": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300153": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300154": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300155": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300156": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300157": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300158": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300159": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      },
+      "2300160": {
+        "dungeon": "DeadDramataNest",
+        "mode": "Conquest [Hard]"
+      }
     }
   }
 }

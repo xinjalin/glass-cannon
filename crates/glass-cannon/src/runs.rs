@@ -1,14 +1,18 @@
 //! Dungeon runs: fights in a row in the same dungeon, grouped for the history.
 //!
-//! A run starts at a fight on a dungeon's mob and goes on while the fights keep coming
-//! (no gap longer than [`RUN_GAP_MS`]) and stay in that dungeon. Fights on mobs the data
-//! doesn't place (adds, summons) between two of the dungeon's fights belong to the run;
+//! Where a fight was is what the game called the dungeon and its level while you were in it,
+//! else what the map's number says, else the dungeon the data has its mob in (see
+//! [`GameData::place_of`]). Older fights have only the last, or the last two.
+//!
+//! A run starts at a fight in a dungeon and goes on while the fights keep coming (no gap
+//! longer than [`RUN_GAP_MS`]) and stay in that dungeon. Fights nothing places (adds and
+//! summons, in those older fights) between two of the dungeon's fights belong to the run;
 //! ones after its last dungeon fight don't. A fight in another dungeon ends it.
 //!
 //! Fights the meter saw you enter the dungeon for (it reads the map you're on) are grouped
-//! by that entry: one entry, one run, however long the breaks and whatever dungeon the data
-//! gives each fight's mob (it has filed some under another), and the game's own start and
-//! completion give the clear time. Older fights don't have it, and fall back to this:
+//! by that entry: one entry, one run, however long the breaks and whatever dungeon each
+//! fight was put in (the data has filed some mobs under another), and the game's own start
+//! and completion give the clear time. Older fights don't have it, and fall back to this:
 //!
 //! Going straight back into the same dungeon isn't a gap or another dungeon, so a run also
 //! ends when a boss it already fought comes round again (other than a retry of the boss
@@ -32,7 +36,7 @@ pub const RUN_GAP_MS: u64 = 10 * 60 * 1000;
 pub struct Leg<'a> {
     pub start_ms: u64,
     pub end_ms: u64,
-    /// The dungeon its mob is in (an ID), if the data places it.
+    /// The dungeon it was in (an ID), if anything says.
     pub dungeon: Option<&'a str>,
     /// The boss it was on (its mob type), if it was a boss fight.
     pub boss: Option<u32>,
@@ -44,7 +48,7 @@ pub struct Leg<'a> {
 struct Open<'a> {
     dungeon: &'a str,
     first: usize,
-    /// The last fight on the dungeon's mobs.
+    /// The last fight in the dungeon.
     last: usize,
     /// When the latest fight in it ended.
     end_ms: u64,
@@ -67,7 +71,7 @@ impl<'a> Open<'a> {
 
     fn add(&mut self, i: usize, leg: &Leg) {
         self.end_ms = self.end_ms.max(leg.end_ms);
-        // Every fight in the run's map entry was in the dungeon, placed by the data or not.
+        // Every fight in the run's map entry was in the dungeon, placed or not.
         if leg.dungeon.is_some() || (self.instance.is_some() && leg.instance == self.instance) {
             self.last = i;
         }
@@ -191,12 +195,12 @@ pub struct HistoryList {
     pub keep: usize,
 }
 
-/// Marks each fight on a dungeon mob with where it was, and groups the fights into runs.
+/// Marks each fight in a dungeon with where it was, and groups the fights into runs.
 /// `fights` is newest first (as the history lists them).
 pub fn history_list(mut fights: Vec<FightSummary>, data: &GameData, instances: &crate::store::Instances) -> HistoryList {
     let mut ids: Vec<Option<&str>> = Vec::with_capacity(fights.len());
     for f in fights.iter_mut() {
-        let place = f.target_type.and_then(|t| data.dungeon(t));
+        let place = data.place_of(f.map_event.as_deref(), f.map, f.target_type);
         ids.push(place.as_ref().map(|p| p.id));
         f.dungeon = place.as_ref().map(Place::from);
         // Named again from today's data (fights saved before a name was known kept
@@ -388,6 +392,8 @@ mod tests {
             target: None,
             target_type: Some(target_type),
             instance_us: None,
+            map: None,
+            map_event: None,
             target_boss: boss,
             duration_s: 60.0,
             total_damage: 1000,
@@ -442,6 +448,124 @@ mod tests {
         assert_eq!(run.my_dps, Some(10.0));
         assert!(list.fights[1].dungeon.is_none(), "the unplaced add has no place of its own");
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The game data as it ships.
+    fn shipped() -> GameData {
+        GameData::load_for_tests(std::path::PathBuf::from("../../gamedata"))
+    }
+
+    /// The history list of these fights (oldest first), with what's kept of the map entries.
+    fn listed(mut fights: Vec<FightSummary>, data: &GameData, entries: &[meter_core::dungeon::Instance]) -> HistoryList {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("meter-runs-listed-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut instances = crate::store::Instances::load(&dir);
+        for i in entries {
+            instances.record(*i);
+        }
+        fights.reverse();
+        let list = history_list(fights, data, &instances);
+        std::fs::remove_dir_all(dir).ok();
+        list
+    }
+
+    /// A fight where the meter saw you go in (`entry`), and what it then knew of the place.
+    fn inside(f: FightSummary, entry: u64, map: Option<u32>, event: Option<&str>) -> FightSummary {
+        FightSummary { instance_us: Some(entry), map, map_event: event.map(str::to_string), ..f }
+    }
+
+    fn place(run: &Run) -> (&str, Option<&str>) {
+        (&run.place.name, run.place.mode.as_deref())
+    }
+
+    #[test]
+    fn a_raids_hard_mode_is_one_run_without_its_mobs() {
+        let data = shipped();
+        // Trash, a boss tried twice, another, and the first again: on mobs no file has.
+        let night = |map: Option<u32>, event: Option<&str>| {
+            [(0, 9_999_901, false), (4, 9_999_902, true), (30, 9_999_902, true), (40, 9_999_903, true), (70, 9_999_902, true)]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (at, mob, boss))| inside(summary(i, at, mob, boss), 7, map, event))
+                .collect::<Vec<_>>()
+        };
+        for (map, event) in [(None, Some("ReforgedAbyss_Hard_MapEvent")), (Some(600_083), None), (Some(600_083), Some("ReforgedAbyss_Hard_Ketu_MapEvent"))] {
+            let list = listed(night(map, event), &data, &[]);
+            assert_eq!(list.runs.len(), 1, "{map:?} {event:?}");
+            assert_eq!(list.runs[0].place.mode.as_deref(), Some("Conquest [Hard]"), "{map:?} {event:?}");
+            assert_eq!(list.runs[0].place.name, data.place_name("ReforgedAbyss").unwrap());
+            assert_eq!((list.runs[0].fights, list.runs[0].bosses), (5, 4));
+            assert!(list.fights.iter().all(|f| f.run == Some(0) && f.dungeon.as_ref() == Some(&list.runs[0].place)));
+        }
+        // Neither: nothing says it was a dungeon.
+        let list = listed(night(None, None), &data, &[]);
+        assert!(list.runs.is_empty() && list.fights.iter().all(|f| f.dungeon.is_none() && f.run.is_none()));
+    }
+
+    #[test]
+    fn a_dungeons_modes_have_their_own_bests() {
+        let data = shipped();
+        let s = 1_000_000;
+        // Dying Dramata's Nest: hard (fights saved before the map was read), normal and
+        // faster, and hard again, by the game's name for it, on a mob no file has.
+        let entry = |entered_us: u64, secs: u64| meter_core::dungeon::Instance {
+            map: 610_044,
+            entered_us,
+            started_us: Some(entered_us),
+            completed_us: Some(entered_us + secs * s),
+            stages: [entered_us, 0, 0, 0, 0, 0],
+        };
+        let run = |first: usize, at: u64, mob: u32, event: Option<&str>| {
+            let entry = at * 60 * s;
+            [inside(summary(first, at, mob, false), entry, None, event), inside(summary(first + 1, at + 2, mob, true), entry, None, event)]
+        };
+        let fights = [run(0, 100, 2_300_153, None), run(2, 200, 2_310_507, None), run(4, 300, 9_999_901, Some("DeadDramataNest_Hard_MapEvent"))];
+        let list = listed(fights.into_iter().flatten().collect(), &data, &[entry(100 * 60 * s, 300), entry(200 * 60 * s, 200), entry(300 * 60 * s, 250)]);
+        let runs: Vec<_> = list.runs.iter().map(|r| (r.place.mode.as_deref(), r.clear_s, r.best_clear, r.best_stages.clone())).collect();
+        let hard = Some("Conquest [Hard]");
+        assert_eq!(
+            runs,
+            [
+                (hard, Some(300.0), false, vec![false]),
+                (Some("Conquest"), Some(200.0), true, vec![true]),
+                (hard, Some(250.0), true, vec![true]),
+            ]
+        );
+        assert!(list.runs.iter().all(|r| r.place.name == list.runs[0].place.name));
+    }
+
+    #[test]
+    fn an_older_fight_goes_by_its_map() {
+        let data = shipped();
+        // The Nest's hard mode by its map, whatever its mobs say: no name was kept then. And
+        // without the entry either, an add nothing but the map places is the run's all the same.
+        let on = |f: FightSummary, map: u32| FightSummary { map: Some(map), ..f };
+        let fights = vec![
+            on(summary(0, 0, 2_310_507, true), 610_044),
+            on(summary(1, 3, 2_310_508, true), 610_044),
+            on(summary(2, 6, 9_999_999, false), 610_044),
+            // A field boss, on a map that isn't a dungeon's; and a map no list has.
+            on(summary(3, 9, 2_400_010, true), 21),
+            on(summary(4, 12, 9_999_999, true), 699_999),
+        ];
+        let list = listed(fights, &data, &[]);
+        assert_eq!(list.runs.len(), 1);
+        assert_eq!(place(&list.runs[0]), (data.place_name("DeadDramataNest").unwrap(), Some("Conquest [Hard]")));
+        assert_eq!((list.runs[0].first, list.runs[0].last, list.runs[0].fights), (0, 2, 3));
+        assert!(list.fights[2].dungeon.is_some(), "the add was in it");
+        assert!(list.fights[..2].iter().all(|f| f.dungeon.is_none() && f.run.is_none()));
+    }
+
+    #[test]
+    fn a_stages_trash_reads_its_stage() {
+        let data = shipped();
+        // Deus: the lists have its trash as "Ordeal", whatever the stage.
+        let trash = 2_320_602;
+        let list = listed(vec![inside(summary(0, 0, trash, false), 7, Some(600_055), Some("DeusCenter_G_03_MapEvent")), inside(summary(1, 2, trash, false), 7, None, None)], &data, &[]);
+        assert_eq!(list.fights[1].dungeon.as_ref().unwrap().mode.as_deref(), Some("Stage 2"));
+        assert_eq!(list.fights[0].dungeon.as_ref().unwrap().mode.as_deref(), Some("Ordeal"), "nothing but the mob says");
     }
 
     #[test]

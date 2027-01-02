@@ -102,12 +102,31 @@ const tests = {
       const { cast, castKey, ahead } = sent.at(-1).boss;
       return [cast, castKey, ahead];
     };
-    const ahead = { cast: deadly, cast_danger: true, upcoming: [] };
+    const ahead = { cast: deadly, cast_danger: true, hp_pct: 63.4, passed_pct: 81, rows: [{ id: "1:1", kind: "hp", skill: 1, name: null, cast_ms: 3000, mark: 50, in_s: null, of_s: null, learnt: false, bar: true, card: false }] };
     assert.deepEqual(boss(ahead), [deadly, 10, ahead]);
     // A harmless cast alone: on the meter's line, nothing to warn of.
-    const calm = { cast: null, cast_danger: false, upcoming: [] };
+    const calm = { cast: null, cast_danger: false, hp_pct: null, passed_pct: 100, rows: [] };
     assert.deepEqual(boss(calm), [null, 0, calm]);
     assert.deepEqual(boss(null), [null, 0, null]);
+    // When a stagger last cut a cast of its. (That it's staggered is one of the rows.)
+    const cut = (more) => {
+      send({ meter: { encounter: { active: true, target_boss: true, target: "Made-up Warden", ...more } }, boss_ahead: calm });
+      return sent.at(-1).boss.cut;
+    };
+    assert.deepEqual([cut({ boss_cut_us: 6 }), cut({})], [6, 0]);
+  },
+
+  "with the boss goes the look picked for its timers, between fights too, and none from an app that has none"() {
+    const sent = [];
+    const send = new Function("toHud", `${fn("sendBoss")}return sendBoss;`)((m) => sent.push(m));
+    const look = (view) => {
+      send({ meter: { encounter: { active: true, target_boss: true, target: "Made-up Warden" } }, boss_ahead: null, ...view });
+      return [sent.at(-1).type, sent.at(-1).look];
+    };
+    assert.deepEqual(look({ boss_timers: { look: "ladder", learnt: true } }), ["gc-boss", "ladder"]);
+    assert.deepEqual(look({ boss_timers: { look: "tags", learnt: false }, meter: { encounter: null } }), ["gc-boss", "tags"]);
+    assert.equal(sent.at(-1).boss, null);
+    assert.deepEqual(look({}), ["gc-boss", undefined]);
   },
 
   "the boss's figures keep a second line for the fight, and give it back after"() {

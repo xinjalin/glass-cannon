@@ -5,8 +5,8 @@
 //
 // The bar empties as the boss is hit. In its last fifth it turns red. Broken, it turns to
 // the accent and counts the stagger down: full when it breaks, empty when the boss is up
-// again (5 s: the game doesn't say, but every stagger recorded lasted that). Locked
-// (nothing takes from it for now: the game says when, not for how long) it's striped and
+// again (as long as the game says this stagger lasts: 5 s for most bosses, 10 s for some).
+// Locked (nothing takes from it for now: the game says when, not for how long) it's striped and
 // says so. A stagger check's gauge that can't be broken yet is grey.
 
 const POLL_MS = 100;
@@ -55,7 +55,7 @@ async function refresh() {
     const left = s.stagger_left_ms ?? 0;
     slide(s.stagger_ms ? Math.max(0, Math.min(1, left / s.stagger_ms)) : 1);
     $("text").textContent = left > 0 ? `staggered ${(left / 1000).toFixed(1)}` : "staggered!";
-    $("text").title = "Staggered: about how long is left of it (a stagger lasts about 5 seconds)";
+    $("text").title = "Staggered: about how long is left of it" + (s.stagger_ms ? ` (this one lasts about ${Math.round(s.stagger_ms / 1000)} seconds)` : "");
     return;
   }
   slide(share);

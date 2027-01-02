@@ -31,6 +31,28 @@ pub struct Book {
     /// the skill, always comes first.
     #[serde(default)]
     pub labels: std::collections::BTreeMap<u32, String>,
+    /// Boss casts that go on doing damage after a stagger has cut them: their bar, line and
+    /// card stay when one is cut after it went off. (Cut before, nothing comes of them.)
+    #[serde(default)]
+    pub lasting_casts: Vec<u32>,
+    /// What a boss is known to cast after its first stagger of a pull.
+    #[serde(default)]
+    pub after_stagger: Vec<AfterStagger>,
+}
+
+/// The casts a boss makes, each a fixed time after the break of its first stagger.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AfterStagger {
+    /// The boss's mob types, one per mode.
+    pub bosses: Vec<u32>,
+    pub casts: Vec<FollowCast>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct FollowCast {
+    pub skill: u32,
+    /// Seconds from the break.
+    pub at_s: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -57,6 +79,10 @@ pub struct Mechanic {
     /// after the cast began. The card shows the next one and counts down to it.
     #[serde(default)]
     pub steps: Vec<Step>,
+    /// Comes too often to ring or to cover anything: it shows behind every other card, and
+    /// silently unless you gave its cast a sound of your own.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 /// One step of a scripted mechanic: when it lands (seconds after the opening cast began),
@@ -128,6 +154,8 @@ pub struct Alert {
     pub after: bool,
     /// The boss cast it's for, when a cast set it off (its own sound, where you gave it one).
     pub skill: Option<u32>,
+    /// As the mechanic's [`Mechanic::quiet`].
+    pub quiet: bool,
 }
 
 /// A boss cast, as the meter logged it.
@@ -139,6 +167,8 @@ pub struct CastSeen {
     pub caster_type: Option<u32>,
     pub skill: u32,
     pub cast_ms: u32,
+    /// When it was cut so that nothing more comes of it (see `Meter::cut_us`).
+    pub cut_us: Option<u64>,
 }
 
 /// What the meter knows right now, for [`Mechanics::alerts`].
@@ -196,6 +226,21 @@ impl Mechanics {
 
     pub fn is_empty(&self) -> bool {
         self.book.mechanics.is_empty()
+    }
+
+    /// A cast that goes on doing damage once a stagger has cut it, if it had gone off.
+    pub fn outlasts_a_cut(&self, skill: u32) -> bool {
+        self.book.lasting_casts.contains(&skill)
+    }
+
+    /// A cast that opens a card.
+    pub fn is_cue(&self, skill: u32) -> bool {
+        self.book.mechanics.iter().any(|m| matches!(&m.when, When::Cast { skills, .. } if skills.contains(&skill)))
+    }
+
+    /// What a boss of this type is known to cast after its first stagger of a pull.
+    pub fn after_stagger(&self, mob_type: u32) -> impl Iterator<Item = &FollowCast> {
+        self.book.after_stagger.iter().filter(move |a| a.bosses.contains(&mob_type)).flat_map(|a| &a.casts)
     }
 
     pub fn clear(&mut self) {
@@ -280,6 +325,7 @@ impl Mechanics {
             left_ms: m.due_s.and_then(|d| ms_left(start + us(d), n.now_us)).or(left_ms),
             after: false,
             skill: None,
+            quiet: m.quiet,
         };
         // Its follow-up, for a while after it ended.
         let after = |start: u64, end: u64| {
@@ -293,6 +339,7 @@ impl Mechanics {
                 left_ms: ms_left(end + us(t.s), n.now_us),
                 after: true,
                 skill: None,
+                quiet: m.quiet,
             })
         };
         match &m.when {
@@ -321,6 +368,10 @@ impl Mechanics {
             }
             When::Cast { skills, until } => {
                 let c = n.casts.iter().rev().find(|c| skills.contains(&c.skill) && boss(c.caster_type) && n.now_us.saturating_sub(c.at_us) <= max)?;
+                // Cut: nothing more comes of it, and an older one is no news.
+                if c.cut_us.is_some() {
+                    return None;
+                }
                 // When a cast goes off: a cast time's end (Vakron's prison lasts until its
                 // 4.5 s explosion goes off, not until it starts), else at once.
                 let goes_off = |o: &CastSeen| match o.cast_ms {
@@ -331,7 +382,12 @@ impl Mechanics {
                 let ends = if until.contains(&c.skill) && c.cast_ms > 0 {
                     Some(goes_off(c))
                 } else {
-                    n.casts.iter().find(|o| o.caster == c.caster && o.at_us > c.at_us && until.contains(&o.skill)).map(goes_off)
+                    let ender = n.casts.iter().find(|o| o.caster == c.caster && o.at_us > c.at_us && until.contains(&o.skill));
+                    // That one cut before it went off: over, with nothing to do next.
+                    if ender.is_some_and(|o| o.cut_us.is_some() && o.fired_us.is_none()) {
+                        return None;
+                    }
+                    ender.map(goes_off)
                 };
                 match ends {
                     Some(end) if end <= n.now_us => after(c.at_us, end),
@@ -351,6 +407,7 @@ impl Mechanics {
                             left_ms: ms_left(c.at_us + us(step.at_s), n.now_us),
                             after: false,
                             skill: Some(c.skill),
+                            quiet: m.quiet,
                         })
                     }
                     _ => {
@@ -467,7 +524,40 @@ mod tests {
     }
 
     fn cast(at: u64, skill: u32, cast_ms: u32, fired: Option<u64>) -> CastSeen {
-        CastSeen { at_us: at, fired_us: fired, caster: BOSS, caster_type: Some(LAKSHMI), skill, cast_ms }
+        CastSeen { at_us: at, fired_us: fired, caster: BOSS, caster_type: Some(LAKSHMI), skill, cast_ms, cut_us: None }
+    }
+
+    #[test]
+    fn a_cut_cue_casts_card_is_gone() {
+        let m = book(
+            r#"{"mechanics":[
+            {"id":"flower","when":{"kind":"cast","skills":[1],"until":[2]},"what":"x","say":"kill it","then":{"say":"rest","s":3},"max_s":20},
+            {"id":"script","when":{"kind":"cast","skills":[3]},"what":"x","say":"-","steps":[{"at_s":4,"say":"in"},{"at_s":9,"say":"out"}],"max_s":12},
+            {"id":"rings","when":{"kind":"cast","skills":[4],"until":[4]},"what":"x","say":"jump","then":{"say":"run","s":3},"max_s":9}]}"#,
+        );
+        let cut = |at: u64, c: CastSeen| CastSeen { cut_us: Some(at), ..c };
+        let say = |now: u64, casts: &[CastSeen]| alerts(&m, now, &[], casts).iter().map(|a| a.say.clone()).collect::<Vec<_>>();
+        // The card, its steps and what comes after it, whether or not it had gone off.
+        for (skill, cast_ms) in [(1, 0), (3, 1000), (4, 5000)] {
+            let fired = (cast_ms < 5000).then_some(S + u64::from(cast_ms) * 1000);
+            let up = cast(S, skill, cast_ms, fired);
+            assert_eq!(say(3 * S, &[up]).len(), 1, "{skill}");
+            for now in [3 * S, 5 * S, 7 * S] {
+                assert!(say(now, &[cut(3 * S, up)]).is_empty(), "{skill}");
+            }
+        }
+        // No older one in its place; the next one has its own card.
+        let (old, newer) = (cast(S, 1, 0, Some(S)), cut(5 * S, cast(4 * S, 1, 0, Some(4 * S))));
+        assert!(say(6 * S, &[old, newer]).is_empty());
+        assert_eq!(say(9 * S, &[old, newer, cast(8 * S, 1, 0, Some(8 * S))]), ["kill it"]);
+        // The cast it waits for, cut before it goes off: over, and nothing to do next.
+        let ender = cast(3 * S, 2, 4000, None);
+        assert_eq!(say(5 * S, &[old, ender]), ["kill it"]);
+        for now in [5 * S, 7 * S, 8 * S] {
+            assert!(say(now, &[old, cut(5 * S, ender)]).is_empty());
+        }
+        // Cut once it had gone off: it ended the card as ever.
+        assert_eq!(say(8 * S, &[old, cut(7 * S + S / 2, cast(3 * S, 2, 4000, Some(7 * S)))]), ["rest"]);
     }
 
     #[test]
@@ -582,6 +672,142 @@ mod tests {
     }
 
     #[test]
+    fn a_quiet_mechanic_says_so_in_every_alert() {
+        // Once as most are (the key left out), once quiet: a plain card, its follow-up, one
+        // on a player, a script's steps, a stagger check and a pool.
+        let all = |quiet: &str| {
+            let m = book(
+                &r#"{"mechanics":[
+                {"id":"plain","when":{"kind":"cast","skills":[1],"until":[2]},"what":"x","say":"plain","then":{"say":"after","s":3},"max_s":9 QUIET},
+                {"id":"mark","when":{"kind":"effect","effect":7,"on":"you"},"what":"x","say":"mark","max_s":9 QUIET},
+                {"id":"script","when":{"kind":"cast","skills":[3]},"what":"x","say":"-","steps":[{"at_s":2,"say":"one"},{"at_s":4,"say":"two"}],"max_s":5 QUIET},
+                {"id":"check","bosses":[2320401],"when":{"kind":"stagger"},"what":"x","say":"check","max_s":25 QUIET},
+                {"id":"pool","when":{"kind":"hit","skills":[5]},"what":"x","say":"pool","max_s":2 QUIET}]}"#
+                    .replace(" QUIET", quiet),
+            );
+            let mut m = m;
+            m.on_spawn(0, BOSS, LAKSHMI);
+            m.on_stagger(10 * S, BOSS, Some(LAKSHMI), &Stagger { state: 1, left: 9, size: 9, breakable: Some(true), locked: false });
+            m.on_hit_you(10 * S, 5);
+            let mark = [span(YOU, 7, 10 * S, None, 0)];
+            let log = [cast(10 * S, 1, 0, Some(10 * S)), cast(10 * S, 3, 0, Some(10 * S)), cast(12 * S, 2, 0, Some(12 * S))];
+            let mut out = alerts(&m, 11 * S, &mark, &log[..2]);
+            out.extend(alerts(&m, 13 * S, &[], &log));
+            out
+        };
+        let (loud, quiet) = (all(""), all(r#","quiet":true"#));
+        let mut says: Vec<&str> = quiet.iter().map(|a| a.say.as_str()).collect();
+        says.sort_unstable();
+        assert_eq!(says, ["after", "check", "check", "mark", "one", "plain", "pool", "two"]);
+        assert!(loud.iter().all(|a| !a.quiet) && quiet.iter().all(|a| a.quiet));
+        // Nothing else about them differs, and the page gets it by that name.
+        assert_eq!(quiet.iter().map(|a| Alert { quiet: false, ..a.clone() }).collect::<Vec<_>>(), loud);
+        assert_eq!(serde_json::to_value(&quiet[0]).unwrap()["quiet"], true);
+        assert_eq!(serde_json::to_value(&loud[0]).unwrap()["quiet"], false);
+    }
+
+    /// The book we ship, as it reads and as the meter asks it.
+    fn shipped() -> (Book, Mechanics) {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/boss-mechanics.json")).unwrap();
+        (serde_json::from_str(&text).unwrap(), book(&text))
+    }
+
+    #[test]
+    fn nasiums_and_pydeons_quiet_cards_count_down_to_each_hit() {
+        const NASIUMS: [u32; 2] = [2_310_507, 2_300_153];
+        const PYDEON: u32 = 2_300_016;
+        let (b, m) = shipped();
+        // These four are quiet, and no other is.
+        let quiet: Vec<&str> = b.mechanics.iter().filter(|m| m.quiet).map(|m| m.id.as_str()).collect();
+        assert_eq!(quiet, ["nest.nasium.four-hits", "nest.nasium.ground", "temple.pydeon.slams", "temple.pydeon.wall"]);
+        // Behind the rest by priority too, and forgotten only once the last hit has landed.
+        let loudest = b.mechanics.iter().filter(|m| m.quiet).map(|m| m.priority).max();
+        assert!(loudest < b.mechanics.iter().filter(|m| !m.quiet).map(|m| m.priority).min());
+        assert!(b.mechanics.iter().filter(|m| m.quiet).all(|m| m.steps.last().map(|s| s.at_s).or(m.due_s).is_some_and(|last| last < m.max_s)));
+
+        // The cards `s` seconds after `boss` began `skill`: title, line and time left.
+        let player_name = |_: u64| None;
+        let at = |boss: u32, skill: u32, s: f64, cut: Option<f64>| {
+            let mob_type = move |e: u64| (e == BOSS).then_some(boss);
+            let c = CastSeen { caster_type: Some(boss), cut_us: cut.map(|c| 50 * S + us(c)), ..cast(50 * S, skill, 1000, Some(51 * S)) };
+            m.alerts(&Now { now_us: 50 * S + us(s), effects: &[], casts: &[c], you: Some(YOU), mob_type: &mob_type, player_name: &player_name })
+        };
+        // At the start, then just after each hit: the next one, counted down to, under a key
+        // of its own; nothing once the last has landed.
+        let steps = |boss: u32, skill: u32, hits: &[f64]| {
+            let mut keys = std::collections::HashSet::new();
+            let mut from = 0.0;
+            for (i, hit) in hits.iter().enumerate() {
+                let a = at(boss, skill, from + 0.05, None);
+                assert_eq!(a.len(), 1, "{skill} {i}");
+                assert!(a[0].quiet && a[0].skill == Some(skill) && !a[0].after, "{skill} {i}");
+                assert!(a[0].left_ms.unwrap().abs_diff(((hit - from - 0.05) * 1000.0) as u32) <= 2, "{skill} {i}: {:?}", a[0].left_ms);
+                // The page tells a cast's first step by this (its sound plays on that one).
+                assert!(a[0].key.ends_with(&format!(":{i}")), "{skill} {i}: {}", a[0].key);
+                keys.insert(a[0].key.clone());
+                // Cut by a stagger: gone.
+                assert!(at(boss, skill, from + 0.05, Some(from + 0.04)).is_empty(), "{skill} {i}");
+                from = *hit;
+            }
+            assert_eq!(keys.len(), hits.len());
+            assert!(at(boss, skill, from + 0.05, None).is_empty(), "{skill}");
+        };
+        for nasium in NASIUMS {
+            steps(nasium, 1_606_160, &[1.65, 2.65, 3.65, 4.65]);
+            assert_eq!(at(nasium, 1_606_160, 2.0, None)[0].what, "Nasium · hit 2 of 4");
+            // The ground: counted to its first tick, then said a moment longer.
+            let g = at(nasium, 1_606_180, 0.75, None);
+            assert_eq!((g.len(), g[0].what.as_str(), g[0].left_ms, g[0].quiet), (1, "Nasium · ground", Some(1000), true));
+            assert_eq!(at(nasium, 1_606_180, 2.5, None)[0].left_ms, None);
+            assert!(at(nasium, 1_606_180, 3.1, None).is_empty());
+            assert!(at(nasium, 1_606_180, 0.75, Some(0.5)).is_empty());
+        }
+        steps(PYDEON, 1_804_850, &[1.8, 2.8, 3.8, 4.7, 5.95, 7.15]);
+        steps(PYDEON, 1_804_860, &[1.9, 7.9]);
+        assert_eq!(at(PYDEON, 1_804_850, 5.0, None)[0].what, "Pydeon · slam 5 of 5");
+        assert_eq!(at(PYDEON, 1_804_850, 6.5, None)[0].what, "Pydeon · last hit");
+        // Another boss's cast of one of those isn't theirs, and his other casts open none.
+        assert!(at(PYDEON, 1_606_160, 1.0, None).is_empty() && at(NASIUMS[0], 1_804_850, 1.0, None).is_empty());
+        assert!(at(NASIUMS[0], 1_606_200, 1.0, None).is_empty());
+    }
+
+    #[test]
+    fn the_nest_cradle_and_temple_labels_are_of_casts_we_follow() {
+        let (b, _) = shipped();
+        let new: [(u32, &str); 10] = [
+            (1_606_200, "blades"),
+            (1_606_235, "copies of players"),
+            (1_605_370, "tether"),
+            (1_804_012, "pillars"),
+            (1_804_120, "pillar blast"),
+            (1_804_061, "rift"),
+            (1_804_160, "pulse"),
+            (1_804_660, "three blasts"),
+            (1_804_850, "five slams"),
+            (1_803_610, "souls"),
+        ];
+        let scripts: crate::bossscript::ScriptFile =
+            serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/boss-scripts.json")).unwrap()).unwrap();
+        let scripts = scripts.scripts();
+        let text = |file: &str| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(format!("{}/../../gamedata/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+        let (skills, more) = (text("skills.json"), text("boss-skills.json"));
+        for (skill, label) in new {
+            assert_eq!(b.labels[&skill], label);
+            let card = b.mechanics.iter().any(|m| matches!(&m.when, When::Cast { skills, .. } if skills.contains(&skill)));
+            assert!(card || scripts.values().any(|s| s.casts.iter().any(|c| c.skills.contains(&skill))), "{skill}");
+            // Only where the game says nothing, or "Attack".
+            let named = [&skills["skills"][skill.to_string()]["name"], &more["skills"][skill.to_string()]];
+            assert!(named.iter().all(|n| n.is_null() || *n == "Attack"), "{skill}: {named:?}");
+        }
+        // Nayatman's 1605390 and its blow have only a guide's word for a name.
+        assert!(!b.labels.contains_key(&1_605_390) && !b.labels.contains_key(&1_605_395));
+        // The three killers the general rule misses, each once.
+        for s in [1_606_200, 1_804_850, 1_804_860] {
+            assert_eq!(b.warn_casts.iter().filter(|w| **w == s).count(), 1, "{s}");
+        }
+    }
+
+    #[test]
     fn the_shipped_book_reads() {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/boss-mechanics.json")).unwrap();
         let b: Book = serde_json::from_str(&text).unwrap();
@@ -601,6 +827,12 @@ mod tests {
         // Her three other killers (2027-01-01), and the orbs' label for both modes.
         assert!([1_803_110, 1_803_120, 1_803_380].iter().all(|s| b.warn_casts.contains(s)));
         assert_eq!(b.labels[&1_803_200], "orbs: blue + red");
+        // What outlasts a cut, each once, and what Ludra casts after her first stagger.
+        let lasting: std::collections::HashSet<u32> = b.lasting_casts.iter().copied().collect();
+        assert_eq!((lasting.len(), b.lasting_casts.len()), (38, 38));
+        assert!(lasting.contains(&1_605_370) && lasting.contains(&1_804_420));
+        let follows = [FollowCast { skill: 1_803_000, at_s: 10.6 }, FollowCast { skill: 1_803_275, at_s: 20.7 }];
+        assert_eq!(b.after_stagger.iter().map(|a| (a.bosses.as_slice(), a.casts.as_slice())).collect::<Vec<_>>(), [(&[2_301_014, 2_300_290][..], &follows[..])]);
         // The guide says how many there are (an id is its dungeon, its boss and its own name).
         let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide.md")).unwrap();
         let guide = guide.split_whitespace().collect::<Vec<_>>().join(" ");

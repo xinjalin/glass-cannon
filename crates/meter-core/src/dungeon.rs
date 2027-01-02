@@ -9,6 +9,8 @@
 //! mid-run, as you're moved on to the next part: the same stay. A new run of the same
 //! dungeon starts with step 1, or after it was completed.
 
+use std::collections::VecDeque;
+
 use serde::{Deserialize, Serialize};
 
 /// You're on a map: u32 map ID, u8. First thing on every game server connection.
@@ -81,9 +83,36 @@ pub struct DungeonClock {
 pub struct Maps {
     current: Option<Instance>,
     clock: Option<DungeonClock>,
+    /// The game's name for the dungeon of each of the last stays ([`EVENTS_KEPT`]), by when
+    /// you entered it: the first it sent that says which dungeon and level it is.
+    events: VecDeque<(u64, String)>,
 }
 
+/// Stays whose dungeon's name is kept: a fight is put right after you have moved on (a
+/// summon's owner turning up).
+const EVENTS_KEPT: usize = 4;
+
 impl Maps {
+    /// The game's name for the dungeon of the stay that began at `entered_us`, once it has
+    /// sent it (6 to 30 s after you enter).
+    pub fn event_of(&self, entered_us: u64) -> Option<&str> {
+        self.events.iter().find(|(at, _)| *at == entered_us).map(|(_, name)| name.as_str())
+    }
+
+    /// Keeps a map event's name for the stay you're in, if it's the first that says where
+    /// that is.
+    fn name_stay(&mut self, p: &[u8]) {
+        let Some(stay) = self.current.filter(|i| i.map >= FIRST_DUNGEON_MAP) else { return };
+        let Some((_, name)) = parse_map_event_join(p) else { return };
+        if parse_event_place(&name).is_none() || self.event_of(stay.entered_us).is_some() {
+            return;
+        }
+        self.events.push_back((stay.entered_us, name));
+        while self.events.len() > EVENTS_KEPT {
+            self.events.pop_front();
+        }
+    }
+
     pub fn current(&self) -> Option<&Instance> {
         self.current.as_ref()
     }
@@ -139,6 +168,10 @@ impl Maps {
                 let next = i.stages.iter().position(|t| *t == 0)?;
                 i.stages[next] = ts_us;
             }
+            OPCODE_MAP_EVENT_JOIN => {
+                self.name_stay(p);
+                return None;
+            }
             _ => return None,
         }
         self.current
@@ -174,6 +207,48 @@ pub fn parse_map_event_join(p: &[u8]) -> Option<(u32, String)> {
         return None;
     }
     Some((id, String::from_utf8(name.to_vec()).ok()?))
+}
+
+/// The dungeon and level a map event's name says, as the game writes them:
+/// `ReforgedAbyss_Hard_Ketu_MapEvent` is ("ReforgedAbyss", "Hard"), and a dungeon with
+/// stages has them as `G_01`, `G_03`…: `SunkenTemple_G_03_BossRoom_MapEvent` is
+/// ("SunkenTemple", "G_03"). None for an event that names no level (a solo one, such as
+/// `BossChallenge_MapEvent`, or one in the open world). Horn Den writes `_Mapevent`.
+pub fn parse_event_place(name: &str) -> Option<(&str, &str)> {
+    if !name.to_ascii_lowercase().contains("mapevent") {
+        return None;
+    }
+    let (mut key, mut rest) = name.split_once('_')?;
+    loop {
+        let (token, after) = rest.split_once('_').unwrap_or((rest, ""));
+        let len = match token {
+            "Easy" | "Normal" | "Hard" => token.len(),
+            "G" if after.split('_').next().is_some_and(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit())) => "G_00".len(),
+            _ => 0,
+        };
+        if len > 0 {
+            return (!key.is_empty()).then(|| (key, &rest[..len]));
+        }
+        if after.is_empty() {
+            return None;
+        }
+        // The token is part of the dungeon's own name.
+        key = &name[..name.len() - after.len() - 1];
+        rest = after;
+    }
+}
+
+/// The mode a level of [`parse_event_place`] is, by the names the app shows. None for the
+/// stages no recording has proven yet (`G_01`, `G_06`) and for anything new.
+pub fn level_mode(level: &str) -> Option<&'static str> {
+    match level {
+        "Easy" => Some("Exploration"),
+        "Normal" => Some("Conquest"),
+        "Hard" => Some("Conquest [Hard]"),
+        "G_03" => Some("Stage 2"),
+        "G_09" => Some("Stage 4"),
+        _ => None,
+    }
 }
 
 /// The event ID of a map event left (`0x922f`).
@@ -262,5 +337,64 @@ mod tests {
         assert_eq!(parse_map_event_join(&hex("80 7b 05 00 02 00 41")), None, "not a name");
         assert_eq!(parse_map_event_leave(&hex("80 7b 05 00")), Some(0x05_7b80));
         assert_eq!(parse_map_event_leave(&hex("80 7b 05 00 00")), None);
+    }
+
+    #[test]
+    fn a_map_events_name_says_the_dungeon_and_its_level() {
+        for (name, place) in [
+            ("ReforgedAbyss_Hard_MapEvent", Some(("ReforgedAbyss", "Hard"))),
+            ("ReforgedAbyss_Hard_Ketu_MapEvent", Some(("ReforgedAbyss", "Hard"))),
+            ("Fire_Temple_Normal_BossRoom_MapEvent", Some(("Fire_Temple", "Normal"))),
+            ("MadeUpKeep_Easy_MapEvent", Some(("MadeUpKeep", "Easy"))),
+            ("FierceHornCave_Normal_Wave_Mapevent", Some(("FierceHornCave", "Normal"))),
+            ("SunkenTemple_G_03_BossRoom_MapEvent", Some(("SunkenTemple", "G_03"))),
+            ("MadeUp_G_Hard_MapEvent", Some(("MadeUp_G", "Hard"))),
+            ("SF_WatchYourStep_01_D_MapEvent", None),
+            ("BossChallenge_MapEvent", None),
+            ("MadeUp_G_3_MapEvent", None),
+            ("MadeUp_G", None),
+            ("ReforgedAbyss_Hard", None),
+            ("Hard_MapEvent", None),
+            ("_Hard_MapEvent", None),
+            ("MapEvent", None),
+            ("_", None),
+            ("", None),
+        ] {
+            assert_eq!(parse_event_place(name), place, "{name}");
+        }
+        let modes = ["Easy", "Normal", "Hard", "G_03", "G_09", "G_01", "G_06", "Nightmare"].map(level_mode);
+        let proven = [Some("Exploration"), Some("Conquest"), Some("Conquest [Hard]"), Some("Stage 2"), Some("Stage 4")];
+        assert_eq!(modes[..5], proven);
+        assert_eq!(modes[5..], [None; 3]);
+    }
+
+    #[test]
+    fn each_stay_keeps_the_first_name_that_says_where_it_is() {
+        let mut m = Maps::default();
+        let enter = |map: u32| [&map.to_le_bytes()[..], &[0, 1]].concat();
+        let join = |name: &str| [&7u32.to_le_bytes()[..], &[name.len() as u8], name.as_bytes()].concat();
+        // Not of an open map's.
+        m.feed(1, OPCODE_MAP_ENTERED, &enter(1110));
+        m.feed(2, OPCODE_MAP_EVENT_JOIN, &join("MadeUp_Hard_MapEvent"));
+        assert_eq!(m.event_of(1), None);
+        m.feed(10, OPCODE_MAP_ENTERED, &enter(699_001));
+        m.feed(11, OPCODE_MAP_EVENT_JOIN, &join("MadeUp_Sub_MapEvent"));
+        assert_eq!(m.event_of(10), None, "it says no level");
+        assert!(m.feed(12, OPCODE_MAP_EVENT_JOIN, &join("MadeUp_Hard_MapEvent")).is_none(), "the stay itself is as it was");
+        // Kept over a move inside the dungeon, and over the names of its parts.
+        m.feed(20, OPCODE_MAP_ENTERED, &enter(699_001));
+        m.feed(21, OPCODE_MAP_EVENT_JOIN, &join("MadeUp_Hard_BossRoom_MapEvent"));
+        assert_eq!(m.event_of(m.current().unwrap().entered_us), Some("MadeUp_Hard_MapEvent"));
+        // A new stay has none until its own comes; the one before keeps its name, for four.
+        m.feed(30, OPCODE_MAP_ENTERED, &enter(699_002));
+        assert_eq!((m.event_of(30), m.event_of(10)), (None, Some("MadeUp_Hard_MapEvent")));
+        for (at, map) in [(40, 699_003), (50, 699_004), (60, 699_005)] {
+            m.feed(at, OPCODE_MAP_ENTERED, &enter(map));
+            m.feed(at, OPCODE_MAP_EVENT_JOIN, &join("MadeUp_Normal_MapEvent"));
+        }
+        assert!(m.event_of(10).is_some() && m.event_of(60).is_some());
+        m.feed(70, OPCODE_MAP_ENTERED, &enter(699_006));
+        m.feed(70, OPCODE_MAP_EVENT_JOIN, &join("MadeUp_Normal_MapEvent"));
+        assert!(m.event_of(10).is_none() && m.event_of(40).is_some());
     }
 }

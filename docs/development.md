@@ -430,11 +430,30 @@ in, is not a yes. Then:
 The command-line tool behind the meter: it captures and inspects the game's traffic. Run
 `target/release/packet-lab --help` for every command.
 
+**It needs the boss list.** The commands that run a meter (`meter`, `live`, `holdup`, `text`,
+`enrage`, `deaths`, `cleanses`, `summon-names`, `first-night`) take the bosses, the skills and
+the boss mechanics from the first `gamedata` with an `npcs.json` in or above the current folder, else in
+or above the program's own (so `target/release/packet-lab` finds the repo's from anywhere), or
+from the folder you give with `--gamedata <folder>`. Without a boss list only the bosses the
+traffic gives away are known: a fight with any other is split wherever the hitting stops, and
+its kill or wipe is missing. Running it from elsewhere used to split fights without a word; now
+a boxed warning says there's no list, first and last, on stderr (the exit code stays 0). Don't
+trust a replay that has it.
+
+**A session holds several game connections** (a new one at each login and zone change). Given
+a session folder, those same commands (but for `live`) read every one of them, each once,
+through one meter in time order, as the app saw them, and say on stderr which they read, with
+their message counts, and what they left out and why. Before, they read the longest alone.
+Given a flow folder (`captures/<session>/flows/<flow>`), they read that one. The commands that
+look at raw messages (`messages`, `opcodes`, `find`, `find-text`, `damage`, `hp`, `entities`,
+`buffs`) still read one, the longest, and name the others.
+
 ```bash
 # Capture until Ctrl+C
 target/release/packet-lab capture --process AION2
 
-# The meter over a recording, or the meter live in the terminal
+# The meter over a recording (each fight with the game's own name for its dungeon), or the
+# meter live in the terminal
 target/release/packet-lab meter captures/<session> --party
 target/release/packet-lab live
 
@@ -469,6 +488,9 @@ target/release/packet-lab uptime fights/3.json
 # idle time (--from and --to, in seconds from the first hit, for part of it)
 target/release/packet-lab intervals fights/3.json --to 60
 
+# New content: a draft for the game data from a recording of it (see below)
+target/release/packet-lab first-night captures/<session> --out draft.txt
+
 # The Duty Mission boards: whether each reads to its end, when it was drawn, whose it is
 target/release/packet-lab duty captures/<session> captures/<other>
 
@@ -486,6 +508,27 @@ target/release/packet-lab trades captures/<session> captures/<later>
 # (see gamedata/README.md for this and the other game data commands)
 target/release/packet-lab market-icons <items.json> --from <icons folder> --fetched <date>
 ```
+
+**New content: `first-night`.** When a dungeon, a mode or a boss comes that our data doesn't
+have, record the first evening in it, from before you enter (the game says the place's name
+only as you do), and run `packet-lab first-night captures/<session> --out draft.txt`. The draft
+has four parts:
+
+1. each dungeon map: the game's own names for it, the dungeon and mode we read from them, and
+   whether `maps.json` has it. Solo places (Sealed Dungeons, Strongholds) are one line each;
+2. the mob types met there: how many, how they left, our name, where our data has them, and how
+   the traffic gave a boss away (a stagger gauge, a berserk time, a middle boss killed);
+3. each boss: pulls, kills, wipes, the enrage limit the game gave, its staggers, and each of its
+   casts: how often, cast time, time until it lands, cooldown, its HP at the first use in each
+   pull, and how often a stagger cut it, before or after it went off;
+4. what killed the party, by boss, with the boss's cast that came before it most often.
+
+The fights are the meter's, so it says what the app will have. Under the first two parts is what
+belongs in `gamedata/`, ready to paste (a `?` is for you to fill in). The command writes nothing there and
+won't put the draft there: check each line first, above all a mode, and a correction for a boss
+that may be in both modes. One evening's HP marks and lengths are leads, not facts; the top of
+the draft says what the traffic is missing. It holds no player's name and no entity number, but
+the recording does: share the draft, never the recording.
 
 ### Packet Lab (GUI)
 

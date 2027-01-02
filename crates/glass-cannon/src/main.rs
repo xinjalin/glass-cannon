@@ -29,7 +29,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use meter_core::live::{self, LiveEvent, LiveOptions};
-use meter_core::meter::{CastCounts, EncounterView, Glance, LiveBossCast, Meter, Scope, Snapshot, TargetView, DEFAULT_IDLE_TIMEOUT_US};
+use meter_core::meter::{EncounterView, Glance, Meter, Scope, Snapshot, TargetView, DEFAULT_IDLE_TIMEOUT_US};
 use meter_core::recorder::Side;
 use meter_core::session;
 
@@ -41,6 +41,8 @@ mod attempts;
 mod blackmarket;
 mod market;
 mod bosscasts;
+mod bossrows;
+mod bosstimers;
 mod collection;
 mod checklist;
 mod dummy;
@@ -55,6 +57,8 @@ mod inspect;
 mod arcana;
 mod launcher;
 mod launcherlook;
+mod learnt;
+mod learntmarks;
 mod battles;
 mod legions;
 mod connection;
@@ -97,6 +101,8 @@ mod update;
 mod corridor;
 mod invasions;
 
+pub(crate) use bosstimers::dangerous;
+use bosstimers::{BossAhead, NextCast};
 use gamedata::GameData;
 use store::{Appearance, Fight, FightDetails, History, Instances, KnownPlayers, Profile, Settings};
 
@@ -248,6 +254,10 @@ pub struct AppState {
     attempts: Mutex<store::Attempts>,
     /// Every boss's distinct casts, for the boss casts window.
     boss_casts: Mutex<store::BossCastBook>,
+    /// The earlier fight the boss timers go by, and the marks learnt, worked out once a pull.
+    boss_model: Mutex<bosstimers::Kept>,
+    /// Bosses the game data doesn't know, learnt from the traffic.
+    learnt_bosses: Mutex<learnt::Learnt>,
     pets: Mutex<store::PetBook>,
     /// What you've gained since the farming widget was last reset.
     farm: Mutex<farm::Farm>,
@@ -342,11 +352,14 @@ struct View {
     target: Option<TargetView>,
     /// Your best against the boss being fought.
     best: Option<store::Best>,
-    /// What the boss cast next the last time you fought it, from where this fight is.
+    /// What the boss casts next: by its script, else as in the earlier fight its timers go by,
+    /// from where this fight is (then none once it's been staggered).
     boss_next: Option<NextCast>,
-    /// The boss's next casts and whether its cast now is dangerous (the overlay's boss
-    /// alerts), and whether they sound.
+    /// The boss timers' rows, and whether its cast now is dangerous (the overlay's boss
+    /// alerts).
     boss_ahead: BossAhead,
+    /// How the boss timers are drawn, and whether learnt marks are among them.
+    boss_timers: store::BossTimers,
     /// Dungeon bosses' mechanics going on now (settings → boss mechanics), most important
     /// first: the boss warnings show them before the casts.
     boss_mechanics: Vec<meter_core::mechanics::Alert>,
@@ -372,50 +385,6 @@ struct View {
     invasion_watch: bool,
 }
 
-/// A boss's next cast, as it came the last time you fought it.
-#[derive(Serialize)]
-struct NextCast {
-    skill: u32,
-    skill_name: Option<String>,
-    cast_ms: u32,
-    /// How long after it went off its marked areas landed (0: none).
-    lands_ms: u32,
-    /// Worth a warning: see [`dangerous`].
-    danger: bool,
-    /// Shown by the boss timers: as you set it in the boss casts window, else as the
-    /// warning goes.
-    timer: bool,
-    /// Seconds from now.
-    in_s: f64,
-}
-
-/// The boss's casts ahead, and the one it's casting now that's dangerous, if any.
-#[derive(Serialize, Default)]
-struct BossAhead {
-    /// The cast to warn of: the dangerous one that comes first. The meter's cast line may be
-    /// showing another (a harmless one that comes sooner).
-    cast: Option<LiveBossCast>,
-    /// There is one: a warning, not just a bar.
-    cast_danger: bool,
-    /// Its next casts that matter (at most [`UPCOMING`], within [`UPCOMING_S`]).
-    upcoming: Vec<NextCast>,
-}
-
-/// Bosses cast these this often or more in a fight as routine; they're not worth a warning.
-const ROUTINE_CASTS: usize = 8;
-const UPCOMING: usize = 5;
-const UPCOMING_S: f64 = 60.0;
-/// A cast this long (or one that marks the ground) is dangerous, unless you say otherwise.
-/// 2.5 s: at 2 s, bosses' short casts of 2.0-2.2 s chimed every few seconds in a fight.
-/// (analysis.js's `looksDangerous` says the same for the [boss] tab.)
-const DANGER_CAST_MS: u32 = 2500;
-
-/// Whether a boss skill gets a warning: as you marked it (the analysis window's [boss]
-/// tab), else when it marks the ground or takes [`DANGER_CAST_MS`] or more to cast.
-pub(crate) fn dangerous(marks: &std::collections::BTreeMap<u32, bool>, skill: u32, cast_ms: u32, lands_ms: u32) -> bool {
-    marks.get(&skill).copied().unwrap_or(lands_ms > 0 || cast_ms >= DANGER_CAST_MS)
-}
-
 /// Which boss casts are warned of, where it's been said: yours (settings, the boss casts
 /// window), then the app's defaults (boss-cast-defaults.json), then our data's.
 pub(crate) fn cast_marks(app: &AppState, data: &GameData) -> std::collections::BTreeMap<u32, bool> {
@@ -427,67 +396,6 @@ pub(crate) fn cast_marks(app: &AppState, data: &GameData) -> std::collections::B
         marks.entry(skill).or_insert(true);
     }
     marks
-}
-
-/// Of a boss's casts under way (the one that comes first before the rest): the one the
-/// meter's cast line has, the first that's `shown`; and the one to warn of, the first of
-/// those that's a `danger`.
-fn pick_live(live: Vec<LiveBossCast>, shown: impl Fn(u32) -> bool, danger: impl Fn(&LiveBossCast) -> bool) -> (Option<LiveBossCast>, Option<LiveBossCast>) {
-    let mut live = live.into_iter().filter(|c| shown(c.skill)).peekable();
-    let line = live.peek().cloned();
-    (line, live.find(|c| danger(c)))
-}
-
-/// The boss casts the meter shows: not routine (cast [`ROUTINE_CASTS`] times or more in
-/// the last fight against it, or in this one so far: `counts`). Picks the live cast to show
-/// and the one to warn of (see [`pick_live`]), and gives what it cast next the last time
-/// (with a cast time or landing areas: a mechanic), from where this fight is.
-fn boss_casts_to_show(
-    history: &store::History,
-    data: &GameData,
-    marks: &std::collections::BTreeMap<u32, bool>,
-    timers: &std::collections::BTreeMap<u32, bool>,
-    enc: &mut EncounterView,
-    counts: &CastCounts,
-) -> BossAhead {
-    let kind = counts.boss_type.or(enc.target_type);
-    let last = kind.and_then(|kind| {
-        history.newest_first().find(|f| f.view.start_us != enc.start_us && f.view.boss_casts.iter().any(|c| c.boss_type == Some(kind)))
-    });
-    let casts = last.map_or(&[][..], |f| &f.view.boss_casts[..]);
-    let before = CastCounts::of(casts);
-    let routine = |skill: u32| [&before, counts].iter().any(|n| n.times(skill) >= ROUTINE_CASTS);
-    // Its landing areas last time, for a cast that hasn't gone off yet.
-    let lands_before = |skill: u32| casts.iter().filter(|c| c.skill == skill).map(|c| c.lands_ms).max().unwrap_or(0);
-    let (line, cast) = pick_live(
-        std::mem::take(&mut enc.boss_live),
-        |skill| !routine(skill) || marks.get(&skill) == Some(&true),
-        |c| dangerous(marks, c.skill, c.cast_ms, c.lands_ms.max(lands_before(c.skill))),
-    );
-    enc.boss_cast = line;
-    let cast_danger = cast.is_some();
-    let Some(now) = enc.boss_now_s else {
-        return BossAhead { cast, cast_danger, upcoming: Vec::new() };
-    };
-    let upcoming = casts
-        .iter()
-        .filter(|c| c.at_s > now && c.at_s - now <= UPCOMING_S)
-        .filter(|c| marks.get(&c.skill) == Some(&true) || timers.get(&c.skill) == Some(&true) || (!routine(c.skill) && (c.cast_ms > 0 || c.lands_ms > 0)))
-        .take(UPCOMING)
-        .map(|c| {
-            let danger = dangerous(marks, c.skill, c.cast_ms, c.lands_ms);
-            NextCast {
-                skill: c.skill,
-                skill_name: data.boss_skill_name(c.skill),
-                cast_ms: c.cast_ms,
-                lands_ms: c.lands_ms,
-                danger,
-                timer: timers.get(&c.skill).copied().unwrap_or(danger),
-                in_s: c.at_s - now,
-            }
-        })
-        .collect();
-    BossAhead { cast, cast_danger, upcoming }
 }
 
 /// Keeps the app's records up with the meter: ends a fight that has gone quiet, moves
@@ -503,7 +411,7 @@ fn boss_casts_to_show(
 fn pump(app: &AppState) {
     let now = app.engine.now();
     let auto_scope = !lock(&app.settings).manual_scope;
-    let (finished, known, entered, pvp, field_bosses, contents, trades) = {
+    let (finished, known, entered, pvp, field_bosses, contents, trades, learnt) = {
         let mut meter = app.engine.meter();
         meter.tick(now);
         let known = remember_players(app, &mut meter);
@@ -532,8 +440,13 @@ fn pump(app: &AppState) {
         }
         // Your trades at the broker: kept (and written) once the meter's lock is let go.
         let trades = meter.take_trades();
-        (meter.take_finished(), known, meter.take_instances(), meter.take_pvp(), meter.take_field_bosses(), contents, trades)
+        let learnt = meter.take_learnt_bosses();
+        (meter.take_finished(), known, meter.take_instances(), meter.take_pvp(), meter.take_field_bosses(), contents, trades, learnt)
     };
+    // (Written once the meter's lock is let go, as the trades are.)
+    if !learnt.is_empty() {
+        lock(&app.learnt_bosses).add(learnt);
+    }
     market::take(app, trades);
     lock(&app.field_bosses).update(field_bosses);
     checklist::take(app, &contents);
@@ -688,7 +601,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         let target = if target_line { meter.target() } else { None };
         (meter.glance(), ping, cubes, souls, pvp_now, mechanics, target)
     };
-    let Glance { snapshot: mut snap, fallen, boss_casts: cast_counts } = glance;
+    let Glance { snapshot: mut snap, fallen, boss_casts: cast_counts, boss_moves } = glance;
     if let (Some(open), Some(enc)) = (&expanded, snap.encounter.as_mut()) {
         let rows = enc.players.iter_mut().chain(enc.healing.iter_mut()).chain(enc.taken.iter_mut());
         for row in rows.filter(|r| !open.contains(&r.id)) {
@@ -701,8 +614,11 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
     // skill renamed): the meter's boss types, mechanics and skill groups from it again,
     // or no mob would be a boss until the next start.
     if data.take_meter_stale() {
+        let learnt = lock(&app.learnt_bosses).types();
         let mut meter = app.engine.meter();
         meter.set_boss_types(data.boss_types());
+        meter.set_never_bosses(data.dummy_types());
+        meter.set_learnt_bosses(learnt);
         meter.set_shield_bases(data.shield_bases());
         meter.set_mechanics(data.mechanics());
         meter.set_skill_groups(data.skill_groups().clone());
@@ -734,20 +650,27 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
     let mut boss_ahead = BossAhead::default();
     if let Some(enc) = snap.encounter.as_mut().filter(|e| e.active && e.target_boss) {
         let marks = cast_marks(&app, &data);
-        let mut timers = lock(&app.settings).boss_skill_timers.clone();
+        let (mut timers, learn_marks) = {
+            let s = lock(&app.settings);
+            (s.boss_skill_timers.clone(), s.boss_timers.learnt)
+        };
         for (skill, on) in data.default_cast_timers() {
             timers.entry(skill).or_insert(on);
         }
-        boss_ahead = boss_casts_to_show(&history, &data, &marks, &timers, enc, &cast_counts);
-        boss_next = boss_ahead.upcoming.first().map(|c| NextCast {
-            skill: c.skill,
-            skill_name: c.skill_name.clone(),
-            cast_ms: c.cast_ms,
-            lands_ms: c.lands_ms,
-            danger: c.danger,
-            timer: c.timer,
-            in_s: c.in_s,
-        });
+        let boss = bosstimers::boss_of(enc, &cast_counts);
+        let script = boss.and_then(|boss| data.boss_scripts().get(&boss)).map(|s| &**s);
+        let (mut model, mut learnt) = (None, None);
+        if let Some(boss) = boss {
+            let newest_us = history.newest_first().next().map(|f| f.view.start_us);
+            let pull = bosstimers::Pull { boss, start_us: enc.start_us, fights: history.len(), newest_us };
+            let fights = || history.newest_first().map(|f| &f.view);
+            let mut kept = lock(&app.boss_model);
+            model = kept.model(pull, fights);
+            // Marks learnt from your own fights, for a boss with no script alone.
+            learnt = (learn_marks && script.is_none()).then(|| kept.learnt(pull, fights));
+        }
+        let by = bosstimers::By { model: model.as_deref(), script, moves: &boss_moves, learnt: learnt.as_deref().unwrap_or_default() };
+        (boss_ahead, boss_next) = bosstimers::boss_casts_to_show(by, |skill| data.boss_skill_name(skill), &marks, &timers, enc, &cast_counts);
     }
     let name_remembered = profile.apply(&mut snap);
     let settings = lock(&app.settings).clone();
@@ -797,6 +720,7 @@ fn snapshot(app: State<'_, Arc<AppState>>, expanded: Option<Vec<u64>>) -> View {
         best,
         boss_next,
         boss_ahead,
+        boss_timers: settings.boss_timers,
         boss_mechanics,
         alert_sound: settings.alert_sound,
         sounds: sound_setup,
@@ -1269,6 +1193,7 @@ fn main() {
     history.fill_low_hp(&FightDetails::new(&config_dir));
     let attempts = store::Attempts::load(&config_dir, &history);
     let boss_casts = store::BossCastBook::load(&config_dir, &history);
+    let learnt_bosses = learnt::Learnt::load(&config_dir, replay);
     let settings = Settings::load(&config_dir);
     let updates = update::Switch::load(&config_dir);
     let (settings, updates) = if args.walk { walk::offline(settings, updates) } else { (settings, updates) };
@@ -1278,6 +1203,8 @@ fn main() {
             meter: Mutex::new({
                 let mut m = Meter::default();
                 m.set_boss_types(data.boss_types());
+                m.set_never_bosses(data.dummy_types());
+                m.set_learnt_bosses(learnt_bosses.types());
                 m.set_shield_bases(data.shield_bases());
                 m.set_mechanics(data.mechanics());
                 m.set_skill_groups(data.skill_groups().clone());
@@ -1331,6 +1258,8 @@ fn main() {
         bests: Mutex::new(store::Bests::load(&config_dir_for_pvp)),
         attempts: Mutex::new(attempts),
         boss_casts: Mutex::new(boss_casts),
+        boss_model: Mutex::default(),
+        learnt_bosses: Mutex::new(learnt_bosses),
         pets: Mutex::new(store::PetBook::load(&config_dir_for_pvp)),
         farm: Mutex::new(farm::Farm::default()),
         collection: Mutex::new(store::CollectionBook::load(&config_dir_for_pvp)),
@@ -1437,6 +1366,7 @@ fn main() {
             widgets::set_boss_hp,
             widgets::set_boss_casts,
             widgets::set_boss_mechanics,
+            widgets::set_boss_timers,
             widgets::set_boss_on_you,
             widgets::set_cubes_need_key,
             widgets::set_pet_souls,
@@ -1852,48 +1782,5 @@ mod tests {
         }
         // It's heard once the launcher is there to come up.
         assert!(at("shell::start(") < at("call.listen("));
-    }
-
-    #[test]
-    fn a_boss_cast_warns_when_long_or_marking_the_ground_unless_marked() {
-        let none = std::collections::BTreeMap::new();
-        // Short casts (the 2.0-2.2 s ones that chimed all fight) don't; 2.5 s and more do.
-        assert!(!dangerous(&none, 1, 2000, 0));
-        assert!(!dangerous(&none, 1, 2167, 0));
-        assert!(dangerous(&none, 1, 2500, 0));
-        assert!(dangerous(&none, 1, 4500, 0));
-        // Marking the ground does, however short.
-        assert!(dangerous(&none, 1, 700, 2150));
-        // What you marked in the [boss] tab wins.
-        let marks = std::collections::BTreeMap::from([(1, true), (2, false)]);
-        assert!(dangerous(&marks, 1, 500, 0));
-        assert!(!dangerous(&marks, 2, 4500, 1000));
-    }
-
-    #[test]
-    fn the_cast_shown_and_the_cast_warned_of_are_picked_each_on_its_own() {
-        let cast = |skill: u32, cast_ms: u32| LiveBossCast {
-            skill,
-            skill_name: None,
-            started_us: u64::from(skill),
-            cast_ms,
-            cast_left_ms: cast_ms,
-            lands_ms: 0,
-            lands_left_ms: 0,
-        };
-        let pick = |live: &[(u32, u32)]| {
-            let live = live.iter().map(|&(skill, ms)| cast(skill, ms)).collect();
-            let (line, warn) = pick_live(live, |skill| skill != 9, |c| c.cast_ms >= DANGER_CAST_MS);
-            (line.map(|c| c.skill), warn.map(|c| c.skill))
-        };
-        // One that matters: both.
-        assert_eq!(pick(&[(1, 3000)]), (Some(1), Some(1)));
-        // A routine one is passed over, for the line and the warning, dangerous or not.
-        assert_eq!(pick(&[(9, 3000), (1, 3000)]), (Some(1), Some(1)));
-        // A harmless one that comes first has the line; the warning stays on the dangerous one.
-        assert_eq!(pick(&[(2, 1000), (1, 3000), (3, 4000)]), (Some(2), Some(1)));
-        assert_eq!(pick(&[(2, 1000)]), (Some(2), None));
-        assert_eq!(pick(&[(9, 3000)]), (None, None));
-        assert_eq!(pick(&[]), (None, None));
     }
 }

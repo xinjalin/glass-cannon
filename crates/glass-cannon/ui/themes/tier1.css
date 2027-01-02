@@ -501,8 +501,6 @@ html.widget[data-ornaments="regalia"]:not([data-backdrop="clear"]) :is(#panel:ha
     linear-gradient(to bottom right, var(--warn-c) var(--t1-in), transparent var(--t1-out)) 0 0 / 40px 4px no-repeat, linear-gradient(to top right, var(--warn-c) var(--t1-in), transparent var(--t1-out)) 0 100% / 40px 4px no-repeat;
 }
 [data-ornaments="regalia"] :not([data-glass="clear"]) > #timers li { background: var(--t1-corners-small), var(--card); }
-[data-ornaments="regalia"] #timers li:not(.danger) .fill { background: linear-gradient(105deg, var(--acc-bar) calc(100% - 7px), transparent calc(100% - 6.4px)); }
-[data-ornaments="regalia"] #timers li.danger .fill { background: linear-gradient(105deg, var(--bad) calc(100% - 7px), transparent calc(100% - 6.4px)); }
 [data-ornaments="regalia"] :not([data-glass="clear"]) > #cubes .cube { background: linear-gradient(to bottom left, var(--cube) var(--t1-in), transparent var(--t1-out)) 100% 0 / 22px 3px no-repeat, linear-gradient(to top left, var(--cube) var(--t1-in), transparent var(--t1-out)) 100% 100% / 22px 3px no-repeat, var(--card); }
 
 /* ---------------------------------------------------------------- the crest itself */

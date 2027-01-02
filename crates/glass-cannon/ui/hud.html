@@ -32,7 +32,8 @@
     <!-- A boss's dangerous cast in the middle, as a card like the other alerts: what's
          happening (casting, landing, coming), the skill's name, and the time left. A few
          seconds before one is due, a heads-up; once over, it stays a moment, dimmed. A boss
-         mechanic (gamedata/boss-mechanics.json) goes first: what it is and what to do. -->
+         mechanic (gamedata/boss-mechanics.json) goes first: what it is and what to do (a
+         quiet one last). -->
     <section class="widget passive" data-widget="boss-warnings" data-label="boss warnings" hidden>
       <div id="warning" hidden>
         <div id="warning-what"></div>
@@ -41,7 +42,10 @@
       </div>
     </section>
 
-    <!-- The boss's next dangerous casts as bars counting down (from the last fight against it). -->
+    <!-- The boss's next casts, in the look picked for them (bars, a ladder, tags: data-look,
+         hud.js): counting down once one is sure, else the health it comes at, when it's ready
+         again, or about when it came in an earlier fight; and when it casts again while it's
+         staggered. -->
     <section class="widget passive" data-widget="boss-timers" data-label="boss timers" hidden>
       <ol id="timers"></ol>
     </section>
