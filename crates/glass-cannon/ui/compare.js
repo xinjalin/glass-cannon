@@ -448,8 +448,10 @@ function cmpPiece(p, d, side) {
   if (p.enchant) name.append(el("span", "in-plus", `+${p.enchant} `));
   name.append(called(p));
   const under = el("span", "cmp-item-under");
-  if (d && !d.error && d.grade) under.append(badge(d.grade, `Gear grade ${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100`));
-  const facts = [d && !d.error && d.level ? `Level ${d.level}` : "", p.exceed ? `exceed ${p.exceed}` : ""].filter(Boolean).join(", ");
+  const scale = ownScale(p);
+  const of100 = p.group === "arcana" ? `, our own estimate\n100 is the best ${kindOf(p, d)} there can be${scale}` : "";
+  if (d && !d.error && d.grade) under.append(badge(d.grade, `${of100 ? "Grade" : "Gear grade"} ${d.grade.letter}, ${d.grade.score.toFixed(1)} of 100${of100}`));
+  const facts = [d && !d.error && d.level ? `Level ${d.level}` : "", p.exceed ? `exceed ${p.exceed}` : "", scale && d && d.grade ? `scored as a ${p.grade}` : ""].filter(Boolean).join(", ");
   if (facts) under.append(cut(facts, "gk-note"));
   if (!d) under.append(el("span", "gk-note", "…"));
   if (d && d.error) under.append(cut(sentence(d.error), "gk-note"));

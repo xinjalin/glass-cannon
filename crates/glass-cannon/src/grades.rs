@@ -13,6 +13,9 @@
 //! - a line the global game's gear rolls on a slot where Korea's doesn't (Move Speed on
 //!   earrings, Might and Precision on accessories: the file's `global`) counts the share
 //!   the class carries it at on the slot that carries it most, as kisk's table has it;
+//! - the other way round, a line Korea's players are counted carrying that no item we know
+//!   of rolls on the slot (Perfect Chance on a cloak) isn't asked of a piece: it's in no
+//!   best piece and nothing to hope for, unless the piece itself has it;
 //! - the letters are kisk's bands.
 //!
 //! Six lines and the game's own largest rolls are what bring kisk's grades out: a +15
@@ -27,7 +30,8 @@
 //! An Arcana has no lines, only skills with levels, and cielui doesn't count the skills
 //! top players' Arcana carry. So an Arcana is graded by a stand-in of our own (see
 //! [`LineShares::grade_arcana`]): each skill counts by how widely the class's top players
-//! carry it on their gear, times its level. It isn't kisk's Arcana grade.
+//! carry it on their gear, times its level, against the best card of its kind and grade
+//! there can be. It isn't kisk's Arcana grade.
 //!
 //! Nothing is projected: a line that isn't fully bound counts at its size now. The counts
 //! come three ways, and the window swaps between them: top players' PvE gear, their PvP
@@ -37,6 +41,8 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+use crate::arcana::Makeup;
 
 /// Whose gear a piece is held against: top players' PvE gear, PvP gear, or all of it.
 pub const MODES: [&str; 3] = ["pve", "pvp", "all"];
@@ -241,6 +247,31 @@ pub struct IdealLine {
     pub elsewhere: bool,
 }
 
+/// A skill of the best Arcana there can be (see [`LineShares::grade_arcana`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ArcanaLine {
+    pub id: u32,
+    pub level: u8,
+    /// The share of the class's top players carrying it on their gear.
+    pub share: f64,
+}
+
+/// An Arcana's grade, and the best card it's held against: all from the one best card, so
+/// that they can't say different things.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArcanaGrade {
+    pub grade: Grade,
+    /// Each skill's part, in the order given.
+    pub parts: Vec<LineGrade>,
+    /// The skills of the best card that are counted, the most carried first (a few pools
+    /// have fewer counted than a card holds: whichever fill it up count nothing).
+    pub best: Vec<ArcanaLine>,
+    /// What would raise it: the best card's skills this one lacks, the most carried first,
+    /// and the skills of its own that they'd stand in for, the least carried first.
+    pub wanted: Vec<ArcanaLine>,
+    pub weakest: Vec<Reroll>,
+}
+
 /// What a piece was held against, for the window to say.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Against {
@@ -304,7 +335,7 @@ impl LineShares {
     pub fn plan(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64], holds: usize) -> Option<Plan> {
         let (_, parts) = self.grade(mode, class, slot, stats, skills)?;
         let key = slot_key(slot)?;
-        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key, stats)?;
         let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
         let mut shares: Vec<f64> = lines.values().map(|(s, _)| *s).chain(counted.skills.values().map(|c| share(*c))).collect();
         shares.sort_by(|a, b| b.total_cmp(a));
@@ -343,25 +374,14 @@ impl LineShares {
         Some(Plan { reset_all: full.len() > 1 && rerolls.len() == full.len(), rerolls, hopes, potential: Grade { score: potential, letter: letter(potential) }, room, room_adds })
     }
 
-    /// The skills a class's top players carry most on their gear that an Arcana doesn't
-    /// have (by ID, with the share), the most carried first: what a better one would.
-    pub fn arcana_hopes(&self, mode: &str, class: &str, skills: &[u64]) -> Vec<(u64, f64)> {
-        let Some(shares) = self.skill_shares(mode, class) else {
-            return Vec::new();
-        };
-        let mut most: Vec<(u64, f64)> = shares.iter().filter_map(|(id, s)| Some((id.parse().ok()?, *s))).filter(|(id, _)| !skills.contains(id)).collect();
-        most.sort_by(|a, b| b.1.total_cmp(&a.1));
-        most.truncate(4);
-        most
-    }
-
-    /// The best piece of a slot for a class, as the grades take it (what a score of 100
-    /// is): the lines, stats and skills, its top players carry most there, as many as
-    /// the best piece has, the most carried first. None for a slot that isn't graded or
-    /// has no counts.
-    pub fn ideal(&self, mode: &str, class: &str, slot: u64) -> Option<Vec<IdealLine>> {
+    /// The best piece of a slot for a class, as the system chosen takes it (what a score of
+    /// 100 is) for a piece with these lines: the stats and skills its top players carry
+    /// most there, the most carried first. As many as the best piece in the game has
+    /// (kisk's way), or as this piece holds as it is (aion2index's). None for a slot that
+    /// isn't graded or has no counts.
+    pub fn ideal(&self, system: &str, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<Vec<IdealLine>> {
         let key = slot_key(slot)?;
-        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key, stats)?;
         let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
         let largest = self.largest.get(key);
         let mut all: Vec<IdealLine> = lines
@@ -369,9 +389,12 @@ impl LineShares {
             .map(|(id, (s, elsewhere))| IdealLine { id: id.to_string(), skill: false, share: *s, largest: largest.and_then(|l| l.get(*id)).copied(), elsewhere: *elsewhere })
             .chain(counted.skills.iter().map(|(id, c)| IdealLine { id: id.clone(), skill: true, share: share(*c), largest: None, elsewhere: false }))
             .collect();
-        // Of two carried alike, stats before skills and then by ID: the same order every time.
-        all.sort_by(|a, b| b.share.total_cmp(&a.share).then_with(|| a.skill.cmp(&b.skill)).then_with(|| a.id.cmp(&b.id)));
-        all.truncate(self.lines.get(key).copied().unwrap_or(all.len()).max(1));
+        // Of two carried alike, one the piece has first, then stats before skills and then by
+        // ID: the same order every time.
+        let lacks = |l: &IdealLine| if l.skill { !skills.iter().any(|s| s.to_string() == l.id) } else { !stats.iter().any(|(id, _)| *id == l.id) };
+        all.sort_by(|a, b| b.share.total_cmp(&a.share).then_with(|| lacks(a).cmp(&lacks(b))).then_with(|| a.skill.cmp(&b.skill)).then_with(|| a.id.cmp(&b.id)));
+        let most = if system == SYSTEMS[1] { stats.len() + skills.len() } else { self.lines.get(key).copied().unwrap_or(all.len()).max(1) };
+        all.truncate(most);
         Some(all).filter(|a| !a.is_empty())
     }
 
@@ -380,6 +403,13 @@ impl LineShares {
     /// some slot isn't whole (Combat Speed is 13.0 on a weapon and 7.3 on gloves).
     pub fn percent(&self, id: &str) -> bool {
         self.largest.values().any(|l| l.get(id).is_some_and(|v| v.fract() != 0.0))
+    }
+
+    /// The lines (by name) some item we know of rolls on a slot, each with its ID and
+    /// largest roll, for the tests of what's recommended.
+    #[cfg(test)]
+    pub fn rolls_on(&self, slot: u64) -> BTreeMap<String, (String, f64)> {
+        slot_key(slot).and_then(|key| self.largest.get(key)).into_iter().flatten().map(|(id, v)| (self.name(id), (id.clone(), *v))).collect()
     }
 
     /// There are counts to grade by.
@@ -394,10 +424,16 @@ impl LineShares {
     /// the slot that carries it most, which is how kisk.app's own table has them (Move
     /// Speed on earrings as on boots, Might and Precision on accessories as on the
     /// weapon), flagged as from elsewhere. A line counted on the slot keeps its count.
-    fn stat_shares<'a>(&'a self, c: &'a Class, key: &str) -> Option<(&'a Slot, StatShares<'a>)> {
+    ///
+    /// Left out is the reverse: a line counted there that no item we know of rolls on the
+    /// slot (none has a largest roll). Nobody can be told to get it, and a best piece with it
+    /// couldn't be had. A piece that has it (`worn`, its stat lines) shows that it does
+    /// roll, and is graded with it. Where no largest rolls are known at all, nothing is.
+    fn stat_shares<'a>(&'a self, c: &'a Class, key: &str, worn: &[(&str, &str)]) -> Option<(&'a Slot, StatShares<'a>)> {
         let counted = c.slots.get(key).filter(|s| s.sample > 0)?;
         let share_in = |s: &Slot, id: &str| s.stats.get(id).map(|n| (*n as f64 / s.sample as f64).min(1.0));
-        let mut shares: StatShares = counted.stats.keys().filter_map(|id| Some((id.as_str(), (share_in(counted, id)?, false)))).collect();
+        let rolls = |id: &str| self.largest.get(key).is_none_or(|l| l.contains_key(id)) || worn.iter().any(|(have, _)| *have == id);
+        let mut shares: StatShares = counted.stats.keys().filter(|id| rolls(id)).filter_map(|id| Some((id.as_str(), (share_in(counted, id)?, false)))).collect();
         for id in self.global.get(key).into_iter().flatten() {
             if shares.contains_key(id.as_str()) {
                 continue;
@@ -411,8 +447,13 @@ impl LineShares {
     }
 
     fn class(&self, mode: &str, class: &str) -> Option<&Class> {
-        // Season 2's Brawler is the Korean game's Fighter (권성), whose counts these are.
-        let class = if class.trim().eq_ignore_ascii_case("Brawler") { "Fighter" } else { class.trim() };
+        // Season 2's Brawler is the Korean game's Fighter (권성), whose counts these are, and
+        // the Elementalist its Spiritmaster.
+        let class = match class.trim() {
+            c if c.eq_ignore_ascii_case("Brawler") => "Fighter",
+            c if c.eq_ignore_ascii_case("Elementalist") => "Spiritmaster",
+            c => c,
+        };
         self.modes.get(mode)?.classes.iter().find(|(name, _)| name.eq_ignore_ascii_case(class)).map(|(_, c)| c)
     }
 
@@ -436,29 +477,52 @@ impl LineShares {
         Some(most)
     }
 
-    /// Grades an Arcana by its skills (ID and level) and how far it can be enchanted. A
-    /// stand-in, since nobody counts the skills top players' Arcana carry:
+    /// Grades an Arcana by its skills (ID and level) against the best card there can be of
+    /// its kind and grade (`makeup`, by the arcana calculator's rules). A stand-in, since
+    /// nobody counts the skills top players' Arcana carry:
     ///
     /// - a skill counts how widely the class's top players carry it on their gear (its
     ///   share on the slot that carries it most), times its level;
-    /// - the best Arcana has the class's four most carried skills, each at level 1, and
-    ///   every level enchanting adds on the most carried of them (an Arcana's skills
-    ///   start at 1 and each enchant raises one of them: every +5 seen has nine levels
-    ///   over its four skills).
+    /// - the best card has the most carried skills of those its kind can carry, with the
+    ///   levels a card of its grade has on the most carried of them, as high as a skill
+    ///   gets. That card is 100, and nothing a card can't carry counts against it.
     ///
-    /// Each skill's part: its share, and its level over the most a skill could have.
-    pub fn grade_arcana(&self, mode: &str, class: &str, skills: &[(u64, u64)], max_enchant: u64) -> Option<(Grade, Vec<LineGrade>)> {
-        let shares = self.skill_shares(mode, class)?;
-        let mut most: Vec<f64> = shares.values().copied().collect();
-        most.sort_by(|a, b| b.total_cmp(a));
-        let top = (1 + max_enchant) as f64;
-        let best: f64 = most.iter().take(4).enumerate().map(|(i, s)| if i == 0 { *s } else { s / top }).sum();
-        if best <= 0.0 || skills.is_empty() {
+    /// Each skill's part: its share, and its level over the highest a skill gets. None
+    /// where there are no counts, and for a card the rules say there can't be: what would
+    /// be said of it would be wrong.
+    pub fn grade_arcana(&self, mode: &str, class: &str, makeup: &Makeup, skills: &[(u64, u64)]) -> Option<ArcanaGrade> {
+        if !makeup.allows(skills) {
             return None;
         }
-        let parts: Vec<LineGrade> = skills.iter().map(|(id, level)| LineGrade::of(shares.get(id.to_string().as_str()).copied().unwrap_or(0.0), (*level as f64 / top).min(1.0), false)).collect();
-        let score = (100.0 * parts.iter().map(|p| p.share * p.of_largest).sum::<f64>() / best).clamp(0.0, 100.0);
-        Some((Grade { score, letter: letter(score) }, parts))
+        let shares = self.skill_shares(mode, class)?;
+        let share = |id: u64| shares.get(id.to_string().as_str()).copied().unwrap_or(0.0);
+        let have: Vec<u64> = skills.iter().map(|(id, _)| *id).collect();
+        let card: Vec<ArcanaLine> = makeup.best(&|id| share(u64::from(id)), &have).into_iter().map(|(id, level)| ArcanaLine { id, level, share: share(u64::from(id)) }).collect();
+        let whole: f64 = card.iter().map(|l| l.share * f64::from(l.level)).sum();
+        if whole <= 0.0 {
+            return None;
+        }
+        let point = 100.0 / whole;
+        let parts: Vec<LineGrade> = skills.iter().map(|(id, level)| LineGrade::of(share(*id), *level as f64 / f64::from(makeup.max_level()), false)).collect();
+        let score = (point * skills.iter().map(|(id, level)| share(*id) * *level as f64).sum::<f64>()).clamp(0.0, 100.0);
+
+        // What it lacks goes into the places it has left, then in place of what few carry, as
+        // long as that is worth saying (as with a piece's rerolls).
+        let places = card.len().saturating_sub(skills.len());
+        let mut extra: Vec<usize> = (0..skills.len()).filter(|i| !card.iter().any(|l| u64::from(l.id) == have[*i])).collect();
+        extra.sort_by(|a, b| parts[*a].share.total_cmp(&parts[*b].share));
+        let (mut wanted, mut weakest) = (Vec::new(), Vec::new());
+        for (n, line) in card.iter().filter(|l| !have.contains(&u64::from(l.id))).enumerate() {
+            let out = n.checked_sub(places).and_then(|i| extra.get(i)).copied();
+            let (now, level) = out.map_or((0.0, 1), |i| (parts[i].share, skills[i].1));
+            if (line.share - now) * level as f64 * point < WORTH_A_REROLL {
+                break;
+            }
+            wanted.push(*line);
+            weakest.extend(out.map(|i| Reroll { line: i, now: now * level as f64 * point }));
+        }
+        let best = card.into_iter().filter(|l| l.share > 0.0).collect();
+        Some(ArcanaGrade { grade: Grade { score, letter: letter(score) }, parts, best, wanted, weakest })
     }
 
     /// A piece graded in the system chosen (one of [`SYSTEMS`]).
@@ -495,7 +559,7 @@ impl LineShares {
     /// piece can come out a line's worth apart from its page.
     pub fn grade_held(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<(Grade, Vec<LineGrade>)> {
         let key = slot_key(slot)?;
-        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key, stats)?;
         let held = stats.len() + skills.len();
         if held == 0 {
             return None;
@@ -529,7 +593,7 @@ impl LineShares {
     pub fn plan_held(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<Plan> {
         let (grade, parts) = self.grade_held(mode, class, slot, stats, skills)?;
         let key = slot_key(slot)?;
-        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key)?;
+        let (counted, lines) = self.stat_shares(self.class(mode, class)?, key, stats)?;
         let held = parts.len();
         let cut = Self::held_cut(&lines, counted, held);
         let point = 100.0 / held as f64;
@@ -561,7 +625,7 @@ impl LineShares {
     pub fn grade(&self, mode: &str, class: &str, slot: u64, stats: &[(&str, &str)], skills: &[u64]) -> Option<(Grade, Vec<LineGrade>)> {
         let key = slot_key(slot)?;
         let c = self.class(mode, class)?;
-        let (counted, lines) = self.stat_shares(c, key)?;
+        let (counted, lines) = self.stat_shares(c, key, stats)?;
         let share = |count: u64| (count as f64 / counted.sample as f64).min(1.0);
         // The best piece: the most carried lines, stats and skills alike, as many as top
         // players' pieces carry, each at its largest roll.
@@ -574,8 +638,8 @@ impl LineShares {
         let largest = self.largest.get(key);
         let mut parts = Vec::with_capacity(stats.len() + skills.len());
         for (id, value) in stats {
-            // A line no item we know of rolls on this slot (Korea's gear is ahead): at
-            // its full share, having nothing to measure its roll against.
+            // A line no item we know of rolls on this slot, and here it is: at its full
+            // share, having nothing to measure its roll against.
             let most = largest.and_then(|l| l.get(*id)).copied().filter(|v| *v > 0.0);
             let of_largest = match (roll(value), most) {
                 (Some(v), Some(most)) => (v / most).clamp(0.0, 1.0),
@@ -602,14 +666,21 @@ mod tests {
         let s = shares();
         // Three lines to the best boots: Move Speed (all), Perfect (90%), then Attack and
         // a skill at 80% each, the stat first.
-        let best = s.ideal("pve", "chanter", 8).unwrap();
+        let ideal = |mode, class, slot| s.ideal("kisk", mode, class, slot, &[], &[]);
+        let best = ideal("pve", "chanter", 8).unwrap();
         assert_eq!(best.iter().map(|l| (l.id.as_str(), l.skill, (l.share * 100.0).round() as u32, l.largest)).collect::<Vec<_>>(), [("MoveSpeed", false, 100, Some(29.4)), ("Perfect", false, 90, Some(6.4)), ("WeaponFixingDamage", false, 80, Some(23.0))]);
         // What a score of 100 is made of: the piece with those lines at those rolls.
         let (grade, _) = s.grade("pve", "Chanter", 8, &[("MoveSpeed", "29.4%"), ("Perfect", "6.4%"), ("WeaponFixingDamage", "23")], &[]).unwrap();
         assert!((grade.score - 100.0).abs() < 1e-9);
         // PvP's counts are their own; a slot that isn't graded, or a class not counted, has none.
-        assert_eq!(s.ideal("pvp", "Chanter", 8).unwrap().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["MoveSpeed", "Critical"]);
-        assert!(s.ideal("pve", "Chanter", 41).is_none() && s.ideal("pve", "Chanter", 1).is_none() && s.ideal("pve", "Bard", 8).is_none());
+        assert_eq!(ideal("pvp", "Chanter", 8).unwrap().iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["MoveSpeed", "Critical"]);
+        assert!(ideal("pve", "Chanter", 41).is_none() && ideal("pve", "Chanter", 1).is_none() && ideal("pve", "Bard", 8).is_none());
+        // Of two carried alike, the one the piece has: the skill, here, and not attack.
+        assert_eq!(s.ideal("kisk", "pve", "Chanter", 8, &[], &[18_760_000]).unwrap()[2].id, "18760000");
+        // aion2index's 100 is as many of them as the piece holds as it is, and no more.
+        let held = |stats: &[(&str, &str)], skills: &[u64]| s.ideal("aion2index", "pve", "Chanter", 8, stats, skills).unwrap().iter().map(|l| l.id.clone()).collect::<Vec<_>>();
+        assert_eq!(held(&[("Block", "26")], &[18_750_000]), ["MoveSpeed", "Perfect"]);
+        assert_eq!(held(&[("Block", "26"), ("CON", "9"), ("Critical", "9")], &[18_750_000]), ["MoveSpeed", "Perfect", "WeaponFixingDamage", "18760000"]);
         // A stat that rolls in tenths somewhere is a percentage; one that never does is a number.
         assert!(s.percent("MoveSpeed") && s.percent("Perfect") && !s.percent("WeaponFixingDamage") && !s.percent("Critical") && !s.percent("Nothing"));
     }
@@ -686,27 +757,82 @@ mod tests {
         assert!(p.rerolls.is_empty() && !p.reset_all && p.potential.score == 100.0);
         assert!(s.plan("pve", "Templar", 8, &[], &[], 3).is_none());
         assert_eq!((s.name("MoveSpeed"), s.name("Nope")), ("Move Speed".to_string(), "Nope".to_string()));
-        assert_eq!(s.arcana_hopes("pve", "Chanter", &[18_760_000]), [(18_750_000, 0.5)]);
+    }
+
+    /// A line counted in Korea that no item we know of rolls on the slot is asked of nobody,
+    /// and counts on a piece that has it.
+    #[test]
+    fn a_line_the_slot_cant_roll_is_recommended_to_nobody() {
+        let s: LineShares = serde_json::from_value(serde_json::json!({
+            "lines": { "Cape": 2 },
+            "largest": { "Cape": { "HardHit": 2.0, "DamageRatio": 2.0, "WIS": 20.0 } },
+            "modes": { "pve": { "classes": { "Chanter": { "players": 100, "slots": { "Cape": { "sample": 100, "stats": { "HardHit": 100, "Perfect": 95, "DamageRatio": 60, "WIS": 20 } } } } } } }
+        }))
+        .unwrap();
+        let ids = |lines: Option<Vec<IdealLine>>| lines.unwrap().into_iter().map(|l| l.id).collect::<Vec<_>>();
+        for system in SYSTEMS {
+            // The best cloak goes without it, and scores 100.
+            let best = [("HardHit", "2.0%"), ("DamageRatio", "2.0%")];
+            assert_eq!(ids(s.ideal(system, "pve", "Chanter", 19, &best, &[])), ["HardHit", "DamageRatio"], "{system}");
+            assert!((s.grade_by(system, "pve", "Chanter", 19, &best, &[]).unwrap().0.score - 100.0).abs() < 1e-9, "{system}");
+            // One that has it after all: counted at its share, and among the best.
+            let odd = [("HardHit", "2.0%"), ("Perfect", "4.0%")];
+            assert_eq!(ids(s.ideal(system, "pve", "Chanter", 19, &odd, &[])), ["HardHit", "Perfect"], "{system}");
+            let (grade, parts) = s.grade_by(system, "pve", "Chanter", 19, &odd, &[]).unwrap();
+            assert!((grade.score - 100.0).abs() < 1e-9 && parts[1].share == 0.95, "{system} {}", grade.score);
+        }
+        let worn = [("WIS", "2"), ("Block", "1")];
+        let hopes = |plan: Option<Plan>| plan.unwrap().hopes.into_iter().map(|h| h.id).collect::<Vec<_>>();
+        assert_eq!(hopes(s.plan("pve", "Chanter", 19, &worn, &[], 3)), ["HardHit", "DamageRatio"]);
+        assert_eq!(hopes(s.plan_held("pve", "Chanter", 19, &worn, &[])), ["HardHit", "DamageRatio"]);
     }
 
     #[test]
-    fn an_arcana_is_graded_by_its_skills_and_their_levels() {
+    fn an_arcana_is_graded_against_the_best_card_there_can_be() {
         let s = shares();
-        // On Chanters' gear: one skill 80% carry, one 50%; a +5 Arcana's best is the first at
-        // level 6 and the second at 1.
-        let best = 0.8 + 0.5 / 6.0;
-        let (grade, parts) = s.grade_arcana("pve", "Chanter", &[(18_760_000, 4), (18_750_000, 2), (18_730_000, 3)], 5).unwrap();
-        assert_eq!(parts.iter().map(|p| p.share).collect::<Vec<_>>(), [0.8, 0.5, 0.0]);
-        assert!((parts[0].of_largest - 4.0 / 6.0).abs() < 1e-9);
-        let want = 100.0 * (0.8 * 4.0 + 0.5 * 2.0) / 6.0 / best;
-        assert!((grade.score - want).abs() < 1e-9 && grade.letter == "S+", "{} vs {want}", grade.score);
-        // The best one is 100; one with skills nobody carries is 0.
-        assert_eq!(s.grade_arcana("pve", "Chanter", &[(18_760_000, 6), (18_750_000, 1)], 5).unwrap().0.score, 100.0);
-        assert_eq!(s.grade_arcana("pve", "Chanter", &[(1, 9)], 5).unwrap().0.letter, "D");
-        // No skills, a class without counts, a mode with no skills on gear: no grade.
-        assert!(s.grade_arcana("pve", "Chanter", &[], 5).is_none());
-        assert!(s.grade_arcana("pve", "Templar", &[(18_760_000, 1)], 5).is_none());
-        assert!(s.grade_arcana("pvp", "Chanter", &[(18_760_000, 1)], 5).is_none());
+        // On Chanters' gear: one skill 80% carry, one 50%, and three of this kind's aren't
+        // counted. The best +5 card has the first at 4, the most a skill gets, the second at
+        // 3, and any two of the rest.
+        let kind = Makeup::made(&[18_750_000, 18_730_000, 18_760_000, 18_710_000, 18_790_000], 4, 5);
+        let grade = |skills: &[(u64, u64)]| s.grade_arcana("pve", "Chanter", &kind, skills).unwrap();
+        let whole = 0.8 * 4.0 + 0.5 * 3.0;
+        let g = grade(&[(18_760_000, 4), (18_750_000, 2), (18_730_000, 2), (18_710_000, 1)]);
+        assert_eq!(g.parts.iter().map(|p| (p.share, p.of_largest)).collect::<Vec<_>>(), [(0.8, 1.0), (0.5, 0.5), (0.0, 0.5), (0.0, 0.25)]);
+        let want = 100.0 * (0.8 * 4.0 + 0.5 * 2.0) / whole;
+        assert!((g.grade.score - want).abs() < 1e-9 && g.grade.letter == "S+", "{} vs {want}", g.grade.score);
+        // Only what's counted is said of the best one. This card has its skills: none to want.
+        let best = [ArcanaLine { id: 18_760_000, level: 4, share: 0.8 }, ArcanaLine { id: 18_750_000, level: 3, share: 0.5 }];
+        assert_eq!((g.best.as_slice(), g.wanted.len(), g.weakest.len()), (&best[..], 0, 0));
+        // The best card is 100.
+        let g = grade(&[(18_760_000, 4), (18_750_000, 3), (18_730_000, 1), (18_790_000, 1)]);
+        assert!((g.grade.score - 100.0).abs() < 1e-9 && g.wanted.is_empty() && g.weakest.is_empty());
+        // One that lacks the second: it's wanted, in place of a skill nobody carries.
+        let g = grade(&[(18_730_000, 3), (18_760_000, 3), (18_710_000, 2), (18_790_000, 1)]);
+        assert_eq!((g.wanted.iter().map(|l| l.id).collect::<Vec<_>>(), g.weakest.as_slice()), (vec![18_750_000], &[Reroll { line: 3, now: 0.0 }][..]));
+        // Skills nobody carries: 0, a D, and two to want.
+        let none = Makeup::made(&[1, 2, 3, 4, 18_750_000, 18_760_000], 4, 5);
+        let g = s.grade_arcana("pve", "Chanter", &none, &[(1, 4), (2, 1), (3, 1), (4, 1)]).unwrap();
+        assert_eq!((g.grade.score, g.grade.letter, g.wanted.len(), g.weakest.len()), (0.0, "D", 2, 2));
+
+        // A Legend's own best: three skills at +0, a fourth by the first enchant, and the three
+        // left on the first. One still at three skills has a place to fill, and gives up none.
+        let legend = Makeup::made(&[18_750_000, 18_730_000, 18_760_000, 18_710_000], 3, 4);
+        let g = s.grade_arcana("pve", "Chanter", &legend, &[(18_760_000, 1), (18_710_000, 1), (18_730_000, 1)]).unwrap();
+        assert!((g.grade.score - 100.0 * 0.8 / (0.8 * 4.0 + 0.5)).abs() < 1e-9);
+        assert_eq!((g.best.iter().map(|l| l.level).collect::<Vec<_>>(), g.wanted.len(), g.weakest.len()), (vec![4, 1], 1, 0));
+        // A skill hardly more carried than the one it would stand in for isn't worth saying.
+        let near: LineShares = serde_json::from_value(serde_json::json!({ "modes": { "pve": { "classes": { "Chanter": { "players": 1, "slots": { "Ring": { "sample": 100, "skills": { "1": 90, "2": 80, "3": 70, "4": 12, "5": 10 } } } } } } } })).unwrap();
+        let five = Makeup::made(&[1, 2, 3, 4, 5], 4, 5);
+        let g = near.grade_arcana("pve", "Chanter", &five, &[(1, 4), (2, 3), (3, 1), (5, 1)]).unwrap();
+        assert!(g.grade.score < 100.0 && g.best[3].id == 4 && g.wanted.is_empty() && g.weakest.is_empty());
+
+        // No card there can be: a skill of another kind, a level past the highest, none at all.
+        for odd in [&[(1, 1), (18_760_000, 1), (18_750_000, 1), (18_730_000, 1)][..], &[(18_760_000, 6), (18_750_000, 1), (18_730_000, 1), (18_710_000, 1)], &[]] {
+            assert!(s.grade_arcana("pve", "Chanter", &kind, odd).is_none(), "{odd:?}");
+        }
+        // A class without counts, a mode with no skills on gear: no grade.
+        let card = [(18_760_000, 1), (18_750_000, 1), (18_730_000, 1), (18_710_000, 1)];
+        assert!(s.grade_arcana("pve", "Templar", &kind, &card).is_none() && s.grade_arcana("pvp", "Chanter", &kind, &card).is_none());
         assert!(is_arcana(41) && is_arcana(46) && !is_arcana(8) && !is_arcana(47));
     }
 

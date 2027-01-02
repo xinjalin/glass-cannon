@@ -65,6 +65,9 @@ struct Rules {
 
 #[derive(Debug, Deserialize)]
 struct GradeRule {
+    /// How many skills it has at +0, each at level 1.
+    #[serde(default)]
+    skills: u8,
     max_enchant: u8,
 }
 
@@ -157,7 +160,77 @@ fn from_id(id: u64) -> Option<(u8, &'static str, u8)> {
     (kind > 0 && (1..100).contains(&family)).then_some((kind as u8, grade, family as u8))
 }
 
+/// What a card in one place can be for a class: the inspect window holds an Arcana against
+/// this, by the same rules the plan goes by.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Makeup {
+    /// The skills it can carry, in the published table's order.
+    pool: Vec<u32>,
+    /// How many skills it has at +0, and the most it can have.
+    at_first: usize,
+    lines: usize,
+    /// Its skills' levels added up, at its largest enchant: each skill's first, and one an
+    /// enchant.
+    levels: usize,
+    max_level: u8,
+}
+
+impl Makeup {
+    /// One made up, for the tests of what reads it.
+    #[cfg(test)]
+    pub(crate) fn made(pool: &[u32], at_first: usize, max_enchant: usize) -> Self {
+        Self { pool: pool.to_vec(), at_first, lines: (at_first + max_enchant).min(4), levels: at_first + max_enchant, max_level: 4 }
+    }
+
+    pub(crate) fn max_level(&self) -> u8 {
+        self.max_level
+    }
+
+    /// Whether a card of these skills (ID and level) is one the rules know. One with a place
+    /// left has raised no skill yet, as [`best`](Self::best) takes it: a card that had would
+    /// be worth more than the best one.
+    pub(crate) fn allows(&self, skills: &[(u64, u64)]) -> bool {
+        let fits = |(i, (id, level)): (usize, &(u64, u64))| self.pool.iter().any(|p| u64::from(*p) == *id) && (1..=u64::from(self.max_level)).contains(level) && !skills[..i].iter().any(|(other, _)| other == id);
+        let filled = skills.len() == self.lines || skills.iter().all(|(_, level)| *level == 1);
+        (self.at_first..=self.lines).contains(&skills.len()) && filled && skills.iter().enumerate().all(fits) && skills.iter().map(|(_, l)| *l).sum::<u64>() <= self.levels as u64
+    }
+
+    /// The best such card, by what a level of each skill is worth: its skills and their
+    /// levels, the best first. Every skill is there at level 1 and the enchants left go to
+    /// the best of them, each as high as a skill gets (a Unique card's: 4, 3, 1 and 1). Of
+    /// two worth the same, one `worn` has comes first, then the published table's order.
+    ///
+    /// A card below Unique starts with fewer skills: its first enchants are taken to add the
+    /// missing ones, which the few such cards read all fit (`gamedata/README.md`).
+    pub(crate) fn best(&self, worth: &dyn Fn(u32) -> f64, worn: &[u64]) -> Vec<(u32, u8)> {
+        let mut pool = self.pool.clone();
+        pool.sort_by(|a, b| worth(*b).total_cmp(&worth(*a)).then_with(|| worn.contains(&u64::from(*b)).cmp(&worn.contains(&u64::from(*a)))));
+        pool.truncate(self.lines);
+        let mut left = self.levels.saturating_sub(pool.len());
+        pool.into_iter()
+            .map(|id| {
+                let more = left.min(usize::from(self.max_level) - 1);
+                left -= more;
+                (id, 1 + more as u8)
+            })
+            .collect()
+    }
+}
+
 impl Book {
+    /// What a card in this slot can be for a class (by the index's word for it), its grade
+    /// told by the most enchants it takes. None for a slot whose cards carry no skills, and
+    /// where the data doesn't have the slot, the class or the grade.
+    pub(crate) fn makeup(&self, slot: u64, class: &str, max_enchant: u64) -> Option<Makeup> {
+        let kind = self.planned_kinds().find(|k| k.slot == slot)?;
+        let grade = self.rules.grades.values().find(|g| u64::from(g.max_enchant) == max_enchant).filter(|g| g.skills > 0)?;
+        let skills = self.skills_of(class_of(std::iter::empty(), class)?);
+        let pool: Vec<u32> = skills.into_iter().filter(|(_, small)| kind.pools.contains(small)).map(|(id, _)| id).collect();
+        let levels = usize::from(grade.skills) + usize::from(grade.max_enchant);
+        let lines = usize::from(self.rules.slots).min(levels);
+        (self.rules.max_level > 0 && lines > 0 && pool.len() >= lines).then_some(Makeup { pool, at_first: usize::from(grade.skills), lines, levels, max_level: self.rules.max_level })
+    }
+
     /// It's there and has what a plan needs.
     fn usable(&self) -> bool {
         self.rules.slots > 0 && self.rules.grades.contains_key(PLANNED) && !self.classes.is_empty() && self.planned_kinds().next().is_some()
@@ -1435,6 +1508,44 @@ mod tests {
         let book = book();
         assert!(book.usable() && book.families.iter().all(|f| f.item_levels.is_empty()));
         assert!(book.cards.iter().all(|c| c.stats.is_empty() && c.stat_per_enchant.is_none()));
+    }
+
+    /// What a card can be: the pools of its kind, as many skills and levels as its grade has.
+    #[test]
+    fn what_a_card_can_be_goes_by_its_kind_and_grade() {
+        let book = book();
+        let of = |slot, enchant| book.makeup(slot, "Chanter", enchant);
+        let bell = of(44, 5).unwrap();
+        // Worth by number: the later the skill, the more.
+        let worth = |id: u32| f64::from(id);
+        assert_eq!(bell.best(&worth, &[]), [(id(16), 4), (id(15), 3), (id(14), 1), (id(13), 1)]);
+        assert_eq!(of(44, 4).unwrap().best(&worth, &[]), [(id(16), 4), (id(15), 1), (id(14), 1), (id(13), 1)]);
+        // (The Chalice takes all four pools.)
+        assert_eq!(of(41, 5).unwrap().best(&worth, &[]).iter().map(|(i, _)| *i).collect::<Vec<_>>(), [id(21), id(20), id(19), id(18)]);
+        // All worth the same: the ones worn first, then the table's order.
+        assert_eq!(bell.best(&|_| 1.0, &[u64::from(id(16))]).iter().map(|(i, _)| *i).collect::<Vec<_>>(), [id(16), id(12), id(13), id(14)]);
+        // No such slot, stat cards, a class or grade the data doesn't have, no data.
+        assert!(of(40, 5).is_none() && of(47, 5).is_none() && of(44, 9).is_none() && of(44, 0).is_none());
+        assert!(book.makeup(44, "Cleric", 5).is_none() && book.makeup(44, "", 5).is_none() && Book::default().makeup(44, "Chanter", 5).is_none());
+
+        let allows = |skills: &[(u32, u64)]| bell.allows(&skills.iter().map(|(n, l)| (u64::from(id(*n)), *l)).collect::<Vec<_>>());
+        assert!(allows(&[(12, 4), (13, 3), (14, 1), (15, 1)]) && allows(&[(12, 1), (13, 1), (14, 1), (15, 1)]));
+        // A Mirror's skill, a level past 4 or at 0, ten levels, a skill twice, three or five skills, none.
+        for odd in [&[(12, 1), (13, 1), (14, 1), (17, 1)][..], &[(12, 5), (13, 1), (14, 1), (15, 1)], &[(12, 0), (13, 1), (14, 1), (15, 1)], &[(12, 4), (13, 4), (14, 1), (15, 1)], &[(12, 1), (12, 1), (14, 1), (15, 1)], &[(12, 1), (13, 1), (14, 1)], &[(12, 1), (13, 1), (14, 1), (15, 1), (16, 1)], &[]] {
+            assert!(!allows(odd), "{odd:?}");
+        }
+        // Below Unique the first enchants add skills: one raised while a place is empty isn't
+        // a card the rules know, and would be worth more than the best that is.
+        let (legend, common) = (of(44, 4).unwrap(), Makeup::made(&[id(12), id(13), id(14), id(15)], 1, 2));
+        let as_ids = |skills: &[(u32, u64)]| skills.iter().map(|(n, l)| (u64::from(id(*n)), *l)).collect::<Vec<_>>();
+        assert!(legend.allows(&as_ids(&[(12, 1), (13, 1), (14, 1)])) && legend.allows(&as_ids(&[(12, 4), (13, 1), (14, 1), (15, 1)])));
+        assert!(!legend.allows(&as_ids(&[(12, 4), (13, 2), (14, 1)])) && !legend.allows(&as_ids(&[(12, 2), (13, 1), (14, 1)])));
+        assert!(common.allows(&as_ids(&[(12, 1)])) && common.allows(&as_ids(&[(12, 1), (13, 1), (14, 1)])) && !common.allows(&as_ids(&[(12, 3)])));
+        // The index's own word for two classes, with the shipped data.
+        let shipped = gamedata().arcana();
+        assert!(["Spiritmaster", "Elementalist", "Brawler", "Fighter"].iter().all(|c| shipped.makeup(42, c, 5).is_some()));
+        // Each grade is told from the others by its largest enchant.
+        assert_eq!(shipped.rules.grades.values().map(|g| (g.max_enchant, g.skills)).collect::<BTreeMap<_, _>>(), BTreeMap::from([(2, 1), (3, 2), (4, 3), (5, 4)]));
     }
 
     /// Every class plans with the shipped data: nothing asked, and every skill at its most.

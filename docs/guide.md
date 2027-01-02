@@ -2192,9 +2192,9 @@ score), and under it:
   side by side.
 
 **Gear grades.** A piece with lines of its own to reroll (weapons, armour, necklace,
-earrings and rings) gets a letter and a score out of 100 at the end of its row, and
-the character a **Gear grade** beside their gear score: the graded pieces' scores,
-averaged. A grade says how close the piece's lines come to what Korea's top players of
+earrings, rings, and a bracelet when its lines can be) gets a letter and a score out of
+100 at the end of its row, and the character a **Gear grade** beside their gear score: the
+graded pieces' scores, averaged. A grade says how close the piece's lines come to what Korea's top players of
 that class carry on that slot, the way [kisk.app](https://kisk.app/scoring) grades:
 
 - each line counts the share of those players who carry it on that slot, times its roll
@@ -2209,6 +2209,9 @@ that class carry on that slot, the way [kisk.app](https://kisk.app/scoring) grad
   Each counts the share the class carries it at on the slot that carries it most (Move
   Speed as on boots, Might as on the weapon), which is how kisk's own table has them;
   the line's hover says so;
+- the other way round, Korea's players carry some lines that no item we know of rolls on
+  that slot, Perfect Chance on a cloak most of all. Those are left out of the best piece
+  and of what to hope for. A piece that has such a line all the same is graded with it;
 - the piece's score is its lines added up, over the best piece of the slot: the six
   lines they carry most (crafted gear holds five, and a Philosopher's Stone adds one),
   all at the largest roll. That piece is 100;
@@ -2243,10 +2246,12 @@ against**; it's remembered). Swapping asks the index nothing. The counts are
 [cielui.com](https://cielui.com/stats/engrave)'s, of Korea's ranked players' gear in NC's
 armory, as of the day the page's last line says; they ship with the app and aren't
 fetched. Nothing is projected: a line that isn't fully bound counts at its size now.
-Belts, bracelets, amulets and runes aren't graded. Our scores come out as kisk's own do,
+Belts, amulets and runes aren't graded. Our scores come out as kisk's own do,
 to within a few points: its counts are of another day (October 2026, before an update
 gave Korea's chest pieces, shoulders, necklaces and earrings lines the global game
-doesn't have, which a third of its top players now carry in place of others).
+doesn't have, which a third of its top players now carry in place of others). A cloak
+can come out some points higher here, since we don't ask Perfect Chance of it. Which lines
+a slot can roll is from an item database of October 2026, before Season 2's gear.
 
 **Daevanion** (beside **Upgrades**) shows their Daevanion boards node by node: the
 boards with how far each is open; the one you pick as its grid, each node in its kind's
@@ -2274,23 +2279,34 @@ gain first, under **Most to gain**. Click one for what to do to it, beside the l
   most; **Stones**, for empty manastone slots; **Theostone**, when none is set.
 
 Under **To fill in** are the pieces with nothing to reroll but something of that kind
-left, and under **Arcana** each Arcana with enchants left, the skills on it few carry
-(**Few carry**), and the skills a better one would have (**Wanted**).
+left, and under **Arcana** each Arcana with enchants left, and those a better skill is
+missing from: the skills to have (**Wanted**), all ones that kind of card can carry, and the
+ones of its own they'd stand in for (**Fewest carry**).
 
 **Arcana** get a grade too, but it's an estimate of our own, not kisk's: nobody publishes
 which skills top players' Arcana carry. Each skill counts how widely the class's top
-players carry it on their gear (the share after it), times its level; 100 is their four
-most carried skills with every enchant on the first of them. The Arcana aren't counted in
-the character's **Gear grade**.
+players carry it on their gear (the share after it), times its level; 100 is the best card
+there can be of that kind and grade, by the same rules the arcana calculator goes by. A
+Bell is held only against the skills a Bell can carry. A Unique card has four of them and
+nine levels in all, and a skill stops at 4, so its best has the four most carried at 4, 3, 1
+and 1. A Legend, Rare or Common card is held against the best of its own grade, which has
+fewer levels: its first enchants are taken to add the skills it starts without, as on the few
+such cards we've read. So a full Legend can score 100 beside a better Unique at 92: scores of
+different grades of card don't compare, which a lower card's hover says, and its row in
+**Compare** (**scored as a Legend**). A card those rules don't know gets no grade. The Arcana
+aren't counted in the character's **Gear grade**.
 
 A graded piece opened beside the list has a coloured **corner** (bottom right of its card):
 click it, or **Best in slot** under the card, and the card turns over to the **best piece of
 that slot** for the class, what a grade of 100 is made of. Its lines are the ones the class's
 top players carry most there, the most carried first, each with the largest it rolls on that
 slot and the share who carry it; a tick marks the ones this piece has, and the line under
-the name counts them. Click the corner again, or **This piece**, to turn it back. (An
-Arcana's is the class's four most carried skills, every enchant on the first.) With
-animations turned off in Windows, the card just changes.
+the name counts them. By kisk it has six lines, and says how many this piece can hold when
+that's fewer; by aion2index it has as many as this piece holds now. Click the corner again,
+or **This piece**, to turn it back. An Arcana's is the best card of its own kind (**Best
+Bell for a Chanter**), each skill with the level it would have; where fewer of the skills it
+can carry are counted than it holds, only those show. With animations turned off in Windows,
+the card just changes.
 
 The **star** by a character's name keeps them as a favourite: your favourites sit under
 the search, each a click to look up again, the newest first. One line of them shows;

@@ -19,7 +19,7 @@ and artwork are Aion 2 game data and belong to NCSOFT. It comes from these place
 | `pets.json` (222 pets' names and genus, for the pet soul ticker) | the same bundle's pets; 14 more from [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) (commit `04182465a3ab`) | none: used without a licence; the 14 as `pantheon.json` |
 | `gear.json` (names, grades and item levels of 4,135 weapons, pieces of armour and accessories, for the gear players wear) | the same bundle's items; 498 more, and 237 newer item levels and 16 icon names, from [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) (commit `04182465a3ab`) | none: used without a licence; what is Aion DPS Meter's as `pantheon.json` |
 | `items.json` (names of materials, consumables and currencies by item ID, with their grade, for the farming widget; and each one's icon name, for the market window) | the same bundle's items; the names and grades of six titles and statues are Aion DPS Meter's, as `shop-items.json`'s | none: used without a licence |
-| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; the largest roll of each line on each slot; and the lines only the global game's gear rolls on a slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges); the global-only lines: the ones [kisk.app](https://kisk.app/scoring)'s table of shares has on a slot that the counts never do | none: used without a licence |
+| `line-shares.json` (how many of Korea's ranked players of each class carry each soul-binding line and skill on each slot, for PvE gear, PvP gear and all of it; the largest roll of each line on each slot; and the lines only the global game's gear rolls on a slot: what the inspect window grades gear by) | the counts: [cielui.com](https://cielui.com/stats/engrave)'s, of NC's armory (its item-stats answers, one a class and mode); the largest rolls: the same bundle's items (each item's random lines and their ranges); the global-only lines: the ones [kisk.app](https://kisk.app/scoring)'s table of shares has on a slot that the counts never do. One thing is put right in the counts: cielui files some skills several classes have by the same name under another class's ID, and here each is under the class's own (60 places of Chanter, Elementalist and Brawler, mended 2027-01-03; 22 more, of one to three players each, were of a class without such a skill and are left out) | none: used without a licence |
 | `wings.json` (116 wings' names, grades and factions by wing ID, for your collection and the black market's wings) | the same bundle's wings; 26 more, and two wings' newer grade, from [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) (commit `04182465a3ab`) | none: used without a licence; what is Aion DPS Meter's as `pantheon.json` |
 | `pantheon.json` (the Pantheon's artworks, statues and colossi by decoration ID: names, sides, stats and icon names, for your collection) | [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN (`Backend/src/data/aion2/pantheon.json`, from the game's own tables: 178 at commit `04182465a3ab`, and 124 that commit no longer has from `e5e8ec4b43be`) | the project is MIT (`LICENSE-MIT-AionDPSMeter.txt`), the game data in it NCSOFT's (see below) |
 | `npc-names.json` (NPCs' names: quest givers, merchants and the like, which the mob lists don't have) | the same bundle's NPCs | none: used without a licence |
@@ -104,6 +104,11 @@ What rests on less:
   the Frenzy and Purity sets read the same in the global game as in Korea's English, the
   icon names of 10 of the 52 cards, and the item levels marked `text tables`. The rest it
   has agrees with the index, every item level the index showed among it.
+- That a card below Unique gains the skills it starts without by its first enchants, and only
+  then raises levels: the table doesn't say it, and only a few enchanted ones were read (one Legend
+  among them), which all fit. The inspect window's best
+  Legend, Rare and Common cards go by it, and a card that raised a level with a place still
+  empty gets no grade there; the calculator plans Unique cards only.
 - That a family's cards that weren't read themselves grow as the ones that were. The app
   checks it against the card you wear before it says so.
 - 8 cards have `icon_confirmed: false`: the picture is on the asset server under the name its
@@ -223,7 +228,10 @@ index counts toward those three sets (the global index lists no stat kind in a s
   upper end of each item's random lines' ranges), and writes `line-shares.json`.
   `--taken` is the day cielui's page says its counts are of. It says which lines top
   players carry that no item in the database rolls on that slot (Korea's gear is
-  ahead): those count at their full share. The other way round, the lines the global
+  ahead): the app recommends those to nobody, and counts one at its full share on a
+  piece that has it. It also says which skills it put under the class's own ID, or left
+  out (`arcana.json` and `skills.json`, from `--data`, say which are whose). The other way
+  round, the lines the global
   game's gear rolls on a slot that Korea's doesn't are a table in the command (`GLOBAL`,
   from kisk.app's scoring page), written to the file as `global`; the app gives each
   the class's share on the slot that carries it most. The command says when the counts

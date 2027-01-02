@@ -243,7 +243,8 @@ The Inspect page's gear grades follow the method [kisk.app](https://kisk.app/sco
 publishes for its own, on
 [cielui.com](https://cielui.com/stats/engrave)'s counts of which lines Korea's ranked
 players carry (`gamedata/line-shares.json`: the counts only, fetched once with
-`packet-lab line-shares`). cielui publishes no licence for them; they're used without
+`packet-lab line-shares`; the skills it files under another class's ID are put under the
+class's own). cielui publishes no licence for them; they're used without
 one, credited on the page, and removed on request. The largest roll of each line on
 each slot, in the same file, is from the scraped item database the other item data
 comes from. The other way of grading the page offers follows how

@@ -294,6 +294,9 @@ enum Cmd {
         items: PathBuf,
         #[arg(long, default_value = "gamedata/line-shares.json")]
         out: PathBuf,
+        /// The folder with arcana.json and skills.json (which skills are each class's own)
+        #[arg(long, default_value = "gamedata")]
+        data: PathBuf,
         /// The day cielui's counts are of (its page says; recorded in the file)
         #[arg(long)]
         taken: String,
@@ -939,7 +942,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Wings { wings, out, scraped } => wings::run(&wings, &out, &scraped),
         Cmd::Pantheon { pantheon, out, commit } => pantheon::run(&pantheon, &out, &commit),
         Cmd::ItemNames { items, out, scraped } => item_names::run(&items, &out, &scraped),
-        Cmd::LineShares { items, out, taken, scraped } => line_shares::run(&out, &taken, &items, &scraped),
+        Cmd::LineShares { items, out, data, taken, scraped } => line_shares::run(&out, &data, &taken, &items, &scraped),
         Cmd::NpcNames { npcs, out, scraped } => npc_names::run(&npcs, &out, &scraped),
         Cmd::ShopItems { items, pets, gear, theostones, out, scraped } => shop_items::run(&items, &pets, &gear, &theostones, &out, &scraped),
         Cmd::MergeShopItems { names, at } => merge::shop_items(&names, &at.place()),

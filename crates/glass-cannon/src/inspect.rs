@@ -318,7 +318,8 @@ pub struct PieceDetail {
     /// How its lines compare with what top players of the class carry on the slot (see
     /// `grades.rs`), in the mode chosen. None for a piece that isn't graded.
     grade: Option<crate::grades::Grade>,
-    /// What would raise that grade (a graded piece's; an Arcana's `wanted` only).
+    /// What would raise that grade (an Arcana's: the skills to have, and the ones they'd
+    /// stand in for).
     plan: Option<Plan>,
     /// The best piece of its slot for the class: what a graded piece's card turns over to.
     ideal: Option<Ideal>,
@@ -338,8 +339,8 @@ pub struct PieceDetail {
 }
 
 /// The best piece of a slot for the class, as the grades take it (see
-/// `grades::LineShares::ideal`; an Arcana's is its class's four most carried skills, with
-/// every enchant on the first).
+/// `grades::LineShares::ideal`; an Arcana's is the best card of its own kind and grade, see
+/// `grades::LineShares::grade_arcana`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 struct Ideal {
     lines: Vec<IdealRow>,
@@ -708,28 +709,31 @@ fn piece_from(v: &Value, slot: u64) -> PieceDetail {
 
 /// The piece with its grade, each line's part in it, and what would raise it: for a
 /// piece with lines of its own to reroll, or an Arcana, of a class and slot there are
-/// counts for (else as it came). `skill_name` names a skill it could have instead.
-fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, system: &str, mode: &str, class: &str, skill_name: &dyn Fn(u64) -> String) -> PieceDetail {
-    // An Arcana: by its skills and their levels (our own stand-in, see `grades.rs`).
+/// counts for (else as it came). `cards` says what an Arcana can be; `skill_name` names a
+/// skill it could have instead.
+fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, cards: &crate::arcana::Book, system: &str, mode: &str, class: &str, skill_name: &dyn Fn(u64) -> String) -> PieceDetail {
+    // An Arcana: by its skills and their levels, against the best card of its kind and grade
+    // (our own stand-in, see `grades.rs`). One the rules don't know has no grade.
     if crate::grades::is_arcana(piece.slot) {
         let skills: Vec<(u64, u64)> = piece.skills.iter().map(|s| (s.id, s.level)).collect();
-        if let Some((mut grade, parts)) = shares.grade_arcana(mode, class, &skills, piece.max_enchant) {
-            // (The same sum in either system: only its word is the system's.)
-            grade.letter = crate::grades::letter_in(system, grade.score);
-            for (skill, part) in piece.skills.iter_mut().zip(parts) {
-                skill.part = Some(part);
-            }
-            piece.grade = Some(grade);
-            // What a better one would carry: the class's most carried skills it lacks.
-            let have: Vec<u64> = skills.iter().map(|(id, _)| *id).collect();
-            let hopes = shares.arcana_hopes(mode, class, &have).into_iter().map(|(id, share)| Hope { name: skill_name(id), skill: true, share, adds: 0.0, elsewhere: false }).collect();
-            piece.plan = Some(Plan { rerolls: Vec::new(), reset_all: false, hopes, potential: None, room: 0, room_adds: 0.0 });
-            // The best one: the four they carry most, every enchant's level on the first.
-            let top = 1 + piece.max_enchant;
-            let best = shares.arcana_hopes(mode, class, &[]);
-            let lines = best.iter().enumerate().map(|(i, (id, share))| IdealRow { name: skill_name(*id), value: format!("+{}", if i == 0 { top } else { 1 }), skill: true, share: *share, elsewhere: false, have: have.contains(id) }).collect();
-            piece.ideal = Some(Ideal::of(lines));
+        let Some(said) = cards.makeup(piece.slot, class, piece.max_enchant).and_then(|makeup| shares.grade_arcana(mode, class, &makeup, &skills)) else {
+            return piece;
+        };
+        let row = |l: &crate::grades::ArcanaLine| IdealRow { name: skill_name(l.id.into()), value: format!("+{}", l.level), skill: true, share: l.share, elsewhere: false, have: skills.iter().any(|(id, _)| *id == u64::from(l.id)) };
+        piece.ideal = Some(Ideal::of(said.best.iter().map(row).collect()));
+        piece.plan = Some(Plan {
+            rerolls: said.weakest.iter().map(|r| Worth { name: piece.skills[r.line].name.clone(), now: r.now }).collect(),
+            reset_all: false,
+            hopes: said.wanted.iter().map(|l| Hope { name: skill_name(l.id.into()), skill: true, share: l.share, adds: 0.0, elsewhere: false }).collect(),
+            potential: None,
+            room: 0,
+            room_adds: 0.0,
+        });
+        for (skill, part) in piece.skills.iter_mut().zip(said.parts) {
+            skill.part = Some(part);
         }
+        // (The same sum in either system: only its word is the system's.)
+        piece.grade = Some(crate::grades::Grade { letter: crate::grades::letter_in(system, said.grade.score), ..said.grade });
         return piece;
     }
     if piece.rerolls == 0 || (piece.lines.is_empty() && piece.skills.is_empty()) {
@@ -744,7 +748,7 @@ fn graded(mut piece: PieceDetail, shares: &crate::grades::LineShares, system: &s
     let holds = usize::try_from(piece.rerolls).unwrap_or(0) + 1;
     let plan = if system == crate::grades::SYSTEMS[1] { shares.plan_held(mode, class, piece.slot, &stats, &skills) } else { shares.plan(mode, class, piece.slot, &stats, &skills, holds) };
     // The best piece of the slot, and which of its lines this one has.
-    let ideal = shares.ideal(mode, class, piece.slot).map(|best| {
+    let ideal = shares.ideal(system, mode, class, piece.slot, &stats, &skills).map(|best| {
         Ideal::of(
             best.iter()
                 .map(|l| IdealRow {
@@ -1635,7 +1639,7 @@ pub async fn inspect_piece(app: State<'_, Arc<AppState>>, key: String, server: u
     };
     let data = lock(&app.data);
     let skill_name = |id: u64| u32::try_from(id).ok().and_then(|id| data.skill_meta(id).0).unwrap_or_else(|| format!("Skill {id}"));
-    Ok(graded(piece, data.line_shares(), &system, &mode, &class, &skill_name))
+    Ok(graded(piece, data.line_shares(), &data.arcana(), &system, &mode, &class, &skill_name))
 }
 
 /// One of the Daevanion boards of a character already looked up, node by node.
@@ -1928,13 +1932,17 @@ mod tests {
         assert_eq!((d.lines[0].id.as_str(), d.skills[0].id, d.rerolls, d.grade.is_none()), ("MoveSpeed", 18_730_000, 4, true));
         assert_eq!((d.stone_slots, d.theostone_slots, d.plan.is_none()), (4, 1, true));
         // Graded against the shipped counts: a plan comes with it, its skills named.
-        let shares: crate::grades::LineShares = serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/line-shares.json")).unwrap()).unwrap();
-        let g = graded(d.clone(), &shares, "kisk", "pve", "Chanter", &|id| format!("skill {id}"));
+        let data = gamedata();
+        let (shares, cards) = (data.line_shares(), data.arcana());
+        let g = graded(d.clone(), shares, &cards, "kisk", "pve", "Chanter", &|id| format!("skill {id}"));
         // The other system: its own score and bands, and each line a whole, three quarters or nothing.
-        let held = graded(d.clone(), &shares, "aion2index", "pve", "Chanter", &|id| format!("skill {id}"));
+        let held = graded(d.clone(), shares, &cards, "aion2index", "pve", "Chanter", &|id| format!("skill {id}"));
         let held_grade = held.grade.clone().unwrap();
         assert!(crate::grades::BANDS.iter().any(|(_, band)| *band == held_grade.letter) && held_grade.score >= g.grade.as_ref().unwrap().score);
         assert!(held.lines.iter().all(|l| l.part.is_some_and(|p| [0.0, 0.75, 1.0].contains(&p.weight))));
+        // kisk's best boots have six lines, the most any piece holds; aion2index's 100 is the
+        // three this one has.
+        assert_eq!((g.ideal.as_ref().unwrap().lines.len(), held.ideal.as_ref().unwrap().lines.len()), (6, 3));
         let plan = g.plan.unwrap();
         assert!(g.grade.is_some() && g.lines[0].part.is_some());
         assert_eq!(plan.rerolls.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Block", "Protection Circle"]);
@@ -1947,6 +1955,218 @@ mod tests {
         // A rune has none of it, and says `null` or nothing.
         let bare = piece_from(&json!({ "level": 40, "subStats": null }), 23);
         assert!(bare.lines.is_empty() && bare.set.is_none() && bare.soul_bind.is_empty());
+    }
+
+    fn gamedata() -> crate::gamedata::GameData {
+        crate::gamedata::GameData::load_for_tests(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata").into())
+    }
+
+    /// The classes, as the character index names them, each with its number, and the other
+    /// name two of them go by.
+    const CLASSES: [(&str, u32); 11] = [("Elementalist", 16), ("Fighter", 19), ("Gladiator", 11), ("Templar", 12), ("Assassin", 13), ("Ranger", 14), ("Sorcerer", 15), ("Spiritmaster", 16), ("Cleric", 17), ("Chanter", 18), ("Brawler", 19)];
+
+    /// An Arcana worn, as the index answers.
+    fn card(slot: u64, max_enchant: u64, skills: &[(u64, u64)]) -> PieceDetail {
+        piece_from(&json!({ "level": 90, "maxEnchantLevel": max_enchant, "subSkills": skills.iter().map(|(id, level)| json!({ "id": id, "level": level, "name": id.to_string() })).collect::<Vec<_>>() }), slot)
+    }
+
+    /// The Chanter's Bell a player showed us (January 2027): three of its "best" skills were a
+    /// Mirror's and a Parchment's, and the fourth stood at a level no skill has.
+    #[test]
+    fn a_bells_best_is_a_bell() {
+        let data = gamedata();
+        let name = |id: u64| data.skill_meta(id as u32).0.unwrap_or_default();
+        let as_shown = |slot, max_enchant, class: &str, skills: &[(u64, u64)]| graded(card(slot, max_enchant, skills), data.line_shares(), &data.arcana(), "aion2index", "pve", class, &name);
+        let bell = as_shown(44, 5, "Chanter", &[(18_750_000, 2), (18_790_000, 3), (18_710_000, 2), (18_770_000, 2)]);
+        let rows = |p: &PieceDetail| p.ideal.as_ref().unwrap().lines.iter().map(|l| format!("{} {}{}", l.name, l.value, if l.have { " has" } else { "" })).collect::<Vec<_>>();
+        assert_eq!(rows(&bell), ["Attack Preparation +4 has", "Blessing of Life +3 has", "Protection Circle +1", "Raging Spell +1 has"]);
+        // Survival Willpower, which hardly anyone carries, for Protection Circle, which hardly
+        // more do: not worth saying.
+        let plan = bell.plan.as_ref().unwrap();
+        assert!(plan.hopes.is_empty() && plan.rerolls.is_empty() && plan.potential.is_none());
+        assert!(bell.skills.iter().all(|s| s.part.is_some()));
+        // Without its most carried skill: that one, for the one fewest carry.
+        let bell = as_shown(44, 5, "Chanter", &[(18_790_000, 3), (18_710_000, 2), (18_770_000, 2), (18_730_000, 2)]);
+        let plan = bell.plan.as_ref().unwrap();
+        assert_eq!((plan.hopes.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), plan.rerolls.iter().map(|r| r.name.as_str()).collect::<Vec<_>>()), (vec!["Attack Preparation"], vec!["18790000"]));
+        // The best there is: 100, in the system's own word.
+        let best = as_shown(44, 5, "Chanter", &[(18_750_000, 4), (18_710_000, 3), (18_770_000, 1), (18_730_000, 1)]).grade.unwrap();
+        assert!((best.score - 100.0).abs() < 1e-9 && best.letter == "Radiant");
+
+        // What the rules don't know isn't graded, and nothing is called its best: a Mirror's
+        // skill on a Bell, a level no skill gets, a card of another class, a grade or a class
+        // there's no data of, a stat Arcana, and every card when the data isn't there.
+        for (slot, max_enchant, class, skills) in [
+            (44, 5, "Chanter", &[(18_760_000, 1), (18_710_000, 1), (18_770_000, 1), (18_730_000, 1)][..]),
+            (44, 5, "Chanter", &[(18_750_000, 6), (18_710_000, 1), (18_770_000, 1), (18_730_000, 1)]),
+            (44, 5, "Cleric", &[(18_750_000, 1), (18_710_000, 1), (18_770_000, 1), (18_730_000, 1)]),
+            (44, 7, "Chanter", &[(18_750_000, 1), (18_710_000, 1), (18_770_000, 1), (18_730_000, 1)]),
+            (44, 5, "Bard", &[(18_750_000, 1), (18_710_000, 1), (18_770_000, 1), (18_730_000, 1)]),
+            (47, 5, "Chanter", &[]),
+        ] {
+            let p = as_shown(slot, max_enchant, class, skills);
+            assert!(p.grade.is_none() && p.plan.is_none() && p.ideal.is_none() && p.skills.len() == skills.len(), "{slot} {max_enchant} {class} {skills:?}");
+        }
+        let bare = graded(card(44, 5, &[(18_750_000, 4), (18_710_000, 3), (18_770_000, 1), (18_730_000, 1)]), data.line_shares(), &crate::arcana::Book::default(), "kisk", "pve", "Chanter", &name);
+        assert!(bare.grade.is_none() && bare.plan.is_none() && bare.ideal.is_none());
+    }
+
+    /// The guard on everything the page calls best or says to hope for, over the shipped data
+    /// for each class, kind of card, grade and mode: an Arcana's skills are of its kind's
+    /// pools, at levels and in a number such a card can have; the best card scores 100 and
+    /// none scores more. (Checked against the data file itself, not by the code under test.)
+    #[test]
+    fn no_arcana_is_held_against_a_card_there_cant_be() {
+        let data = gamedata();
+        let (shares, cards) = (data.line_shares(), data.arcana());
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(data.dir().join("arcana.json")).unwrap()).unwrap();
+        let ids = |v: &Value| v.as_array().unwrap().iter().map(|n| n.as_u64().unwrap()).collect::<Vec<_>>();
+        let (slots, max_level) = (file["rules"]["slots"].as_u64().unwrap() as usize, file["rules"]["max_level"].as_u64().unwrap());
+        let mut seen = 0;
+        // (Which of a pool's skills, by the size of the pool and of the card.)
+        let mut sets: BTreeMap<(usize, usize), Vec<u32>> = BTreeMap::new();
+        for (class, code) in CLASSES {
+            for kind in file["kinds"].as_array().unwrap().iter().filter(|k| k["carries"] == "skills") {
+                let slot = kind["slot"].as_u64().unwrap();
+                let pool: Vec<u64> = ids(&kind["pools"]).iter().flat_map(|p| ids(&file["classes"][code.to_string()]["pools"][p.to_string()])).collect();
+                for (grade, rule) in file["rules"]["grades"].as_object().unwrap() {
+                    let (at_first, max_enchant) = (rule["skills"].as_u64().unwrap() as usize, rule["max_enchant"].as_u64().unwrap());
+                    let levels = at_first as u64 + max_enchant;
+                    for mode in crate::grades::MODES {
+                        let at = format!("{class} {slot} {grade} {mode}");
+                        let show = |skills: &[(u64, u64)]| graded(card(slot, max_enchant, skills), shares, &cards, "kisk", mode, class, &|id| id.to_string());
+                        // What's said of a card, held to what such a card can be.
+                        let check = |skills: &[(u64, u64)]| {
+                            let p = show(skills);
+                            let (ideal, plan, score) = (p.ideal.unwrap(), p.plan.unwrap(), p.grade.unwrap().score);
+                            let best: Vec<(u64, u64, f64)> = ideal.lines.iter().map(|l| (l.name.parse().unwrap(), l.value[1..].parse().unwrap(), l.share)).collect();
+                            assert!(!best.is_empty() && best.len() <= slots.min(levels as usize), "{at}: {best:?}");
+                            assert!(best.iter().enumerate().all(|(i, (id, level, share))| pool.contains(id) && (1..=max_level).contains(level) && *share > 0.0 && !best[..i].iter().any(|b| b.0 == *id)), "{at}: {best:?}");
+                            assert!(best.iter().map(|b| b.1).sum::<u64>() <= levels, "{at}: {best:?}");
+                            for h in &plan.hopes {
+                                let id: u64 = h.name.parse().unwrap();
+                                assert!(best.iter().any(|b| b.0 == id) && !skills.iter().any(|(have, _)| *have == id), "{at}: hopes for {id}");
+                            }
+                            assert!(plan.rerolls.len() <= plan.hopes.len() && plan.rerolls.iter().all(|r| skills.iter().any(|(id, _)| id.to_string() == r.name) && !best.iter().any(|b| b.0.to_string() == r.name)), "{at}");
+                            // What it's worth against the best one, without the 100 it's held to.
+                            let worth: f64 = p.skills.iter().map(|s| s.part.unwrap().share * s.level as f64).sum();
+                            (best.clone(), score, worth / best.iter().map(|b| b.1 as f64 * b.2).sum::<f64>(), plan.hopes.len())
+                        };
+                        // Plain cards at +0, from either end of the pool.
+                        let plain: Vec<(u64, u64)> = pool[..at_first].iter().map(|id| (*id, 1)).collect();
+                        let (best, ..) = check(&plain);
+                        check(&pool[pool.len() - at_first..].iter().map(|id| (*id, 1)).collect::<Vec<_>>());
+                        // The best card (whatever isn't counted fills it up): 100, and nothing to want.
+                        let mut skills: Vec<(u64, u64)> = best.iter().map(|b| (b.0, b.1)).collect();
+                        let rest: Vec<u64> = pool.iter().copied().filter(|id| !best.iter().any(|b| b.0 == *id)).collect();
+                        let fill = slots.min(levels as usize) - skills.len();
+                        skills.extend(rest.iter().take(fill).map(|id| (*id, 1)));
+                        let (_, score, _, hopes) = check(&skills);
+                        assert!((score - 100.0).abs() < 1e-9 && hopes == 0, "{at}: the best card is {score}");
+                        seen += 1;
+                        // No card of its grade that gets a score beats it: every set of as many
+                        // skills as it can have (of the large pools, some), its levels laid on
+                        // the most carried first.
+                        let n = pool.len();
+                        let most = slots.min(levels as usize);
+                        let mut share: BTreeMap<u64, f64> = BTreeMap::new();
+                        for some in pool.chunks_exact(at_first).chain([&pool[n - at_first..]]) {
+                            let p = show(&some.iter().map(|id| (*id, 1)).collect::<Vec<_>>());
+                            share.extend(p.skills.iter().map(|s| (s.id, s.part.unwrap().share)));
+                        }
+                        for count in at_first..=most {
+                            let sets = sets.entry((n, count)).or_insert_with(|| (0..1u32 << n).filter(|m| m.count_ones() as usize == count).step_by(if n > 6 { 211 } else { 1 }).collect::<Vec<_>>());
+                            for set in sets.iter() {
+                                let mut skills: Vec<(u64, u64)> = (0..n).filter(|i| set >> i & 1 == 1).map(|i| (pool[i], 1)).collect();
+                                skills.sort_by(|a, b| share[&b.0].total_cmp(&share[&a.0]));
+                                if count < most {
+                                    let (_, _, against, _) = check(&skills);
+                                    assert!(against <= 1.0 + 1e-9, "{at}: {skills:?} beats the best");
+                                }
+                                let mut left = levels - count as u64;
+                                for skill in &mut skills {
+                                    let more = left.min(max_level - 1);
+                                    skill.1 += more;
+                                    left -= more;
+                                }
+                                if count < most {
+                                    // Raised with a place still empty: no card the rules know,
+                                    // and nothing is said of it.
+                                    let p = show(&skills);
+                                    assert!(p.grade.is_none() && p.plan.is_none() && p.ideal.is_none(), "{at}: {skills:?}");
+                                    continue;
+                                }
+                                let (_, _, against, _) = check(&skills);
+                                assert!(against <= 1.0 + 1e-9, "{at}: {skills:?} beats the best");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, CLASSES.len() * 6 * 4 * 3);
+    }
+
+    /// The same guard for gear: each line called best or hoped for is one some item we know of
+    /// rolls on the slot, or a skill of the class's own of the sort the slot carries; there
+    /// are never more than the piece can hold; and the best piece scores 100, in both systems.
+    #[test]
+    fn no_piece_is_told_to_have_a_line_it_cant_roll() {
+        let data = gamedata();
+        let (shares, cards) = (data.line_shares(), data.arcana());
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(data.dir().join("arcana.json")).unwrap()).unwrap();
+        for (class, code) in CLASSES {
+            let pools = &file["classes"][code.to_string()]["pools"];
+            // (The small cards' pools: two of actives, two of passives.)
+            let of = |kinds: [&str; 2]| kinds.iter().flat_map(|k| pools[*k].as_array().unwrap()).map(ToString::to_string).collect::<Vec<_>>();
+            let (actives, passives) = (of(["2", "3"]), of(["4", "5"]));
+            for slot in [1, 2, 3, 4, 5, 6, 7, 8, 19, 10, 11, 12, 13, 14, 15, 16] {
+                let rolls = shares.rolls_on(slot);
+                let own: &[String] = match slot {
+                    1 | 2 | 13 | 14 => &actives,
+                    15 | 16 => &[],
+                    _ => &passives,
+                };
+                let can = |name: &str, skill: bool| if skill { own.iter().any(|id| id == name) } else { rolls.contains_key(name) };
+                for mode in crate::grades::MODES {
+                    for system in crate::grades::SYSTEMS {
+                        let at = format!("{class} {slot} {mode} {system}");
+                        let show = |stats: &[(String, String)], skills: &[String], made_with: usize| {
+                            let p = piece_from(
+                                &json!({
+                                    "subStatCount": made_with,
+                                    "subStats": stats.iter().map(|(id, value)| json!({ "id": id, "name": id, "value": value })).collect::<Vec<_>>(),
+                                    "subSkills": skills.iter().map(|id| json!({ "id": id.parse::<u64>().unwrap(), "level": 1, "name": id })).collect::<Vec<_>>(),
+                                }),
+                                slot,
+                            );
+                            let p = graded(p, shares, &cards, system, mode, class, &|id| id.to_string());
+                            let (ideal, plan) = (p.ideal.unwrap(), p.plan.unwrap());
+                            let held = stats.len() + skills.len();
+                            assert!(ideal.lines.len() <= if system == "kisk" { 6 } else { held }, "{at}: {} lines", ideal.lines.len());
+                            for (i, l) in ideal.lines.iter().enumerate() {
+                                assert!(can(&l.name, l.skill) && (l.skill || !l.value.is_empty()), "{at}: the best has {}", l.name);
+                                assert!(!ideal.lines[..i].iter().any(|o| o.name == l.name), "{at}: {} twice", l.name);
+                            }
+                            for h in &plan.hopes {
+                                assert!(can(&h.name, h.skill), "{at}: hopes for {}", h.name);
+                            }
+                            assert!(plan.rerolls.iter().all(|r| stats.iter().any(|(id, _)| *id == r.name) || skills.contains(&r.name)), "{at}");
+                            (ideal, plan.hopes.len(), p.grade.unwrap().score)
+                        };
+                        // Lines nobody wants: everything there is to hope for.
+                        let poor: Vec<(String, String)> = (0..4).map(|n| (format!("Nothing{n}"), "1".to_string())).collect();
+                        let (best, hopes, _) = show(&poor, &[], 4);
+                        assert!(hopes > 0, "{at}");
+                        // The best piece itself, its skills under the IDs a worn piece has.
+                        let stats: Vec<(String, String)> = best.lines.iter().filter(|l| !l.skill).map(|l| rolls[&l.name].clone()).map(|(id, v)| (id, v.to_string())).collect();
+                        let skills: Vec<String> = best.lines.iter().filter(|l| l.skill).map(|l| l.name.clone()).collect();
+                        let (again, _, score) = show(&stats, &skills, best.lines.len() - 1);
+                        assert!((score - 100.0).abs() < 1e-9 && again.have == again.lines.len(), "{at}: the best piece is {score}, with {} of {}", again.have, again.lines.len());
+                    }
+                }
+            }
+        }
     }
 
     /// The arcana window's cards: the character and their Arcana pieces as last looked up,
