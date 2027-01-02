@@ -1,4 +1,4 @@
-//! `packet-lab pet-map`: takes the mob spawn points of SkeeveAN's Aion DPS Meter (MIT) and
+//! `packet-lab pet-map`: takes the mob spawn points of SkeeveAN's Aion DPS Meter and
 //! writes `gamedata/pet-map.json`, for the pet map window: on each world and Abyss map,
 //! where the mobs that give each pet's souls spawn (metres, the game's own x and y: the
 //! mob spawns of a recording in Altgard sit on these, 2.4 m off at the median).
@@ -223,7 +223,7 @@ pub fn run(spawns: &Path, pet_spawns: &Path, regions: Option<&Path>, images: Opt
     let mut source = json!({
         "from": "SkeeveAN's Aion DPS Meter, Client/assets/aion2/pets/spawns.json (https://github.com/SkeeveAN/Aion-DPS-Meter)",
         "commit": commit,
-        "licence": "MIT, Copyright (c) 2026 SkeeveTV",
+        "licence": "NCSOFT's game data: not under that project's MIT licence, which is its code's (Copyright (c) 2026 SkeeveTV)",
         "note": "Aion 2 game data; names belong to NCSOFT. Positions in metres. Made with packet-lab pet-map.",
     });
     if regions.is_some() {

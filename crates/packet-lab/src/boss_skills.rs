@@ -1,4 +1,4 @@
-//! `packet-lab boss-skills`: takes the skill names of SkeeveAN's Aion DPS Meter (MIT, read
+//! `packet-lab boss-skills`: takes the skill names of SkeeveAN's Aion DPS Meter (read
 //! from the game's text tables) and writes `gamedata/boss-skills.json`: the game's own
 //! names for the mob and boss skills our `skills.json` only calls "Attack", doesn't have,
 //! or names differently, for the boss warnings, cast marks and death recaps.
@@ -51,7 +51,7 @@ pub fn run(names: &Path, skills: &Path, out: &Path, commit: &str) -> Result<()> 
         "source": {
             "from": "SkeeveAN's Aion DPS Meter, Backend/src/data/aion2/skill_names.json (https://github.com/SkeeveAN/Aion-DPS-Meter)",
             "commit": commit,
-            "licence": "MIT, Copyright (c) 2026 SkeeveTV",
+            "licence": "NCSOFT's game data: not under that project's MIT licence, which is its code's (Copyright (c) 2026 SkeeveTV)",
             "note": "Aion 2 game data; names belong to NCSOFT. The game's own names for the mob and boss skills skills.json doesn't name, or names differently (the game's wins). Made with packet-lab boss-skills.",
         },
         "skills": found,

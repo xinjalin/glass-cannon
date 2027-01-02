@@ -181,3 +181,13 @@ crest (all rights the guild's), the two factions' sigils and the shugo companion
 NCSOFT's), the companion's pictures (fan drawings of NCSOFT's characters), the built-in alert
 sounds, the fonts, game data and third-party software have their own terms: see
 [gamedata/README.md](gamedata/README.md) and [THIRD_PARTY.md](THIRD_PARTY.md).
+
+For the Collection page and the black market, the icon names of 271 skins, 356 skin IDs and the
+numbers of 38 outfits are from two fan sites, read on 2027-01-01:
+
+- <a href="https://metabot.gg/en/aion-2/skins">AION 2 Skins & Costumes - MetaBot.GG</a>: icon names,
+  and the set numbers of skins and outfits.
+- [aion2data.com](https://aion2data.com/skins): skin IDs, icon names and outfits' numbers.
+
+That data is not under the MIT licence above. The game data in it belongs to NCSOFT, and it will be
+removed on request.

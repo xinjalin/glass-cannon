@@ -15,7 +15,7 @@ const thing = (kind, slot, name, more = {}) => ({ kind, slot, id: (ids += 1), na
 const VIEW = () => {
   ids = 100;
   return {
-    skins_known: true, wings_known: true, decorations_known: true, characters: ["Player-A", "Player-B"],
+    skins_known: true, wings_known: true, decorations_known: true, characters: ["Player-A", "Player-B"], untied_skins: 0,
     entries: [
       thing("weapon", "Greatsword", "Second Blade", { grade: "Rare", owned: true, count: 3, icon: "Icon_A" }),
       thing("weapon", "Greatsword", "Blade One", { grade: "Epic", also: ["Earth Greatsword", "Old Greatsword"], icon: "Icon_B" }),
@@ -39,7 +39,7 @@ const VIEW = () => {
 
 // ---------------------------------------------------------------- the page
 
-async function open({ view = VIEW(), stored = {}, session = {}, refuse = false } = {}) {
+async function open({ view = VIEW(), stored = {}, session = {}, refuse = false, refuseOpen = false } = {}) {
   const doc = { on: {}, hidden: false, activeElement: null, addEventListener: (t, fn) => (doc.on[t] ||= []).push(fn) };
   // (What fire() needs of the nodes here: replaced by another, and told an event.)
   class Part extends Node {
@@ -63,6 +63,7 @@ async function open({ view = VIEW(), stored = {}, session = {}, refuse = false }
   const invoke = async (cmd, args = null) => {
     p.calls.push(args ? `${cmd} ${JSON.stringify(args)}` : cmd);
     if (cmd === "collection_icon") return args.icon === "Icon_B" ? null : `data:image/webp;base64,${args.icon}`;
+    if (cmd === "open_market_link" && refuseOpen) throw "no browser";
     if (cmd !== "collection") return null;
     if (p.refuse) throw "couldn't read it";
     return structuredClone(p.view);
@@ -121,6 +122,54 @@ await run({
     assert.deepEqual(p.picked(), { kind: "weapon", slot: "", show: "all" });
   },
 
+  async "skins you have that the data has no name for: one line with their number, by the count of the rest"() {
+    const p = await open();
+    const line = p.$("untied");
+    assert.deepEqual([line.textContent, line.title], ["", ""], "none: no line");
+    const tiles = p.tiles().length;
+    const before = [cells(p), p.text("count"), p.shelf()];
+    p.view.untied_skins = 20;
+    await p.poll();
+    assert.equal(line.textContent, "20 more the data can't name");
+    assert.equal(line.title, "Skins the game lists for your characters that the app has no name for yet. They aren't counted in the numbers here.");
+    assert.equal(line.parentElement.children[line.parentElement.children.indexOf(line) - 1].id, "count", "right under the skins' count");
+    // Words only: nothing in it, nothing it does, no style of its own; no picture, no number moved.
+    assert.ok(line.kids.every((k) => typeof k === "string"));
+    assert.deepEqual([line.getAttribute("style"), Object.keys(line.props), Object.keys(line.on)], [null, [], []]);
+    assert.equal(p.tiles().length, tiles);
+    assert.deepEqual([cells(p), p.text("count"), p.shelf()], before);
+    // The same whatever's picked.
+    p.kind("wings");
+    p.show("missing");
+    assert.equal(line.textContent, "20 more the data can't name");
+    p.view.untied_skins = 1;
+    await p.poll();
+    assert.equal(line.textContent, "1 more the data can't name");
+    p.view.untied_skins = 1234;
+    await p.poll();
+    assert.equal(line.textContent, "1,234 more the data can't name");
+    // Not before the game has listed your skins.
+    p.view.skins_known = false;
+    await p.poll();
+    assert.deepEqual([line.textContent, line.title], ["", ""]);
+    // (A line with nothing in it takes no place.)
+    assert.match(read("collection.css"), /\.cl-all > \.gk-note:empty \{ display: none; \}/);
+  },
+
+  async "every grade has its colour, the Heroic one too"() {
+    const view = VIEW();
+    const grades = ["Common", "Rare", "Epic", "Unique", "Heroic", "Special"];
+    view.entries = grades.map((grade) => thing("weapon", "Bow", `Bow ${grade}`, { grade }));
+    const p = await open({ view });
+    const css = read("panel.css");
+    for (const g of grades) {
+      const cls = `grade-${g.toLowerCase()}`;
+      assert.ok(p.tile(`Bow ${g}`).querySelector(`.art.${cls}`), g);
+      assert.match(css, new RegExp(`^(\\.[\\w-]+, )*\\.${cls}(, \\.[\\w-]+)* \\{ --grade: #`, "m"), `${g} has a colour`);
+    }
+    assert.ok(read("collection.html").includes('href="panel.css"') && read("blackmarket.html").includes('href="panel.css"'));
+  },
+
   async "its slots with how far along each is; the wings' factions; none for outfits"() {
     const p = await open();
     const slots = () => p.$("slots").children.map((b) => `${b.querySelector(".cl-slot").children.map((k) => k.textContent).join(" ")} ${bar(b)}`);
@@ -151,6 +200,40 @@ await run({
     }
     assert.ok(p.tile("Blade One").querySelector(".art.grade-epic"), "framed in its grade");
     assert.equal(p.root.querySelectorAll(".gk-bad").length, 0, "what's missing isn't red");
+  },
+
+  async "an outfit you have some of is missing, and says how far along it is"() {
+    const view = VIEW();
+    view.entries = view.entries.filter((e) => e.kind !== "outfit");
+    view.entries.push(
+      thing("outfit", null, "All Of It", { grade: "Rare", owned: true, pieces: [7, 7] }),
+      thing("outfit", null, "None Of It", { grade: "Rare", pieces: [0, 7] }),
+      thing("outfit", null, "One Piece", { pieces: [1, 5] }),
+      thing("outfit", null, "Some Of It", { grade: "Rare", pieces: [3, 7] }),
+      thing("outfit", null, "Who Knows", { pieces: [4, 0] }),
+      thing("outfit", null, "Who Knows One", { pieces: [1, 0] }),
+    );
+    const p = await open({ view });
+    assert.equal(cells(p)[3], "Outfits: 1 of 6");
+    p.kind("outfit");
+    assert.deepEqual(p.shelf().map((s) => s.replace(/\u00a0/g, " ")), ["- None Of It | Rare", "- One Piece | 1 of 5 pieces", "- Some Of It | Rare, 3 of 7 pieces", "- Who Knows | 4 pieces", "- Who Knows One | 1 piece", "+ All Of It | Rare"]);
+    const said = (name) => p.tile(name).title.split("\n").at(-1);
+    assert.equal(said("All Of It"), "Have: your characters have every piece of it");
+    assert.equal(said("None Of It"), "Missing: none of your characters has it yet");
+    assert.equal(said("Some Of It"), "Missing: your characters have 3 of its 7 pieces");
+    assert.equal(said("Who Knows"), "Your characters have 4 of its pieces, and the data doesn't say how many there are");
+    p.show("have");
+    assert.deepEqual(p.shelf(), ["+ All Of It | Rare"]);
+  },
+
+  async "facewear and shoulder pieces have a slot of their own, and only once there are some"() {
+    const view = VIEW();
+    const slots = async () => { const p = await open({ view }); p.kind("accessory"); return p.$("slots").children.map((b) => b.dataset.key); };
+    assert.deepEqual(await slots(), [], "one slot: no list of them");
+    view.entries.push(thing("accessory", "Shoulder", "Squirrel", { owned: true }));
+    assert.deepEqual(await slots(), ["slot ", "slot Earrings", "slot Shoulder"]);
+    view.entries.push(thing("accessory", "Facewear", "Beard"));
+    assert.deepEqual(await slots(), ["slot ", "slot Earrings", "slot Shoulder", "slot Facewear"]);
   },
 
   async "all there is to say of a thing is in its title"() {
@@ -408,8 +491,58 @@ await run({
     assert.deepEqual([...new Set(p.calls)], ["appearance", "collection"]);
   },
 
-  async "no brackets round a word or in a title, whatever's picked"() {
+  async "whose the skins' data is, under the skins: both sites' pages, opened in your browser only on a click"() {
     const p = await open();
+    const opened = () => p.calls.filter((c) => c.startsWith("open_market_link"));
+    const credit = p.$("credit");
+    const line = credit.querySelector("p");
+    assert.equal(line.textContent, "Skin IDs and icon names from MetaBot.GG and aion2data.com. Game data belongs to NCSOFT.");
+    assert.equal(credit.parentElement, p.$("list").parentElement, "on the shelf, under what's on it");
+    assert.equal(credit.parentElement.children.at(-1), credit);
+    // Buttons, so the keys get to them; each says its whole address before it's clicked.
+    const links = credit.querySelectorAll(".gk-link");
+    assert.deepEqual(links.map((b) => [b.tag, b.getAttribute("type"), b.textContent, b.title, b.getAttribute("rel"), b.getAttribute("tabindex"), b.disabled]), [
+      ["button", "button", "MetaBot.GG", "AION 2 Skins & Costumes - MetaBot.GG\nOpens https://metabot.gg/en/aion-2/skins in your browser", null, null, false],
+      ["button", "button", "aion2data.com", "aion2data.com's skins\nOpens https://aion2data.com/skins in your browser", null, null, false],
+    ]);
+    // Nothing's opened as it's shown, read again, or gone through.
+    await p.poll();
+    for (const kind of ["weapon", "armour", "accessory", "outfit", "wings", "pantheon"]) {
+      p.kind(kind);
+      assert.equal(credit.hidden, kind === "wings" || kind === "pantheon", kind);
+    }
+    p.kind("weapon");
+    p.type("zzz");
+    assert.equal(credit.hidden, false, "with nothing on the shelf too");
+    assert.deepEqual(opened(), []);
+    // A click opens that one, and says where.
+    const said = [];
+    const was = p.$("opened").replaceChildren.bind(p.$("opened"));
+    p.$("opened").replaceChildren = (...kids) => { said.push(kids.join("")); was(...kids); };
+    links[0].click();
+    await flush();
+    links[1].click();
+    await flush();
+    assert.deepEqual(opened(), ['open_market_link {"url":"https://metabot.gg/en/aion-2/skins"}', 'open_market_link {"url":"https://aion2data.com/skins"}']);
+    assert.deepEqual(said.filter(Boolean), ["Opened in your browser: metabot.gg", "Opened in your browser: aion2data.com"]);
+    assert.equal(p.text("opened"), "", "said for a moment");
+    // The app opens these addresses, and no other of theirs.
+    const allowed = readFileSync(new URL("../src/market.rs", import.meta.url), "utf8").match(/const CREDIT_PAGES: \[&str; 2\] = \[(.*)\];/)[1];
+    assert.deepEqual(JSON.parse(`[${allowed}]`), ["https://metabot.gg/en/aion-2/skins", "https://aion2data.com/skins"]);
+  },
+
+  async "a credited page that can't be opened says so"() {
+    const p = await open({ refuseOpen: true });
+    const said = [];
+    const was = p.$("opened").replaceChildren.bind(p.$("opened"));
+    p.$("opened").replaceChildren = (...kids) => { said.push(kids.join("")); was(...kids); };
+    p.$("credit-metabot").click();
+    await flush();
+    assert.deepEqual(said.filter(Boolean), ["Couldn't open it: no browser"]);
+  },
+
+  async "no brackets round a word or in a title, whatever's picked"() {
+    const p = await open({ view: { ...VIEW(), untied_skins: 3 } });
     let looked = 0;
     for (const kind of ["weapon", "armour", "accessory", "outfit", "wings", "pantheon"]) {
       p.kind(kind);

@@ -599,12 +599,13 @@ body[data-panel="action-bar"] { --ab-ready: #79dcaa; --ab-running: #6aa8f0; --ab
 /* ---------------------------------------------------------------- grades, and names to change */
 
 /* An item's grade as the game colours it: grey, green, blue, gold, orange. (The farming widget
-   and the market pins, the collection, the market and the black market go by these.) */
+   and the market pins, the collection, the market and the black market go by these. Heroic is
+   the game's word for the orange one; Legendary is the same one in other data.) */
 .grade-common { --grade: #9a9a9a; }
 .grade-rare { --grade: #4fa83a; }
 .grade-epic { --grade: #1f8fd0; }
 .grade-unique { --grade: #d8b015; }
-.grade-legendary { --grade: #e0661a; }
+.grade-heroic, .grade-legendary { --grade: #e0661a; }
 .grade-special { --grade: #b061d8; }
 .bc-name { padding: 0; color: var(--text); text-align: left; cursor: text; }
 .bc-name:hover { text-decoration: underline dotted; }

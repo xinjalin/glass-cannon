@@ -1,6 +1,6 @@
 {
   "source": {
-    "note": "Written by hand: the bosses of the Sealed Dungeons, Strongholds and Dimensional Invasions, which the scraped dungeon list (dungeons.json) doesn't have. Places and their bosses from Legaeon's Sealed Dungeons guide (https://legaeon.co.uk/guides/sealed-dungeons.html), aion2data.com's boss list (https://aion2data.com/bosses: its Stronghold Commanders; a stronghold it doesn't name goes by its commander) and ExpCarry's Dimensional Invasion guide (https://expcarry.com/aion-2-dimensional-invasion-guide), matched by name to the boss types in npcs.json. Aion 2 game data; names belong to NCSOFT. Not covered by Glass Cannon's MIT licence.",
+    "note": "Written by hand: the bosses of the Sealed Dungeons, Strongholds and Dimensional Invasions, which the scraped dungeon list (dungeons.json) doesn't have. Places and their bosses from Legaeon's Sealed Dungeons guide (https://legaeon.co.uk/guides/sealed-dungeons.html), aion2data.com's boss list (https://aion2data.com/bosses: its Stronghold Commanders; a stronghold it doesn't name goes by its commander) and ExpCarry's Dimensional Invasion guide (https://expcarry.com/aion-2-dimensional-invasion-guide), matched by name to the boss types in npcs.json. And a raid's mode the scrape misses: the hard mode of Abyssal Forge: Ludra (ReforgedAbyss, which dungeons.json has), from our own recording of 2027-01-01, its mobs matched to the normal mode's by their names in npcs.json. Aion 2 game data; names belong to NCSOFT. Not covered by Glass Cannon's MIT licence.",
     "checked": "2026-11-08"
   },
   "dungeons": {
@@ -431,6 +431,62 @@
     },
     "2110640": {
       "dungeon": "Stronghold_OutpostCaptainTarakha"
+    },
+    "2300277": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300278": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300279": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300280": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300281": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300282": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300283": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300284": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300285": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300286": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300287": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300288": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300289": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
+    },
+    "2300290": {
+      "dungeon": "ReforgedAbyss",
+      "mode": "Conquest [Hard]"
     },
     "2340057": {
       "dungeon": "Invasion_IncursionoftheSpirits"

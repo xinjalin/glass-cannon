@@ -804,7 +804,7 @@ mod tests {
     }
 
     /// A Chanter's dummy fight (2026-12-18): Guardian Blessing pressed 2 s before the first
-    /// hit (the game's cooldown 105.6 s, the skill data's 300 s) and Power of the Storm 1.2 s
+    /// hit (the game's cooldown 105.6 s, the skill data's 120 s) and Power of the Storm 1.2 s
     /// before (79.2 s), neither again in the 50.6 s fight.
     #[test]
     fn a_buff_pressed_before_the_pull_keeps_its_press() {

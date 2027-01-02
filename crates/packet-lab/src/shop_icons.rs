@@ -9,7 +9,7 @@
 //! few are fetched at a time; each is written under a temporary name and renamed once
 //! whole, so a run stopped part way leaves no half-written icon.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -56,9 +56,15 @@ pub fn fetch_all(icons: &BTreeSet<String>, dir: &Path) -> Result<()> {
 
 /// The same, shrunk to `size` pixels.
 pub fn fetch_all_sized(icons: &BTreeSet<String>, dir: &Path, size: u32) -> Result<()> {
-    let wanted = icons.len();
-    let had = icons.iter().filter(|icon| dir.join(file_for(icon)).exists()).count();
-    let queue: Mutex<Vec<&str>> = Mutex::new(icons.iter().map(String::as_str).filter(|icon| !dir.join(file_for(icon)).exists()).collect());
+    fetch_as(&icons.iter().map(|icon| (file_for(icon), icon.clone())).collect(), dir, size)
+}
+
+/// The same, each saved as the file it's listed by (`pet_1001.png` -> its portrait's name).
+pub fn fetch_as(files: &BTreeMap<String, String>, dir: &Path, size: u32) -> Result<()> {
+    let wanted = files.len();
+    let queue: Vec<(&String, &String)> = files.iter().filter(|(file, _)| !dir.join(file).exists()).collect();
+    let had = wanted - queue.len();
+    let queue = Mutex::new(queue);
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(30))
         .user_agent(crate::gamedata::USER_AGENT)
@@ -67,9 +73,9 @@ pub fn fetch_all_sized(icons: &BTreeSet<String>, dir: &Path, size: u32) -> Resul
     std::thread::scope(|s| {
         for _ in 0..AT_ONCE {
             s.spawn(|| loop {
-                let Some(icon) = queue.lock().expect("the queue").pop() else { return };
-                let out = dir.join(file_for(icon));
-                let part = dir.join(format!("{}.part", file_for(icon)));
+                let Some((file, icon)) = queue.lock().expect("the queue").pop() else { return };
+                let out = dir.join(file);
+                let part = dir.join(format!("{file}.part"));
                 let got = crate::item_icons::fetch_sized(&agent, icon, &part, size)
                     .and_then(|()| fs::rename(&part, &out).with_context(|| format!("naming {}", out.display())));
                 match got {

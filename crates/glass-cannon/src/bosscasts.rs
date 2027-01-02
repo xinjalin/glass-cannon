@@ -373,6 +373,28 @@ mod tests {
     }
 
     #[test]
+    fn the_raids_hard_mode_stands_with_its_normal_one() {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("gc-bosscasts-hard-{}-{n}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        // The shipped data: a cast seen in hard mode is under the raid, not "Elsewhere".
+        let data = GameData::load_for_tests(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata").into());
+        let mut book = BossCastBook::load(&dir, &crate::store::History::load(&dir));
+        let seen = SeenCast { cast_ms: 1500, lands_ms: 0, seen: 1, fights: 1, last_ms: 5 };
+        book.bosses.insert(2_300_290, [(1_803_110, seen)].into());
+        let none = BTreeMap::new();
+        let v = view(&data, &book, &none, &none, &BTreeMap::new());
+        let places: Vec<&PlaceSetup> = v.kinds.iter().flat_map(|k| &k.places).filter(|p| p.bosses.iter().any(|b| b.types.contains(&2_300_290))).collect();
+        assert_eq!(places.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Abyssal Forge: Ludra"]);
+        let ludra = places[0].bosses.iter().find(|b| b.name == "Eternal Ludra").unwrap();
+        assert!(ludra.types.contains(&2_301_014));
+        assert!(["Conquest", "Conquest [Hard]"].iter().all(|m| ludra.modes.iter().any(|x| x == m)), "{:?}", ludra.modes);
+        assert_eq!(ludra.casts.iter().map(|c| (c.skill, c.auto_warn)).collect::<Vec<_>>(), [(1_803_110, true)]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
     fn the_apps_mapping_names_and_sets_casts_and_yours_wins() {
         let dir = std::env::temp_dir().join(format!("gc-castmap-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();

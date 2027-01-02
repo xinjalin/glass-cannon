@@ -2069,7 +2069,7 @@
     },
     "12230000": {
       "class": "Templar",
-      "cooldown_s": 300.0,
+      "cooldown_s": 120.0,
       "damage_type": "Magic",
       "desc": "Increases Max HP by 5.4% for 300s and immediately restores HP by 5.4% of Max HP.\n\nNot affected by buff dispel effects.",
       "desc_max": "Increases Max HP by 15% for 300s and immediately restores HP by 15% of Max HP.\n\nNot affected by buff dispel effects.",
@@ -3619,7 +3619,7 @@
     },
     "13310000": {
       "class": "Assassin",
-      "cooldown_s": 90.0,
+      "cooldown_s": 60.0,
       "damage_type": "Magic",
       "desc": "Removes [Heart Gore] cooldown and deals 20% of damage dealt as extra damage for 10s.",
       "desc_max": "Removes [Heart Gore] cooldown and deals 20% of damage dealt as extra damage for 30s.",
@@ -7620,7 +7620,7 @@
           "unlock": 5
         },
         {
-          "desc": "x1.5 [Spirit's Descent] activation chance and damage for 30s",
+          "desc": "-30s cooldown",
           "id": 16250020,
           "unlock": 10
         },
@@ -10296,7 +10296,7 @@
     },
     "18420000": {
       "class": "Chanter",
-      "cooldown_s": 300.0,
+      "cooldown_s": 120.0,
       "damage_type": "Magic",
       "desc": "Increases the caster's Max HP by 5.4% for 300s and immediately restores 5.4% HP.\n\nNot affected by buff dispel effects.",
       "desc_max": "Increases the caster's Max HP by 15% for 300s and immediately restores 15% HP.\n\nNot affected by buff dispel effects.",
@@ -10671,6 +10671,13 @@
       "max_level": 40,
       "name": "Ferocity",
       "required_level": 22,
+      "specs": [
+        {
+          "desc": "-30s cooldown",
+          "id": 19280040,
+          "unlock": 20
+        }
+      ],
       "subtype": "Stigma",
       "type": "Stigma",
       "weapon": "Gauntlet"
@@ -10730,6 +10737,13 @@
       "name": "Phantom",
       "range": "4m",
       "required_level": 22,
+      "specs": [
+        {
+          "desc": "-30s cooldown",
+          "id": 19330040,
+          "unlock": 20
+        }
+      ],
       "subtype": "Stigma",
       "type": "Stigma",
       "weapon": "Gauntlet"
@@ -10774,12 +10788,19 @@
     },
     "19370000": {
       "class": "Brawler",
-      "cooldown_s": 90.0,
+      "cooldown_s": 60.0,
       "damage_type": "Physical",
       "max_level": 40,
       "name": "Full Force",
       "range": "4m",
       "required_level": 22,
+      "specs": [
+        {
+          "desc": "-30s cooldown",
+          "id": 19370030,
+          "unlock": 15
+        }
+      ],
       "subtype": "Stigma",
       "type": "Stigma",
       "weapon": "Gauntlet"
@@ -10986,6 +11007,6 @@
     "note": "Aion 2 game data as compiled by aion2.app, which sources it from NCSOFT. Not covered by Glass Cannon's MIT licence; game text and numbers belong to NCSOFT. Made with packet-lab skill-details.",
     "scraped": "2026-10-20; the Brawler's skills 2026-12-17",
     "site": "https://aion2.app/db/skills",
-    "patched": "Season 2 (2026-12-16), from NCSOFT's patch notes until the site has them: the base cooldowns the notes change, Recuperation's and Radiant Recovery's cooldown specialty, and Tempest's Call in Sprint Mantra's place. The Brawler's Focused Block is 10 s by 118 casts of 8 players (8.0 to 9.4 s with their cooldown reduction), not the site's 20. Other descriptions and specialties are as scraped."
+    "patched": "Season 2 (2026-12-16), from NCSOFT's patch notes until the site has them: the base cooldowns the notes change, Recuperation's and Radiant Recovery's cooldown specialty, and Tempest's Call in Sprint Mantra's place. The Brawler's Focused Block is 10 s by 118 casts of 8 players (8.0 to 9.4 s with their cooldown reduction), not the site's 20. By what casts said in our recordings of Season 2, each player's own reduction counted back in: Guardian Blessing and Noble Armor 120 s, not 300 (186 casts of 10 players and 26 of 8; 300 s is how long they last), Illusive Clone 60 s, not 90 (70 of 15), Full Force 60 s, not 90 (19 casts), and 30 s with its third specialty (116), and 30 s less for Ferocity and Phantom with their fourth (58 and 52 casts) and for Summon: Ancient Spirit with its second (17 of 5; in the patch notes too). Other descriptions and specialties are as scraped."
   }
 }

@@ -261,6 +261,58 @@ its caster often has no specialty in its ID (181400001 beside 18140010, 18140020
 so a plain one says nothing of how many there are. A "-30s cooldown" specialty is in the ID too:
 none of 3,369 Season 2 casts was longer than the game data's cooldown less those.
 
+**How long another player's cooldown is** (checked 2027-01-01 on Season 2's recordings up to then,
+on everyone whose casts still said theirs, and on your own since): the game data's first level,
+less the "-Ns cooldown" specialties in the ID, and of what that leaves
+
+- **the player's own part**, the same for every skill of theirs: 0 to 20.3 % over 172 players,
+  10.8 % in the middle. It didn't change while anyone was in view (half of them for 3 minutes or
+  less), nor for nine others through the raid of 2027-01-01; but of four players seen on two
+  connections within an hour two had changed, 7.3 to 10.3 % and 3.7 to 0.7 %;
+- **Power of the Storm's**, if it's on them as they cast: 20 % for the Chanter whose own it is
+  (effect 1825xxx01), 10 % for anyone it's given to (1825xxx11). Another Chanter's over it is the
+  same application with the other's effect ID, source and end, told by `0x382b`. A cast of
+  Power of the Storm comes before its own effect, so it has none off for that.
+
+Both are of the same whole and add up: 120 s × (1 - 0.128 - 0.2) is your Guardian Blessing's 80.6 s.
+Of 4,821 casts of 44 skills 4,815 are that, to 0.6 %. A skill with one use keeps the cooldown it was
+pressed with, whatever the storm does then: of 188 pairs of casts with one come in between, none was
+nearer than the first said, and 50 came in the second after. A skill with several uses has the
+running clock moved as it comes and goes, with the same part of it left (`0x3822`: 9.4 s turns into
+7.3, and 6.5 into 8.4).
+
+Nobody else's own part is told, but a press shows the most the cooldown can have been. The party
+cooldowns take, of the skills shown to be steady (`STEADY` in `cooldowns.rs`), the most that two
+different ones of a player's show, by their presses of the last half hour. From 8 % up, which a
+Power of the Storm nobody saw could be behind, the two have to have been first pressed 20 s apart or
+more (as long as one lasts): in a crowd some storms don't reach you, and all that's pressed under
+one is as much shorter. With every caster's cooldowns taken
+out of the recordings, that never took one of 170 players for more than 0.5 % shorter than their
+casts said.
+
+Some hits take time off a running cooldown of their caster's, and what does is a cast of its own:
+
+| cast | takes off |
+| --- | --- |
+| 11400047, a critical hit in Lunge Stance | 1 s, Lunge Stance |
+| 14310047, one in Vaizel's Authority | 1 s, Vaizel's Authority |
+| 12010047, 12020047, 12030047, 12440457: Vicious, Decisive, Desperate Strike, Threatening Blow | 1 s, Warding Strike |
+| 15050057, Blaze with its fifth specialty | 3 s, Wish of Concentration |
+| 16750002, Spirit Revitalization | 1 s, Summon: Ancient Spirit (12 pairs only) |
+| Wish of Concentration with its fifth specialty in the ID | 10 s, itself, Cold Storm, Fire Wall, Element Enhancement, Steel Barrier, Glacial Smite, Arctic Armor |
+
+Taken off, none of the pairs of casts that said their cooldown is early any more, where half to
+three quarters were. (Season 1 differed: Lunge Stance's second came off every skill, and Warding
+Strike lost 2 s.)
+
+16240047, Jointstrike: Destructive Attack landing with its fourth specialty (once a press), has
+Jointstrike: Curse and Corrode ready at once: of 66 times one was still cooling then, 57 were
+pressed again before its time was up. Doom Shield's third specialty resets it as an enemy falls,
+which nothing says for others: it isn't among the steady ones, and its row can run on.
+
+Each block also takes 0.1 s off Focused Block, Shield of Protection, Evasion Stance and Focused Defense
+(the patch notes of 2026-12-16; yours shows it in `0x3822`), which isn't counted for others.
+
 `0x3822` says it outright, for your own skills alone: u8 flags, u32 skill, [flag 1: u8 uses
 there], [flag 2: varint ms until the next]; what's left out is 0. It comes as a use is back (1,041
 times, always one more; of the 1,037 whose clock had been told, 1,006 within 50 ms of its end) and as the time changes
@@ -462,9 +514,33 @@ happens.
 
 Their gear is in it too (checked 2026-10-30, 7,150 of 8,000 sampled spawns parse to a
 full 11-piece set, 86,553 of 86,575 items known to the item data): entries of a byte
-(`0x0e`, `0x0f` for the weapon), the item ID (u32), its enhancement (u8) and its slot (u8:
-1 weapon, 2 helm, 3 pauldrons, 4 chest, 5 legs, 6 gloves, 7 boots, 8 cloak, 9 necklace,
-10 and 11 earrings), slots in order (`meter-core/src/gear.rs`).
+(`0x0e`; for the weapon `0x10`, and `0x0f` before Season 2; for the helm see below), the item ID (u32), its
+enhancement (u8) and its slot (u8: 1 weapon, 2 helm, 3 pauldrons, 4 chest, 5 legs, 6 gloves,
+7 boots, 8 cloak, 9 necklace, 10 and 11 earrings, 17 the guard, seen since Season 2), slots
+in order (`meter-core/src/gear.rs`).
+
+Bytes before the entries can look like one in slot 1, and since Season 2 (2026-12-17) often
+do. So an entry counts only when its item is of its slot's kind, by the first four digits of
+its ID:
+
+| slot | item IDs |
+| --- | --- |
+| 1 | 10, 11 or 15, then 01 to 09 (09: fists) |
+| 2 to 8 | 20, 21 or 25, then 03, 04, 01, 02, 05, 06, 07 |
+| 9 | 30 or 31, then 01 |
+| 10 and 11 | 30 or 31, then 02 |
+| 17 | 10, 11 or 15, then 50 (the guard) |
+
+10, 20 and 30 are the starter set's. No other slot has been seen: what reads as an entry for
+one (12 to 16 and 18 to 24, on 1 spawn in 400) has an item number no kind of gear has, so it isn't
+taken. Over our recordings since Season 2 (37,374 spawns) that reads a weapon in all but 4
+and never another item in its place; before, it was 7,074 of 7,075.
+
+The first byte is probably packed flags: the helm's is any even number from `0x00` to `0x0e`,
+a smaller one than `0x0e` on 21% of spawns since Season 2 (7% before). What its bits say isn't
+worked out. Read so, the helm is there in all but 56 of the 37,374 (and all but 10 of the
+7,075 before), and all eleven pieces in 95% of them, where it was 75%. From slot 3
+on the byte is always `0x0e`. (Counted 2027-01-01.)
 
 ### Mob / NPC appears: opcode `0x3641` (likely)
 
@@ -500,10 +576,10 @@ Some `0x3641` spawns carry a party member's name:
 
 ```text
 varint  entity ID
-1c 00 01
+1c 00 01    (Season 2: 1c 00 00 00 01, in all 203 copies seen since 2026-12-17)
 u8      length, then the player's name (UTF-8)
 u32     mob type (2920364 Gluttonous Tiere, 2920371 Thamon, 2920360 / 2920663 Vakron's
-        Thorn Root in Vakron Sky Island)
+        Thorn Root in Vakron Sky Island; 2920763 Eternal Ludra's, each of which strikes once)
 ...     a position, the summon mark below with its own ID, no owner
 ```
 
@@ -882,7 +958,7 @@ Cooling is replayed from your own messages as the cooldown window follows them: 
 cooldown a cast starts, a stopped cast's or charge's (`0x380c`, `0x3821`), and the
 game's changes (`0x3847`), which come for you alone. The game's cooldown is often not
 the skill data's (Spinning Strike 22 s against 30 s, Guardian Blessing 105.6 s against
-300 s, Dark Crush none against 5 s), and its changes cut it as you fight: Spinning Strike
+120 s, Dark Crush none against 5 s), and its changes cut it as you fight: Spinning Strike
 was pressed every 7-11 s. Over 44 fights (3,297 of your presses) no button was pressed
 while the replay had it cooling. A Brawler's skill and its Rampage form share one
 cooldown: Ascending Blow pressed (19160240), a change keyed by the Rampage family
@@ -1653,7 +1729,7 @@ three pages in our capture (10 offers each, 357 bytes) read to the last byte thi
 
 Discount steps 0 to 3 are 10, 20, 30 and 50 % off; currency 93 is Kinah (every offer
 seen). The items are the game's item IDs: pets 534760xxx ("Pet: Fungie"), skins
-5357xxxxx to 5360xxxxx. Opening a page also sends `0x5693` (u16 0, u8 page).
+5357xxxxx to 5360xxxxx (the Brawler's Fists from 535711131 on). Opening a page also sends `0x5693` (u16 0, u8 page).
 
 The skins you own come at login in `0x8d5b` (Questlog's SkinInfo_NT: varint n, n × (u32
 skin, u16 count, u16 instances), then totals by kind), and each one unlocked (or counted
@@ -1665,16 +1741,41 @@ Your Pantheon's decorations (artworks, statues, colossi) come at login in `0x8aa
 
 A skin ID is its kind, the art's set number and its slot: `1 0SSS 1TT` a weapon (TT as in
 its gear's item ID 11TT…: 01 greatsword, 02 longsword, 03 dagger, 04 bow, 05 spellbook, 06
-orb, 07 mace, 08 staff), `3 0SSS 1PP` armour (21PP…: 01 breastplate, 02 greaves, 03 helm,
-04 pauldrons, 05 gloves, 06 boots, 07 cloak), `4 0SSS 1PP` a whole outfit's pieces, `5 0SSS
+orb, 07 mace, 08 staff, 09 the Brawler's fist since Season 2), `3 0SSS 1PP` armour (21PP…: 01 breastplate, 02 greaves, 03 helm,
+04 pauldrons, 05 gloves, 06 boots, 07 cloak), `4 0SSS VPP` armour with named art, `5 0SSS
 101` earrings and `5 0SSS 103` a necklace. The set number is the four digits in the item's
 icon name (`Icon_GM_0063_T03_Helmet`: 63). Looting the Strange Karma Bow (110450035,
 `Icon_WP_BW_0014_T03`) unlocked 10014104, and its helm (210360027,
 `Icon_GM_0063_T03_Helmet`) 30063103, on 2026-10-26; every weapon, armour and accessory skin
-one character had (201 of 217) is named this way, and each of its outfit sets (4 0063 …)
-has a "Set" skin item with that number. The earrings and necklace numbers were checked in
+one character had (201 of 217) is named this way. The earrings and necklace numbers were checked in
 game (a Verdant Leaf necklace, 50005103). `7 0SSS 101` is eyewear (Pixel Glasses,
-`Icon_DECO_EW_0007`: 70007101); other 7… slots, and 2… and 8…, have no item in our data.
+`Icon_DECO_EW_0007`: 70007101), `7 0SSS 103` a shoulder piece (Urd's Squirrel: 70001103) and
+so `7 0SSS 102` facewear, the third such slot our skin items have.
+
+An outfit (a "Set" skin item) has no ID of its own in these lists: it is its pieces' skins,
+which share their first six digits, kind, set number and variant (Sharp Slim-Fit Suit:
+40089201, 202, 205 and 206, so 400892). One whose icon has a number is `3 0SSS 1`, with all
+seven armour slots: of our 102 such items, 99 have piece items of the same name with the same
+number in exactly those seven slots, and the 36 worn skins in the saved answers of NCSOFT's
+character index that have such an outfit's name and art are all `3 0SSS 1PP`. One with named
+art is kind 4, and its number can't be read from the name; several slots may have no piece. The
+two kinds number their sets apart: 3 0063 and 4 0063 have nothing to do with each other.
+
+The Brawler's weapon is called Fist in the skin items' names ("Abandoned Legacy (Skin:
+Fist)", item 535711133: 10006109), and its icons are `Icon_WP_GT_SSSS_TNN`, numbered as the
+other weapons of the same name are: Heritage Arbiter's Greatsword is `Icon_WP_GS_0043_T03` and
+its Fist `Icon_WP_GT_0043_T03`. Only the number and tier carry over, not the rest of the name
+(Abandoned Legacy's Greatsword is `Icon_Equip_WP_L_GS_0006_T04`, its Fist
+`Icon_WP_GT_0006_T04`). Gear
+comes under other first digits too: 15… and 25… as 11… and 21…, and Season 2's starter set is
+10…, 20… and 30… (1009…: its fist).
+
+Three more kinds are looks whose items' icons have a name and no number: kind 2 weapons with
+named art (Eternal Sun's Bow, 20005104), kind 6 a second series of earrings (101) and necklaces
+(103) (Warm Sunlight Shugo, 60012101 and 60012103), kind 8 head pieces, worn in the helm's slot
+(White Headset, 80040101). These, kind 4 and the shoulder pieces are as saved answers of NCSOFT's
+character index have them: a worn skin with its ID, name, slot and icon. The app ties such a skin
+to its item only where `shop-items.json` states the ID (`skin`).
 
 ## Skill IDs (guess)
 

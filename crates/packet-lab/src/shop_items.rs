@@ -8,6 +8,7 @@
 //! and skins) and what the guides say its Special page also has; an item it offers that
 //! isn't here shows as its number. Each keeps its icon's file name too, for
 //! `packet-lab shop-icons`, and its grade where our data tells it (see [`grade_of`]).
+//! `packet-lab merge-shop-items` then brings it up to a newer client (see `merge`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -17,7 +18,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
 
 /// What kind of item, and the rest of its entry, from its name.
-fn kind(name: &str, pets: &BTreeMap<String, u32>) -> Option<Map<String, Value>> {
+pub(crate) fn kind(name: &str, pets: &BTreeMap<String, u32>) -> Option<Map<String, Value>> {
     let mut e = Map::new();
     if let Some(pet) = name.strip_prefix("Pet: ") {
         e.insert("kind".into(), json!("pet"));
@@ -46,7 +47,7 @@ fn kind(name: &str, pets: &BTreeMap<String, u32>) -> Option<Map<String, Value>> 
         e.insert("name".into(), json!(emote));
         return Some(e);
     }
-    if bare.ends_with(" Wings") {
+    if bare.ends_with(" Wings") && !not_wings(bare) {
         e.insert("kind".into(), json!("wings"));
         e.insert("name".into(), json!(bare));
         return Some(e);
@@ -57,6 +58,21 @@ fn kind(name: &str, pets: &BTreeMap<String, u32>) -> Option<Map<String, Value>> 
         return Some(e);
     }
     None
+}
+
+/// Whether a name that ends in "Wings" is a title's or a statue's ("Statue: Glorious Wings").
+pub(crate) fn not_wings(name: &str) -> bool {
+    ["Title: ", "Statue: ", "Statue Scrap: "].iter().any(|p| name.starts_with(p))
+}
+
+/// The pets' IDs by name (in small letters), from `pets.json`.
+pub(crate) fn pets_by_name(pets: &Value) -> BTreeMap<String, u32> {
+    pets["pets"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, p)| Some((p["name"].as_str()?.to_lowercase(), id.parse().ok()?)))
+        .collect()
 }
 
 /// Item grades, lowest first (the game's colours: grey, green, blue, gold, orange).
@@ -115,12 +131,7 @@ pub fn run(items: &Path, pets: &Path, gear: &Path, theostones: &Path, out: &Path
     let text = fs::read_to_string(items).with_context(|| format!("reading {}", items.display()))?;
     let Value::Object(all) = serde_json::from_str(&text)? else { bail!("{} isn't a JSON object by item ID", items.display()) };
     let pets: Value = serde_json::from_str(&fs::read_to_string(pets).with_context(|| format!("reading {}", pets.display()))?)?;
-    let by_name: BTreeMap<String, u32> = pets["pets"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(id, p)| Some((p["name"].as_str()?.to_lowercase(), id.parse().ok()?)))
-        .collect();
+    let by_name = pets_by_name(&pets);
     let kept: BTreeMap<u32, Value> = all
         .iter()
         .filter_map(|(id, item)| {
@@ -166,6 +177,12 @@ mod tests {
         // Cosmetics.
         let wings = kind("Black Fragment Wings", &pets).unwrap();
         assert_eq!((wings["kind"].as_str(), wings["name"].as_str()), (Some("wings"), Some("Black Fragment Wings")));
+        // A title or a statue named after wings isn't wings.
+        for name in ["Title: Treading on Black Wings", "Statue: Glorious Wings", "Statue Scrap: Day Illusion Wings", "Statue: Sealing Wings (Bound)"] {
+            assert!(kind(name, &pets).is_none(), "{name}");
+        }
+        let fist = kind("Abandoned Legacy (Skin: Fist) (Bound)", &pets).unwrap();
+        assert_eq!((fist["name"].as_str(), fist["slot"].as_str()), (Some("Abandoned Legacy"), Some("Fist")));
         let emote = kind("Emote: Gaze (Bound)", &pets).unwrap();
         assert_eq!((emote["kind"].as_str(), emote["name"].as_str()), (Some("emote"), Some("Gaze")));
         assert_eq!(kind("Weapon Skin Chest: Eternal Sun (Bound)", &pets).unwrap()["kind"], "skin chest");

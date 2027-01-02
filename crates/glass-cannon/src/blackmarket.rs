@@ -368,4 +368,119 @@ mod tests {
         assert!(view(&m, &data, &pets, &collection, None, T + HOUR + 1).characters[0].pages[0].stale);
         fs::remove_dir_all(dir).ok();
     }
+
+    #[test]
+    fn an_offer_the_games_tables_dropped_is_named_all_the_same() {
+        // The Collection page leaves such wings out, but what's on offer is there to buy.
+        let dir = temp_dir("gone");
+        fs::write(dir.join("skills.json"), r#"{ "skills": { "1": { "name": "Glide" } } }"#).unwrap();
+        fs::write(dir.join("wings.json"), r#"{ "wings": { "7": { "name": "Dropped Wings", "gone": true } } }"#).unwrap();
+        fs::write(dir.join("shop-items.json"), r#"{ "items": { "5": { "kind": "wings", "name": "Dropped Wings", "grade": "Heroic" } } }"#).unwrap();
+        let data = GameData::load_for_tests(dir.clone());
+        let pets = PetBook::load(&dir);
+        let mut m = BlackMarket::load(&dir);
+        m.update(Some("Nene"), vec![page(BLACK_MARKET_SPECIAL, T + HOUR, &[5])], T);
+        let has = |wings: &[u8]| {
+            let mut book = CollectionBook::load(&dir);
+            let mut c = meter_core::collection::Collection::default();
+            c.feed(meter_core::collection::OPCODE_WING_LIST, wings);
+            book.sync("Nene", &mut c);
+            let o = view(&m, &data, &pets, &book, None, T).characters.remove(0).pages.remove(0).offers.remove(0);
+            let listed = crate::collection::view(&data, &book).entries.len();
+            (o.name, o.kind, o.grade, o.owned, listed)
+        };
+        let say = |owned, listed| (Some("Dropped Wings".to_string()), Some("wings".to_string()), Some("Heroic".to_string()), Some(owned), listed);
+        assert_eq!(has(&[0]), say(false, 0));
+        // (Bought: on the page then.)
+        assert_eq!(has(&[1, 7, 0, 0, 0, 0]), say(true, 1));
+        fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_skin_s_or_outfit_s_offer_is_marked_by_what_the_data_states() {
+        let dir = temp_dir("stated");
+        fs::write(dir.join("skills.json"), r#"{ "skills": { "1": { "name": "Glide" } } }"#).unwrap();
+        fs::write(
+            dir.join("shop-items.json"),
+            r#"{ "items": { "1": { "kind": "skin", "name": "Skeleton", "slot": "Greaves", "icon": "Icon_GM_0903_T02_Pants", "skin": 40902302 },
+                            "2": { "kind": "skin", "name": "Meteor", "slot": "Set", "icon": "Icon_Equip_AR_L_0002_T04_Torso" },
+                            "3": { "kind": "skin", "name": "Snow", "slot": "Set", "outfit": 409011, "pieces": [40901101, 40901102] },
+                            "4": { "kind": "skin", "name": "Velvet", "slot": "Set", "outfit": 409015 },
+                            "5": { "kind": "skin", "name": "Nothing", "slot": "Set", "icon": "Icon_GM_Odd_01_Torso" } } }"#,
+        )
+        .unwrap();
+        let data = GameData::load_for_tests(dir.clone());
+        let mut m = BlackMarket::load(&dir);
+        m.update(Some("Nene"), vec![page(BLACK_MARKET_SKINS, T + HOUR, &[1, 2, 3, 4, 5])], T);
+        let marks = |skins: &[u32]| -> Vec<Option<bool>> {
+            let v = view(&m, &data, &PetBook::load(&dir), &owning(&dir, skins), None, T);
+            v.characters[0].pages[0].offers.iter().map(|o| o.owned).collect()
+        };
+        let (no, yes) = (Some(false), Some(true));
+        // What the icon's number, or the set's, would have said.
+        assert_eq!(marks(&[30_903_102, 40_002_103, 40_901_201]), [no, no, no, no, None]);
+        assert_eq!(marks(&[40_902_302, 40_901_101, 40_901_501]), [yes, no, no, None, None], "part of an outfit isn't it");
+        assert_eq!(marks(&[40_901_101, 40_901_102, 30_002_101, 30_002_102, 30_002_103, 30_002_104, 30_002_105, 30_002_106, 30_002_107]), [no, yes, yes, no, None]);
+        fs::remove_dir_all(dir).ok();
+    }
+
+    /// A book with these skins, as the game lists them at login.
+    fn owning(dir: &Path, skins: &[u32]) -> CollectionBook {
+        let mut p = vec![skins.len() as u8];
+        for s in skins {
+            p.extend(s.to_le_bytes());
+            p.extend([1, 0, 0, 0]);
+        }
+        let mut c = meter_core::collection::Collection::default();
+        c.feed(meter_core::collection::OPCODE_SKIN_LIST, &p);
+        let mut book = CollectionBook::load(dir);
+        book.sync("Nene", &mut c);
+        book
+    }
+
+    #[test]
+    fn a_season_2_page_is_named_by_the_data_we_ship() {
+        // The Skins page of 2027-01-01, with two of the Brawler's Fists on it: two offers the
+        // app had no name for.
+        let hex = include_str!("../../meter-core/testdata/black-market-fists.hex");
+        let bytes: Vec<u8> = hex.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
+        let page = meter_core::contents::parse_black_market(&bytes).unwrap();
+        assert_eq!((page.page, page.offers.len()), (BLACK_MARKET_SKINS, 10));
+        let at = page.next_refresh_ms - 60_000;
+        let dir = temp_dir("fists");
+        let data = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let pets = PetBook::load(&dir);
+        let mut m = BlackMarket::load(&dir);
+        m.update(Some("Nene"), vec![page], at);
+        let offers = |book: &CollectionBook| view(&m, &data, &pets, book, None, at).characters.remove(0).pages.remove(0).offers;
+        let all = offers(&CollectionBook::load(&dir));
+        for o in &all {
+            assert!(o.name.is_some() && o.grade.is_some(), "{} has no name or grade", o.item);
+            assert!(data.shop_icon(o.item).is_some_and(|u| u.starts_with("data:image/png;base64,")), "{} has no picture", o.item);
+        }
+        let fist = |offers: &[OfferView], item: u32| {
+            let o = offers.iter().find(|o| o.item == item).unwrap();
+            (o.name.clone().unwrap(), o.kind.clone().unwrap(), o.detail.clone().unwrap(), o.grade.clone().unwrap(), o.discounted_price, o.percent_off)
+        };
+        let say = |name: &str, grade: &str, price, off| (name.to_string(), "skin".to_string(), "Fist".to_string(), grade.to_string(), price, off);
+        let (legacy, arbiter) = (535_711_133, 535_711_162);
+        assert_eq!(fist(&all, legacy), say("Abandoned Legacy", "Common", 86_400, 10));
+        assert_eq!(fist(&all, arbiter), say("Heritage Arbiter", "Rare", 192_000, 20));
+        // Have or Missing: not known before the game's list, then by the skin's ID.
+        let owned = |offers: Vec<OfferView>, item: u32| offers.iter().find(|o| o.item == item).unwrap().owned;
+        assert_eq!(owned(all, legacy), None);
+        let other = owning(&dir, &[10_001_109]);
+        assert_eq!((owned(offers(&other), legacy), owned(offers(&other), arbiter)), (Some(false), Some(false)));
+        let it = owning(&dir, &[10_001_109, 10_006_109]);
+        assert_eq!((owned(offers(&it), legacy), owned(offers(&it), arbiter)), (Some(true), Some(false)));
+        // The Collection page has the Fists on a shelf of their own.
+        let shelf: Vec<_> = crate::collection::view(&data, &other).entries.into_iter().filter(|e| e.slot.as_deref() == Some("Fist")).collect();
+        assert!(shelf.len() >= 52, "{} Fists", shelf.len());
+        // (One whose skin is known and its icon's name isn't has a letter.)
+        assert!(shelf.iter().all(|e| e.kind == "weapon" && e.name.is_some() && e.icon.as_deref().is_none_or(|i| data.icon_named(i).is_some())));
+        assert!(shelf.iter().filter(|e| e.icon.is_some()).count() >= 52);
+        let have: Vec<_> = shelf.iter().filter(|e| e.owned).map(|e| (e.id, e.name.as_deref())).collect();
+        assert_eq!(have, [(10_001_109, Some("Nameless Master"))]);
+        fs::remove_dir_all(dir).ok();
+    }
 }

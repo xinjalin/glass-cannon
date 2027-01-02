@@ -136,6 +136,7 @@ fn join_views(views: &[EncounterView]) -> EncounterView {
         boss_casts: Vec::new(),
         boss_now_s: None,
         boss_cast: None,
+        boss_live: Vec::new(),
         boss_on_you_us: None,
         target_low_hp: None,
     }
@@ -281,6 +282,7 @@ mod tests {
                 boss_casts: Vec::new(),
                 boss_now_s: None,
                 boss_cast: None,
+                boss_live: Vec::new(),
                 boss_on_you_us: None,
                 target_low_hp: None,
             },

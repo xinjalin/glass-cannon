@@ -1,4 +1,4 @@
-//! `packet-lab pet-spawns`: takes the pet data of SkeeveAN's Aion DPS Meter (MIT) and
+//! `packet-lab pet-spawns`: takes the pet data of SkeeveAN's Aion DPS Meter and
 //! writes `gamedata/pet-spawns.json`, for the overlay's pet tracker.
 //!
 //! Kept: which mob types give which pet's souls (`pets.json`'s `monsters`, mob type → pet
@@ -46,7 +46,7 @@ pub fn run(pets: &Path, regions: &Path, out: &Path, commit: &str) -> Result<()> 
         "source": {
             "from": "SkeeveAN's Aion DPS Meter, Client/assets/aion2/pets/pets.json and regions.json (https://github.com/SkeeveAN/Aion-DPS-Meter)",
             "commit": commit,
-            "licence": "MIT, Copyright (c) 2026 SkeeveTV",
+            "licence": "NCSOFT's game data: not under that project's MIT licence, which is its code's (Copyright (c) 2026 SkeeveTV)",
             "note": "Aion 2 game data; names belong to NCSOFT. Made with packet-lab pet-spawns.",
         },
         "monsters": monsters,

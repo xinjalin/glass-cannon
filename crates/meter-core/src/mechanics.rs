@@ -597,7 +597,89 @@ mod tests {
             assert!(m.steps.last().is_some_and(|s| s.at_s <= m.max_s), "{}: steps within max_s", m.id);
         }
         let script = b.mechanics.iter().find(|m| m.id == "ludra.ludra.closing").expect("Ludra's phase 1 script");
-        assert_eq!(script.steps.len(), 7);
+        assert_eq!(script.steps.iter().map(|s| s.at_s).collect::<Vec<_>>(), [3.9, 10.0, 15.3, 20.4, 24.9, 30.2, 37.2]);
+        // Her three other killers (2027-01-01), and the orbs' label for both modes.
+        assert!([1_803_110, 1_803_120, 1_803_380].iter().all(|s| b.warn_casts.contains(s)));
+        assert_eq!(b.labels[&1_803_200], "orbs: blue + red");
+        // The guide says how many there are (an id is its dungeon, its boss and its own name).
+        let guide = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/guide.md")).unwrap();
+        let guide = guide.split_whitespace().collect::<Vec<_>>().join(" ");
+        let first = |parts: usize| b.mechanics.iter().map(|m| m.id.split('.').take(parts).collect::<Vec<_>>()).collect::<std::collections::HashSet<_>>().len();
+        let says = format!("{} mechanics of {} bosses in {} dungeons", b.mechanics.len(), first(2), first(1));
+        assert!(guide.contains(&says), "docs/guide.md should say \"{says}\"");
+    }
+
+    #[test]
+    fn the_raids_cards_come_in_both_modes() {
+        const KETUS: [u32; 2] = [2_301_007, 2_300_283];
+        const LUDRAS: [u32; 2] = [2_301_014, 2_300_290];
+        let m = book(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../gamedata/boss-mechanics.json")).unwrap());
+        let player_name = |_: u64| None;
+        // The cards `ms` after 100 s, `boss` having cast `casts` (seconds after 100 s, skill, ms).
+        let at = |boss: u32, casts: &[(f64, u32, u32)], ms: u64| {
+            let now_us = 100 * S + ms * 1000;
+            let mob_type = move |e: u64| (e == BOSS).then_some(boss);
+            let log: Vec<CastSeen> = casts
+                .iter()
+                .map(|&(s, skill, cast_ms)| (100 * S + us(s), skill, cast_ms))
+                .filter(|(at, ..)| *at <= now_us)
+                .map(|(at, skill, cast_ms)| {
+                    let fired = at + u64::from(cast_ms) * 1000;
+                    CastSeen { caster_type: Some(boss), ..cast(at, skill, cast_ms, (fired <= now_us).then_some(fired)) }
+                })
+                .collect();
+            m.alerts(&Now { now_us, effects: &[], casts: &log, you: Some(YOU), mob_type: &mob_type, player_name: &player_name })
+        };
+        let left = |a: &[Alert]| a.iter().map(|a| a.left_ms.unwrap_or(0)).collect::<Vec<_>>();
+
+        for ketu in KETUS {
+            // Weapon smash: counted to its hit, 3 s on.
+            let a = at(ketu, &[(0.0, 1_801_840, 1300)], 1000);
+            assert_eq!((a[0].what.as_str(), a[0].left_ms), ("Ketu · weapon smash", Some(2000)));
+            // Abyssal Gaze: one card (one chime) from the 20 s cast to the last of the
+            // pulses after it, which open none of their own.
+            let pulses = (22..=28).map(|s| (f64::from(s), 1_801_966, 0));
+            let gaze: Vec<_> = [(0.0, 1_801_969, 20_000)].into_iter().chain(pulses.clone()).collect();
+            for ms in (100..=28_900).step_by(400) {
+                let a = at(ketu, &gaze, ms);
+                assert_eq!(a.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["ludra.ketu.gaze:100000000"], "{ms}");
+            }
+            assert_eq!(left(&at(ketu, &gaze, 5_000)), [15_000]);
+            assert!(at(ketu, &gaze, 29_100).is_empty());
+            assert!(at(ketu, &pulses.collect::<Vec<_>>(), 25_000).is_empty());
+        }
+        assert!(at(LAKSHMI, &[(0.0, 1_801_840, 1300)], 1000).is_empty());
+
+        for ludra in LUDRAS {
+            // The second Trial: its orbs, the safe tile, and the blow after the timer.
+            let trial = [(0.0, 1_803_040, 2670)];
+            let a = at(ludra, &trial, 1_300);
+            assert_eq!((a.len(), a[0].what.as_str(), a[0].left_ms), (1, "Eternal Ludra · second Trial", Some(15_000)));
+            assert_eq!(left(&at(ludra, &trial, 18_300)), [5_000]);
+            assert_eq!(left(&at(ludra, &trial, 25_000)), [1_100]);
+            assert!(at(ludra, &trial, 26_200).is_empty());
+            // Survived: over at once.
+            let survived = [trial[0], (25.5, 1_803_440, 0)];
+            assert_eq!(at(ludra, &survived, 25_400).len(), 1);
+            assert!(at(ludra, &survived, 25_500).is_empty());
+            // The first Trial has its own card, and neither opens the other's.
+            let first = at(ludra, &[(0.0, 1_803_010, 1670)], 1_000);
+            assert_eq!(first.iter().map(|a| a.what.as_str()).collect::<Vec<_>>(), ["Eternal Ludra · Ludra's Trial"]);
+
+            // The four lines and the pillars after each: five steps, each its own card.
+            let lines = [(0.0, 1_803_390, 3000)];
+            let keys: Vec<(String, u32)> = [1_300, 8_200, 12_200, 16_100, 20_500]
+                .into_iter()
+                .map(|ms| {
+                    let a = at(ludra, &lines, ms);
+                    assert_eq!(a.len(), 1, "{ms}");
+                    (a[0].key.clone(), a[0].left_ms.unwrap())
+                })
+                .collect();
+            assert_eq!(keys.iter().map(|k| k.1).collect::<Vec<_>>(), [6_000, 3_000, 3_000, 3_000, 2_000]);
+            assert!(keys.windows(2).all(|k| k[0].0 != k[1].0));
+            assert!(at(ludra, &lines, 22_600).is_empty());
+        }
     }
 
     #[test]

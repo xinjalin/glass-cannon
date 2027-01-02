@@ -258,11 +258,13 @@ The widgets:
   They go off on a buff on the boss (Lakshmi's reflect: stop attacking), a debuff on you
   (a bomb or pool to carry away from the party, then "out of the fire") or on an ally (who
   to free, with their name), the boss's cue casts, its stagger check (while the gauge can
-  be broken), and a pool you're standing in: 56 mechanics of 23 bosses in 11 dungeons and
+  be broken), and a pool you're standing in: 58 mechanics of 23 bosses in 11 dungeons and
   raids (`gamedata/boss-mechanics.json`). A few casts that killed the most in our runs
   always warn, though short: in the Ludra raid, Rahu's, Ketu's, the Fusion Reactor's and
-  five of Eternal Ludra's (her casts are 1.5 to 2.3 s); in the Corroded Decontamination
-  Facility, Terminator Bargott's three shared slams.
+  eight of Eternal Ludra's (1.5 to 2.3 s); in the Corroded Decontamination Facility,
+  Terminator Bargott's three shared slams. While a mechanic's card is up you see that, not
+  the cast: Ludra's heavy strike comes mostly in her Trial, so you'll seldom see it warned of,
+  and her breath warns only outside the script below.
   **What a move is called**: the game's own name for it when it has one (Ludra's Trial,
   Abyssal Gaze, Wheel of Torment). The game calls most boss moves only "Attack"; for the
   deadliest of those in the Ludra raid the card shows our own short label for what the
@@ -282,8 +284,10 @@ The widgets:
   wipe) shows as **Boss**: the meter never saw its spawn, so it can't name it, but it
   knows it's a boss by its stagger gauge, and its HP, wipes, casts and warnings work.
   A mechanic that opens a fixed script counts down to each of its steps in turn, saying
-  what comes and what to do (Eternal Ludra's arena closing in: the orbs and tornado lanes,
-  the breath, the lightning on everyone, and the red circle, over 37 s). The Corroded
+  what comes and what to do. Eternal Ludra has three: her arena closing in (the orbs and
+  tornado lanes, the breath, the lightning on everyone, and the red circle, over 37 s), her
+  second Trial (the orbs, then the safe tile), and her four lines, each with the pillars
+  after it. The Corroded
   Decontamination Facility has five: Terminator Bargott's leap and the three shared slams
   18.2 s after it, his numbered rolls and the blast if a bomb is left, and his blinding
   flash; Black Blood Blatt's colour phase (each of its two checks) and his slimes, step by
@@ -758,8 +762,14 @@ The widgets:
   **The times.** Yours are exact. The game doesn't tell anyone another player's cooldowns, only
   that they used a skill, so for the others a time is the skill's cooldown in the game data, less the
   specialties that shorten it ("-30s cooldown"): the meter reads those from the skill as they use
-  it. Their cooldown reduction isn't told, so they're usually ready a little sooner than it says,
-  by about a tenth. Summon Resurrection is the one the game does tell, so that one is exact.
+  it. A Chanter's Power of the Storm on them counts too, and so does what some skills take off
+  others as they hit, such as a Sorcerer's Wish of Concentration. Every player has some cooldown
+  reduction of their own besides, up to a fifth, which isn't told either. The meter learns it from
+  how soon they use their skills again: once two different skills have shown it, usually within the
+  first few minutes of fighting, all their times are shorter by that much. Until then, and for a
+  player who never uses a skill just as it's back, they're ready a little sooner than it says. Only
+  the last half hour counts, as a change of gear can change it. Summon Resurrection is the one the
+  game does tell, so that one is exact.
 
   A skill with **two uses** or three, such as Focused Defense or Recuperation, has a cooldown for each
   use. The widget shows the one that's back first, and after it how many are running: **0:19 x1**
@@ -779,7 +789,8 @@ The widgets:
   Gladiator's Focused Block and Evasion Stance. Of the others the widget lists by itself: many of
   the buffs players put on themselves, such as a Templar's Battlefield Banner or Noble Armor, or a
   Sorcerer's Element Enhancement. Any other used there, such as Healing Touch or Recuperation, is
-  missed, and says "ready" once its last known use has run out.
+  missed, and says "ready" once its last known use has run out. In a raid of ten that goes for your
+  own group of five: of the other five nothing is told from afar.
 
   To choose them yourself, open **Skills**, pick a class (yours comes first), and click the ones
   you want of its active and stigma skills, those with a cooldown of 10 seconds or more. They're
@@ -1592,7 +1603,11 @@ have it (as the game last sent your pets): its level and a bar of the souls towa
 (**25/75**), **Not yet** while none of them has it, **Highest level** once there's nothing more
 to get. Skins, outfits and wings say whether one of your characters has them (**Have**) or not
 (**Missing**), as the game last sent your collection (see
-**Collection**); **Hide what you have** leaves out what there's nothing more to get from.
+**Collection**); an outfit is **Have** once your characters have every piece of it, and **Missing**
+till then. A skin the app can't tell among yours has neither word (52 of the 1,974 in the data: see
+**Collection**), and one whose picture the data doesn't name shows a letter in its place (ten, all worn
+on the head). Wings the Collection page leaves out, as the game's files no longer
+have them, still show here by name when they're on offer. **Hide what you have** leaves out what there's nothing more to get from.
 Hover a Theostone for what it does. Each offer says how often you've seen it on offer: each page of each of
 your characters counts once an hour, so it's only what you've seen (nothing is looked
 up anywhere). **Worth a look** shows just the pets, skins and wings you don't have, and what
@@ -2058,13 +2073,23 @@ decoration in the data, by kind (**Weapons**, **Armour**, **Accessories**, **Out
 **Wings**, **Pantheon**) and slot (wings by faction; outfits have none), with which of them
 your characters have (in colour with a tick, with the game's count of it, or a wing's
 enchant) and which they're missing (grey, and first in each slot), and how many of each
-kind and slot you have (greatswords 9 of 56). **Have** and **Missing** narrow it down, and
+kind and slot you have (greatswords 9 of 68; the Brawler's weapons are under Fist). **Have** and **Missing** narrow it down, and
 **All** shows both; search by name, or the gear that looks like it. The game sends your
 skins, wings and Pantheon when you log in, so log in (or change character) with the meter
-open once; the app keeps each character's, and they count together. A skin is tied to its
-items by its art's number and its slot, which every weapon, armour and accessory skin we've
-seen matches (and eyewear); a few looks with named art can't be tied, and the odd skin the
-game lists that no item in the data looks like isn't shown. **Pantheon** has the Pantheon's
+open once; the app keeps each character's, and they count together. An outfit is yours once your
+characters have every piece of it between them; till then it's among what's missing, with how far
+along it is (**3 of 7 pieces**). A skin is tied to its items by the skin ID the data has for them, or else by its art's
+number and its slot, which every weapon, armour and accessory skin we've seen matches (and
+eyewear). The skin IDs the data has (356), and the icon names of 271 skins, are from two fan sites,
+<a href="https://metabot.gg/en/aion-2/skins">AION 2 Skins & Costumes - MetaBot.GG</a> and
+[aion2data.com](https://aion2data.com/skins); a line under the skins says so, with a link to each, which
+opens in your browser when you click it. 52 skins can't be tied yet: three sets of weapons (Winterdusk Frostbloom,
+Dragon's Breath and Winter Welcome), and some head pieces, earrings, necklaces and shoulder pieces. Those
+aren't on the page. How many such skins your characters have is said in one line under
+the count of your skins (such as **5 more the data can't name**; no line if there are none): each once (any pieces of one outfit are
+one), and in none of the other numbers. Wings and Pantheon decorations the game's own files no longer
+have are left out, and don't count as missing, unless one of your characters has them: then they
+show and count as any other. **Pantheon** has the Pantheon's
 artworks, statues and colossi, each with its side (Light or Dark, when it's for one) and
 stats, marked **Placed** when it's in your Pantheon.
 
@@ -2577,8 +2602,12 @@ target frame has them instead while it shows), what it's casting with a bar and 
 for skills that mark the ground, how long until they land; between casts, what it cast
 next the last time you fought it, with a countdown. Times run from the
 boss's pull, so they line up from one fight to the next; its routine skills are left out.
-The Analysis page's **Boss** tab lists every cast of a fight (its plain attacks and routine
-skills with **Routine casts** on); most boss skills have no
+With two under way at once (marked ground still to land as it casts again), it shows the one
+that comes first.
+The Analysis page's **Boss** tab lists a fight's casts (its plain attacks and routine
+skills with **Routine casts** on). An instant cast that comes again and again within 0.4 s
+(Ludra's Creeping Hellfire, about 15 a second) is there nine times and then once a second, so
+don't count those by it; fights saved by v1.3.0 or earlier have them all. Most boss skills have no
 name in the game data, so double-click one there to name it.
 
 ## When the meter shows no fights
@@ -2812,7 +2841,7 @@ pick a pet, or click a dot, to light up its spawn points and see the areas it's 
 and how far along it is. Picking a pet in the list moves the map to its spawns, switching
 to the map with the most of them when it isn't on the one showing. The pets you track
 have larger dots. You show as a ring on the map you're on, once the meter knows where you are. Scroll to zoom, drag to move, double-click
-for the whole map. The spawn points are from Aion DPS Meter's data (MIT); a recording in
+for the whole map. The spawn points are the game's, from Aion DPS Meter's data; a recording in
 Altgard puts the game's mobs on them, 2.4 m off at the median.
 
 **Gathering** puts a dot wherever a material is: Orichalcum ore, gems (diamond, ruby,

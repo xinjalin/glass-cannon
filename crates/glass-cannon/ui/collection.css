@@ -36,6 +36,10 @@ html.in-shell .cl-search { flex: 1 1 calc(200 * var(--u)); max-width: calc(320 *
 html.in-shell .cl-search:has(input:placeholder-shown) > .cl-clear { visibility: hidden; }
 html.in-shell .cl-list { padding: 0 16px 10px; }
 html.in-shell .cl-wait { padding: 14px 0; }
+/* (In line with what's over it. Its links are words of the line, and break with it.) */
+html.in-shell .cl-credit { padding: 7px 16px; }
+html.in-shell .cl-credit > .gk-note { min-width: 0; line-height: 1.4; }
+html.in-shell .cl-credit > .gk-note:empty { display: none; }
 
 /* A slot's name stays as its things run under it: on a solid ground then, as a table's heads. */
 html.in-shell .cl-group { position: sticky; top: 0; z-index: 1; margin: 0 -16px; padding: 11px 16px 5px; background: var(--solid); }

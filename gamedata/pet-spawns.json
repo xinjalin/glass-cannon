@@ -3081,7 +3081,7 @@
   "source": {
     "commit": "04e7d194c115365eef4c8d50136e9f98f6297b73",
     "from": "SkeeveAN's Aion DPS Meter, Client/assets/aion2/pets/pets.json and regions.json (https://github.com/SkeeveAN/Aion-DPS-Meter)",
-    "licence": "MIT, Copyright (c) 2026 SkeeveTV",
+    "licence": "NCSOFT's game data: not under that project's MIT licence, which is its code's (Copyright (c) 2026 SkeeveTV)",
     "note": "Aion 2 game data; names belong to NCSOFT. Made with packet-lab pet-spawns."
   }
 }

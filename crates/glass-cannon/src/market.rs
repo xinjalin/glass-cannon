@@ -102,6 +102,15 @@ pub(crate) fn site_page(url: &str) -> bool {
         && sites().iter().any(|(_, origin)| url.strip_prefix(origin.as_str()).is_some_and(|rest| rest.starts_with('/')))
 }
 
+/// The pages the collection page credits for the skins' data (`ui/collection.js`'s `CREDITS`),
+/// opened the same way: these two addresses, nothing else of theirs. They're no market sites.
+const CREDIT_PAGES: [&str; 2] = ["https://metabot.gg/en/aion-2/skins", "https://aion2data.com/skins"];
+
+/// Whether [`open_market_link`] opens `url`: a market site's page, or one that's credited.
+fn opens(url: &str) -> bool {
+    site_page(url) || CREDIT_PAGES.contains(&url)
+}
+
 // ---------------------------------------------------------------- your favourites
 
 /// The favourites as kept: item IDs (never 0), each once (its first place), the first
@@ -730,11 +739,12 @@ pub fn set_market_source(handle: AppHandle, app: State<'_, Arc<AppState>>, sourc
 }
 
 /// Opens a market site's page in your browser (never in a window of the app's): one of the
-/// sites' pages only, as the window made it from an item's ID and name and your server.
+/// sites' pages only, as the window made it from an item's ID and name and your server. Or one
+/// of the two pages the collection page credits ([`CREDIT_PAGES`]).
 #[tauri::command]
 pub fn open_market_link(url: String) -> Result<(), String> {
-    if !site_page(&url) {
-        return Err("that isn't a market site's page".into());
+    if !opens(&url) {
+        return Err("that isn't a page the app opens".into());
     }
     crate::store::open_in_browser(&url)
 }
@@ -854,6 +864,22 @@ mod tests {
             assert!(!site_page(url), "{url}");
         }
         assert!(!site_page(&format!("https://a2-tracker.com/{}", "a".repeat(URL_MOST))));
+    }
+
+    #[test]
+    fn the_credited_pages_are_opened_and_nothing_else_of_theirs() {
+        let page = include_str!("../ui/collection.js");
+        for url in CREDIT_PAGES {
+            assert!(opens(url) && !site_page(url), "{url}");
+            assert!(page.contains(&format!("url: \"{url}\"")), "{url} is the page's");
+            for other in [format!("{url}/1"), format!("{url}?x=1"), format!("{url}@example.com"), url.replace("https", "http")] {
+                assert!(!opens(&other), "{other}");
+            }
+        }
+        assert!(opens("https://a2-tracker.com/item/610511014"));
+        for url in ["", "https://metabot.gg/", "https://aion2data.com/", "https://example.com/skins"] {
+            assert!(!opens(url), "{url}");
+        }
     }
 
     /// A folder of its own for each call: tests run side by side, and two that asked in the

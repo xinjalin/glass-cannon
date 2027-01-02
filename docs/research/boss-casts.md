@@ -14,7 +14,8 @@ ID, what the player actually sees, as far as our evidence reaches.
 | source | what it gave | limits |
 | --- | --- | --- |
 | The raid capture of 2026-11-20 (`glass-cannon-v0.34.0-windows-x64\captures\20261120-182454`, 169 min, map 600082) | Every message: casts, cast times, marked ground, hits, effects, spawns with positions, HP, stagger gauge. 1 Reactor kill, 12 Ketu attempts with the kill, 13 Eternal Ludra attempts (best 53.3%) | Ludra's phase 2 was reached once, for 30 s. No Rahu: the raid splits five and five, and this character was in Ketu's group. Positions: every other player and mob is tracked, each boss cast carries the boss's facing and target point, and each hit carries where its target stood; your own character's place is known only when it is hit |
-| The app's saved fights (`%APPDATA%\io.github.xinjalin.glass-cannon\fights`): 11 Ludra fights of 13 Nov, 8 of 20 Nov | Boss casts, damage taken by skill and attacker type, deaths, boss HP. The only record of Ludra from 57% down to 42% (5 fights) | No helper mobs' casts, no spawns, no positions |
+| Two raid captures since: 2026-12-30 (normal mode, `glass-cannon-widgets-test2-windows-x64\captures\20261230-213138`: the Reactor, Ketu and Ludra killed, the second Trial survived) and 2027-01-01 (hard mode, `glass-cannon-captures\20270101-180615`, map 600083: 29 wipes on Ludra) | Ludra below 42% HP, the helpers' casts of phase 2, and hard mode (mob types 2300277 to 2300290) | No Rahu in either. The lines sequence (1803390) in hard mode only |
+| The app's saved fights (`%APPDATA%\io.github.xinjalin.glass-cannon\fights`): 11 Ludra fights of 13 Nov, 8 of 20 Nov | Boss casts, damage taken by skill and attacker type, deaths, boss HP. Until 2026-12-30 the only record of Ludra from 57% down to 42% (5 fights) | No helper mobs' casts, no spawns, no positions |
 | The app's `boss-casts.json` | Which casts each boss type has ever made, with cast times | Counts only. No Rahu in it |
 | The 23 other sessions under `Downloads\glass-cannon-test-*` and the release folders | Field bosses and a few short kills (last section but one) | No raid boss in any of them |
 | `gamedata/skills.json`, `boss-skills.json`, `npcs.json` | Names, where there are any | Most of the raid's cast IDs have no entry at all |
@@ -247,14 +248,82 @@ most names are weaker here.
 | 1803310 | Blasts under players that hit twice | Her own hit, 30,400 to 37,300 (2 hits), and fields under two players (helper 2920760, as 2920745 in phase 1): 1803315, 21,100 (27,100 max), 3 deaths. 17 casts. Spread, dodge both | 1.5 s | 1803310, 1803315 | likely (Mobalytics: areas under players that strike twice) |
 | 1803280 | Expanding rings, two jumps | 12 casts; caught one player once: 1803285 (helper 2920819), 139,400, dead | 2.67 s | 1803285 | likely |
 | 1803290 | The other ring cast | 6 casts; a helper (2920820) casts 1803295 for 3.23 s; hit no one | 2.67 s | 1803295 | guess (perhaps the rings that come with orbs) |
-| 1803380 | Unknown | 11 casts, usually straight after a ring cast: 1803385 (helper 2920763), 31,700 (42,600 max) on about 2, half avoided, 8 deaths | 2 s | 1803385 | guess: the sweeping breath (Mobalytics gives the early phase 2 order as rings, breath, then the areas under players) |
+| 1803380 | Copies of players | Copies of raid members appear (2920763: 67 in the 9 casts of 2027-01-01) and each strikes once, 3.6 to 4.8 s after the cast begins: 1803385, 31,700 (42,600 max) on about 2, half avoided. 8 deaths in 11 casts on 13 Nov, 8 in 9 in hard mode. Usually straight after a ring cast | 2 s | 1803385 | confirmed (2027-01-01) |
 | 1803350 then 1803370 | Unknown: a heavy hit that often comes twice | 1803370: her own hit, 32,900 (50,400 max) on about 2, a third avoided, 14 deaths. 17 casts, often two 19 s apart | 2 s, 1.67 s | 1803370 | guess: the "pizza" (two hits, opposite safe sides, can be blocked) |
 | 1803270, 1803271, 1803272, 1803273 | Unknown: one attack in four variants | 12 casts over the four IDs; hit no one | 2 s | none seen | guess: four directions of one attack |
-| 1803390 | The Zikel sequence | At 45% HP in all four records, then no cast for 16 s. Helper 2920764: 1803395, 36,000 (56,300 max), 8 deaths; and 1803396, 164,000 to 226,000, 6 hits, 6 deaths. Guides: lasers from south, west, east, north; face each as it comes | 3 s | 1803395, 1803396 | likely |
-| 1803360 | Unknown | Straight after the Zikel sequence (3 of 4), once more later | 2 s | none seen | guess |
+| 1803390 | The Zikel sequence: four lines, and a row of pillars after each | At 45% HP in all four records, then no cast for 16 s. Helper 2920764: 1803395, 36,000 (56,300 max), 8 deaths; and 1803396, 164,000 to 226,000, 6 hits, 6 deaths. Guides: lasers from south, west, east, north; face each as it comes. Worked out below | 3 s | 1803395, 1803396, 1801951 | confirmed in hard mode (2027-01-01) |
+| 1803360 | Orb set: four blue and the red | Straight after the Zikel sequence (3 of 4), once more later. Its orbs come 3.4 s after it begins: hard mode 10 of 10, normal 1 of 1 (2026-12-30) | 2 s | as 1803200's | confirmed |
 
-**Below 42%: never seen.** The guides have the colours (red and blue players kept apart),
-a second Bingo at about 25%, and the coloured safe spots to enter in the last second.
+**The last stages (2026-12-30 in normal mode, the whole kill; 2027-01-01 in hard).** Before
+these two nights nothing of her was on record below 42% HP. The guides have the colours (red
+and blue players kept apart), a second Bingo at about 25%, and the coloured safe spots to
+enter in the last second.
+
+| cast | by | what it is | what the records show | confidence |
+| --- | --- | --- | --- | --- |
+| 1803006 and 1803005 (instant), then 1803400 (2.5 s) | Ludra | A stage opens at about a third of her HP | At 32.5, 31.9 and 31.0% in hard mode, 29.2% in normal, and again straight after the second Trial (normal, 5.3%) | confirmed that it opens a stage |
+| 1803401, 1803402 (instant) | Ludra | The stage going on | From 4.6 s after 1803400, about 20 a second between the two, until the second Trial. The players themselves cast 1803403 to 1803407 meanwhile: a mark that jumps between players, so probably the guides' colours | likely |
+| 1803040 "Ludra's Trial" (2.67 s), 1803041 (16 s, helper 2920799) | Ludra | The second Trial | At 24.7 and 23.7% in hard mode, 19.1% in normal. The times below | confirmed |
+| 1803410 (2.17 s), then 1803030 "Ure's Area" (5 s), 1803035 from helper 2920768 | Ludra | Unknown, under 2% HP | Normal mode only so far, once; 2 deaths | confirmed that it comes; what it is: unknown |
+
+The second Trial, in seconds from 1803040's start, the same to 0.1 s in all three: it goes
+off at +2.7; the timer 1803041 starts at +7.3 to +7.4; the aimed blasts (1803012) come at
++7.4 and then every 3.7 s; the orbs start to fall at +8.1, and the ones nobody caught go off
+at +16.3 (8 of the 10 deaths after the two hard mode ones, and both pulls were over there);
+the timer ends at +23.3 to +23.4; 1803440 (survived) is at +26.1, in the normal kill. Not
+known: when its blow lands (between the last two; nobody took it), and how it ends in hard
+mode. The card is `ludra.ludra.trial2`.
+
+**The lines and the pillars (1803390).** Seven casts in hard mode on 2027-01-01, alike to
+0.1 s, in seconds from the cast's start:
+
+| | round 1 | 2 | 3 | 4 |
+| --- | ---: | ---: | ---: | ---: |
+| the line strikes (1803395: 46,000 to 64,000) | 5.7 | 9.7 | 13.6 | 17.6 |
+| everything off the line goes off (1803396: 147,000 to 244,000) | 7.3 | 11.2 | 15.2 | 19.1 |
+| a row of 14 pillars 6 m apart is set off (1801951, helper 2920676: Ketu's line of beams) | 8.3 | 12.3 | 16.3 | 20.2 |
+| the pillars hit | 9.5 to 10.4 | 13.3 to 13.8 | 17.4 to 17.5 | 22.3 |
+
+So: off the line as it strikes, then onto it. Players the line hit stood 0 to 3.6 m from it
+(11), those it missed 3 m or more (20); players 1803396 then hit stood 2.1 to 12.5 m off it
+(10), those it missed mostly within 1.4 m (68). The four lines lie at the same angles in the
+same order every time, and the pillars come from the south, west, east and north, as the
+guides have it (the game's y grows southwards: [protocol.md](../protocol.md)). 34 deaths in
+the 24 s after the seven casts: 1801951 13, 1803395 11, 1803396 10. Hard mode adds 1803012, a
+blast at a player, every 3.75 s. In normal mode we have no recording of it with the helpers'
+casts; the saved fights of November agree in the damage and in the next cast (16.4 to 16.5 s
+on, 6 of 6). The card is `ludra.ludra.lines`.
+
+### Hard mode (2027-01-01, map 600083)
+
+Its own mob types, 2300277 to 2300290, named as the normal mode's: Rahu 2300282 (not seen),
+Ketu 2300283, the Reactor 2300284, Eternal Ludra 2300290. One kill of the Reactor and of Ketu
+and 29 wipes on Ludra, best 23.2% HP; the first Trial came at 46.9 to 58.9% HP. The casts,
+their order and their times are the normal mode's, the 37 s script's with them (39 runs). Enrage 600 s on
+all 34 of Ludra's pulls, as in normal. What differs:
+
+- **More red orbs.** One set of each:
+
+  | cast | hard | normal |
+  | --- | --- | --- |
+  | 1803200 | 6 blue, 2 red | 4 blue, 1 red |
+  | 1803210 | 4 blue, 2 red | 2 or 3 blue |
+  | the first Trial | 3 blue, 1 red | 2 blue |
+  | the second Trial | 2 blue, 2 red | 4 blue |
+  | 1803360 | 4 blue, 1 red | 4 blue, 1 red |
+
+  Ones nobody caught go off 8.2 s after they start to fall. The red one (1803204) was the
+  night's top killer, 135 deaths, none of them from 1803200's sets: 112 from 1803210's (the
+  two orb steps of the 37 s script), 15 from the first Trial's, 8 from the second's.
+- **1803012** also comes in the lines sequence (above).
+- **Creeping Hellfire (1806495)**, her own instant cast, about 15 a second: in the first Trial
+  from +1.1 s for 9 to 20 s, in the second from +8.9 s. 94 hits landed, median 5,037; 2
+  deaths. **1806496**, instant too: four as the first Trial begins (12 of 12), five at +7.8 s
+  of the second (2 of 2); what it does is unknown. Neither was in the normal kill two days
+  before, so they are hard mode's, or came with a game update in those two days.
+
+The meter logs only one a second of an instant cast that keeps coming (1806495, 1803401,
+1803402), past the first nine, so its counts of those are not how often she cast them.
 
 ## Corroded Decontamination Facility (map 620011)
 
@@ -416,14 +485,15 @@ deaths with no damage; whether Blatt's 1804568 and 1804420 open their phases eve
 | Ludra 1803221 to 1803224 (in the Trial) | A Trial recorded with a screen recording beside the capture: they have no damage ID of their own to place |
 | The guides' eye attack on Ludra (a large area on a marked player) | Settled 2026-11-28: it is the breath, 1803120 inside the block 1803240 opens, aimed at the eye's player (seen in the fight; above) |
 | Ludra 1803230's safe place (inside or outside) | Settled 2026-11-28: outside the red circle, on the outer floor (seen in the fight; above) |
-| Ludra 1803260, 1803270 to 1803273, 1803290, 1803350 / 1803370, 1803380, 1803360, 1803275 | A full capture of phase 2 (the saved fights have no helper casts, spawns or positions). One night that gets past the Trial a few times |
+| Ludra 1803260, 1803270 to 1803273, 1803290, 1803350 / 1803370, 1803275 | A full capture of phase 2 (the saved fights have no helper casts, spawns or positions). One night that gets past the Trial a few times |
 | Ketu 1801964 against 1801965: which orb is red | Likely settled (1801965 red). One look at the screen in a second Gaze would confirm it |
 | Ketu 1801841 against 1801842: which half | Sides of his facing, but which is his left on screen needs one look at a recording |
 | Ketu 1801932 against 1801933 | A night where the jump is deliberately not blocked once |
 | Ketu 1801820, 1801961 | More casts: the 9 and 16 hit positions show no shape |
 | Reactor 1802510, 1802515, 1802530, 1802550 (circle or cross), 1802540's 8 s effect, what brings the Auxiliary Reactors | More kills: one kill gives 1 to 11 hit positions a cast. The effect's icon in a screen recording |
 | Rahu, everything | A recorded night in Group 1 |
-| Everything of Ludra below 42% | Progress |
+| Ludra's last stages: the colours (1803400 to 1803407), 1803410 and 1803030, when the second Trial's blow lands | One look at the screen beside a recording; more pulls that get there |
+| Ludra 1806496 | Seen in hard mode only: what it does |
 
 ## In the game data for these bosses, never seen in a capture
 
@@ -433,8 +503,6 @@ deaths with no damage; whether Blatt's 1804568 and 1804420 open their phases eve
 | 1801973 | Eruption of Power | A second ID of Ketu's Eruption; only 1801970 is ever cast |
 | 1802680, 1802720, 1802900, 1802980, 1802981 | Refracting Spear, Soul Strike, Wheel of Torment, Feeding Time (twice) | Rahu: no capture |
 | 1803020 | Condensed Forcefield | Ludra, later phases |
-| 1803030, 1803035 | Ure's Area | Ludra, later phases |
-| 1803040, 1803041 | Ludra's Trial | Probably the second Trial (guess) |
 | 1803570, 1803571 | Screaming Storm | Ludra, later phases |
 | 1803615 | Judgement of the Distorted Soul | Ludra, later phases |
 | 1802000 to 1802160 (21 IDs) | Attack; 1802153 Blue Light of Destruction | Not this raid's: Ferocious Horn Nuakum's (2320910). The app's record has him casting 27 IDs in this range in one fight (2026-11-21; the capture `glass-cannon-test-20261120d\captures\20261121-000908` has it), three of them long: 1802131 (5.5 s, four times), 1802141 (5 s) and 1802154 (3 s). Ketu's mark borrows two of his effects: 18021302 and 18020008 on players, whose IDs point at his 1802130 and 1802000. What each of his casts does is not worked out |
@@ -482,7 +550,8 @@ those is left on disk, so nothing beyond their cast times can be said here.
    4.5 s casts of Eruption of Power (1801971, Ketu's top killer), the colour orbs' 1.5 s
    (1801964, 1801965) or the laser line's 1 s (1801951). Proposal: a table of helper mob
    types per boss (the lists under "How the IDs are built"), so their casts count as the
-   boss's.
+   boss's. (Since 2027-01-01 a card counts to the laser line in Ludra's fight without that,
+   from her own 1803390.)
 2. **1000009, 1001450 and 9746 are logged as boss casts.** They mean "staggered" and "up
    again". Proposal: name them so, never warn or time them, and consider a "boss is down"
    card (5 s on Ketu; about 20 s on Ludra after the Trial).
@@ -506,9 +575,11 @@ those is left on disk, so nothing beyond their cast times can be said here.
    1801952 "strike" (new); 1803120 "frontal double hit"; 1803130 "two rings"; 1803160
    "sweeping blasts"; 1803200 "orbs: 4 blue + red"; 1803210 "orbs + blast around her";
    1803250 "lightning on every player". 1803260 and the five that agree are unchanged. The
-   mechanic card `ludra.ketu.smash` still says "weapon smash" (item 5).
+   mechanic card `ludra.ketu.smash` still says "weapon smash" (item 5). Since 2027-01-01
+   1803200 is "orbs: blue + red": hard mode has 6 and 2.
 
-4. **Unnamed casts worth a label:** 1803050 (cleave on the tank), 1803140 and 1803150
+4. **Unnamed casts worth a label** (1803240 has one since 2026-11-28, 1803390 since
+   2027-01-01)**:** 1803050 (cleave on the tank), 1803140 and 1803150
    (cleave and follow-up, blasts under two players), 1803170 (seven fields), 1803240
    (tornadoes from the centre), 1803390 (Zikel sequence), 1803280 (rings), 1803310 (blasts
    under players), 1801850 (the jump), 1801940 (falling orbs), 1801830 (scythes), 1801961
@@ -516,7 +587,8 @@ those is left on disk, so nothing beyond their cast times can be said here.
 5. **Mechanic cards:**
    - `ludra.ketu.gaze` lists 1801966, which is the damage tick at the *end* of the Gaze
      (7 a Gaze), so the card comes up again as the Gaze finishes. The 20 s casts are 1801969
-     and 1801962; the lead-in starts about 12 s earlier with 1801980.
+     and 1801962; the lead-in starts about 12 s earlier with 1801980. Done on 2027-01-01: the
+     card opens on those two only and lasts through the pulses (at +22 to +28 s, 4 of 4).
    - `ludra.ketu.mark` (effect 18021302) says the blast lands 4.3 s on. From the mark it is
      2.2 to 2.3 s; 4.3 s is from 1801850 going off. Triggering on 1801850's cast would give
      6.3 s of notice.
@@ -534,8 +606,14 @@ those is left on disk, so nothing beyond their cast times can be said here.
 7. **Warnings by deaths.** On 20 Nov the killers were, for Ludra: 1803250 (16), the Trial's
    blow 1803011 (15), 1803110 (13), 1803155 from 1803150 (13), 1803215 from 1803210 (12), the
    red orb 1803204 (12), 1803120 (11); for Ketu: 1801971 (20), 1801951 (12), 1801964 (10),
-   1801881 (8), 1801841 (8). `warn_casts` has 1803200, 1803210, 1803160, 1803230 and 1803250
-   for Ludra; 1803140 and 1803110 are not in it, and 1801870 (in it) killed one player.
+   1801881 (8), 1801841 (8). `warn_casts` had 1803200, 1803210, 1803160, 1803230 and 1803250
+   for Ludra, and 1801870, which killed one player. Done on 2027-01-01: 1803110, 1803120 and
+   1803380 are in it too; 1803140 is not. A mechanic's card goes before a cast's warning, so
+   on the night of 2027-01-01, played back through the meter, 1803110's would have been in
+   front for 1 of 23 casts (the other 22 came in the first Trial, under its card), 1803120's
+   for 29 of 106 (the rest under the 37 s script's) and 1803380's for all 7 in a fight the
+   meter had running.
+   Showing the heavy strike in the Trial would take steps on that card: open.
 8. **Phase 1 of Ludra is a fixed script**, so the boss timers could show what comes next
    from the pull, not only what has been cast before (the schedule is above the phase 1
    table).

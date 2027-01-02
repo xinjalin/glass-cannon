@@ -24,35 +24,72 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
 - The same bundle's monsters and dungeons, **no licence**: `dungeons.json` (which dungeon
   and mode each of 1,536 dungeon mobs is in, for the history's dungeon runs). Only those
   entries are used; same terms.
-- The same bundle's items, **no licence**: `shop-items.json` (1,984 pets, skins and
-  Theostones: name, and what a skin is for, for the black market). Only those
-  entries are used; same terms.
+- The same bundle's items, **no licence**: `shop-items.json` (2,624 pets, skins,
+  Theostones, wings, emotes and skin chests: name, grade, and what a skin is for, for the black
+  market and your collection), 2,174 of them the bundle's. Only those entries are used; same
+  terms. The names, the grades and the other 450 are from Aion DPS Meter's copy of the game's
+  item names (below); the icon names of 271 skins, 356 skin IDs and the numbers of 38 outfits are
+  from the two sites in the next entry.
+- Skins' icon names, skin IDs, and outfits' numbers and pieces in `shop-items.json` (its
+  `source.skins` names the sources), **no licence**, from two fan sites:
+  - <a href="https://metabot.gg/en/aion-2/skins">AION 2 Skins & Costumes - MetaBot.GG</a> (game
+    client 0.0.4387.0, read 2027-01-01): all 271 icon names, and the set numbers behind 254 of the
+    skin IDs and 37 of the outfits (the digits for the slot are put on by our own rule).
+  - [aion2data.com](https://aion2data.com/skins) (game client 2026.11.11, read 2027-01-01): 134 of
+    the same icon names, 302 of the skin IDs and 25 of the outfits' numbers.
+
+  Many values are on both sites, so these add up to more than there are. 44 of the skin IDs are also
+  in answers of NCSOFT's character index saved in November and December 2026, and one outfit's number
+  is from its pieces' own items. Four of the skin IDs (three pieces of facewear and a Fist) aren't
+  stated as such but worked out from what the sites state. Only these values are taken. The pictures aren't the sites': they
+  come from NCSOFT's game asset server (below), 232 of them fetched on 2027-01-02 by these icon names.
+  aion2data.com calls its data free to read and quote with a link, and MetaBot.GG's terms let its
+  published game statistics be reused with a followed link to the page they came from, which is why
+  both are linked here, in the README and on the Collection page. Neither says anything of a skin
+  table shipped inside an app, and MetaBot.GG's terms are for personal, non-commercial use. So none
+  of it is covered by Glass Cannon's MIT licence, and the game data in it belongs to NCSOFT. It's
+  included at the maintainer's own risk and will be removed on request.
 - `places.json` (which Sealed Dungeon, Stronghold or Dimensional Invasion each of 96
   bosses is in, which the scrape doesn't have) is written by hand from community guides
   (Legaeon's Sealed Dungeons list, aion2data.com's Stronghold Commanders, ExpCarry's
   Dimensional Invasion guide), matched by name to the boss types in `npcs.json`. The
-  names are NCSOFT's.
+  names are NCSOFT's. Its 14 other mobs, the hard mode of Abyssal Forge: Ludra, are from
+  our own recording of 2027-01-01.
 - `tickets.json` (which content ticket ID is which, and how sure) is written by hand from
   what each ticket did in our own recordings, matched to the caps in public daily and
   weekly checklists (mobalytics.gg, metaroad.gg, expcarry.com, mmopixel.com). The names
   are NCSOFT's.
-- The same bundle's items, **no licence**: `gear.json` (3,637 weapons, armour and
+- The same bundle's items, **no licence**: `gear.json` (4,135 weapons, armour and
   accessories: name, grade and item level, for the gear players wear in the party view's
-  tooltips). Only those fields are kept; same terms.
-- The same bundle's items, **no licence**: `items.json` (2,368 materials, consumables and
+  tooltips), 3,637 of them the bundle's. Only those fields are kept; same terms. The other
+  498, and 237 newer item levels, are from Aion DPS Meter's copy of the game's item table
+  (below).
+- The same bundle's items, **no licence**: `items.json` (2,374 materials, consumables and
   currencies: name, and grade when it isn't Common, for the farming widget; and the
-  icon's name of 1,934 of them, for the market page). Only those fields are kept;
-  same terms.
-- The same bundle's pets and NPCs, **no licence**: `pets.json` (208 pets' names and genus,
-  for the pet soul ticker) and `npc-names.json` (3,719 NPCs' names, for the quest givers,
-  merchants and the like that the mob lists don't name). Only names are kept; same terms.
-- [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN, MIT:
+  icon's name of 1,942 of them, for the market page). Only those fields are kept;
+  same terms. The names and grades of six of them (titles and statues) are from Aion DPS
+  Meter's copy of the game's item names (below).
+- The same bundle's pets, wings and NPCs, **no licence**: `pets.json` (222 pets' names and
+  genus, for the pet soul ticker; 208 of them the bundle's), `wings.json` (116 wings' names,
+  grades and sides, for your collection; 90 of them the bundle's) and `npc-names.json` (3,719
+  NPCs' names, for the quest givers, merchants and the like that the mob lists don't name).
+  Only those are kept; same terms. The other 14 pets and 26 wings are from Aion DPS Meter's
+  copy of the game's tables (below).
+- [Aion DPS Meter](https://github.com/SkeeveAN/Aion-DPS-Meter) by SkeeveAN. Its code is MIT;
+  its own `THIRD_PARTY.md` says the game data in it is NCSOFT's and not under that licence, and
+  so is what we take from it:
   `pet-spawns.json` (which of 2,256 mob types give which pet's souls, and the areas 163
   pets are found in) and `pet-map.json` (where those mobs spawn on the world and Abyss
   maps: 16,028 points), from its `Client/assets/aion2/pets/` files, and `boss-skills.json`
   (the game's names for 1,125 boss and mob skills `skills.json` only calls "Attack" or
   names differently), from its
-  `Backend/src/data/aion2/skill_names.json` (commit 602d317). Its licence:
+  `Backend/src/data/aion2/skill_names.json` (commit 602d317); `pantheon.json` (302 Pantheon
+  artworks, statues and colossi: names, sides, stats and icon names), from its
+  `Backend/src/data/aion2/pantheon.json` (commit 04182465a3ab, and e5e8ec4b43be for the 124 that one no
+  longer has); the names and grades in `shop-items.json`, and of six titles and statues in `items.json`, from its
+  `Client/assets/aion2/items/item_names.json`; and what was added to `gear.json`, `wings.json`
+  and `pets.json`, from its `Backend/src/data/aion2/item_info.json`, `item_icons.json` and
+  `wings.json` and its `Client/assets/aion2/pets/pets.json` (all commit 04182465a3ab). Its code's licence:
   `gamedata/LICENSE-MIT-AionDPSMeter.txt` (Copyright (c) 2026 SkeeveTV).
 - [Questlog](https://questlog.gg/aion-2/en/map)'s interactive map, **no licence**: the
   pet map's pictures (`petmap_<map>.jpg`, its map images shrunk to 2 m a pixel, and
@@ -82,7 +119,7 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   game shows for buffs and debuffs, so that 3,526 of them have their own picture
   (`effects.json`);
   56 consumable icons (`Icon_Item_Usable_*.png`, scrolls, potions and food, 64 px) for
-  their buffs; 208 pet portraits (`pet_<id>.png`, 64 px) for the pet tracker; and the icons
+  their buffs; 222 pet portraits (`pet_<id>.png`, 64 px) for the pet tracker; and the icons
   of the gear, skins, wings, Theostones and Pantheon decorations (`Icon_*.png`,
   `icon_AD_*.png`, 48 px) for the black market, your collection and the gear players wear;
   and the icons of the materials, consumables and currencies `items.json` names for the
@@ -106,10 +143,10 @@ numbers and artwork in it are from Aion 2 and belong to NCSOFT. It comes from:
   10 of its 52 cards, for the item levels it marks `text tables` and for two sets' effects (Frenzy, Purity) being worded in the global game
   as they are in Korea's English.
 - [aion2data.com](https://aion2data.com/dungeons/guides)'s dungeon guides (game version
-  2026.11.11, read from the game's client), **no licence**: the enrage limit of one of
-  the bosses in `boss-enrage.json` (Eternal Ludra's 10:00), marked there as a guide's.
-  The others are read from our own recordings. Only that number is used; the mob types
-  are ours.
+  2026.11.11, read from the game's client), **no licence**: named in `boss-enrage.json`
+  as agreeing with Eternal Ludra's 10:00. No number is taken from these guides any more: every
+  limit there, that one too, is read from our own recordings, and the mob types are ours. (The
+  same site's skin data is used: see `shop-items.json` above.)
 
 The NOIA2 and RATmeter files are a separate work alongside the meter (aggregation) and
 stay under their projects' GPL-3.0 licence; the release adds the licence text

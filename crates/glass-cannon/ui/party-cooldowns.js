@@ -35,7 +35,7 @@ const secondsLeft = (s) => (s.remaining_ms > 0 ? Math.ceil(s.remaining_ms / 1000
 const short = (left) => (left < 60 ? String(left) : `${Math.ceil(left / 60)}m`);
 // How much of its cooldown is left, 0 to 1, by the whole second (so that what's drawn by it
 // changes once a second, not at every poll).
-const share = (left, s) => Math.min(1, (left * 1000) / Math.max(1, s.duration_ms));
+const share = (left, s) => Math.min(1, (left * 1000) / Math.max(1, s.full_ms || s.duration_ms));
 // A picked skill its player hasn't been seen using is `unseen`: neither ready nor cooling, as
 // they may not have it at all. Dimmed, with this for its time.
 const UNSEEN = "–";

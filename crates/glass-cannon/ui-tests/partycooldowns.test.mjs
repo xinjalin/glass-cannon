@@ -167,6 +167,17 @@ await run({
     assert.equal(p.$("empty").hidden, true);
   },
 
+  // A member's cooldown runs shorter than the data's: the bar and the shade are out of theirs, and
+  // the order is still the data's.
+  async "the bar and the shade start full whatever a member has off their cooldowns"() {
+    const theirs = [skill(12020000, 24_000, 60_000, { full_ms: 48_000 }), skill(12010000, 51_000, 60_000, { full_ms: 51_000 })];
+    const bars = async (layout, what, of) => (await widget([member(2, "Kaelvar", 12, theirs)], { layout })).all(what).map(of);
+    assert.deepEqual(await bars("list", ".pc-fill", (f) => f.style.transform), ["scaleX(0.500)", "scaleX(1.000)"]);
+    assert.deepEqual(await bars("rows", ".pc-sweep", (s) => s.props["--done"]), ["180deg", "0deg"]);
+    const p = await widget([member(2, "Kaelvar", 12, theirs)], { layout: "list", group: "class" });
+    assert.deepEqual(texts(p.$("members"), ".pc-name").slice(0, 2), ["Made-up Skill 12010000", "Made-up Skill 12020000"]);
+  },
+
   async "rows and a grid by player: a line or a cell each, the time on the icons, the party's rimmed"() {
     for (const [name, one] of [["rows", ".pc-row"], ["grid", ".pc-cell"]]) {
       const p = await widget(PARTY(), { layout: name });

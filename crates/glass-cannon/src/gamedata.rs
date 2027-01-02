@@ -40,7 +40,7 @@ const HELD_CASTS: [(u32, u32); 1] = [(17_390_000, 2000)];
 const THEOSTONES_FILE: &str = "theostones.json";
 const DUNGEONS_FILE: &str = "dungeons.json";
 /// The places the scraped dungeon list doesn't have (Sealed Dungeons, Dimensional
-/// Invasions), written by hand in the same shape.
+/// Invasions, and a raid's mode the scrape misses), written by hand in the same shape.
 const PLACES_FILE: &str = "places.json";
 const PETS_FILE: &str = "pets.json";
 const PET_SPAWNS_FILE: &str = "pet-spawns.json";
@@ -259,13 +259,23 @@ pub struct ShopItem {
     /// Its icon's file name (`<icon>.png` in the data folder; packet-lab shop-icons).
     #[serde(default)]
     pub icon: Option<String>,
-    /// Its grade (Common, Rare, Epic, Unique, Legendary), where the data knows it.
+    /// Its grade (Common, Rare, Epic, Unique, Heroic, Special), where the data knows it.
     #[serde(default)]
     pub grade: Option<String>,
+    /// The skin it unlocks, by skin ID, where its icon's name doesn't say
+    /// ([`crate::collection::skin_of`]).
+    #[serde(default)]
+    pub skin: Option<u32>,
+    /// A whole outfit's ("Set") six-digit number, where its icon's name doesn't say, and the
+    /// skins that are its pieces ([`crate::collection::outfit_of`]; none: not known).
+    #[serde(default)]
+    pub outfit: Option<u32>,
+    #[serde(default)]
+    pub pieces: Vec<u32>,
 }
 
 /// Which mob types give which pet's souls, and where each pet is found (optional; from
-/// SkeeveAN's Aion DPS Meter, MIT).
+/// SkeeveAN's Aion DPS Meter).
 #[derive(Debug, Default, Deserialize)]
 struct PetSpawnFile {
     #[serde(default)]
@@ -275,7 +285,7 @@ struct PetSpawnFile {
 }
 
 /// Names for boss and mob skills the skill data only calls "Attack" (optional; from
-/// SkeeveAN's Aion DPS Meter, MIT, made with `packet-lab boss-skills`).
+/// SkeeveAN's Aion DPS Meter, made with `packet-lab boss-skills`).
 #[derive(Debug, Default, Deserialize)]
 struct BossSkillFile {
     #[serde(default)]
@@ -333,12 +343,16 @@ pub struct WingEntry {
     /// Elyos or Asmodians.
     #[serde(default)]
     pub faction: Option<String>,
+    /// The game's own tables no longer have it: the collection page leaves it out, unless one
+    /// of your characters has it.
+    #[serde(default)]
+    pub gone: bool,
     #[serde(default)]
     pub icon: Option<String>,
 }
 
 /// The Pantheon's decorations by decoration ID (optional; from SkeeveAN's Aion DPS Meter,
-/// MIT, made with `packet-lab pantheon`).
+/// made with `packet-lab pantheon`).
 #[derive(Debug, Default, Deserialize)]
 struct PantheonFile {
     #[serde(default)]
@@ -353,6 +367,9 @@ pub struct Decoration {
     /// Light or Dark.
     #[serde(default)]
     pub side: Option<String>,
+    /// As a wing's [`WingEntry::gone`].
+    #[serde(default)]
+    pub gone: bool,
     #[serde(default)]
     pub icon: Option<String>,
     /// Its stats: (stat, amount).
@@ -1183,7 +1200,7 @@ impl GameData {
             }
             tidy(&mut c.boss);
         }
-        if let Some(c) = enc.boss_cast.as_mut() {
+        for c in enc.boss_cast.iter_mut().chain(&mut enc.boss_live) {
             c.skill_name = self.boss_skill_name(c.skill);
         }
         for d in &mut enc.deaths {
@@ -1260,17 +1277,18 @@ impl GameData {
         self.gear.gear.iter().map(|(id, g)| (*id, g))
     }
 
-    /// Every wing, by wing ID.
+    /// Every wing, by wing ID (the ones the game's tables dropped too).
     pub fn wings(&self) -> impl Iterator<Item = (u32, &WingEntry)> {
         self.wings.wings.iter().map(|(id, w)| (*id, w))
     }
 
-    /// Every Pantheon decoration, by decoration ID.
+    /// Every Pantheon decoration, by decoration ID (the ones the game's tables dropped too).
     pub fn decorations(&self) -> impl Iterator<Item = (u32, &Decoration)> {
         self.pantheon.decorations.iter().map(|(id, d)| (*id, d))
     }
 
-    /// The wings with this name (one per faction, or grade), for a wing item.
+    /// The wings with this name (one per faction, or grade), for a wing item: also one the
+    /// game's tables dropped, as the merchant may still offer it.
     pub fn wings_named(&self, name: &str) -> Vec<u32> {
         self.wings.wings.iter().filter(|(_, w)| w.name.eq_ignore_ascii_case(name)).map(|(id, _)| *id).collect()
     }
@@ -2409,6 +2427,25 @@ mod tests {
     }
 
     #[test]
+    fn the_shipped_files_place_the_raids_hard_mode() {
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let raid = |mode| DungeonPlace { id: "ReforgedAbyss", name: "Abyssal Forge: Ludra", kind: Some("Sanctuary"), mode: Some(mode) };
+        for mob in 2_300_277..=2_300_290 {
+            assert_eq!(d.dungeon(mob), Some(raid("Conquest [Hard]")), "{mob}");
+        }
+        assert_eq!(d.dungeon(2_301_014), Some(raid("Conquest")));
+        // Its neighbours are another dungeon's.
+        for mob in [2_300_276, 2_300_299] {
+            assert_eq!(d.dungeon(mob).map(|p| p.name), Some("Mirror of Scarlet Desire"), "{mob}");
+        }
+        // Every mob placed by hand names a dungeon one of the two files has.
+        let places: DungeonFile = read_json(&PathBuf::from("../../gamedata").join(PLACES_FILE)).unwrap();
+        for (mob, m) in &places.mobs {
+            assert!(d.place_name(&m.dungeon).is_some(), "{mob}: {}", m.dungeon);
+        }
+    }
+
+    #[test]
     fn theostones_have_their_effect() {
         let dir = temp_dir("theostones");
         fs::write(dir.join(SKILLS_FILE), r#"{ "skills": { "18010000": { "name": "Onslaught" } } }"#).unwrap();
@@ -2626,6 +2663,43 @@ mod tests {
         assert!(d.gear_icon(will).is_none() && d.shop_icon(will).is_none());
         assert_eq!(d.market_icon(will), d.item_icon(will));
         assert!(d.market_icon(will).is_some_and(|u| u.starts_with("data:image/png;base64,")));
+    }
+
+    #[test]
+    fn the_titles_and_statues_named_after_wings_are_items_not_wings() {
+        // They were among the merchant's wings; the market window still finds each by name and
+        // by ID, with its grade and picture.
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        for (id, name, grade) in [
+            (532_530_057, "Title: Treading on Black Wings", "Unique"),
+            (532_530_066, "Title: Treading on White Wings", "Unique"),
+            (532_540_290, "Title: Overtaking Black Wings", "Epic"),
+            (532_540_327, "Title: Overtaking White Wings", "Epic"),
+            (534_320_003, "Statue: Sealing Wings (Bound)", "Rare"),
+            (534_320_006, "Statue: Glorious Wings (Bound)", "Rare"),
+            (632_520_087, "Statue Scrap: Day Illusion Wings (Bound)", "Rare"),
+            (632_520_088, "Statue Scrap: Night Illusion Wings (Bound)", "Rare"),
+        ] {
+            let found = d.market_item(id).unwrap_or_else(|| panic!("{id} has no name"));
+            assert_eq!((found.name.as_str(), found.grade.as_deref(), found.kind.as_str()), (name, Some(grade), "item"), "{id}");
+            assert!(d.find_market_items(name, 5).iter().any(|f| f.item == id), "{id} by name");
+            assert_eq!(d.find_market_items(&id.to_string(), 5).first().map(|f| f.item), Some(id), "by ID");
+            assert!(d.market_icon(id).is_some(), "{id} has no picture");
+        }
+        assert!(!d.shop_items().any(|(_, i)| i.kind == "wings" && i.name.contains(": ")));
+    }
+
+    #[test]
+    fn the_fists_have_their_pictures() {
+        // The Brawler's weapon skins get their icon names from their set's other weapons (the
+        // tables we merge them from have none), so each must be one the asset server had.
+        let d = GameData::load_for_tests(PathBuf::from("../../gamedata"));
+        let fists: Vec<(u32, &ShopItem)> = d.shop_items().filter(|(_, i)| i.slot.as_deref() == Some("Fist")).collect();
+        let named: Vec<(u32, &str)> = fists.iter().filter_map(|(id, i)| Some((*id, i.icon.as_deref()?))).collect();
+        assert!(fists.len() >= 64 && named.len() >= 54, "{} of {} have an icon", named.len(), fists.len());
+        for (id, icon) in named {
+            assert!(icon.starts_with("Icon_WP_GT_") && d.shop_icon(id).is_some(), "{id}: {icon}.png");
+        }
     }
 
     #[test]

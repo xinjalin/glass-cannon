@@ -206,6 +206,16 @@ await test("an offer says what it is, how it stands with you in one tag, how oft
   assert.deepEqual(p.root.querySelectorAll(".gk-meter").map((m) => Math.round(+m.children[0].props["--at"])), [33, 40, 0, 0]);
 });
 
+await test("an outfit's tag says your characters have its pieces, not that one of them has it", async () => {
+  const SETS = [offer(31, { name: "Made-up suit", kind: "skin", detail: "Set", owned: true }), offer(32, { name: "Made-up gown", kind: "skin", detail: "Set", owned: false }), offer(33, { name: "Made-up mask", kind: "skin", detail: "Helm", owned: true })];
+  const p = await page(true, new Map(), answerOf({ name: "Mine", pages: [shelf("skins", SETS)] }));
+  assert.deepEqual(p.rows().map((r) => r.querySelector(".gk-tag").title), [
+    "Your characters have every piece of it (as the game last sent your collection)",
+    "None of your characters has it yet (as the game last sent your collection)",
+    "One of your characters has it (as the game last sent your collection)",
+  ]);
+});
+
 await test("what a Theostone does, a discount's price before and the counts behind the words are in the titles", async () => {
   const p = await page(true, new Map(), full());
   const [stone, chest, unnamed, kitten, , most] = p.rows();

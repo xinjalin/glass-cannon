@@ -92,6 +92,24 @@ const tests = {
     assert.equal((app.match(/\$\("bc-name"\)/g) || []).length, 1, "written past sayCast");
   },
 
+  "the overlay is sent the cast to warn of, whatever the meter's own line has"() {
+    const sent = [];
+    const send = new Function("toHud", `${fn("sendBoss")}return sendBoss;`)((m) => sent.push(m));
+    const line = { skill: 2, started_us: 20, cast_ms: 1000, cast_left_ms: 900 };
+    const deadly = { skill: 1, started_us: 10, cast_ms: 3000, cast_left_ms: 2000 };
+    const boss = (boss_ahead) => {
+      send({ meter: { encounter: { active: true, target_boss: true, target: "Eternal Ludra", boss_cast: line } }, boss_ahead });
+      const { cast, castKey, ahead } = sent.at(-1).boss;
+      return [cast, castKey, ahead];
+    };
+    const ahead = { cast: deadly, cast_danger: true, upcoming: [] };
+    assert.deepEqual(boss(ahead), [deadly, 10, ahead]);
+    // A harmless cast alone: on the meter's line, nothing to warn of.
+    const calm = { cast: null, cast_danger: false, upcoming: [] };
+    assert.deepEqual(boss(calm), [null, 0, calm]);
+    assert.deepEqual(boss(null), [null, 0, null]);
+  },
+
   "the boss's figures keep a second line for the fight, and give it back after"() {
     const $ = page();
     const view = { meter: { encounter: { start_us: 1 } } };

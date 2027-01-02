@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn a_buff_pressed_before_the_pull_keeps_the_games_cooldown() {
         // Guardian Blessing pressed 2 s before the first hit, the game's cooldown 105.6 s,
-        // cooling all 20 s of the fight: not "never", nor the skill data's 300 s.
+        // cooling all 20 s of the fight: not "never", nor the skill data's 120 s.
         let presses = Presses {
             kept: true,
             casts: vec![press(-2_000, 1, 18_420_030, 105_600), press(0, 1, 18_290_130, 22_000)],

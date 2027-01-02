@@ -29,7 +29,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use meter_core::live::{self, LiveEvent, LiveOptions};
-use meter_core::meter::{CastCounts, EncounterView, Glance, Meter, Scope, Snapshot, TargetView, DEFAULT_IDLE_TIMEOUT_US};
+use meter_core::meter::{CastCounts, EncounterView, Glance, LiveBossCast, Meter, Scope, Snapshot, TargetView, DEFAULT_IDLE_TIMEOUT_US};
 use meter_core::recorder::Side;
 use meter_core::session;
 
@@ -389,10 +389,13 @@ struct NextCast {
     in_s: f64,
 }
 
-/// The boss's casts ahead, and whether the one it's casting now is dangerous.
+/// The boss's casts ahead, and the one it's casting now that's dangerous, if any.
 #[derive(Serialize, Default)]
 struct BossAhead {
-    /// The live cast's: a warning, not just a bar.
+    /// The cast to warn of: the dangerous one that comes first. The meter's cast line may be
+    /// showing another (a harmless one that comes sooner).
+    cast: Option<LiveBossCast>,
+    /// There is one: a warning, not just a bar.
     cast_danger: bool,
     /// Its next casts that matter (at most [`UPCOMING`], within [`UPCOMING_S`]).
     upcoming: Vec<NextCast>,
@@ -426,10 +429,19 @@ pub(crate) fn cast_marks(app: &AppState, data: &GameData) -> std::collections::B
     marks
 }
 
+/// Of a boss's casts under way (the one that comes first before the rest): the one the
+/// meter's cast line has, the first that's `shown`; and the one to warn of, the first of
+/// those that's a `danger`.
+fn pick_live(live: Vec<LiveBossCast>, shown: impl Fn(u32) -> bool, danger: impl Fn(&LiveBossCast) -> bool) -> (Option<LiveBossCast>, Option<LiveBossCast>) {
+    let mut live = live.into_iter().filter(|c| shown(c.skill)).peekable();
+    let line = live.peek().cloned();
+    (line, live.find(|c| danger(c)))
+}
+
 /// The boss casts the meter shows: not routine (cast [`ROUTINE_CASTS`] times or more in
-/// the last fight against it, or in this one so far: `counts`). Drops a routine live cast,
-/// and gives what it cast next the last time (with a cast time or landing areas: a
-/// mechanic), from where this fight is.
+/// the last fight against it, or in this one so far: `counts`). Picks the live cast to show
+/// and the one to warn of (see [`pick_live`]), and gives what it cast next the last time
+/// (with a cast time or landing areas: a mechanic), from where this fight is.
 fn boss_casts_to_show(
     history: &store::History,
     data: &GameData,
@@ -447,15 +459,15 @@ fn boss_casts_to_show(
     let routine = |skill: u32| [&before, counts].iter().any(|n| n.times(skill) >= ROUTINE_CASTS);
     // Its landing areas last time, for a cast that hasn't gone off yet.
     let lands_before = |skill: u32| casts.iter().filter(|c| c.skill == skill).map(|c| c.lands_ms).max().unwrap_or(0);
-    if enc.boss_cast.as_ref().is_some_and(|c| routine(c.skill) && marks.get(&c.skill) != Some(&true)) {
-        enc.boss_cast = None;
-    }
-    let cast_danger = enc
-        .boss_cast
-        .as_ref()
-        .is_some_and(|c| dangerous(marks, c.skill, c.cast_ms, c.lands_ms.max(lands_before(c.skill))));
+    let (line, cast) = pick_live(
+        std::mem::take(&mut enc.boss_live),
+        |skill| !routine(skill) || marks.get(&skill) == Some(&true),
+        |c| dangerous(marks, c.skill, c.cast_ms, c.lands_ms.max(lands_before(c.skill))),
+    );
+    enc.boss_cast = line;
+    let cast_danger = cast.is_some();
     let Some(now) = enc.boss_now_s else {
-        return BossAhead { cast_danger, upcoming: Vec::new() };
+        return BossAhead { cast, cast_danger, upcoming: Vec::new() };
     };
     let upcoming = casts
         .iter()
@@ -475,7 +487,7 @@ fn boss_casts_to_show(
             }
         })
         .collect();
-    BossAhead { cast_danger, upcoming }
+    BossAhead { cast, cast_danger, upcoming }
 }
 
 /// Keeps the app's records up with the meter: ends a fight that has gone quiet, moves
@@ -1856,5 +1868,32 @@ mod tests {
         let marks = std::collections::BTreeMap::from([(1, true), (2, false)]);
         assert!(dangerous(&marks, 1, 500, 0));
         assert!(!dangerous(&marks, 2, 4500, 1000));
+    }
+
+    #[test]
+    fn the_cast_shown_and_the_cast_warned_of_are_picked_each_on_its_own() {
+        let cast = |skill: u32, cast_ms: u32| LiveBossCast {
+            skill,
+            skill_name: None,
+            started_us: u64::from(skill),
+            cast_ms,
+            cast_left_ms: cast_ms,
+            lands_ms: 0,
+            lands_left_ms: 0,
+        };
+        let pick = |live: &[(u32, u32)]| {
+            let live = live.iter().map(|&(skill, ms)| cast(skill, ms)).collect();
+            let (line, warn) = pick_live(live, |skill| skill != 9, |c| c.cast_ms >= DANGER_CAST_MS);
+            (line.map(|c| c.skill), warn.map(|c| c.skill))
+        };
+        // One that matters: both.
+        assert_eq!(pick(&[(1, 3000)]), (Some(1), Some(1)));
+        // A routine one is passed over, for the line and the warning, dangerous or not.
+        assert_eq!(pick(&[(9, 3000), (1, 3000)]), (Some(1), Some(1)));
+        // A harmless one that comes first has the line; the warning stays on the dangerous one.
+        assert_eq!(pick(&[(2, 1000), (1, 3000), (3, 4000)]), (Some(2), Some(1)));
+        assert_eq!(pick(&[(2, 1000)]), (Some(2), None));
+        assert_eq!(pick(&[(9, 3000)]), (None, None));
+        assert_eq!(pick(&[]), (None, None));
     }
 }
