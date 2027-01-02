@@ -27,13 +27,13 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0x382c` | 74,360 | buffs removed | AbnormalRemoveList_NT |  |
 | `0x364a` | 36,857 | your stats, as they change (about once a second at times, at others not for minutes): names your entity | CharStatsUpdate_NT | A2Tools: stats changed |
 | `0xe005` | 25,004 | a mob's stagger gauge | UpdateGroggyInfo_NT | a2_protocol-research: groggy or guard |
-| `0x920e` | 24,399 | a party member's effects: entity, n, n × u32 effect (24,098 of 24,345 were applied to it before). With one effect, it has just been put on that member, wherever they are; with several (or none), it's all that's on them, sent as they come back to your side. For a skill that puts an effect on its caster alone it tells of a cast out of view (the party cooldowns; 2026-12-30: 1,074 with the cast seen beside it, at most 0.4 s apart, 126 without, none counted twice: `packet-lab party-uses`) |  | Aion DPS Meter: target, count, buff IDs (a summary, not a removal) |
+| `0x920e` | 24,399 | a party member's effects: entity, n, n × u32 effect (24,098 of 24,345 were applied to it before). With one effect, it has just been put on that member, wherever they are (only your own group of up to five: none came for the other five of a ten-player raid in two hours, 2027-01-01); with several (or none), it's all that's on them, sent as they come back to your side. For a skill that puts an effect on its caster alone it tells of a cast out of view (the party cooldowns; 2026-12-30: 1,074 with the cast seen beside it, at most 0.4 s apart, 126 without, none counted twice: `packet-lab party-uses`) |  | Aion DPS Meter: target, count, buff IDs (a summary, not a removal) |
 | `0x921b` | 23,249 | a party member's HP and MP: varint entity, varint HP, varint max HP, u32 MP, u32 max MP, 17 bytes (checked 2026-10-30: HP = the member's `0x8d00` in 11,227 of 11,309; the party frames) | PartyUpdateMemberHPMP_NT | Aion2Flow: party status; A2Tools: HP / MP update |
 | `0x921c` | 18,434 | a party member's update (level, gear score, combat power, position) | PartyUpdateMemberStatus_NT |  |
 | `0x8d21` | 17,257 | in / out of combat; a boss's berserk time | CombatStateUpdate_NT | Aion2Flow: battle toggle |
 | `0x3641` | 15,931 | mob / NPC appears: entity, type, position, HP, max HP; summons; boss copies of players | NpcAppear_NT |  |
 | `0x3642` | 15,531 | NPC leaves view: reason 3 = died | NpcDisappear_NT | A2Tools: death; a2_protocol-research: entity removed or death |
-| `0x3645` | 8,064 | another player appears: entity, name, character data | CharAppear_NT |  |
+| `0x3645` | 8,064 | another player appears: entity, name, character data, gear (since Season 2 the weapon's entry leads with `0x10`, not `0x0f`: protocol.md) | CharAppear_NT |  |
 | `0x8d04` | 4,739 | a death: who, by which skill, killer | CharDie_NT | Aion2Flow: nickname; A2Tools: summon ownership; RATmeter: entity death |
 | `0x3847` | 3,992 | your cooldowns changing (reset, reduction) | SkillCooltimeUpdate_NT | Aion2Flow: cooldowns; RATmeter: skill cooldown |
 | `0x3809` | 3,423 | a cast with a cast time starting (target frame's cast bar) | SkillCastingStart_NT | a2_protocol-research: skill cast |
@@ -84,12 +84,12 @@ Every message type (opcode) in our captures: 428 opcodes, 5,337,612 messages, fr
 | `0xe26e` | 6 | one of your broker listings sold: its ID, item, count; no price; none comes for a sale made while you're out of the game (decoded 2026-12-19; 2026-12-21) |  |  |
 | `0xe270` | 6 | a broker sale's Kina collected: an ID of its own, and the market it paid out on (the last u16, as a listing's: 70 for the World Market, 12503 for server 2503's; 2026-12-21); the Kina is the `0x561b` just after: the price less the market's tax, 10 % or 20 % (decoded 2026-12-19, see protocol.md) |  |  |
 | `0x9321` | 41 | how long until a party member can use Summon Resurrection again, just after they did, in view or not: u8 1, caster, u32 skill, varint ms (the party cooldowns) |  |  |
-| `0x3822` | 419 | your uses of a skill that has several: flags, skill u32, [flag 1: u8 how many are there], [flag 2: varint ms until the next]; left out = 0; as one comes back or the time changes (the party cooldowns) |  | Aion DPS Meter: charges (n, skill, charges) |
+| `0x3822` | 419 | your uses of a skill that has several: flags, skill u32, [flag 1: u8 how many are there], [flag 2: varint ms until the next]; left out = 0; as one comes back or the time changes, such as by Power of the Storm or a block (the party cooldowns) |  | Aion DPS Meter: charges (n, skill, charges) |
 | `0xe26d` | 2 | you bought a broker listing: an ID; Kina paid just before, the item just after (decoded 2026-12-19) |  |  |
 
 ## Understood, not used yet
 
-Checked on our captures with our own code (2026-10-25 unless the row says otherwise); the counts in a row are messages that fit, of those checked. Most came from leads in SkeeveAN's Aion DPS Meter notes (see [Sources](#sources)). The movement ones are position frames of other players and mobs (never you); layouts in [protocol.md](protocol.md#other-players-and-mobs-moving-confirmed-2026-10-25).
+Checked on our captures with our own code (2026-10-25 unless the row says otherwise); the counts in a row are messages that fit, of those checked. Rows that say "the raids of 2026-12-30 and 2027-01-01" are newer: their counts are of those two recordings (the later one first) and aren't in the table at the top. Most came from leads in SkeeveAN's Aion DPS Meter notes (see [Sources](#sources)). The movement ones are position frames of other players and mobs (never you); layouts in [protocol.md](protocol.md#other-players-and-mobs-moving-confirmed-2026-10-25).
 
 | opcode | count | what | Questlog's name | other projects |
 | --- | ---: | --- | --- | --- |
@@ -114,6 +114,8 @@ Checked on our captures with our own code (2026-10-25 unless the row says otherw
 | `0x3819` | 4,893 | the chain skill window closed: 01, the follow-up a `0x3818` opened (4,893 of 4,893) |  | Aion DPS Meter: chain window closed |
 | `0x3724` | 3,980 | a player moving: x y z, heading, velocity |  | Aion DPS Meter: gliding or falling |
 | `0x3725` | 3,786 | a player moving: dx dy dz, heading, velocity |  | Aion DPS Meter: position change (delta) |
+| `0x7f01` | 7,460 and 966 | the answer to your skill press, likely (the raids of 2026-12-30 and 2027-01-01). 7 bytes (7,394 and 959): u8 0, u32 skill, u16 result. The result is 0 in 7,179 and 920, each with your own cast of that skill within 0.3 s; another code in 215 and 39, 194 and 32 of them with no such cast: refused, it seems. `0x1813` and `0x1802` are also `0x380c`'s results; what each means isn't known. 8 bytes (66 and 7): u8 2, u32, 3 bytes (`01 00 00` in 62 and 7, `00 00 00` in 4), never with a cast of yours near: unsettled |  |  |
+| `0x610a` | 253 and 27 | revives used in this attempt, likely (the raids of 2026-12-30 and 2027-01-01): u8 n, n × (u32 character ID, u32, u8 how many), u8. 212 of 221 single ones came within 0.5 s of a revive (`0x8d26`); never above 2, in either mode |  |  |
 | `0x3656` | 1,770 | your combat power (u32) | CharCombatPowerUpdate_NT |  |
 | `0x3638` | 1,684 | a world object used: object (from `0x3634`), who (a player or you), u8 |  | Aion DPS Meter: world object in use |
 | `0x363a` | 1,630 | a world object used: object, who, u8, 3 zero bytes, u32 the item it took (a hidden cube's key, 630900003; 0 for most) |  | Aion DPS Meter: world object in use |

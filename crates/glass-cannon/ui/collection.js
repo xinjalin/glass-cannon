@@ -2,6 +2,7 @@
 // kind and slot: how far along each is, and which your characters have (in colour, with a tick,
 // and with the game's count, or a wing's enchant) or are missing (standing back). The game
 // sends your collection at login; the app keeps it per character, and they count together.
+// Skins you have that the data has no name for are one line with their number.
 // Names are set with textContent, never innerHTML.
 
 const POLL_MS = 5000;
@@ -126,12 +127,21 @@ function whole(e) {
   if (e.detail) lines.push(e.detail.replace(/\s*\[([^\]]*)\]/g, " ($1)").split(" · ").join(", "));
   if (e.also.length) lines.push(`Looks like ${e.also.join(", ")}`);
   if (alike.has(e)) lines.push(`The game has ${alike.get(e)[1]} of these, alike but for their number. This one is ${e.id}`);
-  if (known()) lines.push(!e.owned ? "Missing: none of your characters has it yet" : have(e));
+  if (known()) lines.push(!e.owned ? missing(e) : have(e));
   return lines.filter(Boolean).join("\n");
+}
+// An outfit is missing till you have every piece of it ([have, of how many; 0: not known]).
+const some = (e) => !e.owned && e.pieces?.[0];
+function missing(e) {
+  if (!some(e)) return "Missing: none of your characters has it yet";
+  const [n, all] = e.pieces;
+  return all ? `Missing: your characters have ${n} of its ${all} pieces` : `Your characters have ${n} of its pieces, and the data doesn't say how many there are`;
 }
 function have(e) {
   if (e.kind === "wings") return `Have: one of your characters has it${e.count ? `, enchanted to +${e.count} at most` : ""}`;
   if (e.kind === "pantheon") return e.count ? `Have: in your Pantheon, slot ${e.count}` : "Have: one of your characters has it, not placed in the Pantheon";
+  // (Its pieces count whoever has them.)
+  if (e.kind === "outfit") return "Have: your characters have every piece of it";
   return `Have: one of your characters has it${e.count > 1 ? `, ×${e.count} by the game's count` : ""}`;
 }
 
@@ -147,6 +157,7 @@ function under(e, flat) {
     if (e.kind === "pantheon" && e.owned && e.count) parts.push(el("b", "", "Placed"));
     if (e.name) parts.push(...inBrackets(e.name));
     if (e.grade) parts.push(e.grade);
+    if (some(e)) parts.push(`${e.pieces.filter(Boolean).join("\u00a0of\u00a0")}\u00a0${e.pieces.some((n) => n > 1) ? "pieces" : "piece"}`);
     if (e.kind === "pantheon" && e.faction && e.faction !== "All") parts.push(e.faction);
     if (e.detail) parts.push(...e.detail.split(" · ").map((s) => bare(s).replace(/ (?=\S+$)/, "\u00a0")));
     if (e.owned && e.kind === "wings" && e.count) parts.push(el("b", "gk-n", `+${e.count}`));
@@ -307,6 +318,10 @@ function draw(top) {
   const skins = data.entries.filter((e) => e.kind !== "wings" && e.kind !== "pantheon");
   $("count").textContent = data.skins_known ? `${tally(skins)} skins` : "";
   $("count").title = data.skins_known ? `Weapons, armour, accessories and outfits: ${along(skins).toLowerCase()}` : "";
+  // (Right under that count, as the rest of it: over all the kinds, whichever is shown.)
+  const untied = (data.skins_known && data.untied_skins) || 0;
+  $("untied").textContent = untied ? `${count(untied)} more the data can't name` : "";
+  $("untied").title = untied ? "Skins the game lists for your characters that the app has no name for yet. They aren't counted in the numbers here." : "";
   const from = data.characters.length;
   $("who").textContent = from ? `From ${from === 1 ? "1 character" : `${from} characters`}` : "";
   $("who").title = from ? `Your characters' collections count together: ${data.characters.join(", ")}` : "";
@@ -337,6 +352,7 @@ function draw(top) {
   if (!boxes.length) GCKit.keep($("empty"), () => drawEmpty(all));
   $("shown").textContent = `${count(shown.length)} shown`;
   $("hint").hidden = known();
+  $("credit").hidden = kind === "wings" || kind === "pantheon";
   if (top) $("list").scrollTop = 0;
 }
 
@@ -378,6 +394,28 @@ $("clear").addEventListener("click", clearSearch);
 $("search").addEventListener("keydown", (e) => {
   if (e.key === "Escape" && $("search").value) e.stopPropagation();
 });
+
+// Whose skin IDs and icon names these are: their pages, opened in your browser when you click
+// (the app opens these two addresses and no other of theirs: market.rs, CREDIT_PAGES).
+const CREDITS = [
+  { id: "credit-metabot", name: "AION 2 Skins & Costumes - MetaBot.GG", url: "https://metabot.gg/en/aion-2/skins", host: "metabot.gg" },
+  { id: "credit-aion2data", name: "aion2data.com's skins", url: "https://aion2data.com/skins", host: "aion2data.com" },
+];
+let saidTimer = null;
+function say(message) {
+  $("opened").textContent = message;
+  clearTimeout(saidTimer);
+  saidTimer = setTimeout(() => ($("opened").textContent = ""), 4000);
+}
+function openLink(link) {
+  invoke("open_market_link", { url: link.url })
+    .then(() => say(`Opened in your browser: ${link.host}`))
+    .catch((e) => say(`Couldn't open it: ${e}`));
+}
+for (const c of CREDITS) {
+  $(c.id).title = `${c.name}\nOpens ${c.url} in your browser`;
+  $(c.id).addEventListener("click", () => openLink(c));
+}
 
 load();
 setInterval(() => {

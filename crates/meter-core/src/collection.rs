@@ -11,8 +11,13 @@
 //! ```
 //!
 //! A skin's ID is its kind, the art's set number and its slot: 1 0SSS 1TT a weapon (TT as
-//! in its gear's item ID: 01 greatsword … 08 staff), 3 0SSS 1PP armour (01 breastplate …
-//! 07 cloak), 4 0SSS 1PP a whole outfit, 5 0SSS 101/103 earrings/necklace. Looting the
+//! in its gear's item ID: 01 greatsword … 08 staff, 09 the Brawler's fist), 3 0SSS 1PP armour
+//! (01 breastplate … 07 cloak), 5 0SSS 101/103 earrings/necklace, 7 0SSS 101/102/103 eyewear,
+//! facewear and shoulder pieces. Kinds 2 (weapons, such as Eternal Sun), 4 (armour, 4 0SSS VPP: V
+//! tells outfits of one set number apart), 6 (more earrings and necklaces, 101 and 103) and 8
+//! (head pieces, worn in the helm's slot) are looks whose items' icons have a name and no set
+//! number. A whole outfit has no ID here: it's its pieces' skins, 3 0SSS 1PP or 4 0SSS VPP (see
+//! docs/protocol.md). Looting the
 //! Strange Karma Bow (item 110450035, art `WP_BW_0014`) unlocked 10014104, and its helm
 //! (210360027, `GM_0063…Helmet`) 30063103 (2026-10-26). The app ties them to items.
 //!

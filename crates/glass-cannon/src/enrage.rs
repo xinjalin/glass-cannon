@@ -94,10 +94,12 @@ mod tests {
         let mut v = pulled();
         catalog.annotate(Some(2_301_208), &mut v);
         assert_eq!((v.expected_s, v.expected_from.as_deref()), (Some(600), Some("recordings")));
-        // Eternal Ludra: a guide's 10:00.
-        let mut v = pulled();
-        catalog.annotate(Some(2_301_014), &mut v);
-        assert_eq!((v.expected_s, v.expected_from.as_deref()), (Some(600), Some("guide")));
+        // Eternal Ludra: 10:00 in both modes.
+        for ludra in [2_301_014, 2_300_290] {
+            let mut v = pulled();
+            catalog.annotate(Some(ludra), &mut v);
+            assert_eq!((v.expected_s, v.expected_from.as_deref()), (Some(600), Some("recordings")));
+        }
         // The game's time came: nothing from the catalog.
         let mut v = EnrageView { at_us: Some(1), ..pulled() };
         catalog.annotate(Some(2_320_812), &mut v);

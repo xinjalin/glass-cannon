@@ -42,6 +42,15 @@ const BOSS_LOG_US: u64 = 30 * 60 * 1_000_000;
 const PULL_LEAD_US: u64 = 120_000_000;
 /// Landing areas belong to the cast with their ID that went off this soon before.
 const TELEGRAPH_WINDOW_US: u64 = 5_000_000;
+/// How far back a boss's cast can have begun and still be under way (the longest cast seen is
+/// 20 s, Ketu's Abyssal Gaze).
+const LIVE_CAST_BACK_US: u64 = 60_000_000;
+/// An instant cast of a boss's that comes again under this long after the last is a flood (Ludra's
+/// Creeping Hellfire, 15 a second): past the first [`FAST_CASTS_KEPT`] only one every
+/// [`FAST_CAST_EVERY_US`] is logged. Real repeated moves come 0.5 s apart or more.
+const FAST_CAST_US: u64 = 400_000;
+const FAST_CASTS_KEPT: u32 = 9;
+const FAST_CAST_EVERY_US: u64 = 1_000_000;
 /// Hits on something that died this recently don't start a new fight (damage over time
 /// still ticking on a corpse).
 const AFTER_DEATH_US: u64 = 10_000_000;
@@ -570,9 +579,14 @@ pub struct EncounterView {
     /// Seconds since the boss was pulled (to the fight's last hit, once over).
     #[serde(default)]
     pub boss_now_s: Option<f64>,
-    /// What the boss is casting now (live fights).
+    /// What the boss is casting now (live fights): of its casts under way, the one that comes
+    /// first.
     #[serde(default)]
     pub boss_cast: Option<LiveBossCast>,
+    /// Every cast of the main boss under way (casting, or its marked ground still to land),
+    /// the one that comes first before the rest: for the app to pick from. Not saved, not sent.
+    #[serde(skip)]
+    pub boss_live: Vec<LiveBossCast>,
     /// When the boss turned to attack you, while it's on you (live fights): the boss
     /// warnings' "on you" card, once per turn.
     #[serde(default)]
@@ -600,6 +614,15 @@ struct BossCast {
     /// how many areas.
     lands_ms: u32,
     areas: u8,
+}
+
+/// A boss's run of one instant cast, each under [`FAST_CAST_US`] after the last.
+#[derive(Debug, Clone, Copy)]
+struct FastCast {
+    last_us: u64,
+    /// How many so far, and when the last one logged came.
+    run: u32,
+    logged_us: u64,
 }
 
 /// A boss's cast, for the cast timeline.
@@ -1392,6 +1415,8 @@ pub struct Meter {
     /// Bosses' casts, oldest first (kept [`BOSS_LOG_US`]): a fight takes its bosses' from
     /// their pull, so the casts before your first hit are in it too.
     boss_log: VecDeque<BossCast>,
+    /// Bosses' instant casts as they repeat, by caster and skill (see [`FAST_CAST_US`]).
+    fast_casts: HashMap<(u64, u32), FastCast>,
     /// When each boss was pulled (it went into combat, or took aggro).
     pulls: HashMap<u64, u64>,
     /// The newest message's time.
@@ -1483,6 +1508,7 @@ impl Meter {
             collection: crate::collection::Collection::default(),
             positions: crate::positions::Positions::default(),
             boss_log: VecDeque::new(),
+            fast_casts: HashMap::new(),
             pulls: HashMap::new(),
             latest_us: 0,
             mechanics: crate::mechanics::Mechanics::default(),
@@ -2005,6 +2031,17 @@ impl Meter {
             crate::buffs::OPCODE_BUFF_APPLY => {
                 if let Some((on, e)) = crate::buffs::parse_apply(payload) {
                     self.cast_cooldowns.put_on(ts_us, on, e.effect, Some(e.source));
+                    self.cast_cooldowns.effect_on(ts_us, on, &e);
+                }
+            }
+            crate::buffs::OPCODE_BUFF_ACTIVE => {
+                if let Some((on, e)) = crate::buffs::parse_active(payload) {
+                    self.cast_cooldowns.effect_on(ts_us, on, &e);
+                }
+            }
+            crate::buffs::OPCODE_BUFF_REMOVE => {
+                if let Some((on, gone)) = crate::buffs::parse_remove(payload) {
+                    self.cast_cooldowns.effects_off(ts_us, on, &gone);
                 }
             }
             // The one cooldown of a member's the game tells everyone: their resurrection's.
@@ -2065,17 +2102,21 @@ impl Meter {
                             b.fired_us = Some(ts_us);
                             b.cast_id = Some(c.cast_id);
                         }
-                        None => self.log_boss_cast(BossCast {
-                            at_us: ts_us,
-                            caster: c.caster,
-                            skill: c.skill,
-                            cast_ms: 0,
-                            fired_us: Some(ts_us),
-                            cast_id: Some(c.cast_id),
-                            stopped: false,
-                            lands_ms: 0,
-                            areas: 0,
-                        }),
+                        None => {
+                            if self.keep_instant_cast(ts_us, c.caster, c.skill) {
+                                self.log_boss_cast(BossCast {
+                                    at_us: ts_us,
+                                    caster: c.caster,
+                                    skill: c.skill,
+                                    cast_ms: 0,
+                                    fired_us: Some(ts_us),
+                                    cast_id: Some(c.cast_id),
+                                    stopped: false,
+                                    lands_ms: 0,
+                                    areas: 0,
+                                });
+                            }
+                        }
                     }
                 }
                 if c.skill >= PLAYER_SKILL_MIN {
@@ -2085,6 +2126,10 @@ impl Meter {
                         // Someone else's says no cooldown, whether or not there is one: a press
                         // of the button, not a later part of the skill (a cast of its own).
                         self.cast_cooldowns.pressed(ts_us, c.caster, c.skill);
+                    }
+                    // (Of yours the game says what has been taken off.)
+                    if !self.registry.is_self(c.caster) {
+                        self.cast_cooldowns.hit_with(c.caster, c.skill);
                     }
                 }
             }
@@ -2436,6 +2481,7 @@ impl Meter {
                 self.party_vitals.clear();
                 self.shields.clear();
                 self.boss_log.clear();
+                self.fast_casts.clear();
                 self.pulls.clear();
                 self.cubes.clear();
                 self.pets.clear();
@@ -2926,6 +2972,19 @@ impl Meter {
         self.pvp.hit(ts_us, other, name, class, damage, outgoing);
     }
 
+    /// Whether a boss's instant cast goes in the log: not most of a flood of them (see
+    /// [`FAST_CAST_US`]), which would push a long fight's first casts out of it.
+    fn keep_instant_cast(&mut self, ts_us: u64, caster: u64, skill: u32) -> bool {
+        let f = self.fast_casts.entry((caster, skill)).or_insert(FastCast { last_us: ts_us, run: 0, logged_us: ts_us });
+        f.run = if ts_us.saturating_sub(f.last_us) < FAST_CAST_US { f.run.saturating_add(1) } else { 1 };
+        f.last_us = ts_us;
+        let keep = f.run <= FAST_CASTS_KEPT || ts_us.saturating_sub(f.logged_us) >= FAST_CAST_EVERY_US;
+        if keep {
+            f.logged_us = ts_us;
+        }
+        keep
+    }
+
     fn log_boss_cast(&mut self, c: BossCast) {
         self.boss_log.push_back(c);
         while self.boss_log.front().is_some_and(|b| c.at_us.saturating_sub(b.at_us) > BOSS_LOG_US) || self.boss_log.len() > 5000 {
@@ -2935,7 +2994,7 @@ impl Meter {
 
     /// A fight's boss timeline: its bosses' casts from the pull (the earliest boss's going
     /// into combat, if within [`PULL_LEAD_US`] of the first hit; else that hit), how long
-    /// since the pull, and, live, what the main boss is casting.
+    /// since the pull, and, live, what the main boss is casting (see [`Self::live_casts`]).
     fn boss_timeline(
         &self,
         e: &Encounter,
@@ -2943,10 +3002,10 @@ impl Meter {
         main_target: Option<u64>,
         first: u64,
         active: bool,
-    ) -> (Vec<BossCastView>, Option<f64>, Option<LiveBossCast>) {
+    ) -> (Vec<BossCastView>, Option<f64>, Vec<LiveBossCast>) {
         let bosses: HashSet<u64> = counted.iter().copied().filter(|t| self.is_boss(*t)).collect();
         if bosses.is_empty() {
-            return (Vec::new(), None, None);
+            return (Vec::new(), None, Vec::new());
         }
         let pull = bosses
             .iter()
@@ -2971,26 +3030,48 @@ impl Meter {
                 areas: c.areas,
             })
             .collect();
-        let now = self.latest_us;
         let live = active
             .then(|| main_target.filter(|t| bosses.contains(t)).or_else(|| bosses.iter().copied().min()))
             .flatten()
-            .and_then(|boss| self.boss_log.iter().rev().find(|c| c.caster == boss))
-            .and_then(|c| {
-                let cast_left = (c.at_us + u64::from(c.cast_ms) * 1000).saturating_sub(now);
-                let lands_left = c.fired_us.map_or(0, |f| (f + u64::from(c.lands_ms) * 1000).saturating_sub(now));
-                let casting = c.fired_us.is_none() && !c.stopped && cast_left > 0;
-                (casting || lands_left > 0).then_some(LiveBossCast {
-                    skill: c.skill,
-                    skill_name: None,
-                    started_us: c.at_us,
-                    cast_ms: c.cast_ms,
-                    cast_left_ms: if casting { (cast_left / 1000) as u32 } else { 0 },
-                    lands_ms: c.lands_ms,
-                    lands_left_ms: (lands_left / 1000) as u32,
-                })
-            });
+            .map_or_else(Vec::new, |boss| self.live_casts(boss));
         (casts, Some(end.saturating_sub(pull) as f64 / 1e6), live)
+    }
+
+    /// A boss's casts under way, the one that comes first before the rest (the newer, at the
+    /// same moment). Not just its newest: an instant cast logged 0.1 s later isn't the end of
+    /// the one it's casting, nor is its next cast that of the ground still to land.
+    fn live_casts(&self, boss: u64) -> Vec<LiveBossCast> {
+        let now = self.latest_us;
+        // (Nothing from before the last kill or wipe.)
+        let from = now.saturating_sub(LIVE_CAST_BACK_US).max(self.mechanics_from_us);
+        let mut live: Vec<(u64, LiveBossCast)> = Vec::new();
+        let mut newer_timed = false;
+        for c in self.boss_log.iter().rev().take_while(|c| c.at_us >= from).filter(|c| c.caster == boss) {
+            let cast_end = c.at_us + u64::from(c.cast_ms) * 1000;
+            let lands = c.fired_us.map_or(0, |f| f + u64::from(c.lands_ms) * 1000);
+            // A boss casts one at a time: a newer one with a cast time means this one's end
+            // never came.
+            let casting = c.fired_us.is_none() && !c.stopped && cast_end > now && !newer_timed;
+            newer_timed |= c.cast_ms > 0;
+            let lands_left = lands.saturating_sub(now);
+            if casting || lands_left > 0 {
+                live.push((
+                    if casting { cast_end } else { lands },
+                    LiveBossCast {
+                        skill: c.skill,
+                        skill_name: None,
+                        started_us: c.at_us,
+                        cast_ms: c.cast_ms,
+                        cast_left_ms: if casting { ((cast_end - now) / 1000) as u32 } else { 0 },
+                        lands_ms: c.lands_ms,
+                        lands_left_ms: (lands_left / 1000) as u32,
+                    },
+                ));
+            }
+        }
+        // (Newest first already, and this keeps that order among those due together.)
+        live.sort_by_key(|(due, _)| *due);
+        live.into_iter().map(|(_, c)| c).collect()
     }
 
     fn is_boss(&self, entity: u64) -> bool {
@@ -3709,7 +3790,7 @@ impl Meter {
             .iter()
             .max_by_key(|(id, t)| (t.total, std::cmp::Reverse(**id)))
             .map(|(id, _)| **id);
-        let (boss_casts, boss_now_s, boss_cast) = self.boss_timeline(e, &counted_ids, main_target, first, active);
+        let (boss_casts, boss_now_s, boss_live) = self.boss_timeline(e, &counted_ids, main_target, first, active);
 
         // Healing and damage taken for the people whose damage counts: in everyone scope,
         // everyone dealing damage here, and anyone healing them.
@@ -3779,7 +3860,8 @@ impl Meter {
             target_max_hp: main_target.filter(|_| active).and_then(|t| self.hp.max(t)),
             boss_casts,
             boss_now_s,
-            boss_cast,
+            boss_cast: boss_live.first().cloned(),
+            boss_live,
             boss_on_you_us: main_target.filter(|_| active).and_then(|t| self.on_you_since(t)),
             // Up to a second after the last hit, for its HP to come in (a wipe's reset to
             // full comes later); a kill is 0 even when its last HP came later still.
@@ -5076,6 +5158,27 @@ mod tests {
         assert_eq!(yours(&m), all);
     }
 
+    /// Power of the Storm on a member, and a hit of theirs that takes time off: as the messages
+    /// come. None of it is asked of yours, which the game tells.
+    #[test]
+    fn a_members_storm_and_hits_are_followed() {
+        use crate::buffs::{OPCODE_BUFF_APPLY, OPCODE_BUFF_REMOVE};
+        let mut m = meter_with_member();
+        m.feed(S, OPCODE_BUFF_APPLY, &effect_on(15772, 77, 182_500_411, 20_000, 9));
+        for who in [15772, ME] {
+            m.feed(2 * S, OPCODE_CAST, &cast_with(who, 11_400_040, 0));
+            m.feed(3 * S, OPCODE_CAST, &cast_with(who, 11_400_047, 0));
+        }
+        let mut gone = encode_varint(15772);
+        gone.extend([1, 0, 77, 1]);
+        m.feed(4 * S, OPCODE_BUFF_REMOVE, &gone);
+        m.feed(5 * S, OPCODE_CAST, &cast_with(15772, 11_250_040, 0));
+        let party = m.party_cooldowns(6 * S);
+        let member = party.iter().find(|p| p.entity == 15772).unwrap();
+        assert_eq!(member.skills.iter().map(|s| (s.skill, s.storm, s.cut_ms)).collect::<std::collections::BTreeSet<_>>(), [(11_250_040, 0, 0), (11_400_040, 100, 1_000)].into());
+        assert!(party.iter().filter(|p| p.is_self).all(|p| p.skills.iter().all(|s| s.cut_ms == 0)));
+    }
+
     /// A member's uses, over two entities of theirs (a new map), and yours by the game's word.
     #[test]
     fn each_use_of_a_skill_with_two_runs_a_cooldown() {
@@ -5087,7 +5190,7 @@ mod tests {
         m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testmainchar", "Orrin"]));
         let theirs = |m: &Meter, now: u64| {
             let c = &m.party_cooldowns(now)[1].skills[0];
-            (c.skill, c.uses, c.presses.clone(), crate::cooldowns::uses_running(&c.presses, c.uses.unwrap_or(1), 20_000))
+            (c.skill, c.uses, c.presses.clone(), crate::cooldowns::uses_running(&c.presses, c.uses.unwrap_or(1), |_| 20_000, &c.storms))
         };
         m.feed(10 * S, OPCODE_CAST, &cast_with(700, DEFENSE, 0));
         assert_eq!(theirs(&m, 13 * S), (DEFENSE, Some(2), vec![3_000], (17_000, 1)));
@@ -6391,6 +6494,132 @@ mod tests {
         assert_eq!((e.boss_casts[0].lands_ms, e.boss_casts[0].areas), (2700, 2));
         let live = e.boss_cast.unwrap();
         assert_eq!((live.cast_left_ms, live.lands_left_ms), (0, 1700));
+    }
+
+    /// The boss's cast of `skill` going off (0x3802), its areas to carry `cast_id`.
+    fn boss_fires(skill: u32, cast_id: u8) -> Vec<u8> {
+        let mut p = encode_varint(BOSS);
+        p.push(0);
+        p.extend(skill.to_le_bytes());
+        p.extend([cast_id, 0]);
+        p.extend(encode_varint(ME));
+        p
+    }
+
+    /// An area of that cast shown on the ground (0x3848), landing `lands` ms on.
+    fn boss_marks(skill: u32, cast_id: u8, lands: u16) -> Vec<u8> {
+        let mut p = encode_varint(BOSS);
+        p.extend(skill.to_le_bytes());
+        p.push(cast_id);
+        p.extend([0; 22]);
+        p.extend(lands.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn a_bosss_cast_stays_up_past_its_instant_ones() {
+        let mut m = meter_with_boss();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        // A 3 s cast, and an instant one 0.1 s later (Ludra's heavy strike and Hellfire).
+        m.feed(2 * S, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_803_110, ME, 3000));
+        let live = |m: &Meter| {
+            let e = m.snapshot().encounter.unwrap();
+            assert_eq!(e.boss_cast, e.boss_live.first().cloned());
+            e.boss_live.iter().map(|c| (c.skill, c.cast_left_ms, c.lands_left_ms)).collect::<Vec<_>>()
+        };
+        m.feed(2 * S + 100_000, OPCODE_CAST, &boss_fires(1_806_495, 7));
+        assert_eq!(live(&m), [(1_803_110, 2900, 0)]);
+        m.feed(4 * S, OPCODE_CAST, &boss_fires(1_806_495, 8));
+        assert_eq!(live(&m), [(1_803_110, 1000, 0)]);
+        m.feed(5 * S, OPCODE_CAST, &boss_fires(1_803_110, 9));
+        assert!(live(&m).is_empty(), "it went off");
+        // Not in a saved fight, nor sent to the pages: the app picks from it first.
+        let json = serde_json::to_value(m.snapshot().encounter.unwrap()).unwrap();
+        assert!(json.get("boss_live").is_none());
+    }
+
+    #[test]
+    fn marked_ground_still_to_land_comes_before_the_next_cast() {
+        let mut m = meter_with_boss();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        // Ludra's marked ground (1803225) lands 4.7 s on; 4 s on she casts again (1803200).
+        m.feed(2 * S, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_803_225, ME, 1500));
+        m.feed(3_500_000, OPCODE_CAST, &boss_fires(1_803_225, 9));
+        m.feed(3_500_000, crate::cast::OPCODE_TELEGRAPH, &boss_marks(1_803_225, 9, 4700));
+        m.feed(7_500_000, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_803_200, ME, 2330));
+        let live = |m: &Meter| m.snapshot().encounter.unwrap().boss_live.iter().map(|c| (c.skill, c.cast_left_ms, c.lands_left_ms)).collect::<Vec<_>>();
+        assert_eq!(live(&m), [(1_803_225, 0, 700), (1_803_200, 2330, 0)]);
+        assert_eq!(m.snapshot().encounter.unwrap().boss_cast.map(|c| c.skill), Some(1_803_225));
+        // Landed: the cast, with the time it has left.
+        m.feed(8_300_000, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        assert_eq!(live(&m), [(1_803_200, 1530, 0)]);
+        // One whose end never came gives way to the next with a cast time.
+        m.feed(8_500_000, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_803_110, ME, 3000));
+        assert_eq!(live(&m), [(1_803_110, 3000, 0)]);
+    }
+
+    #[test]
+    fn a_stopped_cast_or_one_from_before_a_wipe_isnt_under_way() {
+        let mut m = meter_with_boss();
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        m.feed(2 * S, hp::OPCODE_HP, &hp_update(BOSS, 71_643));
+        m.feed(2 * S, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_604_410, ME, 5000));
+        let live = |m: &Meter| m.snapshot().encounter.unwrap().boss_live.iter().map(|c| c.skill).collect::<Vec<_>>();
+        assert_eq!(live(&m), [1_604_410]);
+        let mut stop = encode_varint(BOSS);
+        stop.extend([8, 0x18]);
+        stop.extend(1_604_410u32.to_le_bytes());
+        stop.push(0);
+        m.feed(3 * S, crate::cast::OPCODE_CAST_STOP, &stop);
+        assert!(live(&m).is_empty());
+        // A 30 s cast, a wipe 2 s into it, and the next pull while it would still run.
+        m.feed(4 * S, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_801_969, ME, 30_000));
+        assert_eq!(live(&m), [1_801_969]);
+        m.feed(6 * S, hp::OPCODE_HP, &hp_update(BOSS, 119_700));
+        assert_eq!(ends(&mut m), [FightEnd::Wipe]);
+        assert!(live(&m).is_empty(), "over");
+        m.feed(20 * S, state::OPCODE_COMBAT_STATE, &combat(BOSS, true));
+        m.feed(21 * S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        assert!(m.snapshot().encounter.unwrap().active && live(&m).is_empty());
+    }
+
+    #[test]
+    fn a_flood_of_instant_casts_is_logged_thinly() {
+        let mut m = meter_with_boss();
+        m.feed(0, OPCODE_PLAYER_SPAWN, &spawn(15772, "Testy"));
+        m.feed(0, OPCODE_PARTY_ROSTER, &roster(&["Testy", "Testmainchar"]));
+        m.set_scope(Scope::Party);
+        m.feed(S, OPCODE_DAMAGE, &hit(BOSS, ME, 18_010_340, 5000));
+        // A cast, 200 instant ones 0.05 s apart (Creeping Hellfire), a cast.
+        m.feed(2 * S, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_803_110, ME, 1500));
+        m.feed(3_500_000, OPCODE_CAST, &boss_fires(1_803_110, 1));
+        for i in 0..200u64 {
+            m.feed(4 * S + i * 50_000, OPCODE_CAST, &boss_fires(1_806_495, 2));
+        }
+        m.feed(14 * S, crate::cast::OPCODE_CAST_START, &cast_start(BOSS, 1_803_120, ME, 2330));
+        // A pair 0.2 s apart, twice: no flood, all there.
+        for at in [15_000, 15_200, 16_000, 16_200] {
+            m.feed(at * 1000, OPCODE_CAST, &boss_fires(1_801_851, 3));
+        }
+        let casts = m.snapshot().encounter.unwrap().boss_casts;
+        let of = |skill: u32| casts.iter().filter(|c| c.skill == skill).map(|c| (c.at_s * 1000.0).round() as u64).collect::<Vec<_>>();
+        // (Timed from the first hit.) The first nine, then one a second.
+        let first = (0..9).map(|i| 3000 + i * 50);
+        let then = (0..9).map(|i| 3000 + 1400 + i * 1000);
+        assert_eq!(of(1_806_495), first.chain(then).collect::<Vec<_>>());
+        assert_eq!((of(1_803_110), of(1_803_120)), (vec![1000], vec![13_000]));
+        assert_eq!(of(1_801_851), [14_000, 14_200, 15_000, 15_200]);
+        // One killed by it still has its cast named, though that very one wasn't logged.
+        m.feed(17 * S, hp::OPCODE_HP, &hp_update(15772, 3000));
+        for i in 0..40u64 {
+            m.feed(18 * S + i * 50_000, OPCODE_CAST, &boss_fires(1_806_495, 2));
+        }
+        m.feed(19_950_000, OPCODE_DAMAGE, &hit(15772, BOSS, 1_806_495, 5000));
+        m.feed(19_950_000, hp::OPCODE_HP, &hp_update(15772, 0));
+        m.feed(19_950_000, OPCODE_DEATH, &death(15772, 1_806_495, BOSS));
+        let e = m.snapshot().encounter.unwrap();
+        let killed: Vec<_> = e.deaths[0].casts.iter().filter(|c| c.killed).map(|c| c.skill).collect();
+        assert_eq!(killed, [1_806_495]);
     }
 
     #[test]

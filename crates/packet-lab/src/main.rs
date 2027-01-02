@@ -47,11 +47,13 @@ mod skill_icons;
 mod theostones;
 mod shop_items;
 mod shop_icons;
+mod merge;
 mod market_icons;
 mod dups;
 mod party_uses;
 mod holdup;
 mod summon_names;
+mod unknown;
 
 #[derive(Parser)]
 #[command(name = "packet-lab", version, about = "Capture and inspect a game's network traffic (no admin needed)")]
@@ -323,6 +325,63 @@ enum Cmd {
         #[arg(long)]
         scraped: String,
     },
+    /// Bring gamedata/shop-items.json up to a newer client: names and grades from SkeeveAN's
+    /// Aion DPS Meter, and icon names worked out from ours. Nothing of ours is dropped. Then
+    /// shop-icons downloads the new pictures
+    MergeShopItems {
+        /// Its Client/assets/aion2/items/item_names.json
+        names: PathBuf,
+        #[command(flatten)]
+        at: MergeAt,
+    },
+    /// Put into gamedata/shop-items.json the skins' icon names, and the skin IDs, outfit numbers
+    /// and pieces an icon's name doesn't say, from a checked table in which each value has its
+    /// sources. Run again with a source switched off, it takes out what rests on that one alone.
+    /// Then shop-icons downloads the new pictures
+    MergeSkins {
+        /// The table: a JSON file with its sources, skins and outfits
+        table: PathBuf,
+        /// A source not to use, by the table's name for it, or "inference" for our own
+        /// reasoning (can be given more than once)
+        #[arg(long)]
+        without: Vec<String>,
+        /// Our data
+        #[arg(long, default_value = "gamedata")]
+        dir: PathBuf,
+        /// Where to write (another folder, to look at it first)
+        #[arg(long, default_value = "gamedata")]
+        out: PathBuf,
+    },
+    /// Bring gamedata/gear.json up to a newer client from SkeeveAN's Aion DPS Meter (only the
+    /// pieces the game has a name and a picture for), and download the new pictures
+    MergeGear {
+        /// Its Backend/src/data/aion2/item_info.json
+        info: PathBuf,
+        /// Its Client/assets/aion2/items/item_names.json
+        #[arg(long)]
+        names: PathBuf,
+        /// Its Backend/src/data/aion2/item_icons.json
+        #[arg(long)]
+        icons: PathBuf,
+        #[command(flatten)]
+        at: MergeAt,
+    },
+    /// Bring gamedata/wings.json up to a newer client from SkeeveAN's Aion DPS Meter, and
+    /// download the new pictures
+    MergeWings {
+        /// Its Backend/src/data/aion2/wings.json
+        wings: PathBuf,
+        #[command(flatten)]
+        at: MergeAt,
+    },
+    /// Bring gamedata/pets.json up to a newer client from SkeeveAN's Aion DPS Meter, tie
+    /// shop-items.json's pet items to the new pets, and download their portraits
+    MergePets {
+        /// Its Client/assets/aion2/pets/pets.json
+        pets: PathBuf,
+        #[command(flatten)]
+        at: MergeAt,
+    },
     /// Build gamedata/pets.json (pet names and genus by ID, for the pet soul ticker) from a
     /// scraped pet database
     Pets {
@@ -335,7 +394,7 @@ enum Cmd {
         scraped: String,
     },
     /// Build gamedata/pet-spawns.json (which mob types give which pet's souls, and where each
-    /// pet is found, for the pet tracker) from SkeeveAN's Aion DPS Meter pet data (MIT)
+    /// pet is found, for the pet tracker) from SkeeveAN's Aion DPS Meter pet data
     PetSpawns {
         /// Its Client/assets/aion2/pets/pets.json
         pets: PathBuf,
@@ -348,7 +407,7 @@ enum Cmd {
         commit: String,
     },
     /// Build gamedata/boss-skills.json (names for the boss and mob skills skills.json only
-    /// calls "Attack", for boss cast marks and death recaps) from SkeeveAN's Aion DPS Meter (MIT)
+    /// calls "Attack", for boss cast marks and death recaps) from SkeeveAN's Aion DPS Meter
     BossSkills {
         /// Its Backend/src/data/aion2/skill_names.json
         names: PathBuf,
@@ -373,7 +432,7 @@ enum Cmd {
         out: PathBuf,
     },
     /// Build gamedata/pet-map.json (where the mobs that give each pet's souls spawn, on the
-    /// world and Abyss maps, for the pet map window) from SkeeveAN's Aion DPS Meter (MIT)
+    /// world and Abyss maps, for the pet map window) from SkeeveAN's Aion DPS Meter
     PetMap {
         /// Its Client/assets/aion2/pets/spawns.json
         spawns: PathBuf,
@@ -429,8 +488,8 @@ enum Cmd {
         #[arg(long)]
         scraped: String,
     },
-    /// Build gamedata/pantheon.json (the Pantheon's artworks, statues and colossi by
-    /// decoration ID, for your collection) from SkeeveAN's Aion DPS Meter (MIT), and download
+    /// Merge the Pantheon's artworks, statues and colossi (by decoration ID, for your
+    /// collection) from SkeeveAN's Aion DPS Meter into gamedata/pantheon.json, and download
     /// their icons from NCSOFT's asset server (icons already there are kept)
     Pantheon {
         /// Its Backend/src/data/aion2/pantheon.json
@@ -611,6 +670,16 @@ enum Cmd {
         /// Session folders (all their game connections) or flow folders
         paths: Vec<PathBuf>,
     },
+    /// List the items, skins, wings, pets and Pantheon decorations in recordings that our
+    /// data lacks: what an update of the game brought. IDs and counts only, no names
+    Unknown {
+        /// Session folders (all their game connections) or flow folders
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+        /// The data to check against
+        #[arg(long, default_value = "gamedata")]
+        gamedata: PathBuf,
+    },
     /// How each boss held up against each player in a recording's fights: parried hits from
     /// the front or side, crits outside staggers, crowd control resisted (the [boss] tab)
     Holdup {
@@ -719,6 +788,26 @@ impl SideArg {
     }
 }
 
+/// Where a merge reads our files and writes them, and the commit theirs are from.
+#[derive(clap::Args)]
+struct MergeAt {
+    /// Our data
+    #[arg(long, default_value = "gamedata")]
+    dir: PathBuf,
+    /// Where to write (another folder, to look at a merge before it's made)
+    #[arg(long, default_value = "gamedata")]
+    out: PathBuf,
+    /// The upstream commit the files are from (recorded in ours)
+    #[arg(long)]
+    commit: String,
+}
+
+impl MergeAt {
+    fn place(self) -> merge::Place {
+        merge::Place { dir: self.dir, out: self.out, commit: self.commit }
+    }
+}
+
 fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
@@ -814,6 +903,11 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::LineShares { items, out, taken, scraped } => line_shares::run(&out, &taken, &items, &scraped),
         Cmd::NpcNames { npcs, out, scraped } => npc_names::run(&npcs, &out, &scraped),
         Cmd::ShopItems { items, pets, gear, theostones, out, scraped } => shop_items::run(&items, &pets, &gear, &theostones, &out, &scraped),
+        Cmd::MergeShopItems { names, at } => merge::shop_items(&names, &at.place()),
+        Cmd::MergeSkins { table, without, dir, out } => merge::skins(&table, &without, &dir, &out),
+        Cmd::MergeGear { info, names, icons, at } => merge::gear(&info, &names, &icons, &at.place()),
+        Cmd::MergeWings { wings, at } => merge::wings(&wings, &at.place()),
+        Cmd::MergePets { pets, at } => merge::pets(&pets, &at.place()),
         Cmd::Theostones { items, skills, out, scraped } => theostones::run(&items, &skills, &out, &scraped),
         Cmd::Live {
             process,
@@ -850,6 +944,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Trades { paths, json } => trades_cmd(&paths, json),
         Cmd::Dups { path } => dups::run(&path),
         Cmd::PartyUses { paths } => party_uses::run(&paths),
+        Cmd::Unknown { paths, gamedata } => unknown::run(&paths, &gamedata),
         Cmd::Holdup { path, everyone, party } => holdup::run(&path, scope(everyone, party)),
         Cmd::Uptime { fight, json } => uptime_cmd(&fight, json),
         Cmd::Intervals { fight, from, to } => intervals_cmd(&fight, from, to),

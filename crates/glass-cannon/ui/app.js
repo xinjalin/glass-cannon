@@ -564,7 +564,7 @@ function toggleRow(id) {
 // Party members' gear (those who've been in view), for the party rows' tooltips: asked
 // for every few seconds while the party shows.
 const GEAR_POLL_MS = 3000;
-const SLOTS = { 1: "weapon", 2: "helm", 3: "pauldrons", 4: "chest", 5: "legs", 6: "gloves", 7: "boots", 8: "cloak", 9: "necklace", 10: "earring", 11: "earring" };
+const SLOTS = { 1: "weapon", 2: "helm", 3: "pauldrons", 4: "chest", 5: "legs", 6: "gloves", 7: "boots", 8: "cloak", 9: "necklace", 10: "earring", 11: "earring", 17: "guard" };
 let partyGear = {};
 let partyGearAt = 0;
 function gearText(name) {
@@ -817,10 +817,12 @@ function keyedNotice(key, text, ms, kind = "") {
 function sendBoss(view) {
   const enc = view.meter.encounter;
   const fighting = enc && enc.active && enc.target_boss;
+  // The cast to warn of: the meter's own line may have another (a harmless one that comes sooner).
+  const cast = (view.boss_ahead && view.boss_ahead.cast) || null;
   const boss = fighting
     ? {
-        cast: enc.boss_cast || null,
-        castKey: enc.boss_cast ? enc.boss_cast.started_us : 0,
+        cast,
+        castKey: cast ? cast.started_us : 0,
         // For casts with no name: whose they are.
         name: enc.target || "",
         ahead: view.boss_ahead,

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
+use crate::buffs::Effect;
 use crate::cast::{parse_cast, parse_stop_cooldown, OPCODE_CAST, OPCODE_CAST_STOP, OPCODE_CHARGE_STOP};
 use crate::protocol::read_varint;
 
@@ -238,8 +239,10 @@ pub const PARTY_SHORTEST_MS: u32 = 5_000;
 
 /// A party member's effects changing: varint entity, varint count, then so many u32
 /// effects. With one effect it has just been put on them; with several (or none) it's all
-/// that's on them, sent as they come back to your side. Sent for your whole party wherever
-/// they are, unlike their casts (`0x3802`), which come only for those in view.
+/// that's on them, sent as they come back to your side. Sent for your own group of up to five
+/// wherever they are, unlike their casts (`0x3802`), which come only for those in view. In a raid
+/// of ten it never came for the other five (2027-01-01: thousands for each of the four beside
+/// you in two hours, none for the others), so a use of theirs out of view is missed.
 pub const OPCODE_PARTY_EFFECT: u16 = 0x920e;
 
 /// How long until a party member can use a skill again: a u8 1, varint entity, u32 skill,
@@ -254,6 +257,254 @@ pub const OPCODE_PARTY_COOLDOWN: u16 = 0x9321;
 /// and as the time to the next changes (Power of the Storm on you). The next cast of the skill
 /// agreed every time (1,035).
 pub const OPCODE_USES: u16 = 0x3822;
+
+/// A skill's cooldown in the game data (ms): at its first level and at its last. (One number
+/// there for most; a pair for those that shorten as the skill levels.)
+pub fn data_cooldowns_ms(details: &serde_json::Value) -> Option<(u32, u32)> {
+    let v = details.get("cooldown_s")?;
+    let ms = |v: &serde_json::Value| v.as_f64().filter(|s| *s > 0.0).map(|s| (s * 1000.0).round() as u32);
+    ms(v).map(|one| (one, one)).or_else(|| Some((ms(v.get(0)?)?, ms(v.as_array()?.last()?)?)))
+}
+
+/// How long a skill's cooldown is, as the game's data has it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DataLength {
+    /// At its first level (its longest), and at its last.
+    pub first_ms: u32,
+    pub last_ms: u32,
+    stigma: bool,
+    /// Its specialties that shorten it ("-30s cooldown"): each one's number, and by how much (ms).
+    shorter: Vec<(u32, u32)>,
+}
+
+impl DataLength {
+    /// From a skill's entry in `skill-details.json` (None: it has no cooldown).
+    pub fn of(details: &serde_json::Value) -> Option<Self> {
+        let (first_ms, last_ms) = data_cooldowns_ms(details)?;
+        let shorter = |s: &serde_json::Value| {
+            let less: f64 = s.get("desc")?.as_str()?.strip_prefix('-')?.strip_suffix("s cooldown")?.parse().ok()?;
+            Some((s.get("id")?.as_u64()? as u32 / 10 % 10, (less * 1000.0) as u32))
+        };
+        let specs = details.get("specs").and_then(|s| s.as_array());
+        let stigma = details.get("type").and_then(|t| t.as_str()) == Some("Stigma");
+        Some(Self { first_ms, last_ms, stigma, shorter: specs.into_iter().flatten().filter_map(shorter).collect() })
+    }
+
+    /// The longest it can be for whoever used it as `skill`: at its first level, less what the
+    /// specialties in that ID take off. A skill's ID names every one chosen, a stigma's only the
+    /// highest, which has those before it too. What a player has less of every cooldown
+    /// ([`less_of`]), and Power of the Storm, come off what's left: 8.85 s of Recuperation's
+    /// 15 - 4 s (2026-12), not of 15.
+    pub fn as_cast(&self, skill: u32) -> u32 {
+        let chosen = [skill / 1000 % 10, skill / 100 % 10, skill / 10 % 10];
+        let has = |spec: u32| chosen.iter().any(|c| if self.stigma { *c >= spec } else { *c == spec });
+        let less: u32 = self.shorter.iter().filter(|(spec, _)| has(*spec)).map(|(_, ms)| ms).sum();
+        self.first_ms.saturating_sub(less)
+    }
+}
+
+/// `ms` less so many thousandths of it.
+fn shortened(ms: u32, thousandths: u32) -> u32 {
+    (u64::from(ms) * u64::from(1000u32.saturating_sub(thousandths)) / 1000) as u32
+}
+
+/// How much of every cooldown Power of the Storm takes off whoever wears this effect, in
+/// thousandths: a fifth of the Chanter's own who cast it (`1825xxx01`), a tenth of anyone's it's
+/// given to (`1825xxx11`). Of 851 casts of the [`STEADY`] skills and two others under one in
+/// Season 2's recordings, by players whose casts still said their cooldown, 846 were as much shorter, and
+/// one of 3,970 with none seen on was too.
+fn storm_takes(effect: u32) -> Option<u32> {
+    match (effect / 100_000, effect % 100) {
+        (1825, 1) => Some(200),
+        (1825, 11) => Some(100),
+        _ => None,
+    }
+}
+
+/// How long a Power of the Storm that's over is kept: as long as there can be presses from
+/// before it ([`PRESSES_KEPT`]).
+const STORMS_KEPT_US: u64 = 600_000_000;
+
+/// A Power of the Storm on somebody.
+#[derive(Debug, Clone, Copy)]
+struct Storm {
+    instance: u64,
+    takes: u32,
+    from_us: u64,
+    to_us: u64,
+    /// When it ends by the server's clock (ms).
+    ends_ms: u64,
+}
+
+/// A Power of the Storm that's been on a player: what it takes off ([`storm_takes`]), and how
+/// long ago (ms) it came and went (None: it's on).
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct StormSpan {
+    pub takes: u32,
+    pub from_ms: u32,
+    pub to_ms: Option<u32>,
+}
+
+/// What takes time off a cooldown of its caster's that's running, as they hit with it: the ID of
+/// the hit's own cast, the skill, and by how much (ms). Each is in the skill's text, as Season 2
+/// has it. Taken off, none was pressed again early of the pairs of casts in our recordings of
+/// Season 2 that said their cooldown (before: so many), and the presses came in the second after:
+const SHORTENS: [(u32, u32, u32); 8] = [
+    (11_400_047, 11_400_000, 1_000), // Lunge Stance, by critical hits: 123 of 220
+    (14_310_047, 14_310_000, 1_000), // Vaizel's Authority, the same: 43 of 89
+    (16_750_002, 16_250_000, 1_000), // Summon: Ancient Spirit, by Spirit Revitalization: 7 of 12
+    (12_010_047, 12_350_000, 1_000), // Warding Strike, by Vicious Strike: 43 of 64
+    (12_020_047, 12_350_000, 1_000), // ... by Decisive Strike
+    (12_030_047, 12_350_000, 1_000), // ... by Desperate Strike
+    (12_440_457, 12_350_000, 1_000), // ... by Threatening Blow
+    (15_050_057, 15_310_000, 3_000), // Wish of Concentration, by Blaze: 62 of 82
+];
+
+/// Wish of Concentration with its fifth specialty: 10 s off the cooldowns running, its own that
+/// it has just started too. Those it was seen to: of 190 pairs of casts of Steel Barrier, Cold
+/// Storm, Fire Wall, Element Enhancement and Glacial Smite 120 were nearer than the first said,
+/// and none is with it; and Arctic Armor's two that came too soon for anything else (2027-01-01).
+const WISH: u32 = 15_310_000;
+const WISH_TAKES_MS: u32 = 10_000;
+const WISH_SHORTENS: [u32; 7] = [WISH, 15_120_000, 15_160_000, 15_200_000, 15_230_000, 15_390_000, 15_400_000];
+
+/// Jointstrike: Destructive Attack with its fourth specialty landing, once a press: Jointstrike:
+/// Curse and Corrode are ready there and then, as its text says. Of 66 times one of them was still
+/// cooling as it came, whatever its player had less, 57 were pressed again before that time was up,
+/// half of those within 0.8 s (2026-12-30 and 31, by others' casts).
+const RESETS_TWO: u32 = 16_240_047;
+const TWO_RESET: [u32; 2] = [16_140_000, 16_150_000];
+
+/// The skills whose presses show how much shorter a player's cooldowns are ([`less_of`]). Of each,
+/// the casts that said their cooldown in Season 2's recordings (20 to 736 of each) were as long as
+/// the data has it, less the player's own part and the storm's, all but 6 of 4,763; and of 17 pairs
+/// or more of each (4,168 in all) none was pressed again before its time was up, [`SHORTENS`] taken
+/// off. Anything that resets or shortens a skill in a way we don't see, or a length the data has
+/// wrong, would call everything of that player's ready too early: so a skill that isn't shown to be
+/// steady isn't here. Two looked it and aren't: Doom Shield, which its third specialty resets as an
+/// enemy falls (73 of 574 presses came too soon for anyone, once casts said nothing), and
+/// Jointstrike: Corrode, pressed again too soon 31 times with no reset seen ([`RESETS_TWO`]).
+const STEADY: [u32; 42] = [
+    11_250_000, // Zikel's Blessing
+    11_340_000, // Lifestealing Blade
+    11_360_000, // Rush Strike
+    11_400_000, // Lunge Stance
+    11_410_000, // Wave Armor
+    11_700_000, // Assault Strike
+    12_120_000, // Taunt
+    12_230_000, // Noble Armor
+    12_310_000, // Empyrean Lord's Punishment
+    12_350_000, // Warding Strike
+    12_450_000, // Battlefield Banner
+    13_270_000, // Savage Fang
+    13_310_000, // Illusive Clone
+    13_390_000, // Swift Contract
+    14_060_000, // Griffon Arrow
+    14_220_000, // Bow of Blessing
+    14_310_000, // Vaizel's Authority
+    15_200_000, // Cold Storm
+    15_310_000, // Wish of Concentration
+    15_390_000, // Fire Wall
+    15_400_000, // Element Enhancement
+    16_140_000, // Jointstrike: Curse
+    16_330_000, // Dimensional Control
+    17_070_000, // Chain of Torment
+    17_090_000, // Light of Regeneration
+    17_150_000, // Divine Aura
+    17_400_000, // Earth Punishment
+    17_430_000, // Prayer of Amplification
+    17_440_000, // Noble Aura
+    18_060_000, // Impactful Crush
+    18_130_000, // Fracturing Blow
+    18_160_000, // Tempest's Call
+    18_170_000, // Healing Touch
+    18_210_000, // Tremor Crush
+    18_240_000, // Impeding Authority
+    18_250_000, // Power of the Storm
+    18_330_000, // Marchutan's Wrath
+    18_420_000, // Guardian Blessing
+    19_280_000, // Ferocity
+    19_310_000, // Pulverize
+    19_330_000, // Phantom
+    19_370_000, // Full Force
+];
+
+/// The most a player's cooldowns can be shorter by, in thousandths: 203 was the most of 172
+/// players whose casts said, in Season 2's recordings. A press that would show more shows
+/// something else.
+const LESS_MOST: u32 = 210;
+
+/// Two casts can come this much nearer each other than they were (51 ms at most, of 4,168
+/// pairs of a steady skill).
+const NEARER_MS: u32 = 100;
+
+/// How many of the shortest times between two presses count, of one skill cast alike: one with so
+/// many later ones as short says nothing more.
+const GAPS_KEPT: usize = 3;
+
+/// And for how long. A player's part can go down while you're with them (gear changed, or whatever
+/// else it was: of four seen on two connections within the hour, 2026-12-17, two had changed by 3
+/// points, one of them down), and nothing says so: from then on theirs would be called ready too
+/// early. So what they showed longer ago than this doesn't count.
+const GAPS_LAST_US: u64 = 1_800_000_000;
+
+/// A player's presses can't show less than this, in thousandths, for a Power of the Storm nobody saw:
+/// the least it takes is a tenth, of which [`NEARER_MS`] hides up to 13 (of 8 s).
+const STORM_SHOWS: u32 = 80;
+/// And it's on nobody for longer than this (2,309 of the 2,898 in Season 2's recordings were on for
+/// that, none for more).
+const STORM_LONGEST_US: u64 = 20_000_000;
+
+/// A player has pressed a skill of theirs again so soon, what has been taken off its cooldown
+/// meanwhile added ([`SHORTENS`]): it's no longer than that.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct Gap {
+    /// As the first of the two was cast, with this much off by Power of the Storm.
+    pub skill: u32,
+    pub storm: u32,
+    pub ms: u32,
+    /// When the first was, and the second.
+    pub from_us: u64,
+    pub at_us: u64,
+}
+
+impl Gap {
+    fn lately(&self, now_us: u64) -> bool {
+        now_us.saturating_sub(self.at_us) < GAPS_LAST_US
+    }
+}
+
+/// How much shorter a player's cooldowns all are than the data's, in thousandths, at the least:
+/// what their presses of the last half hour show (the game tells nobody else's). It's one part for
+/// every skill of theirs (172 players in Season 2's recordings, 0 to 20 %, 11 % in the middle), and
+/// seldom changes. Two different skills have to show it, so that one the data has wrong doesn't by
+/// itself. And one Power of the Storm nobody saw would shorten every skill pressed under it: so
+/// where it's enough to be a storm's, the two have to have been first pressed too far apart to be
+/// under the same one. (In a crowd some go unseen: a Cleric's three skills pressed within 1.3 s all
+/// showed 9 points too many, 2026-12-31.) Until then it's 0, as it is for some. Of 170 players
+/// treated as others are told now, none was taken for more than half a hundredth shorter than their
+/// casts said.
+pub fn less_of(skills: &[CasterCooldown], length: impl Fn(u32) -> Option<DataLength>) -> u32 {
+    let shows = |length: &DataLength, g: &Gap| {
+        let of = length.as_cast(g.skill);
+        let long = (u64::from(g.ms) + u64::from(NEARER_MS)) * 1000;
+        let long = long.div_ceil(u64::from(of.max(1)));
+        1000u64.checked_sub(u64::from(g.storm) + long).map(|less| less as u32).filter(|less| *less <= LESS_MOST)
+    };
+    // What each shows, whose skill's, and when that was first pressed: the most first.
+    let mut all: Vec<(u32, u32, u64)> = Vec::new();
+    for c in skills.iter().filter(|c| !c.gaps.is_empty() && STEADY.contains(&base(c.skill))) {
+        let Some(l) = length(c.skill) else { continue };
+        all.extend(c.gaps.iter().filter_map(|g| Some((shows(&l, g)?, base(c.skill), g.from_us))));
+    }
+    all.sort_unstable_by_key(|(less, ..)| std::cmp::Reverse(*less));
+    let apart = |a: u64, b: u64| a.abs_diff(b) >= STORM_LONGEST_US;
+    let shown = |(i, (less, skill, from)): (usize, &(u32, u32, u64))| {
+        let too = |(_, other, at): &(u32, u32, u64)| other != skill && (*less < STORM_SHOWS || apart(*from, *at));
+        all[..i].iter().any(too).then_some(*less)
+    };
+    all.iter().enumerate().find_map(shown).unwrap_or(0)
+}
 
 /// The most uses there are (three) of the longest skill that has several (20 s) are all back
 /// after this long without one.
@@ -295,8 +546,14 @@ pub fn uses_of(skill: u32) -> Option<u8> {
 }
 
 /// How a skill with several uses stands, by its presses (how long ago each was, in ms, the
-/// oldest first), how many `uses` there are and its cooldown: how long until one comes back (ms;
-/// 0: one has, since the last press), and how many are still to come back.
+/// oldest first), how many `uses` there are, its `cooldown` with so much taken off by Power of the
+/// Storm, and when one was on: how long until one comes back (ms; 0: one has, since the last
+/// press), and how many are still to come back.
+///
+/// The storm coming or going moves the clock that's running, as much of it left as there was: of
+/// yours the game says so each time ([`OPCODE_USES`], 10.0 s left turning into 7.7 and back). A
+/// cooldown of a skill with one use is as long as when it was pressed: of 188 such pairs of casts
+/// with a storm come meanwhile none was nearer, and 50 came in the second after it was up.
 ///
 /// One clock a skill: the first use starts it, those after it leave it alone. As it ends, one
 /// use comes back, and with more still out it starts over there and then. So the game has it:
@@ -307,21 +564,35 @@ pub fn uses_of(skill: u32) -> Option<u8> {
 ///
 /// A press with none left means one was back sooner than the cooldown given: the next one's
 /// clock started by then at the latest. So does one in the cooldown's last eighth: the one given
-/// is the data's, and the real one was 0.87 of that in the middle for Focused Defense and
-/// Recuperation. Without it, whoever had a use nobody saw and pressed each as it came back was
-/// called ready nearly all the time. (Of 2,699 presses whose casts said, the number out was
-/// right for 2,551 with it, 2,500 without; called ready too early 1.9 % of the time, not 2.8.)
-pub fn uses_running(presses: &[u32], uses: u8, cooldown_ms: u32) -> (u32, u8) {
-    let cooldown = i64::from(cooldown_ms);
+/// can be longer than theirs, until their presses have shown how much ([`less_of`]). Without it,
+/// whoever had a use nobody saw and pressed each as it came back was called ready nearly all the
+/// time.
+pub fn uses_running(presses: &[u32], uses: u8, cooldown: impl Fn(u32) -> u32, storms: &[StormSpan]) -> (u32, u8) {
     // Times are from now: what's past is below 0.
+    let ago = |ms: u32| -i64::from(ms);
+    let long = |at: i64| {
+        let on = storms.iter().filter(|s| ago(s.from_ms) <= at && s.to_ms.is_none_or(|to| at < ago(to)));
+        i64::from(cooldown(on.map(|s| s.takes).max().unwrap_or(0)))
+    };
+    // A storm come or gone, a press, and now.
+    let (turn, pressed, now) = (0, 1, 2);
+    let turns = storms.iter().flat_map(|s| [Some(s.from_ms), s.to_ms]).flatten();
+    let mut all: Vec<(i64, u8)> = turns.map(|ms| (ago(ms), turn)).chain(presses.iter().map(|ms| (ago(*ms), pressed))).chain([(0, now)]).collect();
+    all.sort_unstable();
+    let mut cooldown = long(i64::MIN);
     let (mut out, mut next, mut back) = (0, 0, false);
-    for (at, press) in presses.iter().map(|ago| (-i64::from(*ago), true)).chain([(0, false)]) {
+    for (at, what) in all {
         while out > 0 && next <= at {
             out -= 1;
             next += cooldown;
             back = true;
         }
-        if press {
+        if what == turn {
+            let new = long(at);
+            next = at + (next - at) * new / cooldown.max(1);
+            cooldown = new;
+        }
+        if what == pressed {
             let just_back = out > 0 && next - at <= cooldown / 8;
             if out == 0 || out >= uses || just_back {
                 next = at + cooldown;
@@ -469,6 +740,13 @@ struct Used {
     /// Where it doesn't (anyone else's): when each of its uses was, the oldest first, since they
     /// last were all back, of a skill that can have several ([`uses_running`]).
     presses: Vec<u64>,
+    /// What Power of the Storm took off its cooldown as it was last used ([`storm_takes`]), and
+    /// what has been taken off it since ([`SHORTENS`], ms; all there is: reset).
+    storm: u32,
+    cut_ms: u32,
+    /// The shortest times between two casts of it seen lately, of a [`STEADY`] skill, the oldest
+    /// first ([`less_of`]).
+    gaps: Vec<Gap>,
 }
 
 impl Used {
@@ -482,6 +760,21 @@ impl Used {
             self.ends_us += if self.out > 0 { u64::from(self.duration_ms) * 1000 } else { 0 };
         }
     }
+
+    /// It's cast again: how soon after the last time, kept while that's among the shortest since.
+    /// (Only from a cast to a cast: an effect doesn't say how it was cast. Nor after a reset.)
+    fn gap(&mut self, ts_us: u64) {
+        let (unseen, reset) = (self.cast_us == 0 || self.cast_us != self.used_us, self.cut_ms == u32::MAX);
+        if unseen || reset || ts_us < self.cast_us || !STEADY.contains(&base(self.skill)) {
+            return;
+        }
+        let ms = u32::try_from((ts_us - self.cast_us) / 1000).unwrap_or(u32::MAX).saturating_add(self.cut_ms);
+        self.gaps.push(Gap { skill: self.skill, storm: self.storm, ms, from_us: self.cast_us, at_us: ts_us });
+        let all = std::mem::take(&mut self.gaps);
+        let as_short = |g: &Gap, later: &[Gap]| later.iter().filter(|l| l.skill == g.skill && l.storm == g.storm && l.ms <= g.ms).count();
+        let counts = all.iter().enumerate().filter(|(i, g)| g.lately(ts_us) && as_short(g, &all[i + 1..]) < GAPS_KEPT);
+        self.gaps = counts.map(|(_, g)| *g).collect();
+    }
 }
 
 /// The cooldowns of everyone's skills, for the party cooldowns. Your own casts say how long
@@ -490,7 +783,9 @@ impl Used {
 /// a cooldown of 0 and no charges, where it used to say both (299 casts recorded by their
 /// caster and by another player, 2027-01-01: 28 say one to their caster, none to the other).
 /// So for them a press starts it ([`CastCooldowns::pressed`]), out of view what their skill
-/// put on them does ([`cast_behind`]), and how long it is the game's data has to say.
+/// put on them does ([`cast_behind`]), and how long it is the game's data has to say
+/// ([`DataLength`]), with what their presses ([`less_of`]), a Power of the Storm on them
+/// ([`CastCooldowns::effect_on`]) and their hits ([`CastCooldowns::hit_with`]) show is off it.
 #[derive(Debug, Default)]
 pub struct CastCooldowns {
     /// (caster, base skill) -> its last use.
@@ -500,6 +795,8 @@ pub struct CastCooldowns {
     /// The last one counted by [`PLAIN_SALVATION`] alone: when, whose, and their last use
     /// before it, for when it turns out to have been given to them.
     unsure: Option<(u64, u64, Option<Used>)>,
+    /// The Power of the Storms seen on each player, the oldest first.
+    storms: HashMap<u64, Vec<Storm>>,
 }
 
 /// One of a player's skills: ready (`remaining_ms` 0) or how long left.
@@ -520,6 +817,14 @@ pub struct CasterCooldown {
     /// known), and how long ago each was (ms, the oldest first), for [`uses_running`].
     pub uses: Option<u8>,
     pub presses: Vec<u32>,
+    /// With `since_ms`: what Power of the Storm took off it as it was last used, in thousandths,
+    /// and what their hits have since (ms).
+    pub storm: u32,
+    pub cut_ms: u32,
+    /// With `presses`: when a Power of the Storm was on them, the oldest first.
+    pub storms: Vec<StormSpan>,
+    /// How soon they've cast it again ([`less_of`]).
+    pub gaps: Vec<Gap>,
     /// When it was last used, and the cooldown it last came with (0: none seen).
     pub used_us: u64,
     pub last_ms: u32,
@@ -544,7 +849,33 @@ impl CasterCooldown {
         }
         later.presses.extend(earlier.presses);
         later.presses.sort_unstable_by_key(|ago| std::cmp::Reverse(*ago));
+        later.storms.extend(earlier.storms);
+        later.gaps.extend(earlier.gaps);
         later
+    }
+
+    /// Its time left, how long the cooldown running is in all, and of one with several uses how
+    /// many are still to come back. One whose length was never said (anyone's but yours) is as
+    /// long as the game's `data` has it (None: it has none) at the skill's first level where
+    /// levels shorten it, less the specialties its cast shows ([`DataLength::as_cast`]), what its
+    /// player has `less` of every cooldown ([`less_of`], thousandths), and the storm's part: others'
+    /// levels aren't told, and it's better called ready late than while it's cooling. (Defiance,
+    /// 60 s at first and 21 s at last, was 38 to 57 s for 67 of the 71 players seen using it while
+    /// their casts still said.)
+    /// Theirs are counted from their presses, up to as many as their casts say they have. While
+    /// none has been seen (only the skill's plain effect, out of view) that isn't known: then it's
+    /// cooling from the last press, with no count, as nobody is called ready on a guess.
+    pub fn timed(&self, data: Option<&DataLength>, less: u32) -> Option<(u32, u32, u8)> {
+        let Some(since) = self.since_ms else { return Some((self.remaining_ms, self.duration_ms, self.running)) };
+        let of = data?.as_cast(self.skill);
+        let long = |storm: u32| shortened(of, less + storm);
+        let Some(uses) = self.uses.filter(|uses| *uses > 1) else {
+            let long = long(self.storm);
+            return Some((long.saturating_sub(since).saturating_sub(self.cut_ms), long, 0));
+        };
+        let (left, running) = uses_running(&self.presses, uses, long, &self.storms);
+        let on = self.storms.iter().filter(|s| s.to_ms.is_none()).map(|s| s.takes).max().unwrap_or(0);
+        Some((left, long(on), running))
     }
 }
 
@@ -561,7 +892,7 @@ impl CastCooldowns {
         // (One's just been used, so there's one more than are left at the least.)
         let uses = charges.map(|(left, _)| uses_of(skill).or(had).unwrap_or(1).max(left.saturating_add(1)));
         let out = uses.zip(charges).map_or(0, |(uses, (left, _))| uses - left);
-        let used = Used { skill, used_us: ts_us, cast_us: ts_us, ends_us, duration_ms: longest.max(ms), last_ms: ms, uses: uses.or(uses_of(skill)), out, back: false, presses: Vec::new() };
+        let used = Used { skill, used_us: ts_us, cast_us: ts_us, ends_us, duration_ms: longest.max(ms), last_ms: ms, uses: uses.or(uses_of(skill)), out, ..Used::default() };
         self.by_cast.insert((caster, base(skill)), used);
         if base(skill) == SALVATION {
             self.salvation_by(ts_us, caster);
@@ -570,8 +901,8 @@ impl CastCooldowns {
 
     /// Someone else's press of a skill, which says no cooldown: it starts again, as long as it
     /// last was, if that was ever said. While one still runs as well: the time it runs by is
-    /// the data's, longer than most players'. One with several uses has one fewer
-    /// ([`uses_running`]).
+    /// the data's, longer than most players' until their presses have shown how much
+    /// ([`less_of`]). One with several uses has one fewer ([`uses_running`]).
     pub fn pressed(&mut self, ts_us: u64, caster: u64, skill: u32) {
         self.starts(ts_us, caster, skill, true);
         if base(skill) == SALVATION {
@@ -581,7 +912,16 @@ impl CastCooldowns {
 
     /// A use of someone else's: `cast`, or else told by its effect.
     fn starts(&mut self, ts_us: u64, caster: u64, skill: u32, cast: bool) {
+        // (Any from later than this are from before the PC's clock was put back.)
+        if let Some(storms) = self.storms.get_mut(&caster) {
+            storms.retain(|s| s.from_us <= ts_us);
+        }
+        let storm = self.storm_on(ts_us, caster);
         let e = self.by_cast.entry((caster, base(skill))).or_default();
+        if cast {
+            e.gap(ts_us);
+        }
+        (e.storm, e.cut_ms) = (storm, 0);
         if let Some(uses) = uses_of(skill) {
             // (Its effect came a moment before it: one use.)
             if !(cast && e.used_us != e.cast_us && ts_us.abs_diff(e.used_us) < EFFECT_FIRST_US) {
@@ -609,6 +949,57 @@ impl CastCooldowns {
         e.used_us = ts_us;
         e.ends_us = ts_us + u64::from(e.last_ms) * 1000;
         e.out = 0;
+    }
+
+    /// Somebody else's cast, whatever it is: a hit of theirs that takes time off a cooldown of their
+    /// own ([`SHORTENS`]) or ends two ([`RESETS_TWO`]), or Wish of Concentration, which takes some off
+    /// several. After [`CastCooldowns::pressed`], which starts the wish's own.
+    pub fn hit_with(&mut self, caster: u64, skill: u32) {
+        let mut off = |skill: u32, ms: u32| {
+            if let Some(e) = self.by_cast.get_mut(&(caster, skill)) {
+                e.cut_ms = e.cut_ms.saturating_add(ms);
+            }
+        };
+        if let Some((_, of, ms)) = SHORTENS.iter().find(|(hit, ..)| *hit == skill) {
+            off(*of, *ms);
+        }
+        if skill == RESETS_TWO {
+            TWO_RESET.iter().for_each(|of| off(*of, u32::MAX));
+        }
+        let chosen = skill % 10_000;
+        if base(skill) == WISH && chosen.is_multiple_of(10) && [chosen / 1000, chosen / 100 % 10, chosen / 10 % 10].contains(&5) {
+            WISH_SHORTENS.iter().for_each(|of| off(*of, WISH_TAKES_MS));
+        }
+    }
+
+    /// An effect on somebody, put on or still there (`0x382a`, `0x382b`): a Power of the Storm
+    /// starts, or lasts longer. One on a player who has another's is the same application with the
+    /// other's effect, source and end from then on.
+    pub fn effect_on(&mut self, ts_us: u64, on: u64, e: &Effect) {
+        let Some(takes) = storm_takes(e.effect) else { return };
+        let all = self.storms.entry(on).or_default();
+        all.retain(|s| s.to_us.saturating_add(STORMS_KEPT_US) > ts_us);
+        if let Some(s) = all.iter_mut().find(|s| s.instance == e.instance && s.to_us > ts_us) {
+            if s.takes == takes {
+                s.to_us = s.to_us.saturating_add(e.time_ms.saturating_sub(s.ends_ms).saturating_mul(1000));
+                s.ends_ms = e.time_ms;
+                return;
+            }
+            s.to_us = ts_us;
+        }
+        all.push(Storm { instance: e.instance, takes, from_us: ts_us, to_us: ts_us + u64::from(e.duration_ms) * 1000, ends_ms: e.time_ms });
+    }
+
+    /// Effects taken off somebody (`0x382c`), or run out.
+    pub fn effects_off(&mut self, ts_us: u64, on: u64, instances: &[u64]) {
+        for s in self.storms.get_mut(&on).into_iter().flatten().filter(|s| s.to_us > ts_us && instances.contains(&s.instance)) {
+            s.to_us = ts_us;
+        }
+    }
+
+    /// What Power of the Storm takes off a cooldown somebody starts now.
+    fn storm_on(&self, ts_us: u64, who: u64) -> u32 {
+        self.storms.get(&who).into_iter().flatten().filter(|s| s.from_us <= ts_us && ts_us < s.to_us).map(|s| s.takes).max().unwrap_or(0)
     }
 
     /// A party member's cooldown as the game tells it ([`OPCODE_PARTY_COOLDOWN`]), just after
@@ -714,6 +1105,8 @@ impl CastCooldowns {
 
     /// The skills of those `keep` lets through, by caster then longest cooldown first.
     pub fn of(&self, now_us: u64, keep: impl Fn(u64) -> bool) -> Vec<CasterCooldown> {
+        let ago = |at: u64| u32::try_from(now_us.saturating_sub(at) / 1000).unwrap_or(u32::MAX);
+        let span = |s: &Storm| StormSpan { takes: s.takes, from_ms: ago(s.from_us), to_ms: (s.to_us <= now_us).then(|| ago(s.to_us)) };
         let mut out: Vec<CasterCooldown> = self
             .by_cast
             .iter()
@@ -728,11 +1121,15 @@ impl CastCooldowns {
                 skill: c.skill,
                 remaining_ms: if c.out > 0 && c.back { 0 } else { (c.ends_us.saturating_sub(now_us) / 1000) as u32 },
                 duration_ms: c.duration_ms,
-                since_ms: (c.duration_ms == 0).then(|| u32::try_from(now_us.saturating_sub(c.used_us) / 1000).unwrap_or(u32::MAX)),
+                since_ms: (c.duration_ms == 0).then(|| ago(c.used_us)),
                 // (One use: it's cooling or it isn't, and there's nothing to count.)
                 running: if c.uses.is_some_and(|uses| uses > 1) { c.out } else { 0 },
                 uses: c.uses,
-                presses: c.presses.iter().map(|at| u32::try_from(now_us.saturating_sub(*at) / 1000).unwrap_or(u32::MAX)).collect(),
+                presses: c.presses.iter().map(|at| ago(*at)).collect(),
+                storm: c.storm,
+                cut_ms: c.cut_ms,
+                storms: if c.presses.is_empty() { Vec::new() } else { self.storms.get(&entity).into_iter().flatten().filter(|s| s.from_us <= now_us).map(span).collect() },
+                gaps: c.gaps.into_iter().filter(|g| g.lately(now_us)).collect(),
                 used_us: c.used_us,
                 last_ms: c.last_ms,
             })
@@ -1006,7 +1403,7 @@ mod tests {
     fn uses_come_back_one_at_a_time() {
         // A Chanter's own Focused Defense (2026-12-30), 17.4 s: pressed, again 6.9 s on and
         // again 22.25 s after that. Each time the game said so many left, the next in so long.
-        let at = |now: u32, presses: &[u32]| uses_running(&presses.iter().map(|p| now - p).collect::<Vec<_>>(), 2, 17_400);
+        let at = |now: u32, presses: &[u32]| uses_running(&presses.iter().map(|p| now - p).collect::<Vec<_>>(), 2, |_| 17_400, &[]);
         assert_eq!(at(0, &[0]), (17_400, 1));
         assert_eq!(at(6_900, &[0, 6_900]), (10_500, 2));
         assert_eq!(at(29_150, &[0, 6_900, 29_150]), (5_650, 2));
@@ -1017,7 +1414,7 @@ mod tests {
         // Used again with one out: the time of the one that was.
         assert_eq!((at(5_000, &[0]), at(20_000, &[0, 6_900, 20_000])), ((12_400, 1), (14_800, 2)));
         // Three uses at once: back one by one.
-        assert_eq!([1_000, 21_000, 41_000, 61_000].map(|now| uses_running(&[now, now - 300, now - 600], 3, 20_000)), [(19_000, 3), (0, 2), (0, 1), (0, 0)]);
+        assert_eq!([1_000, 21_000, 41_000, 61_000].map(|now| uses_running(&[now, now - 300, now - 600], 3, |_| 20_000, &[])), [(19_000, 3), (0, 2), (0, 1), (0, 0)]);
         // Pressed with none left: one was back before this said so, and the next one's clock
         // started by then.
         assert_eq!(at(15_000, &[0, 1_000, 15_000]), (17_400, 2));
@@ -1028,11 +1425,292 @@ mod tests {
         let pressed = [6_800, 18_400, 30_000, 41_400, 52_900, 64_500, 76_100];
         for now in (6_800..87_500).step_by(100) {
             let so_far: Vec<u32> = pressed.iter().filter(|p| **p <= now).map(|p| now - p).collect();
-            assert!(uses_running(&so_far, 2, 12_000).0 > 0, "{now}");
+            assert!(uses_running(&so_far, 2, |_| 12_000, &[]).0 > 0, "{now}");
         }
         // One use is as ever: from the last press. Never used: there.
-        assert_eq!(uses_running(&[30_000, 4_000], 1, 20_000), (16_000, 1));
-        assert_eq!(uses_running(&[], 2, 20_000), (0, 0));
+        assert_eq!(uses_running(&[30_000, 4_000], 1, |_| 20_000, &[]), (16_000, 1));
+        assert_eq!(uses_running(&[], 2, |_| 20_000, &[]), (0, 0));
+    }
+
+    /// A Chanter's own Focused Defense, as the game told them (2027-01-01): 17.4 s a use, 13.4 s
+    /// under their own Power of the Storm.
+    #[test]
+    fn a_storm_moves_the_clock_that_runs() {
+        let long = |takes: u32| 20_000 - 20 * takes - 2_600;
+        // Pressed at 0 and 2.248 s, one back at 17.4. The storm came at 25.299 s, and the game said
+        // 7.25 s left 0.05 s after; it went with a death at 26.097, and it said 8.35. (It's told a
+        // moment late, so this is within a tenth of a second.)
+        let at = |now: u32| {
+            let storm = StormSpan { takes: 200, from_ms: now.saturating_sub(25_299), to_ms: (now >= 26_097).then(|| now - 26_097) };
+            let storms = if now >= 25_299 { vec![storm] } else { vec![] };
+            let presses: Vec<u32> = [0, 2_248].into_iter().filter(|p| *p <= now).map(|p| now - p).collect();
+            (uses_running(&presses, 2, long, &storms), presses)
+        };
+        assert_eq!([2_248, 17_399, 17_400, 25_298].map(|now| at(now).0), [(15_152, 2), (1, 2), (0, 1), (0, 1)]);
+        // (Ready with one out, so its time isn't shown: a third press shows it.)
+        let left = |now: u32| {
+            let (_, mut presses) = at(now);
+            presses.push(0);
+            let storms = [StormSpan { takes: 200, from_ms: now - 25_299, to_ms: (now >= 26_097).then(|| now - 26_097) }];
+            uses_running(&presses, 2, long, &storms)
+        };
+        assert_eq!((left(25_349), left(26_148)), ((7_266, 2), (8_412, 2)));
+        // It was back at 34.497 s, as the game said: by this at 34.56.
+        assert_eq!((at(34_559).0, at(34_560).0), ((0, 1), (0, 0)));
+        // One over before the first press, and one given by another over the whole of it.
+        assert_eq!(uses_running(&[5_000], 2, long, &[StormSpan { takes: 200, from_ms: 30_000, to_ms: Some(10_000) }]), (12_400, 1));
+        assert_eq!(uses_running(&[5_000], 2, long, &[StormSpan { takes: 100, from_ms: 6_000, to_ms: None }]), (10_400, 1));
+    }
+
+    #[test]
+    fn a_storm_is_seen_come_go_and_change_hands() {
+        const OWN: u32 = 182_500_401;
+        const GIVEN: u32 = 182_500_411;
+        let effect = |instance, effect, duration_ms, time_ms| Effect { instance, effect, skill: None, source: 9, duration_ms, time_ms };
+        let mut c = CastCooldowns::default();
+        // Put on 5 s before the press, for 20 s: a tenth off it, and off none after.
+        c.effect_on(5 * S, 9, &effect(1, GIVEN, 20_000, 1_020_000));
+        c.pressed(10 * S, 9, 18_170_040);
+        c.pressed(40 * S, 9, 18_250_040);
+        let storms = |c: &CastCooldowns, now: u64| c.of(now, |_| true).iter().map(|v| (v.skill, v.storm)).collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(storms(&c, 41 * S), [(18_170_040, 100), (18_250_040, 0)].into());
+        // Their own comes of it just after: that skill's own cooldown has none off.
+        c.effect_on(40 * S + 50_000, 9, &effect(2, OWN, 20_000, 1_060_000));
+        c.pressed(41 * S, 9, 18_170_040);
+        assert_eq!(storms(&c, 41 * S), [(18_170_040, 200), (18_250_040, 0)].into());
+        // Another Chanter's over it, as the same application: a tenth, until it ends.
+        c.effect_on(45 * S, 9, &effect(2, GIVEN, 20_000, 1_065_000));
+        c.pressed(46 * S, 9, 18_140_020);
+        let spans = c.of(50 * S, |_| true).iter().find(|v| v.skill == 18_140_020).unwrap().storms.clone();
+        let span = |takes, from_ms, to_ms| StormSpan { takes, from_ms, to_ms };
+        assert_eq!(spans, [span(100, 45_000, Some(25_000)), span(200, 9_950, Some(5_000)), span(100, 5_000, None)]);
+        // And another's yet: it ends later by as much as its end has moved. Then it's taken off.
+        c.effect_on(50 * S, 9, &effect(2, GIVEN, 20_000, 1_070_000));
+        assert_eq!((c.storm_on(69 * S, 9), c.storm_on(70 * S, 9)), (100, 0));
+        c.effects_off(60 * S, 9, &[7, 2]);
+        assert_eq!((c.storm_on(59 * S, 9), c.storm_on(60 * S, 9)), (100, 0));
+        // Somebody else's, and what isn't one (it can't be given under Earth's Blessing).
+        c.effect_on(80 * S, 8, &effect(3, OWN, 20_000, 0));
+        c.effect_on(80 * S, 9, &effect(4, 182_500_071, 20_000, 0));
+        assert_eq!((c.storm_on(81 * S, 8), c.storm_on(81 * S, 9)), (200, 0));
+    }
+
+    #[test]
+    fn hits_that_take_time_off_a_cooldown_do() {
+        let mut c = CastCooldowns::default();
+        let cut = |c: &CastCooldowns| c.of(100 * S, |e| e == 9).iter().filter(|v| v.cut_ms > 0).map(|v| (v.skill, v.cut_ms)).collect::<std::collections::BTreeMap<_, _>>();
+        // Lunge Stance's critical hits: a second each off it, not off another's or another skill.
+        for (who, skill) in [(9, 11_400_040), (9, 11_250_040), (8, 11_400_040)] {
+            c.pressed(S, who, skill);
+        }
+        c.hit_with(9, 11_400_047);
+        c.hit_with(9, 11_400_047);
+        c.hit_with(9, 11_010_347);
+        assert_eq!(cut(&c), [(11_400_040, 2_000)].into());
+        // Used again: none.
+        c.pressed(40 * S, 9, 11_400_040);
+        assert!(cut(&c).is_empty());
+        // Warding Strike, by each of the four; Blaze's 3 s off Wish of Concentration.
+        c.pressed(41 * S, 9, 12_350_150);
+        [12_010_047, 12_020_047, 12_030_047, 12_440_457].iter().for_each(|hit| c.hit_with(9, *hit));
+        assert_eq!(cut(&c), [(12_350_150, 4_000)].into());
+        // Wish of Concentration with its fifth specialty: 10 s off what runs, itself too.
+        let mut c = CastCooldowns::default();
+        for skill in [15_200_040, 15_240_040, 15_312_450] {
+            c.pressed(S, 9, skill);
+            c.hit_with(9, skill);
+        }
+        c.hit_with(9, 15_050_057);
+        assert_eq!(cut(&c), [(15_200_040, 10_000), (15_312_450, 13_000)].into());
+        // Without it, none.
+        c.pressed(50 * S, 9, 15_310_240);
+        c.hit_with(9, 15_310_240);
+        assert_eq!(cut(&c), [(15_200_040, 10_000)].into());
+    }
+
+    /// Healing Touch, 30 s, and Guardian Blessing, 120 s, in the data.
+    fn data(skill: u32) -> Option<DataLength> {
+        let (stigma, ms) = match base(skill) {
+            18_170_000 => (false, 30_000),
+            18_420_000 => (true, 120_000),
+            18_250_000 => (true, 120_000),
+            11_350_000 => (false, 40_000),
+            _ => return None,
+        };
+        let shorter = if base(skill) == 18_250_000 { vec![(1, 30_000)] } else { vec![] };
+        Some(DataLength { first_ms: ms, last_ms: ms, stigma, shorter })
+    }
+
+    #[test]
+    fn presses_show_how_much_shorter_a_players_cooldowns_are() {
+        const TOUCH: u32 = 18_170_040;
+        const BLESSING: u32 = 18_420_040;
+        let less = |c: &CastCooldowns, now: u64| less_of(&c.of(now, |e| e == 9), data);
+        let mut c = CastCooldowns::default();
+        c.pressed(S, 9, BLESSING);
+        c.pressed(21 * S, 9, TOUCH);
+        // 26.15 s on (as the owner's own says, 12.8 % less): one skill alone shows nothing.
+        c.pressed(21 * S + 26_150_000, 9, TOUCH);
+        assert_eq!(less(&c, 48 * S), 0);
+        // Another that shows as much: the lesser of the two, with 0.1 s for how far apart they come.
+        c.pressed(S + 104_600_000, 9, BLESSING);
+        assert_eq!(less(&c, 106 * S), 125);
+        let row = |c: &CastCooldowns, now: u64, skill: u32| {
+            let all = c.of(now, |e| e == 9);
+            all.iter().find(|v| v.skill == skill).unwrap().timed(data(skill).as_ref(), less_of(&all, data)).unwrap()
+        };
+        assert_eq!(row(&c, 111 * S, BLESSING), (99_600, 105_000, 0));
+        // A later one that took longer changes nothing; one of another player is not theirs.
+        c.pressed(200 * S, 9, TOUCH);
+        c.pressed(200 * S, 8, TOUCH);
+        assert_eq!((less(&c, 201 * S), less_of(&c.of(201 * S, |e| e == 8), data)), (125, 0));
+
+        // With a storm on at the first press, its part is its own. The next one is without.
+        let mut c = CastCooldowns::default();
+        let storm = |instance| Effect { instance, effect: 182_500_411, skill: None, source: 7, duration_ms: 20_000, time_ms: 0 };
+        c.effect_on(S / 2, 9, &storm(1));
+        c.pressed(S, 9, BLESSING);
+        c.effect_on(21 * S, 9, &storm(2));
+        c.pressed(21 * S, 9, TOUCH);
+        c.pressed(21 * S + 23_150_000, 9, TOUCH);
+        c.pressed(S + 92_600_000, 9, BLESSING);
+        assert_eq!(less(&c, 100 * S), 125);
+        // So much sooner than anyone's could be back (a reset nobody told of): that shows
+        // nothing, and the others kept still do.
+        c.pressed(101 * S, 9, TOUCH);
+        c.pressed(103 * S, 9, TOUCH);
+        assert_eq!(less(&c, 104 * S), 125);
+        // Nor does a skill that isn't known to be steady, or a use seen only by its effect.
+        let mut c = CastCooldowns::default();
+        for skill in [18_290_040, 18_090_040] {
+            c.pressed(S, 9, skill);
+            c.pressed(10 * S, 9, skill);
+        }
+        c.pressed(S, 9, BLESSING);
+        c.party_effect(50 * S, 9, 184_200_401);
+        c.pressed(100 * S, 9, BLESSING);
+        assert_eq!(c.of(100 * S, |_| true).iter().filter(|v| v.skill == BLESSING).map(|v| v.gaps.len()).sum::<usize>(), 0);
+    }
+
+    /// A Power of the Storm nobody saw on a player shortens all they press under it alike.
+    #[test]
+    fn a_storm_nobody_saw_is_not_taken_for_a_players_own() {
+        let length = |_| Some(DataLength { first_ms: 60_000, last_ms: 60_000, stigma: true, shorter: vec![] });
+        let skills = [17_430_040, 17_440_040, 17_400_040];
+        // One skill a second from 1 s on, and each again so long after; then the first once more.
+        let shown = |took: u64, last: u64| {
+            let mut c = CastCooldowns::default();
+            skills.iter().zip(1..).for_each(|(s, at)| c.pressed(at * S, 9, *s));
+            skills.iter().zip(1..).for_each(|(s, at)| c.pressed(at * S + took, 9, *s));
+            let before = less_of(&c.of(70 * S, |_| true), length);
+            c.pressed(S + took + last, 9, skills[0]);
+            (before, less_of(&c.of(200 * S, |_| true), length))
+        };
+        // A tenth of their own and the storm's: three skills say a fifth, and it isn't believed. The
+        // next, without the storm, says a tenth, and so do all.
+        assert_eq!(shown(48 * S, 54 * S), (0, 98));
+        // The same share their own: the next says so too.
+        assert_eq!(shown(48 * S, 48 * S), (0, 198));
+        // Nothing of their own: the storm's alone isn't believed either.
+        assert_eq!(shown(54 * S, 60 * S), (0, 0));
+        // Less than a storm takes can't be one's: no need to wait.
+        assert_eq!(shown(56 * S, 60 * S), (65, 65));
+    }
+
+    /// Destructive Attack landing, with its fourth specialty, has Curse and Corrode ready.
+    #[test]
+    fn destructive_attack_resets_two_and_shows_nothing_of_the_rest() {
+        const CURSE: u32 = 16_140_340;
+        const CORRODE: u32 = 16_150_040;
+        let length = |skill: u32| {
+            let ms = match base(skill) {
+                16_140_000 => 10_000,
+                16_150_000 => 45_000,
+                16_330_000 => 30_000,
+                _ => return None,
+            };
+            Some(DataLength { first_ms: ms, last_ms: ms, stigma: false, shorter: vec![] })
+        };
+        let mut c = CastCooldowns::default();
+        c.pressed(60 * S, 9, 16_330_000);
+        c.pressed(60 * S + 26_100_000, 9, 16_330_000);
+        c.pressed(100 * S, 9, CORRODE);
+        c.pressed(130 * S, 9, CURSE);
+        c.pressed(130 * S, 8, CURSE);
+        let left = |c: &CastCooldowns, now: u64, who: u64| {
+            let all = c.of(now, |e| e == who);
+            let left = all.iter().map(|v| (v.skill, v.timed(length(v.skill).as_ref(), less_of(&all, length)).unwrap().0));
+            left.collect::<std::collections::BTreeMap<_, _>>()
+        };
+        // As it goes off, nothing yet; as it lands, both of theirs, and nobody else's.
+        c.hit_with(9, 16_240_043);
+        assert_eq!(left(&c, 136 * S, 9), [(CURSE, 4_000), (CORRODE, 9_000), (16_330_000, 0)].into());
+        c.hit_with(9, RESETS_TWO);
+        assert_eq!(left(&c, 136 * S, 9), [(CURSE, 0), (CORRODE, 0), (16_330_000, 0)].into());
+        assert_eq!(left(&c, 136 * S, 8), [(CURSE, 4_000)].into());
+        // Pressed again, they cool as long as ever: so soon after the last time shows nothing.
+        c.pressed(138 * S + 700_000, 9, CURSE);
+        c.pressed(138 * S + 700_000, 9, CORRODE);
+        assert_eq!(left(&c, 139 * S + 700_000, 9), [(CURSE, 9_000), (CORRODE, 44_000), (16_330_000, 0)].into());
+        // With no reset in between, Curse does.
+        c.pressed(147 * S + 400_000, 9, CURSE);
+        assert_eq!(less_of(&c.of(148 * S, |e| e == 9), length), 120);
+    }
+
+    #[test]
+    fn what_a_hit_took_off_counts_with_the_time_between() {
+        // Lunge Stance, 60 s: pressed again 44 s on with 10 hits' seconds off it: 54 s of it, and so a
+        // tenth less, as the other skill shows.
+        let length = |skill: u32| Some(DataLength { first_ms: 60_000, last_ms: 60_000, stigma: true, shorter: vec![] }).filter(|_| skill > 0);
+        let mut c = CastCooldowns::default();
+        for skill in [11_400_040, 11_250_040] {
+            c.pressed(S, 9, skill);
+        }
+        (0..10).for_each(|_| c.hit_with(9, 11_400_047));
+        let all = c.of(45 * S, |_| true);
+        assert_eq!(all.iter().map(|v| v.timed(length(v.skill).as_ref(), 0).unwrap().0).collect::<std::collections::BTreeSet<_>>(), [6_000, 16_000].into());
+        c.pressed(45 * S, 9, 11_400_040);
+        c.pressed(60 * S, 9, 11_250_040);
+        c.pressed(114 * S, 9, 11_250_040);
+        assert_eq!(less_of(&c.of(115 * S, |_| true), length), 98);
+    }
+
+    #[test]
+    fn only_the_shortest_times_between_presses_lately_are_kept() {
+        let mut c = CastCooldowns::default();
+        for at in [1, 41, 71, 106, 166, 201] {
+            c.pressed(at * S, 9, 18_170_040);
+        }
+        let gaps = |c: &CastCooldowns| c.of(300 * S, |_| true)[0].gaps.iter().map(|g| (g.skill % 10_000, g.ms / 1_000)).collect::<Vec<_>>();
+        // (40 s, the first, has three later ones as short.)
+        assert_eq!(gaps(&c), [(40, 30), (40, 35), (40, 60), (40, 35)]);
+        // Of another specialty they're apart; the clock put back says nothing.
+        c.pressed(231 * S, 9, 18_170_030);
+        c.pressed(263 * S, 9, 18_170_030);
+        c.pressed(100 * S, 9, 18_170_030);
+        assert_eq!(gaps(&c), [(40, 30), (40, 35), (40, 60), (40, 35), (40, 30), (30, 32)]);
+        // And half an hour on from each, it doesn't count.
+        let left = |now: u64| c.of(now * S, |_| true)[0].gaps.len();
+        assert_eq!([1_870, 1_871, 1_906, 2_062, 2_063].map(left), [6, 5, 4, 1, 0]);
+    }
+
+    /// Somebody puts on other gear, and their cooldowns are longer again: what they showed before
+    /// counts for half an hour.
+    #[test]
+    fn what_a_player_showed_long_ago_does_not_count() {
+        let mut c = CastCooldowns::default();
+        let less = |c: &CastCooldowns, now: u64| less_of(&c.of(now * S, |_| true), data);
+        for at in [0, 27, 54] {
+            c.pressed((1 + at) * S, 9, 18_170_040);
+        }
+        for at in [0, 108] {
+            c.pressed((1 + at) * S, 9, 18_420_040);
+        }
+        assert_eq!(less(&c, 110), 96);
+        // Now 30 and 120 s: never sooner.
+        (200..=1_850).step_by(30).for_each(|at| c.pressed(at * S, 9, 18_170_040));
+        (230..=1_850).step_by(120).for_each(|at| c.pressed(at * S, 9, 18_420_040));
+        assert_eq!([1_850, 1_854, 1_855, 1_910].map(|now| less(&c, now)), [96, 96, 0, 0]);
     }
 
     /// (skill, how many uses, how long ago each was) of everyone's.
@@ -1073,6 +1751,18 @@ mod tests {
         let mut c = CastCooldowns::default();
         c.party_effect(S, 9, 111_100_301);
         assert_eq!(uses(&c, S), [(11_110_030, Some(2), vec![0])]);
+        // The PC's clock put back an hour: a storm from before that isn't on any more.
+        let mut c = CastCooldowns::default();
+        let storm = Effect { instance: 1, effect: 182_500_411, skill: None, source: 7, duration_ms: 20_000, time_ms: 0 };
+        c.effect_on(4_000 * S, 9, &storm);
+        c.pressed(400 * S, 9, DEFENSE);
+        let at = |now: u64| c.of(now, |e| e == 9).iter().map(|v| (v.storm, v.storms.clone())).collect::<Vec<_>>();
+        assert_eq!((at(401 * S), at(4_001 * S)), (vec![(0, vec![])], vec![(0, vec![])]));
+        // Nor is it before they press anything.
+        let mut c = CastCooldowns::default();
+        c.pressed(3_999 * S, 9, DEFENSE);
+        c.effect_on(4_000 * S, 9, &storm);
+        assert_eq!(c.of(400 * S, |_| true)[0].storms, []);
         // The PC's clock put back five minutes: what it pressed "later" goes, and it's counted
         // from now, whether cast or told by its effect.
         let mut c = CastCooldowns::default();

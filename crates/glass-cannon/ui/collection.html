@@ -25,6 +25,7 @@
         <div class="cl-all">
           <h2 class="gk-title">Collection</h2>
           <span id="count" class="gk-note"></span>
+          <span id="untied" class="gk-note"></span>
           <span id="who" class="gk-note"></span>
         </div>
         <div id="kinds" class="gk-cells cl-kinds" role="tablist" aria-label="Kind"></div>
@@ -55,6 +56,11 @@
         <p id="hint" class="gk-said" title="The game sends your skins, wings and Pantheon as you log in. Your characters' collections count together." hidden><span class="gk-state">Log in, or change character, with the meter open, and what you have is marked here.</span></p>
         <div id="list" class="gk-scroll cl-list"><div class="cl-wait"><i class="gk-wait w3"></i><i class="gk-wait w1"></i><i class="gk-wait w2"></i></div></div>
         <div id="empty" class="gk-empty" hidden></div>
+        <!-- Whose data the skins' is (not the wings', nor the Pantheon's), and what came of a click on it. -->
+        <footer id="credit" class="gk-foot cl-credit">
+          <p class="gk-note">Skin IDs and icon names from <button id="credit-metabot" type="button" class="gk-link">MetaBot.GG</button> and <button id="credit-aion2data" type="button" class="gk-link">aion2data.com</button>. Game data belongs to NCSOFT.</p>
+          <span id="opened" class="gk-note" role="status"></span>
+        </footer>
       </section>
     </div>
   </main>

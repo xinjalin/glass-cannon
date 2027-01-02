@@ -824,17 +824,78 @@
       "genus": "Natura",
       "name": "Zelophi"
     },
+    "1225": {
+      "genus": "Special",
+      "name": "Frosty Snowman"
+    },
+    "1226": {
+      "genus": "Special",
+      "name": "Pom-Pom Hat Snowman"
+    },
     "1240": {
       "genus": "Special",
       "name": "White Bunny"
     },
+    "1242": {
+      "genus": "Special",
+      "name": "Moon"
+    },
+    "1243": {
+      "genus": "Special",
+      "name": "Babymeow"
+    },
+    "1244": {
+      "genus": "Special",
+      "name": "Prissypaws"
+    },
     "1245": {
       "genus": "Special",
       "name": "Azure Flame Kumiho"
+    },
+    "1250": {
+      "genus": "Special",
+      "name": "Glossy Pink Puppy"
+    },
+    "1253": {
+      "genus": "Special",
+      "name": "Umbral Shadow Unicorn"
+    },
+    "1278": {
+      "genus": "Special",
+      "name": "Chonky Hamster"
+    },
+    "1299": {
+      "genus": "Special",
+      "name": "Two"
+    },
+    "1325": {
+      "genus": "Special",
+      "name": "Goodnight Teddy Bear"
+    },
+    "1343": {
+      "genus": "Special",
+      "name": "Little Ghost"
+    },
+    "1363": {
+      "genus": "Special",
+      "name": "Pumpkin Carriage"
+    },
+    "1384": {
+      "genus": "Special",
+      "name": "Wool Felt Reindeer"
+    },
+    "1387": {
+      "genus": "Special",
+      "name": "Reindeer Sleigh"
     }
   },
   "source": {
     "from": "a scraped Aion 2 pet database (collected from public fan databases; the bundle names no source site)",
+    "merged": {
+      "commit": "04182465a3abf2ac55e64dcc234ebf3108110775",
+      "from": "SkeeveAN's Aion DPS Meter, Client/assets/aion2/pets/pets.json (https://github.com/SkeeveAN/Aion-DPS-Meter)",
+      "note": "Names and genus, and the pets the scrape didn't have. Made with packet-lab merge-pets. Read from the game's own tables: Aion 2 game data, belonging to NCSOFT, and not under that project's MIT licence."
+    },
     "note": "Aion 2 game data; names belong to NCSOFT. Not covered by Glass Cannon's MIT licence. Made with packet-lab pets.",
     "scraped": "2026-09-18"
   }

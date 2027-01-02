@@ -81,8 +81,11 @@ pub const OPCODE_FORCE_LEFT: u16 = 0x962e;
 /// you). Resent often.
 pub const OPCODE_PARTY_MEMBER: u16 = 0x921c;
 /// In a mob spawn, after the entity ID: a mob made in a party member's likeness (bosses
-/// such as Tiere and Thamon copy each member), followed by that member's name.
+/// such as Tiere and Thamon copy each member), followed by that member's name. Season 2's
+/// wider field (see [`mob_type_at`]) went in before the last byte: all 67 copies of the raid
+/// of 2027-01-01 have the longer one.
 const PLAYER_COPY_MARK: [u8; 3] = [0x1c, 0x00, 0x01];
+const PLAYER_COPY_MARK_S2: [u8; 5] = [0x1c, 0x00, 0x00, 0x00, 0x01];
 /// Levels, gear scores and combat power as rosters carry them; anything outside is a
 /// different field.
 const LEVELS: std::ops::RangeInclusive<u32> = 1..=99;
@@ -1120,16 +1123,14 @@ pub fn parse_member_update(p: &[u8]) -> Option<PartyMember> {
     })
 }
 
-/// A mob spawn for an object that belongs to a player: varint entity ID,
-/// [`NAMED_OBJECT_MARK`], u8 length and the player's name.
+/// A mob spawn for a copy of a player: varint entity ID, [`PLAYER_COPY_MARK`] (or Season
+/// 2's), u8 length and the player's name, u32 mob type.
 pub fn parse_player_copy(p: &[u8]) -> Option<(u64, String, u32)> {
     let mut i = 0;
     let id = read_varint(p, &mut i)?;
-    if p.get(i..i + 3)? != PLAYER_COPY_MARK {
-        return None;
-    }
-    // Season 2's wider field, as in other spawns (not yet seen on a copy).
-    let at = mob_type_at(p, i);
+    let rest = p.get(i..)?;
+    let mark = [&PLAYER_COPY_MARK_S2[..], &PLAYER_COPY_MARK[..]].into_iter().find(|m| rest.starts_with(m))?;
+    let at = i + mark.len();
     let len = *p.get(at)? as usize;
     if !ROSTER_NAME_BYTES.contains(&len) {
         return None;
@@ -1162,8 +1163,8 @@ pub fn parse_self_stats(p: &[u8]) -> Option<u64> {
     read_varint(p, &mut i)
 }
 
-/// Where a mob spawn's (`0x3641`) type ID starts (a player copy's name length, instead),
-/// its entity ID read up to `i`. Up to Season 2 a u8 and a u16 come first; Season 2
+/// Where a mob spawn's (`0x3641`) type ID starts, its entity ID read up to `i` (a copy of a
+/// player has its name there: see [`parse_player_copy`]). Up to Season 2 a u8 and a u16 come first; Season 2
 /// (2026-12-16) made the u16 a u32, whose top two bytes are zero. They're zero in every
 /// spawn of a Season 2 login (165 of 165) and in none of our older recordings (0 of
 /// 14,820), so the two tell apart and old recordings still read.
@@ -1400,6 +1401,8 @@ pub(crate) mod tests {
     const VEXO_UPDATE: &str = "a7 de 03 00 00 00 df 05 1d 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ac 4a 15 47 ba ee 62 47 00 68 21 47 2d 00 00 00 00 00 00 00 10 07 00 00 00 00 00 00 00 01 73 47 01 00 00 00 00 00 00";
     const SANDREL_UPDATE: &str = "5b 3c 03 00 00 00 e1 05 22 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ac 4a 15 47 ba ee 62 47 00 68 21 47 2d 00 00 00 00 00 00 00 57 06 00 00 0c 51 75 69 65 74 48 61 72 62 6f 75 72 01 00 00 00 01 1a 39 01 00 00 00 00 00 00";
     const ZED_COPY: &str = "b3 d1 05 1c 00 01 03 5a 65 64 ac 8f 2c 00 00 02 39 ba 80 46 f5 af 7f 46 00 52 1c 47";
+    // One of Ludra's copies (2027-01-01), its name, entity ID and place made up.
+    const ZED_COPY_S2: &str = "b3 d1 05 1c 00 00 00 01 03 5a 65 64 3b 91 2c 00 00 02 39 ba 80 46 f5 af 7f 46 00 52 1c 47";
 
     #[test]
     fn combat_power_from_a_players_spawn() {
@@ -1716,6 +1719,14 @@ pub(crate) mod tests {
         r.observe(OPCODE_MOB_SPAWN, &hex(ZED_COPY));
         assert_eq!(r.mob_type(92_339), Some(2_920_364));
         assert_eq!(r.player_name(92_339), None, "not a player");
+        // Season 2's longer mark (Ludra's copies, which strike).
+        let mut r = Registry::default();
+        assert_eq!(parse_player_copy(&hex(ZED_COPY_S2)), Some((92_339, "Zed".to_string(), 2_920_763)));
+        r.observe(OPCODE_MOB_SPAWN, &hex(ZED_COPY_S2));
+        assert_eq!((r.mob_type(92_339), r.player_name(92_339)), (Some(2_920_763), None));
+        // A mark cut short, or with something else in it, is no copy.
+        assert_eq!(parse_player_copy(&hex("b3 d1 05 1c 00 00 00")), None);
+        assert_eq!(parse_player_copy(&hex("b3 d1 05 1c 00 00 01 03 5a 65 64 3b 91 2c 00")), None);
     }
 
     #[test]

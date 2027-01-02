@@ -85,9 +85,16 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   "- dungeons.json (dungeon mobs and modes), from the same kind of scraped monster database"
   "  ($($dungeons.source.scraped)); removed on request."
   "- shop-items.json (the Black Cloud Merchant's pets, skins and Theostones), from the same kind"
-  "  of scraped item database ($((Get-Content -Raw (Join-Path $data 'shop-items.json') | ConvertFrom-Json).source.scraped)); removed on request."
+  "  of scraped item database ($((Get-Content -Raw (Join-Path $data 'shop-items.json') | ConvertFrom-Json).source.scraped)), with names, grades and newer items from Aion DPS Meter's copy"
+  "  of the game's item names (NCSOFT's text, not under that project's MIT licence); removed on request."
+  "  Its skin IDs and outfit numbers, and 271 skins' icon names, are from AION 2 Skins & Costumes - MetaBot.GG"
+  "  (https://metabot.gg/en/aion-2/skins) and https://aion2data.com/skins, some of them also in"
+  "  answers of NCSOFT's character index: not under Glass Cannon's MIT licence; removed on request."
+  "- gear.json, wings.json and pantheon.json (gear, wings and Pantheon decorations), from the same"
+  "  kind of scraped databases and Aion DPS Meter's copy of the game's tables; removed on request."
   '- places.json (Sealed Dungeon, Stronghold and Dimensional Invasion bosses), written by hand from'
-  '  community guides (Legaeon, aion2data.com, ExpCarry) and matched by name to the bosses in npcs.json.'
+  '  community guides (Legaeon, aion2data.com, ExpCarry) and matched by name to the bosses in npcs.json;'
+  '  the hard mode of Abyssal Forge: Ludra is from our own recording.'
   '- tickets.json (which content ticket is which, and how sure), written by hand from our own'
   '  recordings and the caps in public daily and weekly checklists.'
   "- items.json (names of materials, consumables and currencies), from the same kind of scraped"
@@ -96,7 +103,8 @@ $npcNames = Get-Content -Raw (Join-Path $data 'npc-names.json') | ConvertFrom-Js
   "  window's gear grades), from cielui.com's counts ($((Get-Content -Raw (Join-Path $data 'line-shares.json') | ConvertFrom-Json).source.taken)), with each line's"
   "  largest roll from the same kind of scraped item database; removed on request."
   "- pets.json (pets' names and genus) and npc-names.json (NPCs' names), from the same kind"
-  "  of scraped pet and NPC databases ($($pets.source.scraped), $($npcNames.source.scraped)); removed on request."
+  "  of scraped pet and NPC databases ($($pets.source.scraped), $($npcNames.source.scraped)), newer pets from Aion DPS Meter's"
+  "  copy of the game's tables; removed on request."
   '- arcana.json (which skills each Arcana can carry, the cards, the sets and their effects), from'
   '  NCSOFT''s published Arcana option table (the Korean game''s), its character index and Aion DPS'
   '  Meter''s copy of the game''s text tables, and Icon_Arcana_Card_*.webp, NCSOFT artwork from its'

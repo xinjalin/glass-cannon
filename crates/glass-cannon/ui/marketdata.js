@@ -357,7 +357,7 @@ function pageMoves(page, pages) {
 }
 
 // A2-Tracker's grades in the game's order (its facets come in A-Z), any it adds after.
-const GRADE_RANK = { Common: 1, Rare: 2, Epic: 3, Unique: 4, Legend: 5, Legendary: 5, Special: 6 };
+const GRADE_RANK = { Common: 1, Rare: 2, Epic: 3, Unique: 4, Heroic: 5, Legend: 5, Legendary: 5, Special: 6 };
 function gradeOrder(grades) {
   const rank = (g) => GRADE_RANK[g] || 99;
   return [...(grades || [])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));

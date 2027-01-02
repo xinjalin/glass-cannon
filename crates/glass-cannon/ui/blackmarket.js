@@ -122,7 +122,7 @@ function stateTag(o, page) {
   const tag = (text, more, title) => said(`gk-tag${more && !page.stale ? ` ${more}` : ""}`, text, title);
   if (o.sold_out) return tag("Bought", "", "Bought already (as the game last sent this page)");
   if (maxed(o)) return tag("Highest level", "", "At its highest level on one of your characters (as the game last sent your pets)");
-  if (o.owned) return tag("Have", "", "One of your characters has it (as the game last sent your collection)");
+  if (o.owned) return tag("Have", "", `${o.detail === "Set" ? "Your characters have every piece of it" : "One of your characters has it"} (as the game last sent your collection)`);
   if (o.pet != null && o.pet_level === 0) return tag("Not yet", "fill", "None of your characters has it yet (as the game last sent your pets)");
   if (o.owned === false) return tag("Missing", "fill", "None of your characters has it yet (as the game last sent your collection)");
   if (rare(o, page.looks)) return tag("Rare", "gold", `Seldom on offer. ${seenTitle(o, page)}`);
