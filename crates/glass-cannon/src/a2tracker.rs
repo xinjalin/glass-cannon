@@ -3840,6 +3840,14 @@ mod tests {
             std::fs::write(&file, serde_json::to_vec(&SavedHold { until_ms: crate::hotkeys::now_ms() - 1, ..saved }).unwrap()).unwrap();
             wait_over(&one);
             wait_over(&two);
+            // The next refusal is at a later millisecond than the last: a copy knows another's
+            // hold from its own by when it ends, and the last two waits here are as long as each
+            // other. (Minutes lie between them in use; here a coarse clock, as a CI runner's,
+            // gave both the same time once in a while, and the other copy asked.)
+            let then = crate::hotkeys::now_ms();
+            while crate::hotkeys::now_ms() == then {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         };
         for (n, wait) in [60, 120, 300, 600, 600].into_iter().enumerate() {
             let ((r, fake), other) = if n % 2 == 0 { ((&one, &a), &two) } else { ((&two, &b), &one) };
